@@ -195,7 +195,7 @@ export class Flora {
           // on a slope a bush leans out with the ground, and a trunk goes in deep enough for its downhill side
           const gx = (surfaceY(S, px + 0.2, pz) - surfaceY(S, px - 0.2, pz)) * 2.5, gz = (surfaceY(S, px, pz + 0.2) - surfaceY(S, px, pz - 0.2)) * 2.5;
           if (k === 2) q4.premultiply(lean.setFromUnitVectors(up, v3.set(-gx, 1, -gz).normalize()));
-          m4.compose(v3.set(ox + px, gy - 0.03 - Math.min(0.12, Math.hypot(gx, gz) * (k === 2 ? 0.05 : 0.09)), oz + pz), q4, s3.set(sc, sc * (0.9 + ((h >>> 17) % 17) / 70), sc));
+          m4.compose(v3.set(ox + px, gy - 0.03 - (k === 2 ? 0.075 * sc : Math.min(0.12, Math.hypot(gx, gz) * 0.09)), oz + pz), q4, s3.set(sc, sc * (0.9 + ((h >>> 17) % 17) / 70), sc));
           const pal = k === 1 ? PINE[se]! : LEAF[se]!;
           // blossom (index 3 of spring) is rare
           const ci = k !== 1 && se === 0 ? ((h >>> 9) % 23 === 0 ? 3 : (h >>> 9) % 3) : (h >>> 9) % pal.length;
