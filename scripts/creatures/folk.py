@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import multiprocessing
 import os
 import struct
 import sys
@@ -86,7 +87,7 @@ def ring(c, rx, rz, r, turn=0.0, wave=0.0, n=0):
     return fn, add(c, (-m, -m * abs(math.sin(turn)) - r - abs(wave) - 0.002, -m)), add(c, (m, m * abs(math.sin(turn)) + r + abs(wave) + 0.002, m))
 
 
-HEAD = {"man": 1.08, "woman": 1.05, "elder": 1.06, "child": 1.04}
+HEAD = {"man": 1.2, "woman": 1.18, "elder": 1.19, "child": 1.2}
 
 # ------------------------------------------------------------------ bodies
 
@@ -134,36 +135,50 @@ def body(F: Folk, kind: str) -> Sculpt:
     S.ball((an[0] + 0.019, 0.016 * f, an[2] + 0.076 * f), (0.015 * f, 0.011 * f, 0.016 * f), "foot", 0.008, sym=True)
     shell(S, lambda p: p[..., 1] - 0.0015, (-1, -0.1, -1), (1, 0.0015, 1), "footL", 0.004, "-")
 
-    # head: a round skull, full cheeks, a clear jaw
-    S.ball(H(0, 0.022, -0.008), R(0.086, 0.088, 0.092), "head", 0.03)
-    jaw = {"man": (0.062, 0.05, 0.062), "woman": (0.05, 0.048, 0.056), "elder": (0.055, 0.05, 0.06), "child": (0.06, 0.044, 0.056)}[kind]
-    S.ball(H(0, -0.042, 0.02), R(*jaw), "head", 0.05)
-    S.ball(H(0.04, -0.018, 0.045), R(0.034, 0.028, 0.03), "head", 0.035, sym=True)  # cheeks
+    # head: a round skull and a face with something to say for itself, broad and simple enough to read from afar
+    S.ball(H(0, 0.024, -0.01), R(*((0.095, 0.089, 0.097) if kid else (0.088, 0.09, 0.095))), "head", 0.03)
+    S.ball(H(0, -0.02, 0.02), R(0.07, 0.06, 0.064), "head", 0.04)
+    jaw = {"man": ((0, -0.052, 0.018), (0.062, 0.044, 0.06)), "woman": ((0, -0.05, 0.022), (0.046, 0.041, 0.053)),
+           "elder": ((0, -0.052, 0.02), (0.05, 0.043, 0.056)), "child": ((0, -0.043, 0.02), (0.054, 0.034, 0.05))}[kind]
+    S.ball(H(*jaw[0]), R(*jaw[1]), "head", 0.04)
+    cheek = {"man": ((0.046, -0.012, 0.05), (0.026, 0.02, 0.022)), "woman": ((0.043, -0.015, 0.052), (0.027, 0.023, 0.022)),
+             "elder": ((0.046, -0.006, 0.052), (0.024, 0.015, 0.02)), "child": ((0.044, -0.03, 0.043), (0.035, 0.03, 0.03))}[kind]
+    S.ball(H(*cheek[0]), R(*cheek[1]), "head", 0.03, sym=True)
     if kind == "man":
-        S.ball(H(0, -0.078, 0.052), R(0.026, 0.016, 0.018), "head", 0.03)  # chin
+        S.ball(H(0.044, -0.052, -0.002), R(0.022, 0.024, 0.03), "head", 0.03, sym=True)  # the corners of the jaw
+        S.ball(H(0, -0.084, 0.052), R(0.026, 0.016, 0.019), "head", 0.025)
     else:
-        S.ball(H(0, -0.074, 0.05), R(0.018, 0.013, 0.015), "head", 0.03)
-    # brow, set over shallow sockets
-    S.ball(H(0.036, 0.013, 0.088), R(0.023, 0.017, 0.012), "head", 0.022, "-", sym=True)
-    S.limb(H(0.012, 0.036, 0.081), H(0.056, 0.035, 0.064), 0.0115 * hs * (1.15 if kind in ("man", "elder") else 0.8), 0.009 * hs, "head", 0.02, sym=True)
-    nose = {"man": 1.12, "woman": 0.88, "elder": 1.3, "child": 0.72}[kind]
-    S.limb(H(0, 0.02, 0.083), H(0, -0.014, 0.096 + 0.008 * nose), 0.0085 * hs * nose, 0.0135 * hs * nose, "head", 0.016)
-    S.ball(H(0.011 * nose, -0.017, 0.092), R(0.0085 * nose, 0.0075 * nose, 0.0095), "head", 0.008, sym=True)
-    # lips over a dent below the nose
-    S.ball(H(0, -0.047, 0.083), R(0.021, 0.0075, 0.009), "head", 0.01)
+        S.ball(H(0, -0.077, 0.052) if not kid else H(0, -0.068, 0.052), R(0.017, 0.012, 0.015), "head", 0.025)
+    # eyes: round under the lids, in shallow sockets below the brow
+    ex, ey = (0.0375, 0.002) if kid else (0.0345, 0.0085)
+    S.ball(H(ex, ey + 0.002, 0.092), R(0.024, 0.017, 0.013), "head", 0.018, "-", sym=True)
+    S.ball(H(ex, ey, 0.0625), 0.0215 * hs, "head", 0.005, sym=True)
+    if not kid:
+        S.limb(H(0.012, 0.035, 0.083), H(0.056, 0.034, 0.064), (0.0125 if kind in ("man", "elder") else 0.0085) * hs, 0.0085 * hs, "head", 0.018, sym=True)
+    if kid:
+        S.ball(H(0, -0.0165, 0.09), R(0.0115, 0.0095, 0.011), "head", 0.012)
+    else:
+        nose = {"man": 1.12, "woman": 0.84, "elder": 1.3}[kind]
+        S.limb(H(0, 0.024, 0.082), H(0, -0.015, 0.096 + 0.009 * nose), 0.0085 * hs * nose, 0.014 * hs * nose, "head", 0.014)
+        S.ball(H(0.0125 * nose, -0.0175, 0.092), R(0.0085 * nose, 0.0075 * nose, 0.01), "head", 0.007, sym=True)
+    # lips, over a dent below the nose
+    w = 0.015 if kid else 0.02
+    S.ball(H(0, -0.042, 0.083), R(w, 0.0052, 0.008), "head", 0.008)
+    S.ball(H(0, -0.0535, 0.08), R(w * 0.8, 0.006, 0.0085), "head", 0.008)
     # ears
-    S.ball(H(0.087, 0.0, -0.006), R(0.011, 0.023, 0.016), "head", 0.01, sym=True, turn=(0.15, 0.5, 0))
-    S.ball(H(0.094, 0.001, -0.001), R(0.007, 0.013, 0.008), "head", 0.006, "-", sym=True)
+    S.ball(H(0.089, -0.002, -0.006), R(0.012, 0.025, 0.017), "head", 0.01, sym=True, turn=(0.15, 0.5, 0))
+    S.ball(H(0.097, -0.001, -0.001), R(0.007, 0.014, 0.0085), "head", 0.006, "-", sym=True)
+    S.focus.append((np.array(H(0, -0.01, 0.06)), 0.085 * hs, 2.0))
     return S
 
 
-MAN = Folk(hip=(0.052, 0.45, 0), knee=(0.066, 0.258, 0.012), ankle=(0.07, 0.058, -0.012), waist=0.53, chest=(0, 0.59, -0.004), neck=(0, 0.765, -0.004), head=(0, 0.888, 0.01),
+MAN = Folk(hip=(0.052, 0.45, 0), knee=(0.066, 0.258, 0.012), ankle=(0.07, 0.058, -0.012), waist=0.53, chest=(0, 0.59, -0.004), neck=(0, 0.765, -0.004), head=(0, 0.9, 0.012),
            shoulder=(0.128, 0.722, -0.006), elbow=(0.18, 0.588, -0.014), wrist=(0.214, 0.468, 0.014), broad=1.1, depth=1.08)
-WOMAN = Folk(hip=(0.05, 0.445, 0), knee=(0.058, 0.255, 0.01), ankle=(0.058, 0.055, -0.012), waist=0.53, chest=(0, 0.583, -0.004), neck=(0, 0.742, -0.004), head=(0, 0.862, 0.01),
+WOMAN = Folk(hip=(0.05, 0.445, 0), knee=(0.058, 0.255, 0.01), ankle=(0.058, 0.055, -0.012), waist=0.53, chest=(0, 0.583, -0.004), neck=(0, 0.742, -0.004), head=(0, 0.876, 0.012),
              shoulder=(0.103, 0.702, -0.006), elbow=(0.15, 0.578, -0.014), wrist=(0.187, 0.462, 0.012), broad=0.94, depth=0.96)
-ELDER = Folk(hip=(0.05, 0.42, -0.012), knee=(0.066, 0.24, 0.02), ankle=(0.07, 0.056, -0.012), waist=0.495, chest=(0, 0.555, -0.016), neck=(0, 0.712, 0.022), head=(0, 0.822, 0.05),
+ELDER = Folk(hip=(0.05, 0.42, -0.012), knee=(0.066, 0.24, 0.02), ankle=(0.07, 0.056, -0.012), waist=0.495, chest=(0, 0.555, -0.016), neck=(0, 0.712, 0.022), head=(0, 0.836, 0.054),
              shoulder=(0.112, 0.67, 0.0), elbow=(0.168, 0.55, -0.02), wrist=(0.198, 0.44, 0.022), broad=1.0, depth=1.12)
-CHILD = Folk(hip=(0.04, 0.27, 0), knee=(0.048, 0.155, 0.01), ankle=(0.05, 0.042, -0.01), waist=0.325, chest=(0, 0.365, -0.002), neck=(0, 0.468, -0.002), head=(0, 0.585, 0.008),
+CHILD = Folk(hip=(0.04, 0.27, 0), knee=(0.048, 0.155, 0.01), ankle=(0.05, 0.042, -0.01), waist=0.325, chest=(0, 0.365, -0.002), neck=(0, 0.468, -0.002), head=(0, 0.602, 0.01),
              shoulder=(0.08, 0.442, -0.004), elbow=(0.118, 0.36, -0.008), wrist=(0.143, 0.29, 0.01), broad=0.82, depth=0.95)
 
 
@@ -179,7 +194,9 @@ class Piece:
 def skirted(F, top, hem):
     """Weights for a skirt: the waist stays with the hips and the hem swings with the legs."""
     def w(names, p):
-        t = np.clip((top - p[:, 1]) / (top - hem), 0, 1) ** 0.8 * 0.86
+        u = np.clip((top - p[:, 1]) / (top - hem), 0, 1)
+        front = np.clip(0.5 + p[:, 2] * 9, 0, 1)  # the lap goes with the thighs, or knees would come through it
+        t = (1 - np.clip(1 - u * 2.6, 0, 1) ** 2) * front + u ** 0.8 * 0.86 * (1 - front)
         s = np.clip(0.5 + p[:, 0] / (F.hip[0] * 2.6), 0, 1)
         s = s * s * (3 - 2 * s)
         W = np.stack([1 - t, t * s, t * (1 - s)], 1)
@@ -194,6 +211,12 @@ def only(bone):
         i = np.zeros((len(p), 2), int) + names.index(bone)
         return i, np.tile([1.0, 0.0], (len(p), 1))
     return w
+
+
+def like(F, kind):
+    """Move just as the body underneath does, or it would show through when the arms go up."""
+    S = body(F, kind)
+    return lambda names, p: S.weights(p, soft=0.02)
 
 
 def tunic(F, kind):
@@ -280,93 +303,169 @@ def strands(S, H, R, pts, r, k=0.012, sym=False, bone="head"):
 
 
 def hair(F, kind, look):
+    """Hair in locks, each a tapering tress laid over the skull, so it falls, curls and ends in points."""
     S = F.bones(Sculpt())
     hx, hy, hz = F.head
     hs = HEAD[kind]
     H = lambda x, y, z: (hx + x * hs, hy + y * hs, hz + z * hs)
     R = lambda *r: tuple(v * hs for v in r)
-    cap = lambda gx=0.0, gy=0.0, gz=0.0: S.ball(H(0, 0.03, -0.014), R(0.095 + gx, 0.092 + gy, 0.098 + gz), "head", 0.02)
+    rnd = np.random.default_rng(7 + look + 10 * len(kind))
+    wide = 0.006 if kind == "child" else 0.0
 
-    def face(y=0.03, w=0.068, z=0.095, h=0.088):  # open the front so the face shows
-        S.ball(H(0, y - 0.042, z), R(w, h, 0.062), "head", 0.014, "-")
+    def at(az, pol, out=1.0):
+        """A place on the head: `az` round from the front, `pol` down from the crown (degrees)."""
+        a, q = math.radians(az), math.radians(pol)
+        return ((0.095 + wide) * out * math.sin(q) * math.sin(a), 0.026 + 0.093 * out * math.cos(q), -0.012 + 0.1 * out * math.sin(q) * math.cos(a))
+
+    def cap(gx=0.0, gy=0.0, gz=0.0):
+        S.ball(H(0, 0.028, -0.014), R(0.09 + wide + gx, 0.088 + gy, 0.094 + gz), "head", 0.01)
+
+    def face(y=0.03, w=0.07, z=0.1, h=0.088):  # open the front so the face shows
+        S.ball(H(0, y - 0.05, z), R(w, h, 0.06), "head", 0.008, "-")
 
     def nape(y):
         shell(S, lambda p: p[..., 1] - (hy + y * hs), (-1, 0, -1), (1, hy + y * hs, 1), "head", 0.01, "-")
 
     def ears():
-        S.ball(H(0.095, -0.018, 0.002), R(0.02, 0.032, 0.022), "head", 0.008, "-", sym=True)
-    if kind == "man" and look == 1:  # a topknot, and shaved low at the sides
-        cap(0.0, 0.002)
-        nape(0.004)
-        face()
+        S.ball(H(0.097, -0.018, 0.002), R(0.022, 0.034, 0.024), "head", 0.008, "-", sym=True)
+
+    def tress(pts, r, k=0.0035, tip=0.2):
+        """A lock through points in head space, thickest in the middle."""
+        n = len(pts)
+        prof = [0.55 + 0.45 * math.sin(math.pi * min(1, (i / (n - 1)) * 1.35 + 0.15)) if i < n - 1 else tip for i in range(n)]
+        for i in range(n - 1):
+            S.limb(H(*pts[i]), H(*pts[i + 1]), r * hs * prof[i], r * hs * prof[i + 1], "head", k)
+
+    def lock(az, p0, p1, r=0.017, swing=0.0, out=1.0, flick=0.0, k=0.0035, tip=0.2, n=5):
+        q = [at(az + swing * (i / (n - 1)) ** 1.5, p0 + (p1 - p0) * i / (n - 1), out + flick * (i / (n - 1)) ** 3) for i in range(n)]
+        tress(q, r, k, tip)
+
+    def beard(long=0.0, r=0.017):
+        """From in front of the ears round the jaw, in tresses that point down."""
+        for x, y, z, l in ((0.081, -0.018, 0.018, 0.03), (0.075, -0.04, 0.03, 0.036), (0.06, -0.058, 0.05, 0.042), (0.038, -0.068, 0.066, 0.05), (0.013, -0.07, 0.074, 0.056)):
+            for m in (1, -1):
+                w = rnd.uniform(-0.004, 0.004)
+                l2 = l + long * (1.15 - x / 0.075) * (1 + 0.1 * m)
+                tress([(m * x, y + 0.014, z - 0.004), (m * x * 0.98, y - l2 * 0.45, z + 0.006), (m * (x * 0.8 + w), y - l2, z - 0.004 - long * 0.03)], r)
+
+    def moustache(r=0.0088, droop=0.02):
+        for m in (1, -1):
+            tress([(m * 0.003, -0.0315, 0.1), (m * 0.021, -0.034, 0.096), (m * 0.036, -0.034 - droop, 0.083)], r, 0.004, 0.3)
+
+    def brows(r, y=0.042):
+        for m in (1, -1):
+            tress([(m * 0.014, y - 0.004, 0.092), (m * 0.034, y + 0.002, 0.087), (m * 0.057, y - 0.004, 0.066)], r, 0.004, 0.4)
+
+    if kind == "man" and look == 1:  # combed back into a topknot, shaved low at the sides
+        cap(0.0, 0.001)
+        nape(0.012)
+        face(0.034)
         ears()
-        S.ball(H(0, 0.125, -0.028), R(0.03, 0.028, 0.03), "head", 0.012)
-        S.limb(H(0, 0.105, -0.026), H(0, 0.118, -0.027), 0.016 * hs, 0.018 * hs, "head", 0.01)
-        S.limb(H(0, 0.146, -0.036), H(0.008, 0.158, -0.062), 0.014 * hs, 0.006 * hs, "head", 0.012)
-    elif kind == "man":  # tousled, with a full beard
-        cap(0.004, 0.004, 0.002)
-        for x, y, z, r in ((0.05, 0.1, 0.045, 0.03), (0.0, 0.112, 0.055, 0.032), (-0.045, 0.104, 0.05, 0.028), (0.07, 0.085, -0.02, 0.032), (-0.072, 0.08, -0.03, 0.034), (0.02, 0.12, -0.02, 0.034), (0, 0.06, -0.095, 0.036)):
-            S.ball(H(x, y, z), R(r, r * 0.8, r), "head", 0.018)
-        nape(-0.036)
-        face(0.03, 0.07, 0.1, 0.092)
+        for az in range(-165, 181, 30):
+            lock(az, 8, 58 if abs(az) < 40 else 70 if abs(az) < 100 else 78, 0.0215, tip=0.5)
+        S.limb(H(0, 0.105, -0.026), H(0, 0.122, -0.028), 0.017 * hs, 0.0155 * hs, "head", 0.006)
+        S.ball(H(0, 0.143, -0.032), R(0.03, 0.025, 0.03), "head", 0.004)
+        for a in range(0, 360, 72):
+            t = math.radians(a)
+            tress([(0.012 * math.cos(t), 0.158, -0.032 + 0.012 * math.sin(t)), (0.03 * math.cos(t + 0.5), 0.15, -0.032 + 0.03 * math.sin(t + 0.5)), (0.024 * math.cos(t + 1), 0.13, -0.031 + 0.024 * math.sin(t + 1))], 0.011)
+        tress([(0, 0.155, -0.045), (0.004, 0.158, -0.07), (0.014, 0.142, -0.092)], 0.012)
+    elif kind == "man":  # a wind-blown thatch and a full beard
+        cap(0.002, 0.002, 0.002)
+        nape(-0.03)
+        face(0.034, 0.072)
         ears()
-        B = [(0.074, -0.02, 0.018), (0.064, -0.058, 0.036), (0.034, -0.088, 0.06), (0.0, -0.1, 0.07)]
-        for a, b_ in zip(B[:-1], B[1:]):
-            S.limb(H(*a), H(*b_), 0.016 * hs, 0.02 * hs, "head", 0.014, sym=True)
-        S.ball(H(0, -0.112, 0.062), R(0.036, 0.03, 0.022), "head", 0.02)
-        S.limb(H(0.004, -0.034, 0.099), H(0.034, -0.05, 0.08), 0.0085 * hs, 0.006 * hs, "head", 0.008, sym=True)
-    elif kind == "woman" and look == 1:  # a high bun, a soft fringe
-        cap(0.003, 0.003, 0.002)
-        nape(-0.028)
-        face(0.026, 0.066, 0.1, 0.086)
+        for az, p1 in ((-52, 66), (-26, 58), (2, 56), (30, 62), (56, 70)):
+            lock(az - 14, 4, p1, 0.021, swing=22, out=1.02, flick=0.12)
+        for az in (-100, -78, 80, 102):
+            lock(az, 16, 86, 0.02, out=1.0, flick=0.08)
+        for az in range(125, 236, 22):
+            lock(az, 14, 118, 0.021, swing=8, out=1.0, flick=0.12)
+        for az, l in ((-20, 1.25), (60, 1.22), (150, 1.25), (-110, 1.2)):
+            lock(az, 6, 34, 0.018, swing=40, out=1.04, flick=l - 1, n=4)
+        beard(0.006)
+        moustache()
+    elif kind == "woman" and look == 1:  # swept up into a coiled bun, with a soft fringe
+        cap(0.001, 0.001, 0.001)
+        nape(-0.026)
+        face(0.03, 0.068)
         ears()
-        S.ball(H(0, 0.112, -0.05), R(0.043, 0.037, 0.041), "head", 0.01)
-        S.ball(H(0, 0.093, -0.045), R(0.034, 0.014, 0.034), "head", 0.008)
-        S.limb(H(0.012, 0.085, 0.076), H(0.07, 0.04, 0.056), 0.02 * hs, 0.013 * hs, "head", 0.016)
-        S.limb(H(0.0, 0.088, 0.074), H(-0.062, 0.05, 0.062), 0.016 * hs, 0.012 * hs, "head", 0.016)
-        S.limb(H(0.08, 0.03, 0.03), H(0.081, -0.05, 0.03), 0.009 * hs, 0.004 * hs, "head", 0.01, sym=True)
-    elif kind == "woman":  # long hair over the shoulders, swept from a parting
-        cap(0.006, 0.004, 0.004)
-        S.ball(H(0, -0.05, -0.05), R(0.084, 0.105, 0.05), "head", 0.04)
-        S.ball(H(0, -0.13, -0.066), R(0.062, 0.075, 0.03), "head", 0.04)
-        S.path([H(0.076, 0.03, 0.03), H(0.09, -0.03, 0.03), H(0.082, -0.1, 0.045), H(0.066, -0.165, 0.062)], [0.024, 0.026, 0.024, 0.01], "head", 0.03, sym=True)
-        face(0.026, 0.066, 0.102, 0.09)
-        S.limb(H(0.004, 0.092, 0.07), H(0.066, 0.045, 0.06), 0.017 * hs, 0.014 * hs, "head", 0.014, sym=True)
+        for az in range(-160, 181, 20):
+            if abs(az) > 34:
+                lock(az, 22, 84 if abs(az) < 100 else 112, 0.017, tip=0.45)
+        for q in ([(0.012, 0.115, 0.03), (0.034, 0.1, 0.068), (0.062, 0.062, 0.071), (0.082, 0.022, 0.052)], [(0.008, 0.115, 0.03), (0.004, 0.106, 0.072), (0.03, 0.08, 0.086), (0.058, 0.05, 0.08)],
+                  [(-0.004, 0.115, 0.03), (-0.024, 0.104, 0.07), (-0.05, 0.078, 0.078), (-0.074, 0.036, 0.062)], [(-0.02, 0.112, 0.02), (-0.048, 0.092, 0.056), (-0.075, 0.056, 0.05), (-0.088, 0.018, 0.036)]):
+            tress(q, 0.0185)
+        S.ball(H(0, 0.118, -0.05), R(0.03, 0.026, 0.03), "head", 0.006)
+        for ring_, (rr, y, th) in enumerate(((0.034, 0.108, 0.0155), (0.024, 0.13, 0.0145), (0.009, 0.143, 0.012))):
+            S.path([H(rr * math.cos(t), y + 0.006 * math.sin(t * 2), -0.05 + rr * math.sin(t)) for t in np.linspace(ring_, ring_ + 6.0, 10)], [th * hs * (0.8 + 0.2 * math.sin(i)) for i in range(10)], "head", 0.003)
+        for m in (1, -1):
+            tress([(m * 0.082, 0.03, 0.036), (m * 0.09, -0.01, 0.04), (m * 0.082, -0.05, 0.044), (m * 0.09, -0.078, 0.04)], 0.0075, tip=0.3)
+    elif kind == "woman":  # long, from a parting, over the shoulders
+        cap(0.003, 0.002, 0.002)
+        face(0.03, 0.068)
+        S.ball(H(0, -0.055, -0.05), R(0.078, 0.1, 0.045), "head", 0.03)
+        S.ball(H(0, -0.14, -0.066), R(0.056, 0.07, 0.026), "head", 0.03)
+        for m in (1, -1):
+            for j, (a, x, z, y1, zz) in enumerate(((10, 0.084, 0.05, -0.15, 0.07), (24, 0.095, 0.03, -0.185, 0.052), (48, 0.099, 0.004, -0.17, 0.018))):
+                c = at(m * a, 34)
+                tress([(m * 0.004, 0.121, -0.006 - j * 0.018), (c[0] * 1.02, c[1] * 1.02, c[2]), (m * x * 0.96, 0.03, z), (m * (x + 0.004), -0.045, z - 0.002), (m * (x - 0.008), -0.11, (z + zz) / 2 + 0.006), (m * (x - 0.026), y1, zz)], 0.021 - j * 0.0015, tip=0.25)
+        for i, x in enumerate(np.linspace(-0.082, 0.082, 7)):
+            tress([(x * 0.2, 0.112, -0.05), (x * 0.85, 0.05, -0.104 + 4.5 * x * x), (x, -0.05, -0.1 + 6 * x * x), (x * 0.95 + 0.004 * (-1) ** i, -0.14, -0.092 + 5 * x * x), (x * 0.72, -0.205 - 0.012 * (i % 2), -0.076 + 4 * x * x)], 0.02, tip=0.2)
     elif kind == "elder" and look == 1:  # bald on top, a long beard
-        S.ball(H(0, -0.0, -0.032), R(0.096, 0.056, 0.086), "head", 0.02)
+        S.ball(H(0, -0.0, -0.032), R(0.094, 0.054, 0.084), "head", 0.02)
         S.ball(H(0, 0.075, 0.03), R(0.1, 0.07, 0.115), "head", 0.02, "-")
         S.ball(H(0, -0.02, 0.09), R(0.072, 0.09, 0.075), "head", 0.012, "-")
         nape(-0.045)
         ears()
-        B = [(0.076, -0.018, 0.02), (0.066, -0.056, 0.038), (0.036, -0.088, 0.062), (0.0, -0.1, 0.074)]
-        for a, b_ in zip(B[:-1], B[1:]):
-            S.limb(H(*a), H(*b_), 0.015 * hs, 0.022 * hs, "head", 0.014, sym=True)
-        S.path([H(0, -0.1, 0.07), H(0.004, -0.155, 0.078), H(-0.004, -0.21, 0.074), H(0, -0.25, 0.068)], [0.036, 0.032, 0.022, 0.006], "head", 0.02)
-        S.path([H(0.004, -0.032, 0.103), H(0.034, -0.046, 0.088), H(0.05, -0.078, 0.082)], [0.0095, 0.0085, 0.004], "head", 0.008, sym=True)
-        S.limb(H(0.016, 0.04, 0.088), H(0.056, 0.042, 0.07), 0.0085 * hs, 0.006 * hs, "head", 0.006, sym=True)
+        for az in (*range(110, 251, 20),):
+            lock(az, 72, 128, 0.0175, swing=(180 - az) * 0.06, out=1.0, flick=0.13)
+        beard(0.13, 0.019)
+        tress([(0, -0.08, 0.076), (0.004, -0.14, 0.086), (-0.006, -0.21, 0.08), (0.004, -0.268, 0.066)], 0.026)
+        moustache(0.0105, 0.05)
+        brows(0.0095)
     elif kind == "elder":  # a low grey bun and a middle parting
-        cap(0.004, 0.0, 0.002)
+        cap(0.002, 0.0, 0.002)
         nape(-0.03)
-        face(0.022, 0.067, 0.1, 0.088)
+        face(0.026, 0.068)
         ears()
-        S.ball(H(0, -0.01, -0.112), R(0.042, 0.036, 0.032), "head", 0.012)
-        S.limb(H(0.004, 0.085, 0.07), H(0.076, 0.022, 0.04), 0.014 * hs, 0.013 * hs, "head", 0.014, sym=True)
-        S.limb(H(0.018, 0.04, 0.088), H(0.052, 0.042, 0.072), 0.0065 * hs, 0.005 * hs, "head", 0.006, sym=True)
-    elif look == 1:  # a boyish mop with a tuft
-        cap(0.004, 0.006, 0.003)
-        nape(-0.026)
-        face(0.024, 0.07, 0.102, 0.088)
+        for m in (1, -1):
+            for j, (a, p) in enumerate(((16, 40), (30, 34), (56, 30))):
+                c, e = at(m * a, p), at(m * (88 + j * 14), 84 + j * 8)
+                tress([(m * 0.004, 0.12, 0.012 - j * 0.02), c, ((c[0] + e[0]) * 0.56, (c[1] + e[1]) * 0.52, (c[2] + e[2]) * 0.54), e], 0.0195, tip=0.5)
+        for az in range(130, 231, 20):
+            lock(az, 24, 104, 0.0185, swing=(180 - az) * 0.4, tip=0.5)
+        S.ball(H(0, -0.01, -0.118), R(0.034, 0.03, 0.026), "head", 0.008)
+        for t0 in (0, 2.1, 4.2):
+            tress([(0.03 * math.cos(t0 + t) * (1 - t * 0.16), -0.01 + 0.027 * math.sin(t0 + t) * (1 - t * 0.16), -0.128 - 0.008 * t) for t in (0, 0.8, 1.6, 2.4)], 0.013)
+        brows(0.0068)
+    elif look == 1:  # a mop that won't lie down
+        cap(0.002, 0.004, 0.002)
+        nape(-0.024)
+        face(0.028, 0.074, 0.104, 0.09)
         ears()
-        for x, y, z, tx, ty, tz in ((0.02, 0.11, 0.0, 0.045, 0.158, 0.01), (-0.018, 0.112, -0.01, -0.028, 0.162, -0.02), (0.0, 0.112, 0.02, 0.012, 0.15, 0.045), (0.04, 0.085, 0.06, 0.066, 0.075, 0.082), (-0.02, 0.09, 0.07, -0.01, 0.07, 0.096), (0.0, 0.05, -0.1, 0.01, 0.04, -0.128)):
-            S.limb(H(x, y, z), H(tx, ty, tz), 0.022 * hs, 0.004 * hs, "head", 0.014)
-    else:  # two bunches
-        cap(0.004, 0.004, 0.003)
-        nape(-0.03)
-        face(0.024, 0.068, 0.102, 0.088)
+        for az, p1, sw in ((-58, 72, -8), (-32, 62, 14), (-6, 66, 16), (20, 60, 14), (46, 70, 12)):
+            lock(az, 6, p1, 0.0225, swing=sw, out=1.02, flick=0.1)
+        for az in (-104, -80, 80, 104):
+            lock(az, 16, 84, 0.021, out=1.0, flick=0.1)
+        for az in range(128, 236, 26):
+            lock(az, 14, 116, 0.0225, swing=10, out=1.0, flick=0.15)
+        for x, z, tx, ty, tz in ((0.018, 0.0, 0.05, 0.158, 0.012), (-0.016, -0.01, -0.03, 0.164, -0.03), (0.002, 0.02, 0.008, 0.15, 0.05)):
+            tress([(x, 0.105, z), ((x + tx) * 0.5, 0.137, (z + tz) * 0.4), (tx, ty, tz)], 0.02)
+    else:  # two bunches and a short fringe
+        cap(0.002, 0.002, 0.002)
+        nape(-0.028)
+        face(0.028, 0.072, 0.104, 0.09)
         ears()
-        S.ball(H(0.112, 0.045, -0.03), R(0.034, 0.036, 0.032), "head", 0.008, sym=True)
-        S.ball(H(0.122, 0.002, -0.032), R(0.022, 0.03, 0.022), "head", 0.02, sym=True)
-        S.limb(H(0.01, 0.09, 0.07), H(0.064, 0.05, 0.062), 0.017 * hs, 0.012 * hs, "head", 0.014, sym=True)
+        for az, p1 in ((-44, 66), (-22, 63), (0, 65), (22, 62), (44, 67)):
+            lock(az * 0.8, 10, p1, 0.0205, swing=az * 0.15, out=1.02, flick=0.05, tip=0.45)
+        for m in (1, -1):
+            for j, (a, p) in enumerate(((66, 40), (96, 26), (130, 34), (160, 50), (172, 84), (150, 100))):
+                c = at(m * a, p)
+                tress([at(m * a * 0.94, max(8, p - 24)), c, ((c[0] + m * 0.098) * 0.53, (c[1] + 0.045) * 0.53, (c[2] - 0.03) * 0.55), (m * 0.1, 0.045, -0.03)], 0.019, tip=0.6)
+            S.ball(H(m * 0.107, 0.045, -0.03), 0.016 * hs, "head", 0.004)
+            for t in range(5):
+                q = t * 1.257
+                tress([(m * 0.112, 0.045, -0.03), (m * (0.134 + 0.01 * math.cos(q)), 0.038 + 0.016 * math.sin(q), -0.03 + 0.02 * math.cos(q)), (m * (0.142 + 0.01 * math.cos(q)), 0.002 + 0.012 * math.sin(q), -0.032 + 0.022 * math.cos(q)), (m * (0.128 + 0.004 * math.cos(q)), -0.034 - 0.012 * (t % 2), -0.03 + 0.01 * math.cos(q))], 0.0165)
     return S
 
 
@@ -387,55 +486,55 @@ def pieces(name):
         top, hem = F.waist + 0.01, 0.315
         rx, rz = 0.086 * F.b, 0.066 * F.d
         return F, [
-            Piece(tunic(F, name), CLOTH, "#ffffff", 620, hem=-1),
+            Piece(tunic(F, name), CLOTH, "#ffffff", 775, hem=-1, weigh=like(F, name)),
             Piece(skirt(F, top, hem, (rx + 0.014, rz + 0.014), (0.122, 0.104), 9, 0.007), CLOTH, "#ffffff", 760, weigh=skirted(F, top, hem), hem=hem),
             Piece(cord(F, F.waist + 0.002, rx + 0.02, rz + 0.02, 0.0165, 0.05), SASH, "#ffffff", 260, weigh=only("hips")),
             Piece(sash_end(F, rz), SASH, "#ffffff", 130, weigh=skirted(F, top, hem)),
-            Piece(mantle(F, name), OWN, "#7d5a38", 560, look=1, paint=hide_paint),
-            Piece(strap(F), OWN, "#6d452a", 260, look=2, paint=hide_paint),
+            Piece(mantle(F, name), OWN, "#7d5a38", 560, look=1, paint=hide_paint, weigh=like(F, name)),
+            Piece(strap(F), OWN, "#6d452a", 260, look=2, paint=hide_paint, weigh=like(F, name)),
             Piece(wraps(F, name), OWN, "#6d4a30", 420, paint=hide_paint),
             Piece(beads(F, F.neck[1] - 0.028, 0.066, 0.064, 0.016, 0.55, 0.0095, 11), OWN, "#e8dcc0", 420, look=2),
-            Piece(hair(F, name, 1), HAIR, "#ffffff", 520, look=1, paint=hair_paint),
-            Piece(hair(F, name, 2), HAIR, "#ffffff", 760, look=2, paint=hair_paint),
+            Piece(hair(F, name, 1), HAIR, "#ffffff", 702, look=1, paint=hair_paint, res=0.0046),
+            Piece(hair(F, name, 2), HAIR, "#ffffff", 1026, look=2, paint=hair_paint, res=0.0046),
         ]
     if name == "woman":
         F = WOMAN
         top, hem = F.waist + 0.012, 0.2
         rx, rz = 0.086 * F.b, 0.066 * F.d
         return F, [
-            Piece(tunic(F, name), CLOTH, "#ffffff", 700, hem=-1),
+            Piece(tunic(F, name), CLOTH, "#ffffff", 875, hem=-1, weigh=like(F, name)),
             Piece(skirt(F, top, hem, (rx + 0.013, rz + 0.013), (0.132, 0.12), 10, 0.0085), CLOTH, "#ffffff", 860, weigh=skirted(F, top, hem), hem=hem),
             Piece(cord(F, F.waist + 0.012, rx + 0.019, rz + 0.019, 0.0185, 0.0), SASH, "#ffffff", 260, weigh=only("hips")),
             Piece(apron(F, rz, top), OWN, "#e6d6b4", 190, look=1, weigh=skirted(F, top, hem), paint=linen_paint),
-            Piece(mantle(F, name), OWN, "#a98a62", 520, look=2, paint=hide_paint),
+            Piece(mantle(F, name), OWN, "#a98a62", 520, look=2, paint=hide_paint, weigh=like(F, name)),
             Piece(wraps(F, name), OWN, "#7a5638", 420, paint=hide_paint),
             Piece(beads(F, F.neck[1] - 0.02, 0.058, 0.057, 0.014, 0.5, 0.0092, 11), OWN, "#d9803c", 420),
-            Piece(hair(F, name, 1), HAIR, "#ffffff", 720, look=1, paint=hair_paint),
-            Piece(hair(F, name, 2), HAIR, "#ffffff", 760, look=2, paint=hair_paint),
+            Piece(hair(F, name, 1), HAIR, "#ffffff", 972, look=1, paint=hair_paint, res=0.0046),
+            Piece(hair(F, name, 2), HAIR, "#ffffff", 1026, look=2, paint=hair_paint, res=0.0046),
         ]
     if name == "elder":
         F = ELDER
         top, hem = F.waist + 0.012, 0.13
         rx, rz = 0.086 * F.b, 0.066 * F.d
         return F, [
-            Piece(tunic(F, name), CLOTH, "#ffffff", 660, hem=-1),
+            Piece(tunic(F, name), CLOTH, "#ffffff", 825, hem=-1, weigh=like(F, name)),
             Piece(skirt(F, top, hem, (rx + 0.013, rz + 0.013), (0.132, 0.118), 8, 0.0075), CLOTH, "#ffffff", 820, weigh=skirted(F, top, hem), hem=hem),
             Piece(cord(F, F.waist + 0.012, rx + 0.019, rz + 0.019, 0.0155, 0.06), SASH, "#ffffff", 240, weigh=only("hips")),
-            Piece(mantle(F, name), OWN, "#8f7a60", 560, paint=hide_paint),
+            Piece(mantle(F, name), OWN, "#8f7a60", 560, paint=hide_paint, weigh=like(F, name)),
             Piece(wraps(F, name), OWN, "#6d4a30", 380, paint=hide_paint),
-            Piece(hair(F, name, 1), HAIR, "#ffffff", 760, look=1, paint=hair_paint),
-            Piece(hair(F, name, 2), HAIR, "#ffffff", 700, look=2, paint=hair_paint),
+            Piece(hair(F, name, 1), HAIR, "#ffffff", 1026, look=1, paint=hair_paint, res=0.0046),
+            Piece(hair(F, name, 2), HAIR, "#ffffff", 945, look=2, paint=hair_paint, res=0.0046),
         ]
     F = CHILD
     top, hem = F.waist + 0.012, 0.165
     rx, rz = 0.086 * F.b, 0.066 * F.d
     return F, [
-        Piece(tunic(F, name), CLOTH, "#ffffff", 560, hem=-1),
+        Piece(tunic(F, name), CLOTH, "#ffffff", 700, hem=-1, weigh=like(F, name)),
         Piece(skirt(F, top, hem, (rx + 0.013, rz + 0.013), (0.1, 0.09), 7, 0.0055, 0.013), CLOTH, "#ffffff", 620, weigh=skirted(F, top, hem), hem=hem),
         Piece(cord(F, F.waist + 0.012, rx + 0.017, rz + 0.017, 0.0125, 0.0), SASH, "#ffffff", 220, weigh=only("hips")),
         Piece(wraps(F, name), OWN, "#7a5638", 320, paint=hide_paint),
-        Piece(hair(F, name, 1), HAIR, "#ffffff", 720, look=1, paint=hair_paint),
-        Piece(hair(F, name, 2), HAIR, "#ffffff", 680, look=2, paint=hair_paint),
+        Piece(hair(F, name, 1), HAIR, "#ffffff", 972, look=1, paint=hair_paint, res=0.0046),
+        Piece(hair(F, name, 2), HAIR, "#ffffff", 918, look=2, paint=hair_paint, res=0.0046),
     ]
 
 
@@ -595,9 +694,9 @@ def gear(name):
         tool.path([G(0, -0.12, -0.05), G(0, 0.12, 0.05), G(0, 0.42, 0.21), G(0, 0.62, 0.36), G(0, 0.7, 0.47)], [0.0105, 0.0095, 0.0075, 0.0055, 0.004], "handR", 0.004)
         head = 9
     elif name == "builder":  # an orange headband with tails, and a mallet
-        shell(hat, *ring(H(0, 0.045, -0.012), 0.097, 0.1, 0.0145, -0.18), "head")
-        hat.limb(H(0.0, 0.028, -0.115), H(0.03, -0.045, -0.15), 0.0135, 0.0165, "head", 0.006)
-        hat.limb(H(0.0, 0.028, -0.115), H(-0.022, -0.06, -0.14), 0.0125, 0.0155, "head", 0.006)
+        shell(hat, *ring(H(0, 0.05, -0.012), 0.107, 0.112, 0.015, -0.2), "head")
+        hat.limb(H(0.0, 0.03, -0.124), H(0.03, -0.045, -0.155), 0.0135, 0.0165, "head", 0.006)
+        hat.limb(H(0.0, 0.03, -0.124), H(-0.022, -0.06, -0.148), 0.0125, 0.0155, "head", 0.006)
 
         def band(P, p, n, _):
             a = np.arctan2(p[:, 0], p[:, 2] - hz)
@@ -772,7 +871,7 @@ def make(name):
     F, ps = gear(name) if trade else pieces(name)
     bare = None
     if not trade:
-        bare = Piece(body(F, name), SKIN, "#ffffff", 2300, res=0.005)
+        bare = Piece(body(F, name), SKIN, "#ffffff", 2700, res=0.005)
         ps = [bare, *ps]
     names = list(F.bones(Sculpt()).joints)
     near = []
@@ -784,7 +883,7 @@ def make(name):
             for q in ps[1:]:
                 if q.look == 0 and q.tint == CLOTH:
                     hid |= q.S.field(p, 0.16) < 0.001
-                    if q.weigh:  # and the legs up inside the skirt
+                    if q.hem > 0:  # and the legs up inside the skirt
                         hid |= (p[:, 1] > q.hem + 0.02) & (p[:, 1] < F.waist + 0.02) & (np.abs(p[:, 0]) < 0.13)
             m = trim(m, ~hid)
         near.append(m)
@@ -820,18 +919,24 @@ def pack(levels) -> bytes:
 NAMES = ("man", "woman", "elder", "child", *TRADES)
 
 
+def make_all(name):
+    F, names, levels = make(name)
+    return F.bones(Sculpt()).joints, F.head, names, levels
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     args = [a for a in sys.argv[1:] if not a.startswith("--")] or list(NAMES)
     path = os.path.join(OUT, "rig.json")
     rigs = json.load(open(path)) if os.path.exists(path) else {}
     shown = []
-    for name in args:
-        F, names, levels = make(name)
+    with multiprocessing.Pool(min(4, len(args))) as pool:
+        made = pool.map(make_all, args)
+    for name, (joints, head, names, levels) in zip(args, made):
         data = pack(levels)
         open(os.path.join(OUT, name + ".bin"), "wb").write(data)
-        J = F.bones(Sculpt()).joints
-        rigs[name] = dict(bones=[[b, names.index(par) if par else -1, *[round(float(x), 4) for x in at]] for b, (at, par) in J.items()], head=[round(float(x), 4) for x in F.head])
+        J = joints
+        rigs[name] = dict(bones=[[b, names.index(par) if par else -1, *[round(float(x), 4) for x in at]] for b, (at, par) in J.items()], head=[round(float(x), 4) for x in head])
         print(f"{name}: " + ", ".join(f"{len(m['f'])}" for m in levels) + f" triangles, {len(data) // 1024} KB")
         shown.append((name, levels))
     json.dump(dict(sorted(rigs.items())), open(path, "w"), separators=(",", ":"))

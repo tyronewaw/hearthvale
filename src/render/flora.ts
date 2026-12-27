@@ -50,6 +50,7 @@ export class Flora {
   /** Two or three shapes for each of the sim's three kinds of tree. */
   private shapes: Shape[][];
   private flowers: InstancedMesh;
+  /** Three shapes of boulder up close, and one light one for the distance. */
   private rocks: InstancedMesh[];
   private layoutKey = '';
   private dirty = true;
@@ -88,8 +89,8 @@ export class Flora {
       return { crown, far, trunk, shade };
     }));
     this.flowers = add(new InstancedMesh(flowerGeo(), M.flower, N * N));
-    this.rocks = [3, 8, 21].map((seed) => {
-      const m = add(new InstancedMesh(boulderGeo(seed), M.rock, N * N / 8));
+    this.rocks = [3, 8, 21, 8].map((seed, i) => {
+      const m = add(new InstancedMesh(boulderGeo(seed, i === 3), M.rock, N * N / 8));
       castsShadow(m);
       return m;
     });
@@ -149,7 +150,7 @@ export class Flora {
 
   private rebuild(fx: number, fz: number, vis: Uint8Array, camX: number, camZ: number): void {
     const S = this.S, se = Math.max(0, this.season);
-    const near = [[0, 0, 0], [0, 0], [0, 0]], farN = [[0, 0, 0], [0, 0], [0, 0]], nr = [0, 0, 0];
+    const near = [[0, 0, 0], [0, 0], [0, 0]], farN = [[0, 0, 0], [0, 0], [0, 0]], nr = [0, 0, 0, 0];
     let nf = 0;
     const half = CHUNK / 2;
     for (let y = 0; y < N; y++)
@@ -221,8 +222,8 @@ export class Flora {
           }
         }
         if (rock) {
-          const sc = 0.6 + rock * 0.3, k = h % 3, m = this.rocks[k]!;
-          const px = x + 0.5 + ((h % 29) / 29 - 0.5) * 0.3, pz = y + 0.5 + (((h >>> 5) % 29) / 29 - 0.5) * 0.3;
+          const sc = 0.6 + rock * 0.3, px = x + 0.5 + ((h % 29) / 29 - 0.5) * 0.3, pz = y + 0.5 + (((h >>> 5) % 29) / 29 - 0.5) * 0.3;
+          const k = Math.hypot(ox + px - camX, oz + pz - camZ) > this.q.trees ? 3 : h % 3, m = this.rocks[k]!;
           q4.setFromAxisAngle(up, ((h >>> 8) % 628) / 100);
           m4.compose(v3.set(ox + px, surfaceY(S, px, pz) + 0.05 * sc, oz + pz), q4, s3.set(sc * 1.15, sc * (0.8 + ((h >>> 14) % 30) / 80), sc));
           m.setMatrixAt(nr[k]!, m4);

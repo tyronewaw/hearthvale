@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, Color, InstancedBufferAttribute, InstancedMesh, MeshDepthMaterial, MeshLambertMaterial, SRGBColorSpace, Vector3, Vector4,
+  BufferAttribute, BufferGeometry, Color, InstancedBufferAttribute, InstancedMesh, MeshDepthMaterial, MeshLambertMaterial, SRGBColorSpace, Vector2, Vector3, Vector4,
   type Matrix4, type Scene, type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -88,7 +88,10 @@ vec3 folkRest() {
   float thigh = rig.x > 8.5 && rig.x < 10.5 ? rig.x : rig.y > 8.5 && rig.y < 10.5 ? rig.y : 0.0;
   if (made.x < 0.5 || made.x > 1.5) {
     // skirts and aprons lie along the thighs when the legs come up, instead of standing off them
-    if (thigh > 0.0) p.z *= 1.0 - 0.62 * smoothstep(0.35, 1.0, -folkBone(thigh)[1].z);
+    if (thigh > 0.0) {
+      float up = smoothstep(0.35, 1.0, -folkBone(thigh)[1].z);
+      p.z = p.z * (1.0 - 0.62 * up) + (made.x < 0.5 ? 0.014 * up : 0.0); // an apron stays on top
+    }
     // hair is pressed flat under a hat (farmers', foresters' and fishers')
     float hat = mod(aLook.w, 8.0);
     if (made.x > 2.5 && made.x < 3.5 && hat > 0.5 && hat < 3.5) {
@@ -102,6 +105,9 @@ vec3 folkRest() {
 }
 #endif`;
 
+/** Per body: how childlike the face is, and how soft. */
+const FACES = [new Vector2(0, 0), new Vector2(0, 1), new Vector2(0, 0), new Vector2(1, 0.5)];
+
 interface Shared {
   uBones: { value: unknown };
   uShift: { value: Vector3[] };
@@ -112,6 +118,7 @@ interface Shared {
 
 function rigged(sh: WebGLProgramParametersWithUniforms, S: Shared, body: number, gear: boolean): void {
   sh.uniforms.uHead = { value: S.heads[body] };
+  sh.uniforms.uFace = { value: FACES[body] };
   sh.uniforms.uBones = S.uBones;
   sh.uniforms.uShift = S.uShift;
   sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n#define BONEW ${S.width.toFixed(1)}\n${gear ? '#define GEAR' : ''}\n${RIGGED}`);
@@ -147,6 +154,7 @@ varying vec4 vMade;
 varying vec3 vDye;
 varying vec3 vLock;
 uniform vec4 uHead;
+uniform vec2 uFace;
 uniform float uTime;
 float inkLine(float d, float w, float aa) { return 1.0 - smoothstep(w - aa, w + aa, abs(d)); }
 /** Coverage of a rounded blob: centre c, radii r. */
@@ -165,6 +173,13 @@ float blob(vec2 p, vec2 c, vec2 r, float aa) { return 1.0 - smoothstep(-aa, aa, 
     float yarn = clamp(1.5 - fwidth(vRest.y) * 330.0, 0.0, 1.0);
     diffuseColor.rgb *= 1.0 + 0.1 * yarn * sin(vRest.x * 620.0 + vRest.z * 620.0) * sin(vRest.y * 620.0);
   }
+  if (vMade.x > 2.5 && vMade.x < 3.5) {
+    // strands along the locks, sun-lightened towards the ends
+    vec3 q = (vRest - uHead.xyz) / uHead.w;
+    float a = atan(q.x, q.z + 0.012) * 26.0 + sin(q.y * 38.0) * 0.8, see = clamp(1.5 - fwidth(a) * 0.45, 0.0, 1.0);
+    diffuseColor.rgb *= 1.0 + see * (0.16 * sin(a * 2.0) + 0.12 * sin(a * 4.7 + q.y * 30.0));
+    diffuseColor.rgb *= 1.0 + 0.35 * smoothstep(0.03, -0.14, q.y);
+  }
   if (vMade.x > 0.5 && vMade.x < 1.5) {
     vec3 q = (vRest - uHead.xyz) / uHead.w;
     if (q.y > -0.11 && q.z > 0.025) {
@@ -179,28 +194,33 @@ float blob(vec2 p, vec2 c, vec2 r, float aa) { return 1.0 - smoothstep(-aa, aa, 
       // warm cheeks
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 0.72, 0.64), 0.55 * smoothstep(0.03, 0.0, length((f - vec2(0.05, -0.022)) * vec2(1.0, 1.25))));
       // eyes: lids that blink, open wide in fright, curl up when happy
-      vec2 e = f - vec2(0.0345, 0.0125);
+      vec2 e = f - mix(vec2(0.0345, 0.0085), vec2(0.0375, 0.002), uFace.x);
       float blink = step(0.972, fract(uTime * 0.21 + seed * 7.0)), wide = mood > 1.5 && mood < 2.5 ? 1.22 : 1.0;
-      float shut = mood > 2.5 ? 0.5 : mood > 0.5 && mood < 1.5 ? 0.14 : mood > 1.5 ? -0.05 : 0.05;
+      float shut = mood > 2.5 ? 0.52 : mood > 0.5 && mood < 1.5 ? 0.2 : mood > 1.5 ? -0.05 : 0.15 - 0.06 * uFace.x;
       shut = max(shut, blink);
-      vec2 r = vec2(0.0158, 0.0150 * wide);
+      vec2 r = vec2(0.0182, 0.0162 * wide) * (1.0 + 0.1 * uFace.x);
       float ball = blob(e, vec2(0.0), r, aa), lid = r.y * (1.0 - 2.0 * shut) - e.x * e.x * 9.0;
       float open = ball * smoothstep(-aa, aa, lid - e.y);
-      vec2 g = vec2(sin(uTime * 0.7 + seed * 40.0) * 0.0025 * side, 0.0008);
-      vec3 eye = mix(vec3(0.86, 0.83, 0.77), vec3(0.035, 0.018, 0.012), blob(e, g, vec2(0.0092 / sqrt(wide)), aa));
-      eye = mix(eye, vec3(1.0), blob(e, g + vec2(0.0035 * side, 0.0042), vec2(0.0028), aa));
+      vec2 g = vec2(sin(uTime * 0.7 + seed * 40.0) * 0.003 * side, -0.0008);
+      // white in the lid's shade, a warm iris with a dark rim, a wide pupil and the sky in it
+      float iris = blob(e, g, vec2(0.0118 / sqrt(wide)), aa), in2 = blob(e, g, vec2(0.0098 / sqrt(wide)), aa);
+      vec3 eye = vec3(0.88, 0.85, 0.80) * (0.72 + 0.28 * smoothstep(0.004, -0.006, e.y - lid + 0.006));
+      eye = mix(eye, vec3(0.028, 0.014, 0.010), iris);
+      eye = mix(eye, seed > 0.8 ? vec3(0.10, 0.16, 0.12) : vec3(0.19, 0.085, 0.030), in2 * smoothstep(0.006, -0.008, e.y - g.y));
+      eye = mix(eye, vec3(0.012, 0.007, 0.006), blob(e, g, vec2(0.0062), aa));
+      eye = mix(eye, vec3(1.0), blob(e, g + vec2(0.0038 * side, 0.0046), vec2(0.0032), aa));
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.58, 0.55), ball * 0.7);
       diffuseColor.rgb = mix(diffuseColor.rgb, eye, open);
-      float lash = inkLine(e.y - min(lid, r.y * sqrt(max(0.0, 1.0 - (e.x * e.x) / (r.x * r.x)))), 0.0022, aa) * smoothstep(r.x + 0.003, r.x - 0.001, abs(e.x));
+      float lash = inkLine(e.y - min(lid, r.y * sqrt(max(0.0, 1.0 - (e.x * e.x) / (r.x * r.x)))), 0.0021 + 0.0009 * uFace.y, aa) * smoothstep(r.x + 0.003, r.x - 0.001, abs(e.x));
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.026, 0.02), lash * 0.9 * step(-r.y, lid));
       // brows, raised by surprise
-      float by = 0.0385 + (mood > 1.5 && mood < 2.5 ? 0.009 - (f.x - 0.02) * 0.22 : mood > 0.5 && mood < 1.5 ? 0.004 : 0.0) - pow(f.x - 0.034, 2.0) * 7.0;
-      diffuseColor.rgb = mix(diffuseColor.rgb, vLock * 0.75, inkLine(q.y - by, 0.0036, aa) * smoothstep(0.013, 0.018, f.x) * smoothstep(0.062, 0.052, f.x) * 0.85);
+      float by = mix(0.0385, 0.0335, uFace.x) + (mood > 1.5 && mood < 2.5 ? 0.009 - (f.x - 0.02) * 0.22 : mood > 0.5 && mood < 1.5 ? 0.004 : 0.0) - pow(f.x - 0.034, 2.0) * 7.0;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vLock * 0.75, inkLine(q.y - by, 0.0042 - 0.0016 * max(uFace.x, uFace.y), aa) * smoothstep(0.013, 0.018, f.x) * smoothstep(0.062, 0.052, f.x) * 0.85);
       // mouth: a line, a smile, or an O
       float m = q.y + 0.0475;
       if (mood > 1.5 && mood < 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.03, 0.03), blob(q.xy, vec2(0.0, -0.0495), vec2(0.0105, 0.0135), aa));
       else {
-        float curl = mood > 0.5 && mood < 1.5 ? 16.0 : 4.0, top = f.x * f.x * curl * 0.5, w = mood > 0.5 && mood < 1.5 ? 0.024 : 0.0175;
+        float curl = mood > 0.5 && mood < 1.5 ? 16.0 : 7.0, top = f.x * f.x * curl * 0.5, w = (mood > 0.5 && mood < 1.5 ? 0.024 : 0.0185) * (1.0 - 0.2 * uFace.x);
         float gape = mood > 0.5 && mood < 1.5 ? 0.0085 * (1.0 - (f.x * f.x) / (w * w)) : 0.0;
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.86, 0.50, 0.46), blob(q.xy, vec2(0.0, -0.048), vec2(w, 0.0085), aa) * 0.6);
         float in1 = smoothstep(-aa, aa, m - top + 0.0016 + gape) * smoothstep(-aa, aa, top + 0.0016 - m) * smoothstep(w + aa, w - aa, f.x);
@@ -213,7 +233,7 @@ float blob(vec2 p, vec2 c, vec2 r, float aa) { return 1.0 - smoothstep(-aa, aa, 
       .replace('#include <opaque_fragment>', `
 #if NUM_HEMI_LIGHTS > 0
   float edge = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.5) * (0.45 + 0.55 * dot(normal, hemisphereLights[0].direction));
-  outgoingLight += hemisphereLights[0].skyColor * edge * (vMade.x > 2.5 && vMade.x < 3.5 ? 0.16 + diffuseColor.rgb : 0.03 + 0.55 * diffuseColor.rgb);
+  outgoingLight += hemisphereLights[0].skyColor * edge * (vMade.x > 2.5 && vMade.x < 3.5 ? 0.02 + 0.8 * diffuseColor.rgb : 0.03 + 0.55 * diffuseColor.rgb);
 #endif
 #include <opaque_fragment>`);
   });
@@ -303,7 +323,7 @@ export interface Look {
   planks: boolean;
 }
 
-const HEAD_SIZE = { man: 1.08, woman: 1.05, elder: 1.06, child: 1.04 };
+const HEAD_SIZE = { man: 1.2, woman: 1.18, elder: 1.19, child: 1.2 };
 
 /** Everything needed to draw the tribe: bodies at three levels of detail, their gear, and their baked movements. */
 export class Folk {

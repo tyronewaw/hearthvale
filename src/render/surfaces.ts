@@ -139,7 +139,7 @@ export const builtDepth = extendShader(bent(new MeshDepthMaterial()), 'built', (
 vCut = -9.0;
 #ifdef USE_INSTANCING_COLOR
   float built = floor(instanceColor.r * 0.5);
-  if (built > 0.5) vCut = position.y - (built - 1.0) / 64.0;
+  if (built > 0.5) vCut = position.y - (built - 1.0) / 64.0 + (sin(floor(atan(position.x, position.z) * 3.5) * 12.9) * 0.05 + sin(position.x * 9.0 + position.z * 7.0) * 0.03);
 #endif`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${CUT_VERTEX}`).replace('#include <map_fragment>', 'if (vCut > 0.0) discard;\n#include <map_fragment>');
 });
@@ -170,7 +170,8 @@ ${tribe ? 'vCut = -9.0;' : ''}
   vColor.rgb = color;
 ${tribe ? `  float built = floor(instanceColor.r * 0.5);
   vec3 dye = vec3(instanceColor.r - built * 2.0, instanceColor.gb);
-  vCut = built > 0.5 ? position.y - (built - 1.0) / 64.0 : -9.0;
+  // some bays go up ahead of others
+  vCut = built > 0.5 ? position.y - (built - 1.0) / 64.0 + (sin(floor(atan(position.x, position.z) * 3.5) * 12.9) * 0.05 + sin(position.x * 9.0 + position.z * 7.0) * 0.03) : -9.0;
   // painted patterns are tinted dab by dab, in the fragment shader
   if (tint > 0.5) {
     if (surf.z > 8.5) vTribe = dye;
@@ -209,7 +210,7 @@ vec2 surfSlope = vec2(0.0);
 float surfRelief = 0.0;
 vec3 surfGlow = vec3(0.0);`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-${tribe ? '  if (vCut > -1.0 && vCut > texture(uSurf, vec3(vSurfUv * 0.5, 0.0)).r * 0.12 - 0.06) discard;' : ''}
+${tribe ? '  if (vCut > -1.0 && vCut > texture(uSurf, vec3(vSurfUv * 0.5, 0.0)).r * 0.04 - 0.02) discard;' : ''}
   {
     int k = int(vSurfK + 0.5);
     // which layer, how strongly its light and dark show, and how deep its relief is
@@ -255,6 +256,8 @@ ${tribe ? '  if (vCut > -1.0 && vCut > texture(uSurf, vec3(vSurfUv * 0.5, 0.0)).
       // by day, a little of the floor shows
       diffuseColor.rgb *= 1.0 + 1.6 * smoothstep(0.35, 0.0, vSurfUv.y);
     }
+${tribe ? `    // the working edge: straw and timber freshly cut, and pale all through
+    if (vCut > -1.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.45, 0.22), 0.75 * smoothstep(-0.11, -0.02, vCut));` : ''}
   }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += surfGlow;')
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>

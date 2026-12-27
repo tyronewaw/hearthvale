@@ -270,10 +270,11 @@ function onTrunk(crown: BufferGeometry, h: number, r: number, blobs: readonly Bl
 }
 
 /** A weathered boulder with a smaller one or two leaning on it, darker at the foot. */
-export function boulderGeo(seed: number): BufferGeometry {
+/** A boulder and the two stones at its foot; `far` for seeing from a way off. */
+export function boulderGeo(seed: number, far = false): BufferGeometry {
   const R = new Rng(seed), out: BufferGeometry[] = [];
   const add = (x: number, y: number, z: number, s: number, k: number) =>
-    out.push(worn(chiselled(seed + k, 5).scale(0.36 * s, 0.29 * s, 0.32 * s).rotateY(R.next() * 6.28).rotateZ((R.next() - 0.5) * 0.35).translate(x, y, z)));
+    out.push(worn(chiselled(seed + k, (far ? [2, 1, 1] : [5, 3, 2])[k]!).scale(0.36 * s, 0.29 * s, 0.32 * s).rotateY(R.next() * 6.28).rotateZ((R.next() - 0.5) * 0.35).translate(x, y, z)));
   add(0, 0.02, 0, 1, 0);
   const a = R.next() * 6.28;
   add(Math.cos(a) * 0.3, -0.06, Math.sin(a) * 0.3, 0.5, 1);
