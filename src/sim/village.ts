@@ -10,7 +10,7 @@ import type { Rng } from './rng';
 import { isWater, tileFlat } from './terrain';
 import {
   D8, N, idx, season, tdist, wd, wrap,
-  type Home, type State, type Struct, type Tribe, type Vill, type VillType,
+  type Held, type Home, type State, type Struct, type Tribe, type Vill, type VillType,
 } from './world';
 
 /** What village code needs from the Sim (kept as an interface to avoid an import cycle). */
@@ -488,7 +488,7 @@ function stepWorker(c: Ctx, w: Vill, dt: number, night: number): void {
         w.mv = false;
         w.st = 'work';
         w.carry = 0;
-        site.prog = Math.min(1, site.prog + dt / BALANCE.builderBuild);
+        site.prog = Math.min(1, site.prog + (dt / BALANCE.builderBuild) * (1 + Math.max(0, -S.nature) * BALANCE.cheekyBuild));
         if (site.prog >= 1) finish(c, site);
       } else w.st = '';
       return;
@@ -690,20 +690,126 @@ export function grabFlora(c: Ctx, x: number, y: number, what: 'tree' | 'rock'): 
     S.rock[t] = 0;
   } else return false;
   c.emit({ k: 'flora', tiles: [t] });
+  sfx(c, what === 'tree' ? 'uproot' : 'grab');
+  return true;
+}
+
+/** Move the god's nature towards kind (+) or mischievous (−); it moves less the further it has gone. */
+export function nudgeNature(S: State, d: number): void {
+  S.nature = Math.max(-1, Math.min(1, S.nature + d * (1 - Math.max(0, S.nature * Math.sign(d)) * 0.7)));
+}
+
+/** Where the store's piles stand, beside our Hearth. */
+export function storeSpots(S: State): { k: 'food' | 'wood'; x: number; y: number }[] {
+  const H = S.structs.find((s) => s.k === 'hearth' && s.tribe === 0);
+  if (!H) return [];
+  const d = sizeOf(H) / 2 + 0.72;
+  return [{ k: 'wood', x: wrap(centreX(H) - d), y: wrap(centreY(H) + d * 0.6) }, { k: 'food', x: wrap(centreX(H) + d), y: wrap(centreY(H) + d * 0.6) }];
+}
+
+/** Something heavy thrown down among them makes folk jump (nobody is ever hurt). */
+export function startle(c: Ctx, x: number, y: number, r: number): void {
+  let n = 0;
+  for (const v of c.S.vills) {
+    if (v.dizzy > 0 || tdist(v.x, v.y, x, y) > r) continue;
+    v.dizzy = 0.5;
+    v.st = '';
+    if (n++ < 4) spark(c, v.x, v.y, 'bang', 1);
+  }
+  if (n) {
+    nudgeNature(c.S, -BALANCE.natureCheeky * 0.4);
+    voice(c, 'splash', x, y, 0);
+  }
+}
+
+/** The hand scoops an armful from the store. */
+export function scoop(c: Ctx, k: 'food' | 'wood'): boolean {
+  const S = c.S, n = Math.min(BALANCE.scoop, Math.floor(S[k]));
+  if (S.held) return false;
+  if (n < 5) {
+    toast(c, `Not enough ${k} in the store to pick up`);
+    sfx(c, 'no');
+    return false;
+  }
+  S[k] -= n;
+  S.held = { k, n };
   sfx(c, 'grab');
   return true;
+}
+
+/** Wood put down on one of our building sites goes straight into the walls. */
+function feedSite(c: Ctx, x: number, y: number, wood: number): boolean {
+  let best: Struct | null = null, bd = 1.8;
+  for (const s of c.S.structs) {
+    if (s.prog >= 1 || s.tribe !== 0) continue;
+    const d = tdist(centreX(s), centreY(s), x, y) - (sizeOf(s) - 1) * 0.75;
+    if (d < bd) {
+      bd = d;
+      best = s;
+    }
+  }
+  if (!best) return false;
+  // (the last nudge is left to the next tick, which finishes the building)
+  best.prog = Math.min(0.9999, best.prog + wood * BALANCE.woodBuild);
+  spark(c, centreX(best), centreY(best), 'puff', 6);
+  spark(c, centreX(best), centreY(best), 'spark', 6);
+  toast(c, `The wood goes into the ${STRUCTS[best.k].name}: ${Math.floor(best.prog * 100)}% built`);
+  sfx(c, 'settle');
+  marvel(c, x, y, 4);
+  return true;
+}
+
+/** Folk near a wonder stop, turn to it and wave. */
+export function marvel(c: Ctx, x: number, y: number, r: number): void {
+  for (const v of c.S.vills) {
+    if (v.dizzy > 0 || v.st === 'work' || tdist(v.x, v.y, x, y) > r) continue;
+    v.wave = 1.2 + (v.id % 5) * 0.25;
+    if (!v.mv) v.face = Math.atan2(wd(v.y, y), wd(v.x, x));
+  }
+}
+
+/** An armful of food or wood comes to rest: a gift to whoever is there, or it is carried home to the store. */
+function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number): void {
+  const S = c.S, b = c.bmap[idx(Math.floor(x), Math.floor(y))];
+  sfx(c, 'land');
+  if (k === 'wood' && feedSite(c, x, y, n)) return nudgeNature(S, BALANCE.natureKind);
+  if (k === 'food') {
+    let home: Home | null = b?.kind === 'home' ? b : null, bd = 1.3;
+    if (!home) for (const h of S.homes) {
+      const d = tdist(h.x + 0.5, h.y + 0.5, x, y);
+      if (d < bd) {
+        bd = d;
+        home = h;
+      }
+    }
+    if (home) {
+      const red = home.tribe === 1;
+      if (red) impress(c, home.x + 0.5, home.y + 0.5, 0.3, n * BALANCE.foodBelief);
+      else home.pop = Math.min(BMAX[home.lv]!, home.pop + n * BALANCE.foodGrow);
+      spark(c, home.x + 0.5, home.y + 0.5, 'heart', 7);
+      toast(c, red ? 'The Red family is touched by your gift' : 'A feast! The family grows');
+      voice(c, 'grow', x, y, home.id);
+      marvel(c, x, y, 4);
+      return nudgeNature(S, BALANCE.natureKind);
+    }
+  }
+  S[k] = Math.min(999, S[k] + n);
+  spark(c, x, y, isWater(S, Math.floor(x), Math.floor(y)) ? 'splash' : 'puff', 4);
+  if (!nearStruct(S, x, y, 3.2, 0)) toast(c, `Your people carry the ${k} back to the store`);
 }
 
 /**
  * Something the hand let go of has come to rest at (x, y): a tree or rock, or a villager
  * (who may get a job, join a home, or just land a bit dizzy). As in the prototype's `land`.
  */
-export function land(c: Ctx, obj: { k: 'v'; v: Vill } | { k: 'tree'; tree: number } | { k: 'rock'; rock: number }, x: number, y: number, thrown: boolean, quiet = false): void {
+export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, quiet = false): void {
   const S = c.S;
   x = wrap(x);
   y = wrap(y);
   const tx = Math.floor(x), ty = Math.floor(y), t = idx(tx, ty);
+  if (obj.k === 'food' || obj.k === 'wood') return landGoods(c, obj.k, obj.n, x, y);
   if (obj.k === 'tree') {
+    if (feedSite(c, x, y, 8)) return;
     const s = nearStruct(S, x, y, 1.6, 0);
     if (s && (s.k === 'hearth' || s.k === 'lumber')) {
       S.wood += 4;
@@ -728,6 +834,7 @@ export function land(c: Ctx, obj: { k: 'v'; v: Vill } | { k: 'tree'; tree: numbe
     sfx(c, 'land');
     return;
   }
+  if (obj.k !== 'v') return;
   const v = obj.v;
   v.x = v.px = v.tx = x;
   v.y = v.py = v.ty = y;
@@ -737,7 +844,10 @@ export function land(c: Ctx, obj: { k: 'v'; v: Vill } | { k: 'tree'; tree: numbe
   v.dizzy = thrown ? 2.2 : 0.4;
   v.think = 0;
   if (thrown) {
-    if (!quiet) S.stat.throws++;
+    if (!quiet) {
+      S.stat.throws++;
+      nudgeNature(S, -BALANCE.natureCheeky);
+    }
     spark(c, x, y, 'star', 1);
   } else if (!quiet) S.stat.drops++;
   sfx(c, 'land');
@@ -851,6 +961,7 @@ export function impress(c: Ctx, x: number, y: number, r: number, amount: number)
   let n = 0;
   // during their festival they're in a good mood: kindness counts double
   if (amount > 0 && c.S.rival && c.S.rival.fest > 0) amount *= BALANCE.rivalFestJoy;
+  if (amount > 0) amount *= 1 + Math.max(0, c.S.nature) * BALANCE.kindImpress; // a kind god's name goes before them
   for (const b of c.S.homes.slice()) {
     if (b.tribe !== 1 || tdist(b.x + 0.5, b.y + 0.5, x, y) > r) continue;
     n++;

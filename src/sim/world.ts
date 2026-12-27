@@ -143,7 +143,7 @@ export interface Vill {
 }
 
 /** What the god hand is holding. */
-export type Held = { k: 'v'; v: Vill } | { k: 'tree'; tree: number } | { k: 'rock'; rock: number };
+export type Held = { k: 'v'; v: Vill } | { k: 'tree'; tree: number } | { k: 'rock'; rock: number } | { k: 'food' | 'wood'; n: number };
 
 export interface Stats {
   strokes: number;
@@ -198,6 +198,8 @@ export interface State {
   q: number;
   /** Quest-chain version `q` refers to (QUEST_VERSION). */
   qv: number;
+  /** What kind of god you have been: −1 (mischievous) to 1 (kind). Never a punishment, only a look and small gifts. */
+  nature: number;
   /** The Red tribe: null until it arrives (new worlds have it from the start). */
   rival: Rival | null;
 }

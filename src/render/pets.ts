@@ -1,5 +1,5 @@
 import {
-  CanvasTexture, Group, SRGBColorSpace, Sprite, SpriteMaterial, Vector3, type Scene,
+  CanvasTexture, Group, SRGBColorSpace, Sphere, Sprite, SpriteMaterial, Vector3, type Bone, type Ray, type Scene,
 } from 'three';
 import { PET_STAGE_SCALE, alignment, petStage, type Pet, type PetKind } from '../sim/pet';
 import { isWater } from '../sim/terrain';
@@ -142,6 +142,8 @@ export class PetView {
   private bubbleTex: Record<string, CanvasTexture> = {};
   creature: Creature | null = null;
   private anim: Animator | null = null;
+  /** A foot has come down here (torus x/z): dust, sound. */
+  onStep: ((x: number, y: number, z: number, stage: number, wet: boolean) => void) | null = null;
   /** Stand still, for portraits. */
   calm = false;
   private want = '';
@@ -158,6 +160,8 @@ export class PetView {
   centre = { x: 0, y: 0, z: 0, r: 0.4, visible: false };
   readonly headAt = new Vector3();
   readonly handAt = new Vector3();
+  /** The front of its neck, where the leash ties on. */
+  readonly neckAt = new Vector3();
 
   /** `layers`: how many shells of fur (0 = none, for weak graphics cards). */
   constructor(scene: Scene, private layers = 14) {
@@ -179,8 +183,50 @@ export class PetView {
       this.creature = c;
       this.have = key;
       this.anim = new Animator(c, kind, stage);
+      this.feel(c);
       this.group.add(c.root);
     }).catch((e) => console.warn('The pet could not be loaded', e));
+  }
+
+  /** Round lumps of its body for the hand to feel: a bone, a middle in the bone's space, a radius (model units). */
+  private lumps: { b: Bone; at: Vector3; r: number }[] = [];
+
+  /** Measure the lumps from the skin: what each bone mostly moves. */
+  private feel(c: Creature): void {
+    const by = new Map<number, Vector3[]>(), g = c.skin.geometry, P = g.getAttribute('position'), I = g.getAttribute('skinIndex'), W = g.getAttribute('skinWeight');
+    for (let i = 0; i < P.count; i += 3) {
+      let k = 0;
+      for (let j = 1; j < 4; j++) if (W.getComponent(i, j) > W.getComponent(i, k)) k = j;
+      const b = I.getComponent(i, k);
+      if (!by.has(b)) by.set(b, []);
+      by.get(b)!.push(new Vector3().fromBufferAttribute(P, i));
+    }
+    this.lumps = [];
+    for (const [i, pts] of by) {
+      const [name] = c.rig.bones[i]!;
+      if (pts.length < 20) continue;
+      const mid = pts.reduce((a, p) => a.add(p), new Vector3()).multiplyScalar(1 / pts.length), ds = pts.map((p) => p.distanceTo(mid)).sort((a, b) => a - b);
+      this.lumps.push({ b: c.bone[name]!, at: mid.clone().sub(c.rest[name]!), r: ds[Math.floor(ds.length * 0.7)]! + (c.rig.plume ? 0.01 : c.rig.coat * 0.45) });
+    }
+  }
+
+  /** Where a ray from the eye (in the bent, drawn world) meets the pet: the point and which way its skin faces there. */
+  hit(ray: Ray, pad = 0): { p: Vector3; n: Vector3 } | null {
+    if (!this.centre.visible || !this.creature) return null;
+    const k = this.group.scale.x, drop = bendDrop(this.group.position.x, this.group.position.z), at = new Vector3(), p = new Vector3(), s = new Sphere();
+    let best: { p: Vector3; n: Vector3 } | null = null, bd = Infinity;
+    for (const l of this.lumps) {
+      at.copy(l.at).applyMatrix4(l.b.matrixWorld);
+      at.y -= drop;
+      if (!ray.intersectSphere(s.set(at, l.r * k + pad), p)) continue;
+      const d = p.distanceToSquared(ray.origin);
+      if (d < bd) {
+        bd = d;
+        best = { p: p.clone(), n: p.clone().sub(at).normalize() };
+      }
+    }
+    if (best) best.p.y += drop;
+    return best;
   }
 
   /** Is the creature for this pet on stage yet? */
@@ -237,12 +283,17 @@ export class PetView {
         sleepy: Math.max(0, 1 - P.need.energy / 30), turn: turn / Math.max(dt, 1e-3),
       });
       this.drag.lerp(new Vector3(-Math.sin(turn * 8) * 0.3, 0, -Math.min(0.5, this.speed * 0.16)), 1 - Math.exp(-dt * 5));
+      if (this.anim.step) {
+        const f = c.bone['foot' + this.anim.step]!.getWorldPosition(new Vector3());
+        this.onStep?.(wrap(f.x), y, wrap(f.z), st, wet);
+      }
       const al = alignment(P);
       creatureUniforms.uNature.value += (Math.max(-1, Math.min(1, al / 1.6)) - creatureUniforms.uNature.value) * Math.min(1, dt * 0.5);
       creatureUniforms.uWet.value += ((wet ? 1 : S.rains.some((r) => Math.hypot(wd(r.x, x), wd(r.y, z)) < 3.5) ? 0.8 : 0) - creatureUniforms.uWet.value) * Math.min(1, dt * (wet ? 3 : 0.4));
       c.dress(sc, day, camDist, this.drag);
       c.bone.head!.getWorldPosition(this.headAt);
       c.bone.handR!.getWorldPosition(this.handAt);
+      c.bone.neck!.localToWorld(this.neckAt.set(0, 0.02, 0.06));
     }
 
     const crown = c ? this.headAt.y + top * 0.2 : y + top, hx = c ? this.headAt.x : wx, hz = c ? this.headAt.z : wz;

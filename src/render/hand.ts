@@ -1,5 +1,5 @@
 import {
-  Bone, BufferAttribute, Group, Matrix4, Mesh, MeshDepthMaterial, MeshLambertMaterial, Skeleton, SkinnedMesh, Vector3, type BufferGeometry, type Scene,
+  AdditiveBlending, Bone, CanvasTexture, Sprite, SpriteMaterial, BufferAttribute, Group, Matrix4, Mesh, MeshDepthMaterial, MeshLambertMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3, type BufferGeometry, type Scene,
 } from 'three';
 import { bent } from './bend';
 import { blendGeo } from './blendmodels';
@@ -7,7 +7,7 @@ import handFile from '../assets/models/hand.json';
 import { groundUniforms } from './ground';
 import { extendShader, worldMat } from './materials';
 
-export type HandPose = 'open' | 'reach' | 'point' | 'grip' | 'hold' | 'stroke' | 'slap';
+export type HandPose = 'open' | 'reach' | 'point' | 'grip' | 'hold' | 'stroke' | 'slap' | 'cup';
 
 /** Joint angles: four fingers × 3 curls, thumb × 2 curls, spread, thumb swing, palm pitch. */
 interface Pose {
@@ -26,6 +26,7 @@ const POSES: Record<HandPose, Pose> = {
   grip: { f: [[1.45, 1.6, 1.15], [1.45, 1.6, 1.15], [1.45, 1.6, 1.15], [1.4, 1.55, 1.1]], t: [1.0, 1.0], spread: 0, swing: 0.2, pitch: 0.4, roll: 0 },
   hold: { f: [[0.95, 0.95, 0.6], [0.9, 0.95, 0.6], [0.95, 0.95, 0.6], [1, 1, 0.65]], t: [0.75, 0.6], spread: 0.05, swing: 0.4, pitch: 0.35, roll: 0 },
   stroke: { f: [[0.06, 0.04, 0.02], [0.05, 0.04, 0.02], [0.06, 0.04, 0.02], [0.08, 0.05, 0.03]], t: [0.1, 0.05], spread: 0.03, swing: 0.5, pitch: 0.12, roll: 0 },
+  cup: { f: [[0.34, 0.42, 0.3], [0.28, 0.38, 0.28], [0.32, 0.4, 0.3], [0.42, 0.46, 0.32]], t: [0.35, 0.3], spread: 0.2, swing: 0.75, pitch: -0.12, roll: 2.85 },
   slap: { f: [[0.05, 0.02, 0], [0.05, 0.02, 0], [0.05, 0.02, 0], [0.06, 0.03, 0]], t: [0.1, 0.05], spread: 0.02, swing: 0.45, pitch: 0.05, roll: 1.2 },
 };
 
@@ -38,6 +39,7 @@ const CHAINS: { at: [number, number, number]; yaw: number; lens: number[] }[] = 
   { at: [-0.135, -0.03, 0.095], yaw: 0.78, lens: [0.2, 0.155] },
 ];
 const THUMB = 4;
+const UP = new Vector3(0, 1, 0), tq = new Quaternion();
 /** First bone of each chain (bone 0 is the wrist). */
 const FIRST = [1, 4, 7, 10, 13];
 
@@ -78,14 +80,28 @@ function weigh(g: BufferGeometry): BufferGeometry {
   return g;
 }
 
+function glowTexture(): CanvasTexture {
+  const c = document.createElement('canvas'), x = c.getContext('2d')!;
+  c.width = c.height = 64;
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (let i = 0; i <= 8; i++) g.addColorStop(i / 8, `rgba(255,255,255,${(Math.pow(1 - i / 8, 2.2)).toFixed(3)})`);
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  return new CanvasTexture(c);
+}
+
+/** What kind of god the hand belongs to, −1 (mischievous: ruddy, dark-nailed) to 1 (kind: pale gold and glowing). */
+export const uGod = { value: 0 };
+
 /** Living skin: rosy at the fingertips and knuckles, a sun painted on the back of the hand in
  * the tribe's blue, and an arm that melts into golden light where it leaves the world. */
 function skinMaterial(): MeshLambertMaterial {
   return extendShader(worldMat(new MeshLambertMaterial({ vertexColors: true, transparent: true })), 'godhand', (sh) => {
     sh.uniforms.uTime = groundUniforms.uTime;
+    sh.uniforms.uGod = uGod;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying float vUp;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRest = position;\n  vUp = normal.y;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying float vUp;\nuniform float uTime;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying float vUp;\nuniform float uTime, uGod;')
       .replace('#include <color_fragment>', `#include <color_fragment>
   {
     vec3 p = vRest;
@@ -93,6 +109,11 @@ function skinMaterial(): MeshLambertMaterial {
     float knuckle = smoothstep(0.07, 0.0, abs(p.z + 0.21 - p.x * p.x * 2.2)) * smoothstep(0.2, 0.8, vUp);
     float palm = smoothstep(0.1, -0.6, vUp);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.30, 0.20), clamp(tips * 0.3 + knuckle * 0.16 + palm * 0.12, 0.0, 0.4));
+    // kindness lightens the skin to warm gold; mischief darkens it, with scorched fingertips and glowing cracks
+    float bad = max(-uGod, 0.0), good = max(uGod, 0.0);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.72, 0.50), good * 0.42);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.30, 0.25), bad * 0.85);
+    diffuseColor.rgb *= 1.0 - bad * 0.72 * smoothstep(0.2, 1.0, tips);
     // the painted sun
     vec2 s = p.xz - vec2(0.0, -0.01);
     float r = length(s), a = atan(s.y, s.x), aa = fwidth(r) + 0.0015;
@@ -108,6 +129,13 @@ function skinMaterial(): MeshLambertMaterial {
   }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   totalEmissiveRadiance += vec3(1.0, 0.72, 0.32) * pow(smoothstep(0.40, 0.68, vRest.z), 1.5) * 1.9;
+  totalEmissiveRadiance += vec3(1.0, 0.78, 0.42) * max(uGod, 0.0) * pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.2) * 0.55;
+  {
+    vec3 k = vRest * 17.0;
+    k += sin(k.yzx * 1.3) * 0.7;
+    float crack = smoothstep(0.10, 0.0, abs(sin(k.x) * sin(k.z) + 0.25 * sin(k.y * 2.0)));
+    totalEmissiveRadiance += vec3(1.0, 0.22, 0.04) * crack * max(-uGod - 0.35, 0.0) * (0.9 + 0.3 * sin(uTime * 2.0));
+  }
   // light through skin at the edges
   totalEmissiveRadiance += vec3(0.42, 0.12, 0.06) * pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0) * 0.35;`);
   });
@@ -129,6 +157,11 @@ export class Hand {
   private vel = new Vector3();
   private ready = false;
   private gripLocal = new Vector3(0, -0.34, -0.14);
+  /** Where a ball of light floats over the upturned palm. */
+  readonly palm = new Vector3();
+  private lean = new Quaternion();
+  private glow: SpriteMaterial | null = null;
+  private glows: Sprite[] = [];
 
   constructor(scene: Scene) {
     const bones: Bone[] = [this.wrist];
@@ -148,17 +181,28 @@ export class Hand {
     this.root.add(this.wrist);
     this.root.updateMatrixWorld(true);
     const skeleton = new Skeleton(bones), depth = bent(new MeshDepthMaterial());
-    const plain = worldMat(new MeshLambertMaterial({ vertexColors: true })), skin = skinMaterial();
+    const plain = worldMat(new MeshLambertMaterial({ vertexColors: true })), nails = worldMat(new MeshLambertMaterial({ vertexColors: true, color: 0xf0bfae })), skin = skinMaterial();
     for (const name of ['band', 'nails', 'skin'] as const) {
       const g = blendGeo(handFile, name);
       if (!g) continue;
-      const m = new SkinnedMesh(weigh(g), name === 'skin' ? skin : plain);
+      const m = new SkinnedMesh(weigh(g), name === 'skin' ? skin : name === 'nails' ? nails : plain);
       m.bind(skeleton, new Matrix4());
       m.castShadow = true;
       m.customDepthMaterial = depth;
       m.frustumCulled = false;
       if (name === 'skin') m.renderOrder = 3; // after the water, as the arm fades away
       this.root.add(m as Mesh);
+    }
+    // the arm ends in a soft light, so there's never an empty sleeve to see into
+    for (const [z, size, a] of [[0.42, 0.42, 0.75], [0.56, 0.62, 0.4]] as const) {
+      const g = new Sprite(this.glow ??= new SpriteMaterial({ map: glowTexture(), blending: AdditiveBlending, transparent: true, depthWrite: false, fog: false, color: 0xffd79a }));
+      g.material = g.material.clone();
+      g.material.opacity = a;
+      g.position.set(0, -0.02, z);
+      g.scale.setScalar(size);
+      g.renderOrder = 4;
+      this.wrist.add(g);
+      this.glows.push(g);
     }
     this.root.scale.setScalar(1.35);
     this.root.visible = false;
@@ -169,7 +213,7 @@ export class Hand {
    * Move toward `target` (world position, already placed near the camera focus) facing
    * along `yaw`, blending into `pose`. `scale` keeps it a steady size on screen.
    */
-  update(dt: number, time: number, target: Vector3 | null, yaw: number, pose: HandPose, scale = 1.35): void {
+  update(dt: number, time: number, target: Vector3 | null, yaw: number, pose: HandPose, scale = 1.35, normal: Vector3 | null = null): void {
     this.root.scale.setScalar(scale);
     this.root.visible = !!target;
     if (!target) {
@@ -203,10 +247,13 @@ export class Hand {
     this.root.position.copy(this.pos);
     const s = Math.sin(yaw), c = Math.cos(yaw);
     const fwdV = -(this.vel.x * -s + this.vel.z * -c), sideV = this.vel.x * c - this.vel.z * s;
-    this.root.rotation.set(0, yaw, 0, 'YXZ');
+    // lie along whatever it's over: the slope of a hill, or the curve of a pet's back
+    this.lean.slerp(tq.setFromUnitVectors(UP, normal ?? UP), 1 - Math.exp(-dt * 12));
+    this.root.quaternion.setFromAxisAngle(UP, yaw).premultiply(this.lean);
     this.wrist.rotation.set(C.pitch + Math.max(-0.4, Math.min(0.4, fwdV * 0.03)), 0, C.roll - Math.max(-0.5, Math.min(0.5, sideV * 0.04)) + wob, 'XYZ');
     this.wrist.position.x = wob * 0.6;
     this.root.updateMatrixWorld(true);
     this.grip.copy(this.gripLocal).applyMatrix4(this.wrist.matrixWorld);
+    this.palm.set(0, -0.27, -0.14).applyMatrix4(this.wrist.matrixWorld);
   }
 }

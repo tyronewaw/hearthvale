@@ -61,6 +61,7 @@ export function emptyState(seed: number): State {
     poos: [],
     q: 0,
     qv: QUEST_VERSION,
+    nature: 0,
     rival: null,
   };
 }

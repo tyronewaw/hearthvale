@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from 'three';
-import { clamp, wrap } from '../sim/world';
+import { clamp, wd, wrap } from '../sim/world';
 import { bend, syncBendUniforms } from './bend';
 
 /**
@@ -21,6 +21,18 @@ export class CameraRig {
   /** 0 = closest, 1 = furthest. */
   zoom = 0.42;
 
+  /** Extra tilt the player has added: up towards the horizon (−) or down (+). */
+  tilt = 0;
+  /** Height of the ground at a world point, so the camera never sinks into a hill. */
+  ground: ((x: number, z: number) => number) | null = null;
+  /** Where a wheel zoom is heading, and the screen point (NDC) it holds still. */
+  private goal: { zoom: number; at: Vector2 | null } | null = null;
+  /** Gliding on after the land was let go (units a second). */
+  private vel = { x: 0, z: 0 };
+  private flight: { x0: number; z0: number; dx: number; dz: number; zoom0: number; zoom1: number; hop: number; t: number; len: number } | null = null;
+  private jolt = 0;
+  private clock = 0;
+
   private ray = new Raycaster();
   private plane = new Plane(new Vector3(0, 1, 0), 0);
   private hit = new Vector3();
@@ -35,14 +47,71 @@ export class CameraRig {
   }
 
   get dist(): number {
-    return 7 + 68 * Math.pow(this.zoom, 1.5);
+    return 5.2 + 69.8 * Math.pow(this.zoom, 1.45);
   }
   get pitch(): number {
-    return 0.47 + 0.68 * this.zoom;
+    return clamp(0.32 + 0.83 * Math.pow(this.zoom, 0.8) + this.tilt, 0.12, 1.45);
   }
 
-  /** Ease the focus height toward the ground below it, then reposition. */
+  /** Zoom smoothly by a wheel step, holding what's under the pointer (NDC) in place. */
+  zoomBy(step: number, at: Vector2 | null): void {
+    this.flight = null;
+    this.goal = { zoom: clamp((this.goal?.zoom ?? this.zoom) + step, 0, 1), at: at?.clone() ?? null };
+  }
+
+  /** Let go of the land with some speed: it glides on and settles. */
+  glide(vx: number, vz: number): void {
+    const v = Math.hypot(vx, vz), top = this.dist * 2.2, k = v > top ? top / v : 1;
+    this.vel.x = vx * k;
+    this.vel.z = vz * k;
+  }
+
+  /** Stop any motion of its own (the player has taken hold). */
+  still(): void {
+    this.vel.x = this.vel.z = 0;
+    this.flight = null;
+  }
+
+  /** Fly to a place, rising over long distances. */
+  flyTo(x: number, z: number, zoom = this.zoom): void {
+    const dx = wd(this.fx, x), dz = wd(this.fz, z), d = Math.hypot(dx, dz);
+    this.goal = null;
+    this.vel.x = this.vel.z = 0;
+    this.flight = { x0: this.fx, z0: this.fz, dx, dz, zoom0: this.zoom, zoom1: clamp(zoom, 0, 1), hop: Math.min(0.3, d * 0.006), t: 0, len: 0.55 + Math.min(1.3, d * 0.03) };
+  }
+
+  /** A thump felt through the ground, 0..1. */
+  shake(a: number): void {
+    this.jolt = Math.min(1, Math.max(this.jolt, a));
+  }
+
+  /** Move by itself (zoom, glide, flight), ease the focus height toward the ground below it, then reposition. */
   update(dt: number, groundY: number): void {
+    this.clock += dt;
+    this.jolt *= Math.exp(-dt * 5);
+    const F = this.flight, G = this.goal;
+    if (F) {
+      F.t = Math.min(1, F.t + dt / F.len);
+      const u = F.t * F.t * F.t * (F.t * (F.t * 6 - 15) + 10);
+      this.fx = wrap(F.x0 + F.dx * u);
+      this.fz = wrap(F.z0 + F.dz * u);
+      this.zoom = F.zoom0 + (F.zoom1 - F.zoom0) * u + F.hop * Math.sin(u * Math.PI);
+      if (F.t >= 1) this.flight = null;
+    } else if (G) {
+      const a = G.at && this.planeHit(G.at);
+      this.zoom += (G.zoom - this.zoom) * (1 - Math.exp(-dt * 9));
+      if (Math.abs(G.zoom - this.zoom) < 0.0008) this.goal = null;
+      this.apply();
+      const b = a && G.at && this.planeHit(G.at);
+      if (a && b && Math.hypot(a.x - b.x, a.z - b.z) < 30) this.pan(a.x - b.x, a.z - b.z);
+    }
+    if (this.vel.x || this.vel.z) {
+      this.pan(this.vel.x * dt, this.vel.z * dt);
+      const k = Math.exp(-dt * 4.2);
+      this.vel.x *= k;
+      this.vel.z *= k;
+      if (Math.hypot(this.vel.x, this.vel.z) < 0.05) this.vel.x = this.vel.z = 0;
+    }
     this.fy += (groundY - this.fy) * Math.min(1, dt * 5);
     this.apply();
   }
@@ -61,8 +130,11 @@ export class CameraRig {
       this.fy + Math.sin(p) * d,
       this.fz + Math.cos(this.yaw) * Math.cos(p) * d,
     );
-    c.lookAt(this.fx, this.fy, this.fz);
-    c.near = Math.max(0.3, d * 0.05);
+    if (this.ground) c.position.y = Math.max(c.position.y, this.ground(c.position.x, c.position.z) + 0.55);
+    // look a little above the ground up close, so a creature standing there fits the view
+    const eye = 0.9 * Math.max(0, 1 - this.zoom * 2.4), j = this.jolt * this.jolt * 0.16 * Math.min(3, d * 0.12), t = this.clock * 47;
+    c.lookAt(this.fx + Math.sin(t) * j, this.fy + eye + Math.sin(t * 1.31 + 1) * j, this.fz);
+    c.near = Math.max(0.18, d * 0.04);
     c.far = d * 2.4 + 120;
     c.updateProjectionMatrix();
     c.updateMatrixWorld();

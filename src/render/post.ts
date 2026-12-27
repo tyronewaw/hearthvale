@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { groundUniforms } from './ground';
+import { uGod } from './hand';
 import type { Quality } from './quality';
 
 const VERT = 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -100,7 +101,7 @@ uniform sampler2D tScene, tDepth, tAO, tBloom, uNoise;
 uniform mat4 uInvViewProj;
 uniform vec4 uClouds[${CLOUD_SHADE}];
 uniform vec3 uShade;
-uniform float uAO, uBloom, uShadeAmt, uFogNear, uFogFar, uTime, uNight;
+uniform float uAO, uBloom, uShadeAmt, uFogNear, uFogFar, uTime, uNight, uGod;
 uniform vec3 uEye;
 void main() {
   vec3 c = textureLod(tScene, vUv, 0.0).rgb;
@@ -137,6 +138,10 @@ void main() {
   // moonlight: colours fade towards blue in the dark, but not round fires and lamps
   g = mix(g, vec3(0.62, 0.82, 1.28) * l, uNight * 0.68 * smoothstep(0.10, -0.02, g.r - g.b));
   g += mix(vec3(-0.010, -0.002, 0.016), vec3(0.014, 0.004, -0.012), smoothstep(0.1, 0.8, l));
+  // a kind god's world is a touch warmer and richer; a mischievous one's is moodier
+  float gl = dot(g, vec3(0.299, 0.587, 0.114));
+  g = mix(vec3(gl), g, 1.0 + 0.10 * uGod) * mix(vec3(1.0), uGod > 0.0 ? vec3(1.025, 1.01, 0.965) : vec3(0.97, 0.93, 1.0), abs(uGod));
+  g -= max(-uGod, 0.0) * 0.05 * gl * (1.0 - gl);
   vec2 q = vUv - 0.5;
   g *= 1.0 - dot(q, q) * 0.32;
   // dither away banding in the sky
@@ -170,7 +175,7 @@ export class Post {
   private mFinal = mat(FINAL, {
     tScene: { value: null }, tDepth: { value: null }, tAO: { value: null }, tBloom: { value: null }, uNoise: groundUniforms.uNoise, uTime: groundUniforms.uTime,
     uInvViewProj: { value: this.invVP }, uClouds: { value: this.clouds }, uShade: { value: new Vector3(0.6, 0.64, 0.74) }, uAO: { value: 0 }, uBloom: { value: 0.75 },
-    uShadeAmt: { value: 0 }, uFogNear: { value: 40 }, uFogFar: { value: 90 }, uNight: { value: 0 }, uEye: { value: new Vector3() },
+    uShadeAmt: { value: 0 }, uFogNear: { value: 40 }, uFogFar: { value: 90 }, uNight: { value: 0 }, uGod, uEye: { value: new Vector3() },
   });
 
   constructor(private gl: WebGLRenderer, private q: Quality) {

@@ -93,6 +93,8 @@ export class Animator {
   calm = false;
   private w = new Map<string, number>();
   private phase = 0;
+  /** The foot that came down this frame, if any. */
+  step: 'L' | 'R' | null = null;
   private lookYaw = 0;
   private lookPitch = 0;
   private lookW = 0;
@@ -120,7 +122,10 @@ export class Animator {
       else this.w.set(k, n);
     }
     const stride = this.legL * (this.stage === 0 ? 1.35 : 1.5);
+    const was = this.phase;
     this.phase = (this.phase + (m.speed * dt) / (stride * m.scale)) % 1;
+    // a foot comes down at the start of each half stride
+    this.step = walking && Math.floor(was * 2) !== Math.floor(this.phase * 2) ? (this.phase < 0.5 ? 'L' : 'R') : null;
     const layers: [Pose, number][] = [];
     for (const [k, w] of this.w) layers.push([(k === 'walk' ? this.walk(m, stride) : k === 'swim' ? this.swim(m) : (POSES[k] ?? POSES.idle!)(m, this)), w]);
     if (m.joy > 0.01) layers.push([POSES.joy!(m, this), m.joy * 3]);

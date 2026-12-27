@@ -1,30 +1,34 @@
 import {
-  Box3, Color, ConeGeometry, Frustum, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
+  Box3, Color, ConeGeometry, CylinderGeometry, Frustum, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, PointLight,
   ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, NoToneMapping, Quaternion, Scene, Vector3, WebGLRenderer, type Fog,
 } from 'three';
 import type { FlyerPose } from '../physics/physics';
 import { Hand, type HandPose } from './hand';
 import type { StructKind, ToolId } from '../sim/defs';
 import type { SimEvent } from '../sim/events';
-import { CHUNK, CHUNKS, chunksRound, idx, season, tod, wd, wrap, type State } from '../sim/world';
+import { CHUNK, CHUNKS, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
-import { bend, bent } from './bend';
+import { bend, bendDrop, bent } from './bend';
 import { Buildings } from './buildings';
 import type { CameraRig } from './camera-rig';
 import { Clouds } from './clouds';
 import { Flora } from './flora';
 import { Grass } from './grass';
 import { GroundMaps } from './ground';
-import { boulderGeo, castsLeafShadow, foliageMaterials, treeShapes } from './foliage';
-import { castsShadow } from './materials';
+import { boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
+import { Goods } from './goods';
+import { Leash } from './leash';
+import { castsShadow, worldMat } from './materials';
+import { Miracles } from './miracle';
 import { Particles } from './particles';
 import { Post } from './post';
 import { PetView } from './pets';
 import { Effects } from './effects';
 import { Border } from './border';
 import type { Quality } from './quality';
-import { WATER_Y, standY, yOf } from './scale';
+import { WATER_Y, standY, surfaceY, yOf } from './scale';
 import { Sky } from './sky';
+import { Swing } from './swing';
 import { TerrainMesh } from './terrain-mesh';
 import { Villagers, type Figure } from './villagers';
 import { Water } from './water';
@@ -39,6 +43,14 @@ export interface ViewState {
   /** Where the god hand should hover (world position near the focus), or null to hide it. */
   handTarget: Vector3 | null;
   handPose: HandPose;
+  /** Which way the surface under the hand faces, if it should lie along it. */
+  handNormal?: Vector3 | null;
+  /** The hand's size, when something other than the zoom decides it. */
+  handScale?: number;
+  /** The blessing held in the hand as a ball of light, and whether it can be cast yet. */
+  miracle?: { id: ToolId; ready: boolean } | null;
+  /** The leash: what it's tied to (the hand, or a stake at a torus point), or null for none. */
+  leash?: 'hand' | [number, number] | null;
   /** Things in the air (from physics). */
   flyers: FlyerPose[];
   crops: Set<number>;
@@ -49,6 +61,9 @@ export interface ViewState {
 
 const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(1, 1, 1);
 
+const q4a = new Vector3(), rope = new Vector3(), LAMP = new Color('#ffd9a0');
+/** The hand keeps a steady size on screen, whatever the zoom. */
+export const handSize = (dist: number): number => Math.min(6, Math.max(1.05, dist * 0.13));
 const HELD_LEAF = [new Color('#6c933a'), new Color('#41703f')], HELD_ROCK = new Color('#a29a8b');
 
 export class GameRenderer {
@@ -71,10 +86,24 @@ export class GameRenderer {
   private rocks: InstancedMesh;
   readonly hand: Hand;
   readonly pet: PetView;
+  readonly miracles: Miracles;
+  private goods: Goods;
+  private leash: Leash;
+  private stake: Mesh;
+  private swing = new Swing();
+  /** The held thing's place (its foot, unwrapped near the focus) and turn, for letting go without a jump. */
+  readonly heldAt = { p: new Vector3(), q: new Quaternion() };
+  /** A tree or rock being pulled out of the ground: where it stood, and seconds since. */
+  private pull: { x: number; y: number; z: number; t: number; tree: boolean } | null = null;
+  private clods: InstancedMesh;
+  /** A lamp in the palm: blessings light the land, and at night the hand itself glows a little. */
+  private lamp: PointLight | null = null;
   private effects: Effects;
   /** Our land's border (blue) and the Red tribe's (red), drawn on the ground. */
   readonly border = new Border();
   private post: Post | null;
+  /** Thrown blessings that came down since the game last looked. */
+  readonly landed: { id: ToolId; x: number; z: number }[] = [];
   private dirty = new Set<number>();
   /** Which chunks the camera can see this frame (frustum test on bent bounds). */
   readonly vis = new Uint8Array(CHUNKS * CHUNKS);
@@ -140,6 +169,48 @@ export class GameRenderer {
     this.hand = new Hand(this.scene);
     this.pet = new PetView(this.scene, q.tier === 'low' ? 0 : q.tier === 'medium' ? 12 : 26);
     this.effects = new Effects(this.scene);
+    this.miracles = new Miracles(this.scene);
+    this.goods = new Goods(this.scene);
+    this.leash = new Leash(this.scene);
+    const post = new CylinderGeometry(0.045, 0.03, 0.62, 8), wood = snowy(worldMat(new MeshLambertMaterial({ color: '#7a5634' })), 0.6);
+    this.stake = new Mesh(post, wood);
+    castsShadow(this.stake);
+    this.stake.frustumCulled = false;
+    this.scene.add(this.stake);
+    const lump = new IcosahedronGeometry(0.2, 2), P = lump.getAttribute('position');
+    for (let i = 0; i < P.count; i++) {
+      v3.fromBufferAttribute(P, i);
+      const k = 1 + Math.sin(v3.x * 31 + v3.y * 17) * 0.12 + Math.sin(v3.z * 43 - v3.y * 23) * 0.1;
+      P.setXYZ(i, v3.x * k, v3.y * k * (v3.y > 0 ? 0.35 : 0.85), v3.z * k);
+    }
+    lump.computeVertexNormals();
+    this.clods = new InstancedMesh(lump, worldMat(new MeshLambertMaterial({ color: '#5d432c', flatShading: true })), 48);
+    castsShadow(this.clods);
+    this.clods.frustumCulled = false;
+    this.scene.add(this.clods);
+    if (q.tier !== 'low') this.scene.add((this.lamp = new PointLight('#ffd9a0', 0, 7, 1.5)));
+  }
+
+  /** The hand has just taken a tree or rock out of the ground here: show the tug, and the hole it leaves. */
+  uproot(x: number, z: number, tree: boolean): void {
+    this.pull = { x, y: surfaceY(this.S, x, z), z, t: 0, tree };
+  }
+
+  /** A foot of the pet comes down: a grand one raises dust and is felt. */
+  step(x: number, y: number, z: number, stage: number, wet: boolean): void {
+    if (wet) this.particles.emit('splash', x, WATER_Y + 0.05, z, 3);
+    else if (stage) this.particles.emit('puff', x, y + 0.02, z, stage);
+    const d = Math.hypot(wd(this.rig.fx, x), wd(this.rig.fz, z));
+    if (stage === 2 && d < 10 && this.rig.dist < 22) this.rig.shake(0.3 * (1 - d / 10));
+  }
+
+  /** Something struck the ground: dust, crumbs and a jolt you feel. */
+  impact(k: string, x: number, y: number, z: number, force: number): void {
+    const heavy = k === 'rock' ? 1 : k === 'tree' ? 0.7 : 0.25, a = Math.min(1, force / 9) * heavy;
+    this.particles.emit('puff', x, y, z, Math.ceil(a * 14) + 1);
+    if (heavy > 0.5) this.particles.emit('dirt', x, y, z, Math.ceil(a * 16));
+    const d = Math.hypot(wd(this.rig.fx, x), wd(this.rig.fz, z));
+    if (a > 0.2 && d < 26) this.rig.shake(a * 0.8 * (1 - d / 26));
   }
 
   /** Water splash at torus (x, z). */
@@ -220,7 +291,7 @@ export class GameRenderer {
 
     // The god hand, and what it holds hanging from its grip.
     // The hand keeps a steady size on screen (like a cursor), whatever the zoom.
-    this.hand.update(view.dt, time, view.handTarget, this.rig.yaw, view.handPose, Math.min(6, Math.max(1.3, this.rig.dist * 0.13)));
+    this.hand.update(view.dt, time, view.handTarget, this.rig.yaw, view.handPose, view.handScale ?? handSize(this.rig.dist), view.handNormal);
     const extra: Figure[] = [];
     const nt = [0, 0, 0];
     let nr = 0;
@@ -232,18 +303,54 @@ export class GameRenderer {
     const put = (mesh: InstancedMesh, i: number, x: number, y: number, z: number, q: Quaternion, sc = 1) => {
       mesh.setMatrixAt(i, m4.compose(v3.set(fx + wd(fx, x), y, fz + wd(fz, z)), q, s3.setScalar(sc)));
     };
+    let ncl = 0;
+    const clod = (x: number, y: number, z: number, q: Quaternion) => put(this.clods, ncl++, x, y, z, q);
+    this.goods.begin(S, fx, fz);
     const h = S.held;
     if (h && view.handTarget) {
       const g = this.hand.grip, gx = wrap(g.x), gz = wrap(g.z);
-      const sway = q4.setFromAxisAngle(v3.set(1, 0, 0), Math.sin(time * 5) * 0.15);
-      if (h.k === 'v') extra.push({ v: h.v, x: gx, z: gz, y: g.y - 0.52, pose: 'held' });
-      else if (h.k === 'tree') putTree(h.tree, gx, g.y - 0.95, gz, sway);
-      else put(this.rocks, nr++, gx, g.y - 0.22, gz, sway, 0.7 + h.rock * 0.25);
+      // it hangs from the grip with its own weight
+      const len = h.k === 'v' ? 0.27 : h.k === 'tree' ? 0.95 : 0.22, W = this.swing, at = this.heldAt;
+      this.swing.update(view.dt, g, len, h.k === 'tree' ? 0.7 : 0.9);
+      at.p.copy(W.at);
+      at.q.copy(W.q);
+      const U = this.pull;
+      if (U && (h.k === 'tree' || h.k === 'rock')) {
+        // the roots hold a moment, straining, and then give way
+        U.t += view.dt;
+        const T = 0.34, u = Math.min(1, U.t / T), give = u * u * u * u, ox = fx + wd(fx, U.x), oz = fz + wd(fz, U.z), shake = Math.sin(U.t * 70) * 0.035 * (1 - give);
+        at.p.set(ox + (W.at.x - ox) * give + shake, U.y + 0.07 * u + (W.at.y - U.y) * give, oz + (W.at.z - oz) * give);
+        at.q.setFromUnitVectors(v3.set(0, 1, 0), q4a.set((g.x - ox) * 0.12 * u, 1, (g.z - oz) * 0.12 * u).normalize()).slerp(W.q, give);
+        if (u >= 0.72 && u - view.dt / T < 0.72) {
+          this.particles.emit('dirt', U.x, U.y + 0.1, U.z, 26);
+          this.particles.emit('puff', U.x, U.y + 0.1, U.z, 7);
+          if (U.tree) this.particles.emit('leaf', U.x, U.y + 0.9, U.z, 8);
+          this.rig.shake(0.35);
+        }
+        if (u >= 1) this.pull = null;
+      }
+      const p = at.p;
+      if (h.k === 'v') extra.push({ v: h.v, x: wrap(p.x), z: wrap(p.z), y: p.y, pose: 'held', q: at.q });
+      else if (h.k === 'tree') {
+        putTree(h.tree, p.x, p.y, p.z, at.q);
+        clod(p.x, p.y, p.z, at.q);
+        // earth keeps crumbling from the roots
+        if (Math.random() < view.dt * 7) this.particles.emit('crumb', wrap(p.x), p.y - 0.1, wrap(p.z), 1);
+      } else if (h.k === 'rock') put(this.rocks, nr++, p.x, p.y, p.z, at.q, 0.7 + h.rock * 0.25);
+      else this.goods.armful(h.k, p.x, p.y, p.z, at.q);
+      void gx;
+      void gz;
+    } else {
+      this.swing.drop();
+      this.pull = null;
     }
     for (const f of view.flyers) {
       q4.set(f.q.x, f.q.y, f.q.z, f.q.w);
       if (f.obj.k === 'v') extra.push({ v: f.obj.v, x: f.x, z: f.z, y: f.y, pose: 'fly', q: f.q });
-      else if (f.obj.k === 'tree') putTree(f.obj.tree, f.x, f.y, f.z, q4);
+      else if (f.obj.k === 'tree') {
+        putTree(f.obj.tree, f.x, f.y, f.z, q4);
+        clod(f.x, f.y, f.z, q4);
+      } else if (f.obj.k !== 'rock') this.goods.armful(f.obj.k, fx + wd(fx, f.x), f.y, fz + wd(fz, f.z), q4);
       else put(this.rocks, nr++, f.x, f.y, f.z, q4, 0.7 + f.obj.rock * 0.25);
     }
     this.trees.forEach((T, i) => {
@@ -253,11 +360,35 @@ export class GameRenderer {
         m.instanceMatrix.needsUpdate = true;
       }
     });
+    this.goods.end();
+    this.clods.count = ncl;
+    this.clods.visible = ncl > 0;
+    this.clods.instanceMatrix.needsUpdate = true;
+    const M = view.handTarget && view.miracle, size = this.hand.root.scale.x;
+    this.landed.push(...this.miracles.update(view.dt, time, fx, fz, M ? M.id : null, M ? M.ready : false, this.hand.palm, size, (x, z) => standY(S, wrap(x), wrap(z))));
+    if (this.lamp) {
+      const L = this.miracles.light, on = L.power > 0;
+      this.lamp.color.copy(on ? L.color : LAMP);
+      this.lamp.intensity = view.handTarget ? (on ? L.power * (1.2 + this.sky.night * 3) * size * 0.5 : this.sky.night * 0.9 * size * 0.5) : 0;
+      this.lamp.distance = 5 + size * 1.6;
+      this.lamp.position.copy(on ? this.hand.palm : this.hand.grip);
+      this.lamp.position.y -= bendDrop(this.lamp.position.x, this.lamp.position.z);
+    }
     this.rocks.count = nr;
     this.rocks.visible = nr > 0;
     this.rocks.instanceMatrix.needsUpdate = true;
     this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position);
     this.pet.update(S, fx, fz, time, view.alpha, this.rig.dist, 1 - this.sky.night);
+    const lead = view.leash, P = S.pet, tied = lead && P && this.pet.centre.visible ? this.pet.neckAt : null;
+    this.stake.visible = !!tied && Array.isArray(lead) && tdist(lead[0], lead[1], P!.x, P!.y) < 14;
+    let from: Vector3 | null = null;
+    if (lead === 'hand' && view.handTarget) from = this.hand.grip;
+    else if (this.stake.visible && Array.isArray(lead)) {
+      this.stake.position.set(fx + wd(fx, lead[0]), surfaceY(S, lead[0], lead[1]) + 0.26, fz + wd(fz, lead[1]));
+      this.stake.rotation.set(0.08, 0, -0.1);
+      from = rope.copy(this.stake.position).setY(this.stake.position.y + 0.24);
+    }
+    this.leash.update(view.dt, from, tied, 0.018 + 0.007 * (P?.stage ?? 0), (x, z) => surfaceY(S, wrap(x), wrap(z)));
     this.effects.update(S, fx, fz, time, this.sky.night);
     this.border.strong = view.tool === 'build' || !!view.bless;
     this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6));

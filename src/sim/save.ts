@@ -27,11 +27,15 @@ export function serialize(S: State): string {
   if (S.held?.k === 'v') vills.push({ ...S.held.v });
   // Anyone mid-air is put back where they were picked up.
   for (const f of S.flying) if (f.k === 'v') vills.push({ ...f.v, type: f.v.job !== null ? 'worker' : 'settler' });
+  // Food and wood in the hand or the air go back in the store.
+  const loose = (k: 'food' | 'wood') => [S.held, ...S.flying].reduce((n, o) => n + (o?.k === k ? o.n : 0), 0);
   const { h, tree, flower, rock, held, flying, ...rest } = S;
   void held;
   void flying;
   return JSON.stringify({
     ...rest,
+    food: S.food + loose('food'),
+    wood: S.wood + loose('wood'),
     vills,
     held: null,
     n: N,

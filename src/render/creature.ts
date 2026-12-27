@@ -304,6 +304,8 @@ export class Creature {
   readonly eyes: Mesh[] = [];
   /** Upper and lower lids: [left upper, left lower, right upper, right lower]. */
   readonly lids: Mesh[] = [];
+  /** The skin itself, for measuring. */
+  readonly skin: SkinnedMesh;
   private fur: SkinnedMesh | null = null;
   private layers: number;
   private mats: Material[] = [];
@@ -339,7 +341,7 @@ export class Creature {
       this.root.add(o);
       return o;
     };
-    const body = add(skin, skinMaterial(!!rig.plume));
+    const body = this.skin = add(skin, skinMaterial(!!rig.plume));
     body.castShadow = true;
     body.customDepthMaterial = depth;
     if (layers && ci) {

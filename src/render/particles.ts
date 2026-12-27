@@ -4,7 +4,7 @@ import { Rng } from '../sim/rng';
 import { wd, wrap } from '../sim/world';
 import { CELL, Sprites } from './sprites';
 
-export type ParticleKind = SparkKind | 'smoke' | 'ember';
+export type ParticleKind = SparkKind | 'smoke' | 'ember' | 'dirt' | 'crumb';
 
 interface P {
   kind: ParticleKind;
@@ -35,6 +35,8 @@ const LOOK: Record<ParticleKind, { cell: number; col: Color; alpha: number; lit:
   note: { cell: CELL.note, col: new Color('#ffe08a'), alpha: 1, lit: false, glow: 1 },
   zzz: { cell: CELL.zzz, col: new Color('#ffffff'), alpha: 0.95, lit: false, glow: 1 },
   bang: { cell: CELL.bang, col: new Color('#ef5a40'), alpha: 1, lit: false, glow: 1 },
+  dirt: { cell: CELL.drop, col: new Color('#6b4c31'), alpha: 1, lit: true, glow: 1 },
+  crumb: { cell: CELL.drop, col: new Color('#6b4c31'), alpha: 1, lit: true, glow: 1 },
   ember: { cell: CELL.star, col: new Color('#ff8a30'), alpha: 1, lit: false, glow: 4 },
 };
 /** How particles are born; anything not given comes from BASE. `rnd` scales a random extra. */
@@ -48,6 +50,8 @@ const BORN: Partial<Record<ParticleKind, Partial<typeof BASE>>> = {
   star: { up: 1, burst: 1, out: 0.8, grav: 2, life: 1.1, size: 0.11 },
   ember: { up: 0.6, burst: 0.5, out: 0.18, grav: -0.2, life: 1.5, size: 0.028 },
   bang: { up: 1.2, size: 0.12 },
+  dirt: { up: 1.6, burst: 2.2, out: 1.5, grav: 9, life: 0.8, size: 0.05 },
+  crumb: { up: 0, out: 0.12, grav: 9, life: 0.6, size: 0.035 },
 };
 
 /**
