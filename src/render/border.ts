@@ -21,13 +21,30 @@ export const markUniforms = {
   uCursorCol: { value: new Color() },
 };
 
+/** GLSL: how strongly the blessing cursor lights a point, on the ground and on the grass that stands on it. Expects uTime. */
+export const CURSOR_GLSL = /* glsl */ `
+uniform vec4 uCursor;
+uniform vec3 uCursorCol;
+#ifndef CURSOR_BLUR
+#define CURSOR_BLUR(r) fwidth(r)
+#endif
+float cursorMark(vec2 p, float soft) {
+  if (uCursor.w < 0.5) return 0.0;
+  vec2 d = mod(p - uCursor.xy + ${N / 2}.0, ${N}.0) - ${N / 2}.0;
+  float r = uCursor.w > 1.5 ? max(abs(d.x), abs(d.y)) : length(d), e = max(CURSOR_BLUR(r), 0.01) + soft;
+  float rim = smoothstep(0.045 + e, 0.03, abs(r - uCursor.z)), inside = smoothstep(uCursor.z + e, uCursor.z - e, r);
+  // light wells up just inside the edge, and motes of it travel round
+  float halo = inside * pow(smoothstep(uCursor.z * 0.45, uCursor.z, r), 3.0) * (0.24 + 0.05 * sin(uTime * 3.0));
+  float turn = 0.75 + 0.25 * sin(atan(d.y, d.x) * 10.0 - uTime * 2.5);
+  return max(rim * 0.9 * turn, halo);
+}`;
+
 /** GLSL: the marks' colour and strength at a point. Expects uNoise and uTime. */
 export const MARKS_GLSL = /* glsl */ `
 uniform sampler2D uField;
 uniform vec2 uBorder;
 uniform float uMarkDay, uMarkUp;
-uniform vec4 uCursor;
-uniform vec3 uCursorCol;
+${CURSOR_GLSL}
 // a smooth (B-spline) reading of the influence field, so borders curve
 vec2 smoothField(vec2 p) {
   vec2 q = p + 0.5, i = floor(q - 0.5) + 0.5, f = q - i;
@@ -63,17 +80,9 @@ vec4 groundMarks(vec2 p, float viewDist, float land) {
     // deep dye close by (pale blue would look like puddles), brighter from afar
     m = vec4(mix(mix(vec3(0.02, 0.10, 0.50), vec3(0.10, 0.38, 1.0), far), mix(vec3(0.55, 0.05, 0.02), vec3(1.0, 0.20, 0.08), far), a.y / max(a.x + a.y, 1e-4)) * uMarkDay, max(a.x, a.y) * land);
   }
-  if (uCursor.w > 0.5) {
-    vec2 d = mod(p - uCursor.xy + ${N / 2}.0, ${N}.0) - ${N / 2}.0;
-    float r = uCursor.w > 1.5 ? max(abs(d.x), abs(d.y)) : length(d), e = max(fwidth(r), 0.01);
-    float rim = smoothstep(0.045 + e, 0.03, abs(r - uCursor.z)), inside = smoothstep(uCursor.z + e, uCursor.z - e, r);
-    // light wells up just inside the edge, and motes of it travel round
-    float halo = inside * pow(smoothstep(uCursor.z * 0.45, uCursor.z, r), 3.0) * (0.24 + 0.05 * sin(uTime * 3.0));
-    float turn = 0.75 + 0.25 * sin(atan(d.y, d.x) * 10.0 - uTime * 2.5);
-    float a = max(rim * 0.9 * turn, halo);
-    float over = a + m.a * (1.0 - a);
-    m = vec4((uCursorCol * a + m.rgb * m.a * (1.0 - a)) / max(over, 1e-4), over);
-  }
+  float a = cursorMark(p, 0.0);
+  float over = a + m.a * (1.0 - a);
+  if (a > 0.0) m = vec4((uCursorCol * a + m.rgb * m.a * (1.0 - a)) / over, over);
   return m;
 }
 `;

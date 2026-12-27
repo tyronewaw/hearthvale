@@ -4,6 +4,7 @@ import { CHUNK, CHUNKS, N, idx, wd, type State } from '../sim/world';
 import { barkDepth, boulderGeo, castsLeafShadow, flowerGeo, foliageMaterials, setBare, treeShapes } from './foliage';
 import { castsShadow } from './materials';
 import type { Quality } from './quality';
+import type { GroundMaps } from './ground';
 import { WATER_Y, surfaceY } from './scale';
 
 /** Crown colours per season (spring, summer, autumn, winter); the leaf textures carry the light and dark. */
@@ -39,7 +40,7 @@ const ALPINE = 3.15;
 /** Flowers further than this aren't drawn: they'd be specks. */
 const FLOWER_DIST = 34;
 
-const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
+const m4 = new Matrix4(), q4 = new Quaternion(), lean = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
 
 /**
  * Trees, flowers and rocks as instanced meshes. Instances are laid out at their chunk's
@@ -59,7 +60,7 @@ export class Flora {
   /** The homes standing on or next to each tile, for keeping trees off their roofs. */
   private homesAt = new Map<number, { x: number; z: number; r: number }[]>();
 
-  constructor(private S: State, scene: Scene, private q: Quality) {
+  constructor(private S: State, scene: Scene, private q: Quality, private maps: GroundMaps) {
     const cap = (N * N) / 6, M = foliageMaterials();
     const add = (m: InstancedMesh) => {
       m.frustumCulled = false;
@@ -191,7 +192,10 @@ export class Flora {
           // a few old giants, many of middling size, and saplings; stunted near the tops
           const age = ((h >>> 12) % 97) / 97, sc = (k === 1 ? 0.72 + age * 0.62 : k === 2 ? 0.8 + age * 0.75 : 0.82 + age * age * 0.72) * tight * (alpine ? 0.8 : 1);
           q4.setFromAxisAngle(up, ((h >>> 3) % 628) / 100);
-          m4.compose(v3.set(ox + px, gy - 0.03, oz + pz), q4, s3.set(sc, sc * (0.9 + ((h >>> 17) % 17) / 70), sc));
+          // on a slope a bush leans out with the ground, and a trunk goes in deep enough for its downhill side
+          const gx = (surfaceY(S, px + 0.2, pz) - surfaceY(S, px - 0.2, pz)) * 2.5, gz = (surfaceY(S, px, pz + 0.2) - surfaceY(S, px, pz - 0.2)) * 2.5;
+          if (k === 2) q4.premultiply(lean.setFromUnitVectors(up, v3.set(-gx, 1, -gz).normalize()));
+          m4.compose(v3.set(ox + px, gy - 0.03 - Math.min(0.12, Math.hypot(gx, gz) * (k === 2 ? 0.05 : 0.09)), oz + pz), q4, s3.set(sc, sc * (0.9 + ((h >>> 17) % 17) / 70), sc));
           const pal = k === 1 ? PINE[se]! : LEAF[se]!;
           // blossom (index 3 of spring) is rare
           const ci = k !== 1 && se === 0 ? ((h >>> 9) % 23 === 0 ? 3 : (h >>> 9) % 3) : (h >>> 9) % pal.length;
@@ -213,7 +217,7 @@ export class Flora {
           for (let j = 0; j < n && nf < this.flowers.instanceMatrix.count; j++) {
             const hj = hash2(x * 7 + j, y * 13 + j * 3), a = ((hj % 628) / 100), r = 0.42 * Math.sqrt(((hj >>> 10) % 100) / 100);
             const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, gy = surfaceY(S, px, pz), sc = 0.46 + ((hj >>> 17) % 50) / 160;
-            if (gy < WATER_Y + 0.2) continue;
+            if (this.maps.sandy(px, pz, gy)) continue;
             q4.setFromAxisAngle(v3.set(Math.cos(a), 6, Math.sin(a)).normalize(), a * 3);
             m4.compose(v3.set(ox + px, gy - 0.01, oz + pz), q4, s3.setScalar(sc));
             this.flowers.setMatrixAt(nf, m4);

@@ -222,6 +222,13 @@ export class GroundMaps {
     this.shoreAt ||= 1;
   }
 
+  /** Whether the ground here is painted as beach (much as `groundColour` decides it), so nothing green should grow. */
+  sandy(x: number, z: number, y: number): boolean {
+    if (y < 0.4) return true;
+    const i = ((Math.round(x * 2) % SH) + SH) % SH, j = ((Math.round(z * 2) % SH) + SH) % SH;
+    return y < 0.9 && DataUtils.fromHalfFloat(this.sf[j * SH + i]!) > -1.6;
+  }
+
   /** Signed distance to the shoreline in tiles: positive out at sea, negative inland. */
   private bakeShore(): void {
     const wet = (x: number, z: number) => this.Y[z * SUB / 2 * G + x * SUB / 2]! < WATER_Y;

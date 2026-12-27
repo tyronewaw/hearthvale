@@ -137,7 +137,7 @@ export class GameRenderer {
     this.water = new Water();
     this.scene.add(this.water.mesh);
     this.grass = new Grass(this.scene, q);
-    this.flora = new Flora(S, this.scene, q);
+    this.flora = new Flora(S, this.scene, q, this.maps);
     this.clouds = new Clouds(this.scene, q.clouds);
     this.particles = new Particles(this.scene);
     this.buildings = new Buildings(this.scene, this.particles);

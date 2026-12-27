@@ -1,5 +1,6 @@
 import { InstancedBufferAttribute, InstancedBufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
+import { CURSOR_GLSL, markUniforms } from './border';
 import { GROUND_GLSL, groundUniforms } from './ground';
 import { extendShader, worldMat } from './materials';
 import type { Quality } from './quality';
@@ -68,6 +69,8 @@ export class Grass {
     };
     const mat = extendShader(worldMat(new MeshLambertMaterial()), 'grass', (sh) => {
       Object.assign(sh.uniforms, groundUniforms, this.u);
+      sh.uniforms.uCursor = markUniforms.uCursor;
+      sh.uniforms.uCursorCol = markUniforms.uCursorCol;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', /* glsl */ `#include <common>
 attribute vec4 blade;
@@ -75,7 +78,10 @@ attribute vec2 cell;
 uniform vec2 uBase, uCam;
 uniform float uReach;
 varying vec3 vGrass;
+varying vec4 vLit;
 ${GROUND_GLSL}
+#define CURSOR_BLUR(r) 0.0
+${CURSOR_GLSL}
 vec2 cellHash(vec2 c) {
   vec3 q = fract(vec3(c.xyx) * vec3(0.1031, 0.1030, 0.0973));
   q += dot(q, q.yzx + 33.33);
@@ -110,12 +116,15 @@ vec2 cellHash(vec2 c) {
   transformed.xz += gAt;
   transformed.y += gHF.r - 0.012;
   vGrass = gCol * mix(vec3(0.84, 0.9, 0.82), vec3(1.2, 1.28, 1.04), blade.z) * (0.9 + 0.2 * blade.w);
-  vGrass *= 1.0 + (gust - 0.5) * 0.35 * blade.z;`);
+  vGrass *= 1.0 + (gust - 0.5) * 0.35 * blade.z;
+  // a blessing's ring lights the blades as it lights the ground
+  vLit = vec4(uCursorCol, cursorMark(transformed.xz, 0.05));`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;\nvarying vec4 vLit;')
         // blades are lit like the ground under them, from both sides
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vGrass;');
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vGrass;')
+        .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, vLit.rgb, vLit.a);\n#include <opaque_fragment>');
     });
     mat.side = 2;
     this.near = make(false, 0, this.nearN);
