@@ -48,6 +48,8 @@ try {
       window.__step(16);
       r.apply = apply;
       delete r.update;
+      // hair written as coverage would leave the picture see-through
+      if (it.pet) R.pet.creature.root.traverse((o) => { if (o.material?.alphaToCoverage) { o.material.alphaToCoverage = false; o.material.needsUpdate = true; } });
       // draw only the model, over nothing
       const keep = parts(it.pet ? R.pet : R.buildings), was = scene.children.map((c) => c.visible);
       scene.children.forEach((c) => { if (!c.isLight && !keep.has(c)) c.visible = false; });

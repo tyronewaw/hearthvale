@@ -500,7 +500,8 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     const on = petAt(controls.pointer.x, controls.pointer.y, 0.05);
     if (on) {
       const size = Math.min(handSize(rig.dist), 0.75 + PET_STAGE_SCALE[petStage(P)]! * 0.42), n = on.n.clone();
-      n.y = Math.max(n.y, 0.12);
+      // a hand never flattens itself against a flank like a wall: it reaches over, fingers trailing down the side
+      n.y = Math.max(n.y, 0.12) + 0.75;
       n.normalize();
       return { target: on.p.addScaledVector(n, (controls.touching ? 0.05 : 0.3) * size), pose: controls.touching ? 'stroke' : 'open', normal: n, scale: size };
     }
@@ -520,7 +521,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   } else if (overGrab) {
     h = 0.85;
     pose = 'reach';
-  }
+  } else if (P?.mode === 'follow') pose = 'hold'; // the leash is in it
   // tip a little with the slope below
   const S = sim.S, e = 0.6, ht = (x: number, z: number) => standY(S, wrap(x), wrap(z));
   const normal = new Vector3((ht(hit.x - e, hit.z) - ht(hit.x + e, hit.z)) / (2 * e) * 0.5, 1, (ht(hit.x, hit.z - e) - ht(hit.x, hit.z + e)) / (2 * e) * 0.5).normalize();

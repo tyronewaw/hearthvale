@@ -31,7 +31,7 @@ const FILES = import.meta.glob<string>('../assets/creatures/*.bin', { query: '?u
 const LINEAR = Float32Array.from({ length: 256 }, (_, i) => new Color().setRGB(i / 255, 0, 0, SRGBColorSpace).r);
 
 /** One mesh out of the file: see `pack` in scripts/creatures/sculpt.py. */
-function unpack(buf: ArrayBuffer, at: number, nv: number, ni: number): [BufferGeometry, number] {
+export function unpack(buf: ArrayBuffer, at: number, nv: number, ni: number): [BufferGeometry, number] {
   const g = new BufferGeometry(), pos = new Int16Array(buf, at, nv * 3), P = new Float32Array(nv * 3);
   at += nv * 6 + (nv % 2) * 2;
   const four = () => new Uint8Array(buf, (at += nv * 4) - nv * 4, nv * 4);

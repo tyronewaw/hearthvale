@@ -369,6 +369,7 @@ export class GameRenderer {
     this.clods.visible = ncl > 0;
     this.clods.instanceMatrix.needsUpdate = true;
     const M = view.handTarget && view.miracle, size = this.hand.root.scale.x;
+    this.hand.power = M ? (M.ready ? 1 : 0.35) : 0;
     this.landed.push(...this.miracles.update(view.dt, time, fx, fz, M ? M.id : null, M ? M.ready : false, this.hand.palm, size, (x, z) => standY(S, wrap(x), wrap(z))));
     if (this.lamp) {
       const L = this.miracles.light, on = L.power > 0;
@@ -388,7 +389,7 @@ export class GameRenderer {
     const lead = view.leash, P = S.pet, tied = lead && P && this.pet.centre.visible ? this.pet.neckAt : null;
     this.stake.visible = !!tied && Array.isArray(lead) && tdist(lead[0], lead[1], P!.x, P!.y) < 14;
     let from: Vector3 | null = null;
-    if (lead === 'hand' && view.handTarget) from = this.hand.grip;
+    if (lead === 'hand' && view.handTarget) from = this.hand.fist;
     else if (this.stake.visible && Array.isArray(lead)) {
       this.stake.position.set(fx + wd(fx, lead[0]), surfaceY(S, lead[0], lead[1]) + 0.26, fz + wd(fz, lead[1]));
       this.stake.rotation.set(0.08, 0, -0.1);
