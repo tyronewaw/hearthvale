@@ -18,6 +18,7 @@ import { isWater } from './sim/terrain';
 import { DAY, TICK, idx, season, tdist, wd, wrap } from './sim/world';
 import { bendDrop } from './render/bend';
 import { CameraRig } from './render/camera-rig';
+import { treeKind } from './render/flora';
 import { detectQuality } from './render/quality';
 import { uGod } from './render/hand';
 import { isMiracle } from './render/miracle';
@@ -253,7 +254,7 @@ const controls = new Controls(canvas, rig, {
     const s = pickStore(cx, cy);
     if (s) return sim.scoop(s);
     const f = pickFlora(cx, cy, controls.hover);
-    if (!f || !(f.k === 'tree' ? sim.grabTree(f.x, f.y) : sim.grabRock(f.x, f.y))) return false;
+    if (!f || !(f.k === 'tree' ? sim.grabTree(f.x, f.y, treeKind(sim.S, f.x, f.y)) : sim.grabRock(f.x, f.y))) return false;
     R.uproot(f.x + 0.5, f.y + 0.5, f.k === 'tree');
     return true;
   },

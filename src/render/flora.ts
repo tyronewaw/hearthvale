@@ -42,6 +42,12 @@ const FLOWER_DIST = 34;
 
 const m4 = new Matrix4(), q4 = new Quaternion(), lean = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
 
+/** The kind of tree (as in `S.tree`) that stands on a tile: pines high up, and by the sea small trees instead of bushes, which would hang over the bank. */
+export function treeKind(S: State, x: number, y: number): number {
+  const kind = S.tree[idx(x, y)]!, h = surfaceY(S, x + 0.5, y + 0.5);
+  return kind && h > ALPINE ? 2 : kind === 3 && h < 0.5 ? 1 : kind;
+}
+
 /**
  * Trees, flowers and rocks as instanced meshes. Instances are laid out at their chunk's
  * nearest image to the camera focus (the same rule as the terrain), and only re-laid when
@@ -188,7 +194,7 @@ export class Flora {
             }
             tight = Math.min(tight, 0.62 + 0.38 * (e / b.r));
           }
-          const alpine = gy > ALPINE, k = alpine ? 1 : tree - 1, of = this.shapes[k]!, pick = (h >>> 21) % of.length, T = of[pick]!;
+          const alpine = gy > ALPINE, k = treeKind(S, x, y) - 1, of = this.shapes[k]!, pick = (h >>> 21) % of.length, T = of[pick]!;
           // a few old giants, many of middling size, and saplings; stunted near the tops
           const age = ((h >>> 12) % 97) / 97, sc = (k === 1 ? 0.72 + age * 0.62 : k === 2 ? 0.8 + age * 0.75 : 0.82 + age * age * 0.72) * tight * (alpine ? 0.8 : 1);
           q4.setFromAxisAngle(up, ((h >>> 3) % 628) / 100);

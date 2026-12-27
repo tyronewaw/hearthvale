@@ -159,6 +159,14 @@ describe('jobs and production', () => {
     expect(S.stat.woodIn).toBe(4);
   });
 
+  it('a tree is held as the kind it was seen as', () => {
+    const sim = flatSim(), S = sim.S;
+    S.tree[idx(95, 95)] = 3;
+    expect(sim.grabTree(95, 95, 1)).toBe(true);
+    expect(S.held).toEqual({ k: 'tree', tree: 1 });
+    expect(S.tree[idx(95, 95)]).toBe(0);
+  });
+
   it('a thrown villager lands dizzy; a dropped one only briefly', () => {
     const sim = flatSim(), S = sim.S;
     const v = mkV(sim, 'settler', 5, 5);

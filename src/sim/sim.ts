@@ -315,8 +315,9 @@ export class Sim implements Ctx, PetCtx {
     return !!v && grabVillager(this, v);
   }
 
-  grabTree(x: number, y: number): boolean {
-    return grabFlora(this, wrap(x), wrap(y), 'tree');
+  /** Pull up a tree. `kind` is the kind it was seen as, where the land made it grow differently (see `treeKind`). */
+  grabTree(x: number, y: number, kind = 0): boolean {
+    return grabFlora(this, wrap(x), wrap(y), 'tree', kind);
   }
 
   /** The hand scoops food or wood out of the store. */

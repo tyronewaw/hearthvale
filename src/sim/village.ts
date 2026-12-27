@@ -778,11 +778,11 @@ export function grabVillager(c: Ctx, v: Vill): boolean {
   return true;
 }
 
-export function grabFlora(c: Ctx, x: number, y: number, what: 'tree' | 'rock'): boolean {
+export function grabFlora(c: Ctx, x: number, y: number, what: 'tree' | 'rock', kind = 0): boolean {
   const S = c.S, t = idx(x, y);
   if (S.held) return false;
   if (what === 'tree' && S.tree[t]) {
-    S.held = { k: 'tree', tree: S.tree[t]! };
+    S.held = { k: 'tree', tree: kind || S.tree[t]! };
     S.tree[t] = 0;
   } else if (what === 'rock' && S.rock[t]) {
     S.held = { k: 'rock', rock: S.rock[t]! };

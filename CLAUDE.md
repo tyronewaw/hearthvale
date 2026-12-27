@@ -166,6 +166,8 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Haze:** things that stick up past the planet's edge fade to the sky behind them (the fog patch in `snowy()`), not to the paler fog colour.
   - **Light:** Neutral tone mapping (`?tm=none|aces|agx|neutral`, `?ex=` to compare), a warm sun, cool shadows; at night colours drain and the fires lead.
   - **Groves:** worldgen gathers trees into woods and clearings, pines on high ground and flowers in drifts (its own Rng, so terrain seeds are unchanged).
+    What stands on a tile is `treeKind()` (`render/flora.ts`): pines high up, small trees by the sea where a bush would hang over the bank.
+    Bushes lean with the slope, and flowers keep off the sand (`GroundMaps.sandy`).
   - **Shader hooks:** `bent()` replaces `project_vertex`, so later patches that need `mvPosition` hook onto `logdepthbuf_vertex`.
   - **Interface:** a dyed-cloth panel look (deep blue, stitched edge, gold for what's active), round tool buttons, menu pictures from the game's models.
 - **Sculpted models** (phase 20; all original designs by Claude). `scripts/creatures/sculpt.py` is a small signed-distance-field clay kit:
