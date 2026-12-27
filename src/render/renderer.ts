@@ -15,7 +15,7 @@ import { Clouds } from './clouds';
 import { Flora } from './flora';
 import { Grass } from './grass';
 import { GroundMaps } from './ground';
-import { boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
+import { clearView, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
 import { Goods } from './goods';
 import { Leash } from './leash';
 import { castsShadow, worldMat } from './materials';
@@ -137,7 +137,7 @@ export class GameRenderer {
     this.clouds = new Clouds(this.scene, q.clouds);
     this.particles = new Particles(this.scene);
     this.buildings = new Buildings(this.scene, this.particles);
-    this.villagers = new Villagers(this.scene, q.tier === 'low' ? 500 : 900, q.tier !== 'low');
+    this.villagers = new Villagers(this.scene, q);
 
     const cone = new ConeGeometry(0.28, 0.7, 4);
     cone.rotateX(Math.PI);
@@ -149,9 +149,9 @@ export class GameRenderer {
 
     const F = foliageMaterials();
     // without multisampling, soft leaf edges would leave holes in the canvas: cut them hard instead
-    if (!q.antialias) F.leaf.alphaToCoverage = F.pine.alphaToCoverage = false;
+    if (!q.antialias) for (const m of [F.leaf, F.pine, F.held.leaf, F.held.pine]) m.alphaToCoverage = false;
     this.trees = treeShapes().map(([t]) => {
-      const crown = new InstancedMesh(t!.crown, t!.pine ? F.pine : F.leaf, 48), trunk = new InstancedMesh(t!.trunk, F.bark, 48);
+      const crown = new InstancedMesh(t!.crown, t!.pine ? F.held.pine : F.held.leaf, 48), trunk = new InstancedMesh(t!.trunk, F.held.bark, 48);
       castsLeafShadow(crown, t!.pine);
       castsShadow(trunk);
       for (let i = 0; i < 48; i++) crown.setColorAt(i, HELD_LEAF[t!.pine ? 1 : 0]!);
@@ -281,6 +281,7 @@ export class GameRenderer {
     const cam = this.rig.camera.position;
     this.flora.update(fx, fz, this.vis, cam.x, cam.z);
     this.maps.update(time, view.dt, view.crops);
+    clearView.value = this.rig.dist < 24 ? this.rig.dist : 0;
     this.grass.update(fx, fz, this.rig.dist, this.rig.yaw);
     this.water.update(fx, fz);
     this.sky.update(S.t);
@@ -377,7 +378,9 @@ export class GameRenderer {
     this.rocks.count = nr;
     this.rocks.visible = nr > 0;
     this.rocks.instanceMatrix.needsUpdate = true;
-    this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position);
+    const T = view.handTarget, over = T ? T.y - surfaceY(S, wrap(T.x), wrap(T.z)) : 99;
+    const god = T && this.rig.dist < 26 && over < 2.4 ? { x: wrap(T.x), z: wrap(T.z), near: 1 - over / 2.4, miracle: !!view.miracle } : null;
+    this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god);
     this.pet.update(S, fx, fz, time, view.alpha, this.rig.dist, 1 - this.sky.night);
     const lead = view.leash, P = S.pet, tied = lead && P && this.pet.centre.visible ? this.pet.neckAt : null;
     this.stake.visible = !!tied && Array.isArray(lead) && tdist(lead[0], lead[1], P!.x, P!.y) < 14;

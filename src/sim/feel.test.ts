@@ -6,7 +6,7 @@ import { deserialize, serialize } from './save';
 import { Sim } from './sim';
 import { impress, land, marvel, mkV, newHome, nudgeNature, placeStruct, popCount, startle, storeSpots } from './village';
 import { emptyState } from './worldgen';
-import { TICK, tdist } from './world';
+import { DAY, TICK, tdist } from './world';
 
 /** Flat land with our Hearth on it and a full store. */
 function village(): Sim {
@@ -193,5 +193,55 @@ describe('teaching by touch', () => {
     expect(keen(1)).toBe(0);
     expect(keen(5)).toBeCloseTo(1);
     expect(keen(0.1)).toBeCloseTo(-1);
+  });
+});
+
+describe('village life', () => {
+  const grown = () => {
+    const sim = village(), b = newHome(sim, 66, 60, 0);
+    b.pop = 6;
+    b.lv = 2;
+    return { sim, b };
+  };
+  const out = (sim: Sim, r: number) => sim.S.vills.filter((v) => v.type === 'resident' && tdist(v.x, v.y, 61, 61) < r).length;
+
+  it('people off work visit the Hearth by day and go home again', () => {
+    const { sim } = grown();
+    sim.S.t = 0.3 * DAY;
+    let visits = 0;
+    for (let i = 0; i < 600; i++) {
+      sim.tick();
+      if (out(sim, 3)) visits++;
+    }
+    expect(visits).toBeGreaterThan(20);
+    expect(visits).toBeLessThan(600);
+  });
+
+  it('a festival brings everyone nearby to dance round the fire', () => {
+    const { sim } = grown();
+    sim.S.t = 0.3 * DAY;
+    for (let i = 0; i < 40; i++) sim.tick();
+    sim.S.fest = 40;
+    for (let i = 0; i < 220; i++) sim.tick();
+    const all = sim.S.vills.filter((v) => v.type === 'resident').length;
+    expect(all).toBeGreaterThan(1);
+    expect(out(sim, 3.6)).toBe(all);
+  });
+
+  it('nobody vanishes in the open at nightfall: they walk home first', () => {
+    const { sim, b } = grown();
+    sim.S.t = 0.3 * DAY;
+    for (let i = 0; i < 40; i++) sim.tick();
+    const v = sim.S.vills.find((o) => o.type === 'resident')!;
+    [v.x, v.y] = [61, 63.2];
+    v.spot = [61, 63.2];
+    v.spotT = 99;
+    [v.tx, v.ty] = v.spot;
+    sim.S.t = 0.84 * DAY;
+    for (let i = 0; i < 20; i++) sim.tick();
+    expect(sim.S.vills).toContain(v);
+    for (let i = 0; i < 200; i++) sim.tick();
+    expect(sim.S.vills).not.toContain(v);
+    expect(tdist(v.x, v.y, b.x + 0.5, b.y + 0.5)).toBeLessThan(1.6);
   });
 });

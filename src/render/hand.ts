@@ -95,13 +95,16 @@ export const uGod = { value: 0 };
 
 /** Living skin: rosy at the fingertips and knuckles, a sun painted on the back of the hand in
  * the tribe's blue, and an arm that melts into golden light where it leaves the world. */
-function skinMaterial(): MeshLambertMaterial {
+function skinMaterial(unwrist: { value: Matrix4 }): MeshLambertMaterial {
   return extendShader(worldMat(new MeshLambertMaterial({ vertexColors: true, transparent: true })), 'godhand', (sh) => {
     sh.uniforms.uTime = groundUniforms.uTime;
     sh.uniforms.uGod = uGod;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying float vUp;')
+    sh.uniforms.uUnwrist = unwrist;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying float vUp;\nvarying vec2 vInk;\nuniform mat4 uUnwrist;')
+      // the sun is painted on the posed hand, so it stays round when the palm bends
+      .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n  vInk = (uUnwrist * vec4(transformed, 1.0)).xz;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRest = position;\n  vUp = normal.y;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying float vUp;\nuniform float uTime, uGod;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying float vUp;\nvarying vec2 vInk;\nuniform float uTime, uGod;')
       .replace('#include <color_fragment>', `#include <color_fragment>
   {
     vec3 p = vRest;
@@ -115,7 +118,7 @@ function skinMaterial(): MeshLambertMaterial {
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.30, 0.25), bad * 0.85);
     diffuseColor.rgb *= 1.0 - bad * 0.72 * smoothstep(0.2, 1.0, tips);
     // the painted sun
-    vec2 s = p.xz - vec2(0.0, -0.01);
+    vec2 s = vInk - vec2(0.0, -0.01);
     float r = length(s), a = atan(s.y, s.x), aa = fwidth(r) + 0.0015;
     float ray = 0.0125 * (1.0 - smoothstep(0.075, 0.118, r));
     float side = abs(sin(a * 4.0)) * r / 4.0;
@@ -125,10 +128,10 @@ function skinMaterial(): MeshLambertMaterial {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.13, 0.42), ink * smoothstep(0.1, 0.4, vUp) * 0.85);
     // the arm breaks up into rising streaks of light
     float wisp = 0.5 + 0.28 * sin(p.x * 34.0 + p.z * 9.0 - uTime * 2.2) + 0.22 * sin(p.x * 61.0 + p.y * 40.0 + uTime * 3.1);
-    diffuseColor.a = 1.0 - smoothstep(0.44, 0.74, p.z + (wisp - 0.5) * 0.16);
+    diffuseColor.a = pow(1.0 - smoothstep(0.40, 0.70, p.z + (wisp - 0.5) * 0.035), 1.4);
   }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  totalEmissiveRadiance += vec3(1.0, 0.72, 0.32) * pow(smoothstep(0.40, 0.68, vRest.z), 1.5) * 1.9;
+  totalEmissiveRadiance += vec3(1.0, 0.72, 0.32) * pow(smoothstep(0.40, 0.72, vRest.z), 1.2) * 0.9;
   totalEmissiveRadiance += vec3(1.0, 0.78, 0.42) * max(uGod, 0.0) * pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.2) * 0.55;
   {
     vec3 k = vRest * 17.0;
@@ -160,6 +163,8 @@ export class Hand {
   /** Where a ball of light floats over the upturned palm. */
   readonly palm = new Vector3();
   private lean = new Quaternion();
+  /** From the hand's own space back to the wrist's, whatever the pose. */
+  private unwrist = { value: new Matrix4() };
   private glow: SpriteMaterial | null = null;
   private glows: Sprite[] = [];
 
@@ -181,7 +186,7 @@ export class Hand {
     this.root.add(this.wrist);
     this.root.updateMatrixWorld(true);
     const skeleton = new Skeleton(bones), depth = bent(new MeshDepthMaterial());
-    const plain = worldMat(new MeshLambertMaterial({ vertexColors: true })), nails = worldMat(new MeshLambertMaterial({ vertexColors: true, color: 0xf0bfae })), skin = skinMaterial();
+    const plain = worldMat(new MeshLambertMaterial({ vertexColors: true })), nails = worldMat(new MeshLambertMaterial({ vertexColors: true, color: 0xf0bfae })), skin = skinMaterial(this.unwrist);
     for (const name of ['band', 'nails', 'skin'] as const) {
       const g = blendGeo(handFile, name);
       if (!g) continue;
@@ -194,7 +199,7 @@ export class Hand {
       this.root.add(m as Mesh);
     }
     // the arm ends in a soft light, so there's never an empty sleeve to see into
-    for (const [z, size, a] of [[0.42, 0.42, 0.75], [0.56, 0.62, 0.4]] as const) {
+    for (const [z, size, a] of [[0.42, 0.4, 0.42], [0.54, 0.6, 0.26]] as const) {
       const g = new Sprite(this.glow ??= new SpriteMaterial({ map: glowTexture(), blending: AdditiveBlending, transparent: true, depthWrite: false, fog: false, color: 0xffd79a }));
       g.material = g.material.clone();
       g.material.opacity = a;
@@ -253,6 +258,7 @@ export class Hand {
     this.wrist.rotation.set(C.pitch + Math.max(-0.4, Math.min(0.4, fwdV * 0.03)), 0, C.roll - Math.max(-0.5, Math.min(0.5, sideV * 0.04)) + wob, 'XYZ');
     this.wrist.position.x = wob * 0.6;
     this.root.updateMatrixWorld(true);
+    this.unwrist.value.copy(this.wrist.matrixWorld).invert().multiply(this.root.matrixWorld);
     this.grip.copy(this.gripLocal).applyMatrix4(this.wrist.matrixWorld);
     this.palm.set(0, -0.27, -0.14).applyMatrix4(this.wrist.matrixWorld);
   }

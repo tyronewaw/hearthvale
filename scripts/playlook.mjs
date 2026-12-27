@@ -95,6 +95,41 @@ const SCENES = {
     await shot('stake');
     await page.evaluate(() => window.__hv.sim().setLeash('free'));
   },
+  // picking up a villager, dangling them, a good throw, and sitting up dazed
+  async grab() {
+    await look(sx + 1, sy + 2.5, 0.05, 0.5);
+    const find = () => page.evaluate(() => {
+      const hv = window.__hv, c = hv.rig.camera;
+      let best = null, bd = 1e9;
+      for (const { v, p } of hv.renderer.villagers.drawn) {
+        if (v.tribe || v.id === window.__who) continue;
+        const q = p.clone().project(c), x = ((q.x + 1) / 2) * innerWidth, y = ((1 - q.y) / 2) * innerHeight, d = Math.hypot(x - innerWidth * 0.45, y - innerHeight * 0.55);
+        if (q.z < 1 && d < bd) [best, bd] = [{ x, y, id: v.id }, d];
+      }
+      return best;
+    });
+    let p = await find();
+    await move({ x: p.x + 70, y: p.y + 10 });
+    await settle(30);
+    await shot('near');
+    p = await find();
+    await move(p);
+    await settle(3);
+    await page.mouse.down();
+    await settle(4);
+    await shot('picked');
+    for (let i = 1; i <= 14; i++) { await move({ x: p.x + (w * 0.45 - p.x) * i / 14, y: p.y + (h * 0.4 - p.y) * i / 14 }); await settle(1); }
+    await settle(16);
+    await shot('dangle');
+    for (let i = 1; i <= 7; i++) { await move({ x: w * 0.45 + i * 26, y: h * 0.4 - i * 9 }); await settle(1); }
+    await page.mouse.up();
+    await settle(5);
+    await shot('thrown1');
+    await settle(12);
+    await shot('thrown2');
+    await settle(70);
+    await shot('landed');
+  },
   async tree() {
     const t = await page.evaluate(() => {
       const S = window.__hv.sim().S; let b = null, d = 1e9;
@@ -166,6 +201,49 @@ const SCENES = {
     await settle(4);
     await shot('burst');
     await page.evaluate(() => window.__hv.setTool('hand'));
+  },
+  // everyone lined up doing one thing each: --clips walk,chop,… --zoom 0 --yaw 0
+  async folk() {
+    const clips = (opts.clips ?? 'idle,hips,talk,wave,cheer,sit,warm,awe,cower,bow,danceA,danceB,dazed').split(','), roles = (opts.roles ?? '').split(',').filter(Boolean);
+    const c = await page.evaluate(([clips, roles, sx, sy, ids, C, turn, march]) => {
+      const hv = window.__hv, sim = hv.sim(), S = sim.S, V = hv.renderer.villagers, N = 128, H = (x, z) => S.h[(((z % N) + N) % N) * N + (((x % N) + N) % N)];
+      // the flattest open ground near the start
+      let best = [sx, sy], bs = 1e9;
+      for (let dz = -14; dz <= 14; dz++) for (let dx = -14; dx <= 14; dx++) {
+        const x = sx + dx, z = sy + dz, h0 = H(x, z);
+        let bad = h0 < 1 ? 1e4 : 0;
+        for (let j = -3; j <= 3; j++) for (let i = -4; i <= 4; i++) bad += Math.abs(H(x + i, z + j) - h0) * 5 + (S.tree[(z + j) * N + x + i] ? 3 : 0) + (S.rock[(z + j) * N + x + i] ? 3 : 0);
+        for (const b of [...S.homes, ...S.structs]) if (Math.hypot(b.x - x, b.y - z) < 6) bad += 60;
+        bad += Math.hypot(dx, dz) * 0.3;
+        if (bad < bs) [best, bs] = [[x + 0.5, z + 0.5], bad];
+      }
+      for (let j = -4; j <= 4; j++) for (let i = -5; i <= 5; i++) { const k = ((best[1] | 0) + j) * N + (best[0] | 0) + i; S.tree[k] = 0; S.rock[k] = 0; }
+      hv.renderer.onEvent({ k: 'flora', tiles: [] });
+      const cols = C || Math.ceil(Math.sqrt(clips.length * 1.9)), rows = Math.ceil(clips.length / cols), proto = S.vills[0];
+      S.vills.length = 0;
+      S.pet = null;
+      window.__pose = {};
+      clips.forEach((k, i) => {
+        const id = ids[i] ?? 101 + i * 7, x = best[0] + ((i % cols) - (cols - 1) / 2) * 0.62, y = best[1] + (((i / cols) | 0) - (rows - 1) / 2) * 0.8;
+        const role = roles[i % Math.max(1, roles.length)] ?? 'settler';
+        S.vills.push({ ...proto, id, type: 'settler', role, job: null, home: null, x, y, px: x, py: y, tx: x, ty: y, think: 1e9, face: Math.PI / 2 - turn, st: '', mv: false, wave: 0, dizzy: 0, carry: k === 'haul' ? 1 : 0, sk: i % 5, c: i % 4, tribe: 0 });
+        window.__pose[id] = k;
+      });
+      V.force = (v) => window.__pose[v.id];
+      sim.tick = () => { if (march) for (const v of S.vills) { v.px = v.x; v.py = v.y; v.x += Math.cos(v.face) * 0.1 * march; v.y += Math.sin(v.face) * 0.1 * march; v.mv = true; } };
+      return best;
+    }, [clips, roles, sx, sy, (opts.ids ?? '').split(',').filter(Boolean).map(Number), Number(opts.cols ?? 0), Number(opts.turn ?? 0), Number(opts.march ?? 0)]);
+    await page.evaluate(() => window.__hv.renderer.villagers.ready);
+    await page.mouse.move(4, 4);
+    await look(c[0], c[1] + Number(opts.fwd ?? 0), Number(opts.zoom ?? 0), Number(opts.yaw ?? 0));
+    await page.evaluate(([f, up]) => {
+      const r = window.__hv.rig, c = r.camera, a = r.apply.bind(r);
+      c.fov = f;
+      r.apply = () => { a(); c.lookAt(r.fx, window.__hv.groundAt(((r.fx % 128) + 128) % 128, ((r.fz % 128) + 128) % 128) + up, r.fz); c.updateProjectionMatrix(); c.updateMatrixWorld(); };
+    }, [Number(opts.fov ?? 20), Number(opts.up ?? 0.3)]);
+    await settle(12);
+    const n = Number(opts.frames ?? 1);
+    for (let i = 0; i < n; i++) { await shot('folk' + (n > 1 ? i : '')); await settle(Number(opts.gap ?? 3)); }
   },
   async nature() {
     await look(sx + 1, sy + 9, 0.06, 0.7);

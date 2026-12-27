@@ -142,7 +142,7 @@ class Sculpt:
         ax = [lo[i] + np.arange(n[i]) * res for i in range(3)]
         D = np.full(tuple(n), 9.0)
         for sh in self.shapes:
-            pad = 0.05
+            pad = max(0.05, res * 5)
             i0 = np.clip(np.floor((sh.lo - pad - lo) / res).astype(int), 0, n - 1)
             i1 = np.clip(np.ceil((sh.hi + pad - lo) / res).astype(int) + 1, 1, n)
             sl = tuple(slice(i0[i], i1[i]) for i in range(3))
@@ -168,7 +168,7 @@ class Sculpt:
         v, f = v[idx], inv.reshape(f.shape)
         out = []
         for tris in sizes:
-            w, g = fs.simplify(v.astype(np.float32), f.astype(np.int32), target_count=tris, agg=3) if len(f) > tris else (v, f)
+            w, g = fs.simplify(v.astype(np.float32), f.astype(np.int32), target_count=tris, agg=3 if tris > 1200 else 6) if len(f) > tris else (v, f)
             w = w.astype(float)
             for _ in range(3):  # back onto the exact surface
                 w = w - self.grad(w) * np.clip(self.field(w, 0.12), -0.01, 0.01)[:, None]

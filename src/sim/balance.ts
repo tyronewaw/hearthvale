@@ -119,4 +119,9 @@ export const BALANCE = {
   /** At its fullest, kindness impresses the Red tribe this much more, and mischief hurries builders this much. */
   kindImpress: 0.3,
   cheekyBuild: 0.4,
+  // --- village life (new in phase 20): people off work visit the Hearth from this far, for so long; festivals draw them from further
+  visitRange: 16,
+  visitChance: 0.16,
+  visitSeconds: 16,
+  festRange: 26,
 } as const;

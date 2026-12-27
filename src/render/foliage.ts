@@ -364,10 +364,33 @@ export function snowy<T extends Material>(m: T, amount = 1, paint = false, from 
   });
 }
 
+/** How far away the thing you're looking at is (0 = never mind): trees between you and it melt away. */
+export const clearView = { value: 0 };
+
+/** A whole tree fades as one when it stands between the camera and what you're looking at. */
+function clears<T extends Material>(m: T): T {
+  return extendShader(m, 'clears', (sh) => {
+    sh.uniforms.uClear = clearView;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vClear;\nuniform float uClear;').replace('#include <logdepthbuf_vertex>', `#include <logdepthbuf_vertex>
+  vClear = 0.0;
+#ifdef USE_INSTANCING
+  if (uClear > 0.0) {
+    vec4 heart = viewMatrix * (instanceMatrix * vec4(0.0, 0.75, 0.0, 1.0)), onScreen = projectionMatrix * heart;
+    float far = -heart.z;
+    vec2 at = onScreen.xy / max(onScreen.w, 0.01);
+    vClear = max(smoothstep(0.81, 0.804, far / uClear) * smoothstep(0.86, 0.852, length(at * vec2(0.85, 0.8))), smoothstep(1.72, 1.7, far));
+  }
+#endif`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vClear;').replace('#include <map_fragment>', `
+  if (vClear > 0.01 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < vClear) discard;
+#include <map_fragment>`);
+  });
+}
+
 /** Cards show the crown's shading from both sides, and light glows through leaves against the sun. */
-function leafMaterial(map: CanvasTexture, sheds: boolean): MeshLambertMaterial {
+function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLambertMaterial {
   const m = snowy(sways(worldMat(new MeshLambertMaterial({ map, vertexColors: true, side: DoubleSide, alphaTest: 0.5, alphaToCoverage: true })), 'leaves', true), 0.85, false, 0.5);
-  return extendShader(m, 'leafy' + sheds, (sh) => {
+  return extendShader(held ? m : clears(m), 'leafy' + sheds, (sh) => {
     sh.uniforms.uBare = bare.uBare;
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uBare;')
@@ -425,6 +448,8 @@ export interface FoliageMaterials {
   bark: MeshLambertMaterial;
   rock: MeshLambertMaterial;
   flower: MeshLambertMaterial;
+  /** The same for a tree in the hand or in the air, which never fades. */
+  held: { leaf: MeshLambertMaterial; pine: MeshLambertMaterial; bark: MeshLambertMaterial };
   leafDepth: MeshDepthMaterial;
   pineDepth: MeshDepthMaterial;
 }
@@ -435,7 +460,7 @@ let leafMap: CanvasTexture, twigMap: CanvasTexture;
 export function setBare(on: boolean): void {
   const M = foliageMaterials();
   bare.uBare.value = on ? 1 : 0;
-  M.leaf.map = M.leafDepth.map = on ? twigMap : leafMap;
+  M.leaf.map = M.held.leaf.map = M.leafDepth.map = on ? twigMap : leafMap;
 }
 
 let mats: FoliageMaterials | null = null;
@@ -446,7 +471,8 @@ export function foliageMaterials(): FoliageMaterials {
   twigMap = sprayTexture('twig');
   return (mats = {
     leaf: leafMaterial(leafT, true), pine: leafMaterial(pineT, false),
-    bark: sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark'),
+    bark: clears(sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark')),
+    held: { leaf: leafMaterial(leafT, true, true), pine: leafMaterial(pineT, false, true), bark: sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark') },
     rock: snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true })))),
     flower: sways(tintable(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), 'flower'),
     leafDepth: leafDepth(leafT), pineDepth: leafDepth(pineT),
