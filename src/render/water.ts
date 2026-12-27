@@ -1,72 +1,93 @@
-import {
-  Color, DataTexture, LinearFilter, Mesh, MeshLambertMaterial, PlaneGeometry, RedFormat, RepeatWrapping,
-  UnsignedByteType,
-} from 'three';
-import { D8, N, idx, type State } from '../sim/world';
+import { Mesh, MeshLambertMaterial, PlaneGeometry } from 'three';
+import { GROUND_GLSL, groundUniforms } from './ground';
+import { MARKS_GLSL, markUniforms } from './border';
 import { extendShader, worldMat } from './materials';
 import { WATER_Y } from './scale';
-
-/** How many vertices out from the coast the shallows reach. */
-const REACH = 6;
+import { SKY_GLSL, skyUniforms } from './skycolour';
 
 /**
- * Stylised sea: turquoise shallows fading to deep blue, a foam band that laps at the shore,
- * and twinkling sparkles. Shore distance comes from a small texture baked from the
- * heightmap. It uses RepeatWrapping, so it tiles round the planet for free.
+ * The sea. Real depth from the height map gives clear, sandy shallows deepening to blue; ripples
+ * mirror the sky (clouds, dusk and moon included) more at grazing angles; the sun leaves a path
+ * of glints; swells roll in, whiten and break along the shore, and foam clings to the waterline.
  */
 export class Water {
   readonly mesh: Mesh;
-  private tex: DataTexture;
-  private data = new Uint8Array(N * N);
-  private uniforms = {
-    uShore: { value: null as DataTexture | null },
-    uTime: { value: 0 },
-    uN: { value: N },
-    uDeep: { value: new Color('#2d6aa6') },
-    uShallow: { value: new Color('#5cc6cf') },
-    uFoam: { value: new Color('#f4fbff') },
-  };
-  private dirty = true;
 
-  constructor(private S: State) {
-    this.tex = new DataTexture(this.data, N, N, RedFormat, UnsignedByteType);
-    this.tex.wrapS = this.tex.wrapT = RepeatWrapping;
-    this.tex.magFilter = this.tex.minFilter = LinearFilter;
-    this.tex.generateMipmaps = false;
-    this.uniforms.uShore.value = this.tex;
-
-    const g = new PlaneGeometry(220, 220, 110, 110);
+  constructor() {
+    const g = new PlaneGeometry(240, 240, 120, 120);
     g.rotateX(-Math.PI / 2);
-    const m = worldMat(new MeshLambertMaterial({ color: '#ffffff', transparent: true, depthWrite: false }));
-    const U = this.uniforms;
+    const m = worldMat(new MeshLambertMaterial({ transparent: true, depthWrite: false }));
     extendShader(m, 'water', (sh) => {
-      Object.assign(sh.uniforms, U);
+      Object.assign(sh.uniforms, groundUniforms, skyUniforms, markUniforms);
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vWaterXZ;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+        .replace('#include <common>', '#include <common>\nvarying vec2 vW;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xz;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', /* glsl */ `#include <common>
-varying vec2 vWaterXZ;
-uniform sampler2D uShore;
-uniform float uTime, uN;
-uniform vec3 uDeep, uShallow, uFoam;
-float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
-        .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-{
-  float s = texture2D(uShore, (vWaterXZ + 0.5) / uN).r;
-  vec3 col = mix(uDeep, uShallow, smoothstep(0.15, 0.9, s));
-  // foam: a steady rim at the waterline plus a band that laps in and out
-  float lap = sin(uTime * 1.4 + vWaterXZ.x * 0.9 + vWaterXZ.y * 0.6) * 0.5 + 0.5;
-  float rim = smoothstep(0.885, 0.93, s);
-  float band = smoothstep(0.03, 0.0, abs(s - (0.74 + lap * 0.1))) * smoothstep(0.55, 0.75, s);
-  float foam = max(rim, band * 0.75);
-  // sparkles: a few cells twinkle on the open water
-  vec2 cell = floor(vWaterXZ * 2.5);
-  float tw = step(0.992, wHash(cell + floor(uTime * 0.7 + wHash(cell) * 7.0)));
-  col += tw * 0.35 * (1.0 - s);
-  diffuseColor.rgb = mix(col, uFoam, foam);
-  diffuseColor.a = max(mix(0.86, 0.6, s), foam);
-}`);
+varying vec2 vW;
+${GROUND_GLSL}
+${SKY_GLSL}
+${MARKS_GLSL}
+float swell(vec2 p) {
+  return texture2D(uNoise, p / 16.0 + uTime * vec2(0.008, 0.005)).g * 0.9
+       + texture2D(uNoise, p.yx / 8.0 + uTime * vec2(-0.013, 0.010)).g * 0.42
+       + texture2D(uNoise, p / 4.0 + uTime * vec2(0.021, -0.027)).g * 0.13
+       + texture2D(uNoise, p.yx / 2.0 + uTime * vec2(-0.041, 0.037)).r * 0.05;
+}`)
+        .replace('#include <color_fragment>', /* glsl */ `
+  float wDepth = ${WATER_Y.toFixed(3)} - gHeight(vW).r;
+  float wShore = max(gShore(vW), 0.0);
+  float wDist = length(vViewPosition);
+  vec4 wN = texture2D(uNoise, vW / 8.0 + uTime * vec2(0.006, -0.004));
+  vec4 wF = texture2D(uNoise, vW / 2.0 + uTime * vec2(-0.012, 0.016));
+  float wOut = wShore + (wN.r - 0.5) * 1.6;
+  float wDeep = smoothstep(0.4, 9.0, wOut);
+  vec3 wBody = mix(vec3(0.085, 0.36, 0.36), vec3(0.030, 0.185, 0.27), smoothstep(0.0, 0.42, wDeep));
+  wBody = mix(wBody, vec3(0.010, 0.070, 0.145), smoothstep(0.3, 1.0, wDeep));
+  // light dancing on the sand in the shallows
+  float wCa = 1.0 - abs(texture2D(uNoise, vW / 2.0 + wN.rg * 0.12 + uTime * 0.019).r - texture2D(uNoise, vW.yx / 2.0 + wN.gr * 0.12 - uTime * 0.016).r) * 5.0;
+  wBody += vec3(0.05, 0.085, 0.07) * pow(max(wCa, 0.0), 2.0) * smoothstep(3.2, 0.3, wShore) * smoothstep(0.0, 0.3, wDepth);
+  // swells rolling in: each crest whitens as it nears the shore and breaks into patches
+  float wPh = wShore * 0.62 + uTime * 0.13 + (wN.g - 0.5) * 0.55;
+  float wCrest = pow(1.0 - abs(fract(wPh) * 2.0 - 1.0), 5.0);
+  float wRoll = wCrest * smoothstep(1.7, 0.35, wShore) * smoothstep(0.46, 0.66, wF.g * 0.45 + wN.b * 0.2 + wN.r * 0.5);
+  // foam clinging to the waterline, swelling as each wave arrives
+  float wLap = 0.05 + 0.10 * smoothstep(0.3, 0.7, wN.r) + 0.13 * (0.5 + 0.5 * sin((uTime * 0.13 + (wN.g - 0.5) * 0.5) * 6.2832));
+  float wEdge = smoothstep(wLap, wLap * 0.25, wDepth + (wF.g - 0.5) * 0.17);
+  wEdge *= smoothstep(70.0, 22.0, wDist) * 0.75 + 0.25; // from afar a full-strength line would look drawn on
+  float wLace = wEdge * (0.62 + 0.38 * smoothstep(0.42, 0.6, wF.b * 0.5 + wF.g * 0.5));
+  float wFoam = clamp(max(wLace, wRoll * 0.4), 0.0, 1.0);
+  diffuseColor.rgb = mix(wBody, vec3(0.86, 0.92, 0.93), wFoam);
+  diffuseColor.a = 1.0;`)
+        .replace('#include <opaque_fragment>', /* glsl */ `
+  {
+    float e = 0.14, h0 = swell(vW);
+    float calm = 1.0 / (1.0 + wDist * 0.022);
+    vec3 wn = normalize(vec3((h0 - swell(vW + vec2(e, 0.0))) / e * 0.42 * calm, 1.0, (h0 - swell(vW + vec2(0.0, e))) / e * 0.42 * calm));
+    vec3 toEye = normalize((vec4(vViewPosition, 0.0) * viewMatrix).xyz);
+    float fres = 0.025 + 0.975 * pow(1.0 - max(dot(wn, toEye), 0.0), 5.0);
+    vec3 r = reflect(-toEye, wn);
+    r.y = abs(r.y);
+    vec3 mirror = skyColour(normalize(r), 0.0);
+    // the sun breaks into many small sparks on ripples finer than the ones that bend the sky,
+    // and into a soft sheen where those are too small to see
+    vec2 fine = vec2(texture2D(uNoise, vW * 0.5 + uTime * vec2(0.05, 0.031)).r + texture2D(uNoise, vW.yx * 1.25 - uTime * vec2(0.083, 0.06)).g,
+                     texture2D(uNoise, vW * 0.5 + 0.41 - uTime * vec2(0.037, 0.052)).r + texture2D(uNoise, vW.yx * 1.25 + 0.23 + uTime * vec2(0.06, 0.09)).g) - 1.0;
+    vec3 gn = normalize(wn + vec3(fine.x, 0.0, fine.y) * 0.34);
+    float seen = smoothstep(34.0, 9.0, wDist);
+    float glint = pow(max(dot(reflect(-toEye, gn), uSun), 0.0), 1400.0) * seen * 0.9 + pow(max(dot(normalize(r), uSun), 0.0), 70.0) * 0.05;
+    // crests lean towards the light and show a little of the green inside them
+    outgoingLight += vec3(0.012, 0.05, 0.045) * smoothstep(0.75, 1.1, h0) * dot(uSunCol, vec3(0.33));
+    outgoingLight = mix(outgoingLight, mirror, clamp(fres * 1.15, 0.0, 0.92) * (1.0 - wFoam));
+    outgoingLight += uSunCol * min(glint * 3.2, 2.6) * (1.0 - wFoam);
+    float clear = 1.0 - exp(-max(wDepth, 0.0) * 2.1);
+    clear = max(clear, smoothstep(0.6, 4.0, wOut));
+    diffuseColor.a = clamp(max(max(clear, wFoam * 0.94), fres * 1.4) * smoothstep(-0.02, 0.035, wDepth + wFoam * 0.05), 0.0, 1.0);
+    vec4 marks = groundMarks(vW, wDist);
+    outgoingLight = mix(outgoingLight, marks.rgb, marks.a * 0.35);
+    diffuseColor.a = max(diffuseColor.a, marks.a * 0.35 * step(0.0, wDepth));
+  }
+  #include <opaque_fragment>`);
     });
     this.mesh = new Mesh(g, m);
     this.mesh.frustumCulled = false;
@@ -74,48 +95,7 @@ float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)
     this.mesh.renderOrder = 1;
   }
 
-  setState(S: State): void {
-    this.S = S;
-    this.dirty = true;
-  }
-
-  markDirty(): void {
-    this.dirty = true;
-  }
-
-  /** Rebake shore distances (multi-source BFS from land, wrapping; under 1 ms at 128²). */
-  private bake(): void {
-    const H = this.S.h, dist = new Int8Array(N * N).fill(-1), q: number[] = [];
-    for (let v = 0; v < N * N; v++)
-      if (H[v]! > 0) {
-        dist[v] = 0;
-        q.push(v);
-      }
-    for (let head = 0; head < q.length; head++) {
-      const v = q[head]!, d = dist[v]!;
-      if (d >= REACH) continue;
-      const x = v % N, y = (v / N) | 0;
-      for (const [dx, dy] of D8) {
-        const n = idx(x + dx, y + dy);
-        if (dist[n] === -1) {
-          dist[n] = d + 1;
-          q.push(n);
-        }
-      }
-    }
-    for (let v = 0; v < N * N; v++) {
-      const d = dist[v]!;
-      this.data[v] = d < 0 ? 0 : Math.round(255 * (1 - d / REACH));
-    }
-    this.tex.needsUpdate = true;
-  }
-
-  update(time: number, fx: number, fz: number): void {
-    if (this.dirty) {
-      this.dirty = false;
-      this.bake();
-    }
-    this.uniforms.uTime.value = time;
+  update(fx: number, fz: number): void {
     this.mesh.position.set(Math.round(fx), WATER_Y, Math.round(fz));
   }
 }

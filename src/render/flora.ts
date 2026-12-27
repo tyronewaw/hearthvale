@@ -1,79 +1,43 @@
-import {
-  BufferGeometry, Color, ConeGeometry, CylinderGeometry, DodecahedronGeometry, IcosahedronGeometry, InstancedMesh,
-  Matrix4, MeshLambertMaterial, OctahedronGeometry, Quaternion, Vector3, type Scene,
-} from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Color, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
 import { CHUNK, CHUNKS, N, idx, wd, type State } from '../sim/world';
-import { blendGeo } from './blendmodels';
-import { castsShadow, worldMat } from './materials';
-import treeFile from '../assets/models/trees.json';
+import { boulderGeo, castsLeafShadow, flowerGeo, foliageMaterials, setBare, treeShapes } from './foliage';
+import { castsShadow } from './materials';
 import type { Quality } from './quality';
-import { surfaceY } from './scale';
+import { WATER_Y, surfaceY } from './scale';
 
-/** Canopy colours per season (spring, summer, autumn, winter), after the prototype's LEAF/PINE. */
+/** Crown colours per season (spring, summer, autumn, winter); the leaf textures carry the light and dark. */
 const LEAF = [
-  ['#5fa65a', '#6db35f', '#86c46a', '#f4a9c6'], // spring, with the odd blossom tree
-  ['#4f9450', '#3f8446', '#5a9e52', '#4a8c4c'],
-  ['#cf7a35', '#e09a3c', '#c8552f', '#d9b04a'],
-  ['#d6e1ec', '#e8eef6', '#c7d6e6', '#dfe7f1'],
+  ['#7fa83f', '#8fb04a', '#6f9a3c', '#f2b3c8'], // spring, with the odd blossom tree
+  ['#6d9c3a', '#7ba642', '#5f8f36', '#88ad4a'],
+  ['#d08a35', '#dda544', '#b95a2c', '#c9702e'],
+  ['#8a7460', '#957d66', '#7c6856', '#8c7a68'],
 ].map((s) => s.map((c) => new Color(c)));
 const PINE = [
-  ['#2f6e4f', '#2a6447', '#3a7a58'],
-  ['#2f6e4f', '#2a6447', '#3a7a58'],
-  ['#2f6e4f', '#33704f', '#3a7a58'],
-  ['#5f8a7c', '#6e968a', '#557f71'],
+  ['#5e9455', '#558a52', '#6d9f5c'],
+  ['#548849', '#4b7e47', '#639452'],
+  ['#5b8448', '#527b45', '#6a8f50'],
+  ['#46685a', '#3f6152', '#507263'],
 ].map((s) => s.map((c) => new Color(c)));
-const FLOWERS = ['#f48cac', '#fadc5a', '#fafaf0', '#b896e8'].map((c) => new Color(c));
-const ROCK = ['#9a9284', '#8d8578', '#a8a092'].map((c) => new Color(c));
+const FLOWERS = ['#f0809f', '#f7cf4a', '#fbfaf2', '#a98be0'].map((c) => new Color(c));
+const ROCK = ['#a29a8b', '#948c7f', '#aea798'].map((c) => new Color(c));
 
-function canopyLeafy(): BufferGeometry {
-  const a = new IcosahedronGeometry(0.42, 0);
-  a.scale(1, 0.9, 1);
-  a.translate(0, 0.78, 0);
-  const b = new IcosahedronGeometry(0.28, 0);
-  b.translate(0.2, 0.62, 0.12);
-  return mergeGeometries([a, b])!;
-}
-function canopyPine(): BufferGeometry {
-  const parts = [
-    [0.4, 0.5, 0.45],
-    [0.31, 0.44, 0.78],
-    [0.2, 0.38, 1.06],
-  ].map(([r, h, y]) => {
-    const c = new ConeGeometry(r, h, 7);
-    c.translate(0, y!, 0);
-    return c.toNonIndexed();
-  });
-  return mergeGeometries(parts)!;
-}
-function canopyBush(): BufferGeometry {
-  const d = new DodecahedronGeometry(0.3, 0);
-  d.scale(1.15, 0.85, 1.15);
-  d.translate(0, 0.3, 0);
-  return d;
-}
-function trunk(h: number): BufferGeometry {
-  const c = new CylinderGeometry(0.055, 0.08, h, 5);
-  c.translate(0, h / 2, 0);
-  return c;
-}
-
-interface Kind {
-  canopy: InstancedMesh;
-  trunk: InstancedMesh;
-  /** Far-away version: a simple canopy, no trunk. */
+/** One shape of tree: its crown near and far, and its trunk. */
+interface Shape {
+  crown: InstancedMesh;
   far: InstancedMesh;
+  /** Casts the near crowns' shadows with the simpler shape; never seen itself. */
+  shade: InstancedMesh;
+  trunk: InstancedMesh;
 }
 
-/** Trees further than this from the camera (horizontally) use the simple model. */
-const LOD_DIST = 28;
+/** How far a tree's trunk keeps from the middle of a home, by the home's level, so no crown grows through a roof. */
+const CLEAR = [0.6, 0.8, 0.95, 1.15, 1.3, 1.6];
+/** From here up it's mountain: only (snow-dusted) pines, and no flowers. */
+const ALPINE = 3.15;
 
-function farCanopy(kind: number): BufferGeometry {
-  if (kind === 1) return new ConeGeometry(0.36, 1.0, 5).translate(0, 0.62, 0);
-  const g = new OctahedronGeometry(kind === 0 ? 0.42 : 0.3, 0);
-  return kind === 0 ? g.scale(1, 0.95, 1).translate(0, 0.72, 0) : g.scale(1.1, 0.8, 1.1).translate(0, 0.3, 0);
-}
+/** Flowers further than this aren't drawn: they'd be specks. */
+const FLOWER_DIST = 34;
 
 const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
 
@@ -83,46 +47,51 @@ const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Ve
  * that layout changes, the flora changes or the season turns.
  */
 export class Flora {
-  private kinds: Kind[] = [];
+  /** Two or three shapes for each of the sim's three kinds of tree. */
+  private shapes: Shape[][];
   private flowers: InstancedMesh;
-  private rocks: InstancedMesh;
+  private rocks: InstancedMesh[];
   private layoutKey = '';
   private dirty = true;
   private season = -1;
+  private homesKey = '';
+  /** The homes standing on or next to each tile, for keeping trees off their roofs. */
+  private homesAt = new Map<number, { x: number; z: number; r: number }[]>();
 
   constructor(private S: State, scene: Scene, private q: Quality) {
-    const cap = (N * N) / 3;
-    const leafMat = worldMat(new MeshLambertMaterial({ flatShading: true }));
-    const barkMat = worldMat(new MeshLambertMaterial({ color: '#7a4b2a', flatShading: true }));
-    // Near trees: rounded, lumpy crowns and bushes made in Blender (scripts/blender/trees.py),
-    // smooth-shaded and lighter on top; pines keep their crisp code-built tiers.
-    const softLeaf = worldMat(new MeshLambertMaterial({ vertexColors: true }));
-    const softBark = worldMat(new MeshLambertMaterial({ vertexColors: true }));
-    const made = (k: string) => blendGeo(treeFile, k);
-    const canopies = [made('canopy0') ?? canopyLeafy(), canopyPine(), made('canopy2') ?? canopyBush()];
-    const trunks = [made('trunk0') ?? trunk(0.5), made('trunk1') ?? trunk(0.3), made('trunk2') ?? trunk(0.12)];
-    canopies.forEach((g, i) => {
-      const canopy = new InstancedMesh(g, g.getAttribute('color') ? softLeaf : leafMat, cap);
-      const tr = new InstancedMesh(trunks[i]!, trunks[i]!.getAttribute('color') ? softBark : barkMat, cap);
-      const far = new InstancedMesh(farCanopy(i), leafMat, cap);
-      for (const m of [canopy, tr, far]) {
-        m.frustumCulled = false;
-        m.receiveShadow = true;
-        castsShadow(m);
-        m.count = 0;
-        scene.add(m);
-      }
-      this.kinds.push({ canopy, trunk: tr, far });
-    });
-    this.flowers = new InstancedMesh(new OctahedronGeometry(0.07, 0), worldMat(new MeshLambertMaterial()), N * N);
-    this.rocks = new InstancedMesh(new DodecahedronGeometry(0.22, 0), worldMat(new MeshLambertMaterial({ flatShading: true })), N * N / 4);
-    for (const m of [this.flowers, this.rocks]) {
+    const cap = (N * N) / 6, M = foliageMaterials();
+    const add = (m: InstancedMesh) => {
       m.frustumCulled = false;
       m.receiveShadow = true;
       m.count = 0;
       scene.add(m);
-    }
-    castsShadow(this.rocks);
+      return m;
+    };
+    // Drawn as nothing in the picture, so only the shadow pass pays for it. (three gives the
+    // shadow pass this material's map and alpha test, so it needs the leaves' own.)
+    const unseen = [M.leaf, M.pine].map((m) => {
+      const u = new MeshBasicMaterial({ map: m.map, alphaTest: 0.4, colorWrite: false, depthWrite: false, depthTest: false });
+      u.onBeforeCompile = (sh) => {
+        sh.vertexShader = 'void main() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }';
+        sh.fragmentShader = 'void main() { discard; }';
+      };
+      return u;
+    });
+    this.shapes = treeShapes().map((pair) => pair.map((t) => {
+      const mat = t.pine ? M.pine : M.leaf;
+      const crown = add(new InstancedMesh(t.crown, mat, 1400)), far = add(new InstancedMesh(t.far, mat, cap)), trunk = add(new InstancedMesh(t.trunk, M.bark, 1400));
+      const shade = add(new InstancedMesh(t.far, unseen[t.pine ? 1 : 0], 1400));
+      castsLeafShadow(shade, t.pine);
+      castsLeafShadow(far, t.pine);
+      castsShadow(trunk);
+      return { crown, far, trunk, shade };
+    }));
+    this.flowers = add(new InstancedMesh(flowerGeo(), M.flower, N * N));
+    this.rocks = [3, 8, 21].map((seed) => {
+      const m = add(new InstancedMesh(boulderGeo(seed), M.rock, N * N / 8));
+      castsShadow(m);
+      return m;
+    });
   }
 
   setState(S: State): void {
@@ -137,6 +106,7 @@ export class Flora {
   setSeason(se: number): void {
     if (se !== this.season) {
       this.season = se;
+      setBare(se === 3);
       this.dirty = true;
     }
   }
@@ -153,6 +123,22 @@ export class Flora {
       for (let j = 0; j < 16; j++) w = (w << 1) | (vis[i + j] ? 1 : 0);
       mask += w.toString(36) + '.';
     }
+    let grown = 0;
+    for (const b of this.S.homes) grown += b.id * 7 + b.lv;
+    const homes = `${this.S.homes.length},${grown}`;
+    if (homes !== this.homesKey) {
+      this.homesKey = homes;
+      this.dirty = true;
+      this.homesAt.clear();
+      for (const b of this.S.homes)
+        for (let dy = -2; dy <= 2; dy++)
+          for (let dx = -2; dx <= 2; dx++) {
+            const t = idx(b.x + dx, b.y + dy), at = { x: b.x + 0.5, z: b.y + 0.5, r: CLEAR[b.lv]! };
+            const list = this.homesAt.get(t);
+            if (list) list.push(at);
+            else this.homesAt.set(t, [at]);
+          }
+    }
     const key = `${Math.floor((fx - CHUNK / 2) / CHUNK)},${Math.floor((fz - CHUNK / 2) / CHUNK)}|${mask}|${Math.round(camX / 4)},${Math.round(camZ / 4)}`;
     if (!this.dirty && key === this.layoutKey) return;
     this.dirty = false;
@@ -162,8 +148,8 @@ export class Flora {
 
   private rebuild(fx: number, fz: number, vis: Uint8Array, camX: number, camZ: number): void {
     const S = this.S, se = Math.max(0, this.season);
-    const counts = [0, 0, 0], farCounts = [0, 0, 0];
-    let nf = 0, nr = 0;
+    const near = [[0, 0, 0], [0, 0], [0, 0]], farN = [[0, 0, 0], [0, 0], [0, 0]], nr = [0, 0, 0];
+    let nf = 0;
     const half = CHUNK / 2;
     for (let y = 0; y < N; y++)
       for (let x = 0; x < N; x++) {
@@ -175,59 +161,87 @@ export class Flora {
         const ox = fx + wd(fx, ccx) - ccx, oz = fz + wd(fz, ccz) - ccz;
         const h = hash2(x, y);
         if (tree) {
-          const k = tree - 1, K = this.kinds[k]!;
-          const px = x + 0.5 + ((h % 37) / 37 - 0.5) * 0.36, pz = y + 0.5 + (((h >>> 6) % 37) / 37 - 0.5) * 0.36;
-          const sc = 0.85 + ((h >>> 12) % 31) / 100;
+          let px = x + 0.5 + ((h % 37) / 37 - 0.5) * 0.36, pz = y + 0.5 + (((h >>> 6) % 37) / 37 - 0.5) * 0.36, gy = surfaceY(S, px, pz);
+          // a tree whose tile runs down into the sea stands on the driest part of it
+          if (gy < WATER_Y + 0.12)
+            for (const [ax, az] of [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]] as const) {
+              const e = surfaceY(S, x + ax, y + az);
+              if (e > gy) {
+                gy = e;
+                px = x + ax;
+                pz = y + az;
+              }
+            }
+          let tight = 1;
+          for (const b of this.homesAt.get(t) ?? []) {
+            const dx = wd(b.x, px), dz = wd(b.z, pz), d = Math.hypot(dx, dz);
+            if (d >= b.r) continue;
+            // lean out of the way, and stay small if there's still not much room
+            const e = Math.min(b.r, d + 0.45), u = d > 0.01 ? e / d - 1 : 0, nx = px + dx * u, nz = pz + dz * u;
+            if (surfaceY(S, nx, nz) > WATER_Y + 0.12) {
+              px = nx;
+              pz = nz;
+              gy = surfaceY(S, px, pz);
+            }
+            tight = Math.min(tight, 0.62 + 0.38 * (e / b.r));
+          }
+          const alpine = gy > ALPINE, k = alpine ? 1 : tree - 1, of = this.shapes[k]!, pick = (h >>> 21) % of.length, T = of[pick]!;
+          // a few old giants, many of middling size, and saplings; stunted near the tops
+          const age = ((h >>> 12) % 97) / 97, sc = (k === 1 ? 0.72 + age * 0.62 : k === 2 ? 0.8 + age * 0.75 : 0.82 + age * age * 0.72) * tight * (alpine ? 0.8 : 1);
           q4.setFromAxisAngle(up, ((h >>> 3) % 628) / 100);
-          m4.compose(v3.set(ox + px, surfaceY(S, px, pz) - 0.04, oz + pz), q4, s3.set(sc, sc * (0.92 + ((h >>> 17) % 17) / 100), sc));
+          m4.compose(v3.set(ox + px, gy - 0.03, oz + pz), q4, s3.set(sc, sc * (0.9 + ((h >>> 17) % 17) / 70), sc));
           const pal = k === 1 ? PINE[se]! : LEAF[se]!;
           // blossom (index 3 of spring) is rare
           const ci = k !== 1 && se === 0 ? ((h >>> 9) % 23 === 0 ? 3 : (h >>> 9) % 3) : (h >>> 9) % pal.length;
-          if (Math.hypot(ox + px - camX, oz + pz - camZ) > LOD_DIST) {
-            const i = farCounts[k]!++;
-            K.far.setMatrixAt(i, m4);
-            K.far.setColorAt(i, pal[ci]!);
+          if (Math.hypot(ox + px - camX, oz + pz - camZ) > this.q.trees || near[k]![pick]! >= T.crown.instanceMatrix.count) {
+            const i = farN[k]![pick]!++;
+            T.far.setMatrixAt(i, m4);
+            T.far.setColorAt(i, pal[ci]!);
           } else {
-            const i = counts[k]!++;
-            K.canopy.setMatrixAt(i, m4);
-            K.trunk.setMatrixAt(i, m4);
-            K.canopy.setColorAt(i, pal[ci]!);
+            const i = near[k]![pick]!++;
+            T.crown.setMatrixAt(i, m4);
+            T.trunk.setMatrixAt(i, m4);
+            T.shade.setMatrixAt(i, m4);
+            T.crown.setColorAt(i, pal[ci]!);
           }
         }
-        if (flower && se !== 3 && ((h >>> 20) % 100) / 100 < this.q.flowers) {
-          for (let j = 0; j < 3; j++) {
-            const hj = hash2(x * 7 + j, y * 13 + j * 3);
-            const px = x + 0.2 + ((hj % 61) / 61) * 0.6, pz = y + 0.2 + (((hj >>> 7) % 61) / 61) * 0.6;
-            m4.makeTranslation(ox + px, surfaceY(S, px, pz) + 0.05, oz + pz);
+        if (flower && se !== 3 && (se !== 2 || h % 4 === 0) && surfaceY(S, x + 0.5, y + 0.5) < ALPINE && ((h >>> 20) % 100) / 100 < this.q.flowers && Math.hypot(ox + x - camX, oz + y - camZ) < FLOWER_DIST) {
+          // a drift of one or two colours, thicker in the middle
+          const n = 5 + ((h >>> 5) % 4), cx = x + 0.35 + ((h >>> 8) % 31) / 100, cz = y + 0.35 + ((h >>> 13) % 31) / 100;
+          for (let j = 0; j < n && nf < this.flowers.instanceMatrix.count; j++) {
+            const hj = hash2(x * 7 + j, y * 13 + j * 3), a = ((hj % 628) / 100), r = 0.42 * Math.sqrt(((hj >>> 10) % 100) / 100);
+            const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, gy = surfaceY(S, px, pz), sc = 0.75 + ((hj >>> 17) % 50) / 80;
+            if (gy < WATER_Y + 0.2) continue;
+            q4.setFromAxisAngle(v3.set(Math.cos(a), 6, Math.sin(a)).normalize(), a * 3);
+            m4.compose(v3.set(ox + px, gy - 0.01, oz + pz), q4, s3.setScalar(sc));
             this.flowers.setMatrixAt(nf, m4);
-            this.flowers.setColorAt(nf, FLOWERS[(flower - 1 + (j >> 1)) % 4]!);
+            this.flowers.setColorAt(nf, FLOWERS[(flower - 1 + (j % 4 === 3 ? 1 : 0)) % 4]!);
             nf++;
           }
         }
         if (rock) {
-          const sc = 0.7 + rock * 0.35;
+          const sc = 0.6 + rock * 0.3, k = h % 3, m = this.rocks[k]!;
           const px = x + 0.5 + ((h % 29) / 29 - 0.5) * 0.3, pz = y + 0.5 + (((h >>> 5) % 29) / 29 - 0.5) * 0.3;
-          q4.setFromAxisAngle(v3.set(((h >>> 2) % 7) - 3, 4, ((h >>> 4) % 7) - 3).normalize(), ((h >>> 8) % 628) / 100);
-          m4.compose(v3.set(ox + px, surfaceY(S, px, pz) + 0.05 * sc, oz + pz), q4, s3.set(sc * 1.2, sc * (0.65 + ((h >>> 14) % 30) / 100), sc));
-          this.rocks.setMatrixAt(nr, m4);
-          this.rocks.setColorAt(nr, se === 3 ? ROCK[2]! : ROCK[h % 3]!);
-          nr++;
+          q4.setFromAxisAngle(up, ((h >>> 8) % 628) / 100);
+          m4.compose(v3.set(ox + px, surfaceY(S, px, pz) + 0.05 * sc, oz + pz), q4, s3.set(sc * 1.15, sc * (0.8 + ((h >>> 14) % 30) / 80), sc));
+          m.setMatrixAt(nr[k]!, m4);
+          m.setColorAt(nr[k]!, ROCK[(h >>> 4) % 3]!);
+          nr[k]!++;
         }
       }
-    this.kinds.forEach((K, k) => {
-      for (const m of [K.canopy, K.trunk]) {
-        m.count = counts[k]!;
-        m.instanceMatrix.needsUpdate = true;
-      }
-      K.far.count = farCounts[k]!;
-      K.far.instanceMatrix.needsUpdate = true;
-      for (const m of [K.canopy, K.far]) if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    });
-    this.flowers.count = nf;
-    this.rocks.count = nr;
-    for (const m of [this.flowers, this.rocks]) {
+    const flush = (m: InstancedMesh, n: number) => {
+      m.count = n;
+      m.visible = n > 0;
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
+    };
+    this.shapes.forEach((pair, k) => pair.forEach((T, i) => {
+      flush(T.crown, near[k]![i]!);
+      flush(T.trunk, near[k]![i]!);
+      flush(T.shade, near[k]![i]!);
+      flush(T.far, farN[k]![i]!);
+    }));
+    flush(this.flowers, nf);
+    this.rocks.forEach((m, k) => flush(m, nr[k]!));
   }
 }

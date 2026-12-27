@@ -1,21 +1,25 @@
 import {
-  BoxGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, InstancedMesh, Matrix4, MeshBasicMaterial,
-  MeshLambertMaterial, PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Camera, type Material, type Scene,
+  BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, InstancedMesh, Matrix4, MeshBasicMaterial,
+  MeshLambertMaterial, PlaneGeometry, Quaternion, Vector3, type Camera, type Material, type Scene,
 } from 'three';
 import type { RoleId } from '../sim/defs';
 import { isWater } from '../sim/terrain';
-import { wd, type State, type Vill } from '../sim/world';
+import { wd, type Home, type State, type Vill } from '../sim/world';
 import { bendDrop, bent } from './bend';
 import { blendGeo } from './blendmodels';
 import { Kit } from './kit';
-import { worldMat } from './materials';
+import { castsShadow, tintable, worldMat } from './materials';
 import { TRIBE_BLUE, TRIBE_RED } from './models';
 import { WATER_Y, surfaceY } from './scale';
 import villagerFile from '../assets/models/villager.json';
 
-const SKIN = ['#c98d5e', '#a8704a', '#e0b088', '#8a5a3a'].map((c) => new Color(c));
-const HAIR = ['#2a1a12', '#5a3420', '#1e1e2a', '#7a4b2a'].map((c) => new Color(c));
-const BLUE = TRIBE_BLUE.map((c) => new Color(c)), RED = TRIBE_RED.map((c) => new Color(c));
+const SKIN = ['#d9a172', '#b57c52', '#ecc09a', '#96623f'].map((c) => new Color(c));
+const HAIR = ['#3a241a', '#7a4526', '#2a2430', '#96602f'].map((c) => new Color(c));
+/** The older villagers' hair and beards. */
+const GREY = new Color('#b9b2a8');
+/** Hand-dyed cloth: the tribe's own shades, and the same dye faded by sun and washing. */
+const BLUE = [...TRIBE_BLUE, '#5b8ccb', '#4f7fae', '#6f9ccf', '#3d6aa0'].map((c) => new Color(c));
+const RED = [...TRIBE_RED, '#d1805f', '#b8604a', '#d99272', '#a3523f'].map((c) => new Color(c));
 /** Job accents on top of the tribe blue (sash/belt colour). */
 const BELT: Record<RoleId, Color> = {
   settler: new Color('#6b4426'), farmer: new Color('#c9a35a'), forester: new Color('#4f8a3c'),
@@ -96,7 +100,10 @@ const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 
 const one = new Vector3(1, 1, 1);
 
 /** Villagers nearer the camera than this get the rounded Blender-made bodies (up to FINE_CAP of them). */
-const FINE_R = 13, FINE_CAP = 160;
+const FINE_R = 30, FINE_CAP = 420;
+
+/** How near the middle of a home of each level counts as indoors. */
+const INDOORS = [0.2, 0.36, 0.46, 0.56, 0.66, 0.8];
 
 /** One villager's body parts: simple boxes, or the rounded close-up ones. */
 interface Body {
@@ -105,8 +112,9 @@ interface Body {
   torso: InstancedMesh;
   belt: InstancedMesh;
   head: InstancedMesh;
-  hair: InstancedMesh;
 }
+/** How many hairstyles the close-up villagers have (hair0, hair1… in the model file). */
+const STYLES = 4;
 
 /**
  * The tribe: chunky low-poly people, instanced per body part (legs, arms, torso, belt,
@@ -115,15 +123,17 @@ interface Body {
  * get rounded bodies made in Blender (scripts/blender/villager.py), the rest simple boxes.
  */
 export class Villagers {
-  private box: Body;
-  private fine: Body;
+  private box: Body & { hair: InstancedMesh };
+  private fine: Body & { sleeves: InstancedMesh };
+  private styles: InstancedMesh[];
   private hats: Record<Hat, InstancedMesh>;
   private tools: Record<Hat, InstancedMesh>;
   private blobs: InstancedMesh;
+  private homes = new Map<number, Home>();
   /** Last drawn villagers with their world positions (for picking). */
   drawn: { v: Vill; p: Vector3 }[] = [];
 
-  constructor(scene: Scene, private cap = 900) {
+  constructor(scene: Scene, private cap = 900, shadows = true) {
     const lam = () => worldMat(new MeshLambertMaterial({ flatShading: true }));
     const vc = worldMat(new MeshLambertMaterial({ flatShading: true, vertexColors: true }));
     const mk = (g: BufferGeometry, n: number, mat: Material = lam()) => {
@@ -142,15 +152,25 @@ export class Villagers {
       head: mk(new BoxGeometry(0.15, 0.145, 0.145), cap),
       hair: mk(new BoxGeometry(0.158, 0.055, 0.152), cap),
     };
-    // smooth-shaded, vertex-coloured (white, with dark eyes, feet and hems) times each villager's colours
-    const soft = worldMat(new MeshLambertMaterial({ vertexColors: true }));
-    const fc = Math.min(cap, FINE_CAP), part = (k: keyof Body) => blendGeo(villagerFile, k) ?? this.box[k].geometry;
-    this.fine = {
-      legs: mk(part('legs'), fc * 2, soft), arms: mk(part('arms'), fc * 2, soft), torso: mk(part('torso'), fc, soft),
-      belt: mk(part('belt'), fc, soft), head: mk(part('head'), fc, soft), hair: mk(part('hair'), fc, soft),
+    // smooth-shaded; skin, cloth, hair and sash take each villager's colours, the rest keeps its own
+    const soft = tintable(worldMat(new MeshLambertMaterial({ vertexColors: true })));
+    const fc = Math.min(cap, FINE_CAP), none = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(0), 3));
+    const part = (k: string, n: number, fallback: BufferGeometry = none, shadow = true) => {
+      const g = blendGeo(villagerFile, k), m = mk(g ?? fallback, n, g ? soft : fallback === none ? soft : lam());
+      if (shadow && shadows) castsShadow(m);
+      return m;
     };
-    this.hats = Object.fromEntries(HATS.map((h) => [h, mk(hatGeo(h), cap, vc)])) as Record<Hat, InstancedMesh>;
-    this.tools = Object.fromEntries(HATS.map((h) => [h, mk(toolGeo(h), cap, vc)])) as Record<Hat, InstancedMesh>;
+    this.fine = {
+      legs: part('legs', fc * 2, this.box.legs.geometry), arms: part('arms', fc * 2, this.box.arms.geometry), torso: part('torso', fc, this.box.torso.geometry),
+      belt: part('belt', fc, this.box.belt.geometry, false), head: part('head', fc, this.box.head.geometry), sleeves: part('sleeves', fc * 2, none, false),
+    };
+    this.styles = Array.from({ length: STYLES }, (_, i) => part('hair' + i, fc, i ? none : this.box.hair.geometry, false));
+    const gear = (k: string, fallback: BufferGeometry) => {
+      const g = blendGeo(villagerFile, k);
+      return mk(g ?? fallback, cap, g ? worldMat(new MeshLambertMaterial({ vertexColors: true })) : vc);
+    };
+    this.hats = Object.fromEntries(HATS.map((h) => [h, gear('hat_' + h, hatGeo(h))])) as Record<Hat, InstancedMesh>;
+    this.tools = Object.fromEntries(HATS.map((h) => [h, gear('tool_' + h, toolGeo(h))])) as Record<Hat, InstancedMesh>;
     const pg = new PlaneGeometry(0.42, 0.42);
     pg.rotateX(-Math.PI / 2);
     this.blobs = mk(pg, cap, bent(new MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false })));
@@ -164,10 +184,15 @@ export class Villagers {
   update(S: State, fx: number, fz: number, time: number, alpha: number, radius: number, extra: Figure[], cam?: Vector3): void {
     const figs: Figure[] = [];
     const r2 = radius * radius;
+    this.homes.clear();
+    for (const b of S.homes) this.homes.set(b.id, b);
     for (const v of S.vills) {
       const x = v.px + wd(v.px, v.x) * alpha, z = v.py + wd(v.py, v.y) * alpha;
       const dx = wd(fx, x), dz = wd(fz, z);
       if (dx * dx + dz * dz > r2) continue;
+      // indoors: out of sight, rather than poking through the thatch
+      const home = v.home ? this.homes.get(v.home) : undefined;
+      if (home && Math.hypot(wd(home.x + 0.5, x), wd(home.y + 0.5, z)) < INDOORS[home.lv]!) continue;
       figs.push({ v, x, z });
     }
     // nearest first, so the cap drops the far ones
@@ -177,7 +202,10 @@ export class Villagers {
     }
     figs.push(...extra);
 
+    // at a festival everyone who isn't busy dances, half on the beat and half off it
+    const party = [S.fest > 0, S.fest > 0 || (S.rival?.fest ?? 0) > 0];
     let n = 0, nb = 0, nf = 0;
+    const hairN = new Array<number>(STYLES).fill(0);
     const hatN: Record<Hat, number> = { farmer: 0, forester: 0, fisher: 0, builder: 0, priest: 0 };
     this.drawn = [];
     for (const f of figs) {
@@ -190,10 +218,12 @@ export class Villagers {
       const walking = v.mv && !held && !wet;
       const sit = !held && !wet && (v.st === 'sit' || v.st === 'rest') && !v.mv;
       const work = v.st === 'work' && !held;
+      const dance = !!party[v.tribe] && !held && !wet && !walking && !sit && !work, beat = time * 7 + (v.id % 2) * 1.57;
       let y = f.y ?? (wet ? WATER_Y - 0.36 + Math.sin(ph * 0.4) * 0.02 : ground);
       if (walking) y += Math.abs(Math.sin(ph)) * 0.025;
       if (sit) y -= 0.12;
-      const yaw = held ? time * 0.6 : Math.PI / 2 - v.face;
+      if (dance) y += Math.abs(Math.sin(beat)) * 0.07;
+      const yaw = held ? time * 0.6 : Math.PI / 2 - v.face + (dance ? Math.sin(beat * 0.5) * 0.7 : 0);
       const wob = v.dizzy > 0.4 ? Math.sin(time * 10 + v.id) * 0.25 : 0;
       if (f.q) {
         // tumbling through the air: rotate about the body's middle
@@ -202,15 +232,15 @@ export class Villagers {
         q4.setFromAxisAngle(Y, yaw);
         if (wob) q4.multiply(qa.setFromAxisAngle(Z, wob));
         if (held) q4.multiply(qa.setFromAxisAngle(X, Math.sin(time * 6) * 0.25));
-        B.compose(v3.set(wx, y, wz), q4, one);
+        B.compose(v3.set(wx, y, wz), q4, s3.setScalar(0.94 + ((v.id * 7) % 13) * 0.0125));
       }
       this.drawn.push({ v, p: new Vector3(wx, y + 0.3 - bendDrop(wx, wz), wz) });
 
-      const skin = SKIN[v.sk % 4]!, blue = (v.tribe === 1 ? RED : BLUE)[v.c % 4]!;
+      const skin = SKIN[v.sk % 4]!, blue = (v.tribe === 1 ? RED : BLUE)[(v.id * 3 + v.c) % 8]!;
       const near = !!cam && nf < this.fine.head.instanceMatrix.count && cam.distanceToSquared(v3.set(wx, y, wz)) < FINE_R * FINE_R;
       const body = near ? this.fine : this.box, i = near ? nf++ : nb++;
       // legs
-      const swing = walking ? Math.sin(ph) * 0.7 : f.pose === 'fly' ? Math.sin(time * 14 + v.id) * 0.8 : held ? Math.sin(time * 8 + v.id) * 0.5 : sit ? -1.4 : 0;
+      const swing = walking ? Math.sin(ph) * 0.7 : f.pose === 'fly' ? Math.sin(time * 14 + v.id) * 0.8 : held ? Math.sin(time * 8 + v.id) * 0.5 : sit ? -1.4 : dance ? Math.sin(beat) * 0.35 : 0;
       for (const side of [-1, 1]) {
         L.compose(v3.set(side * 0.048, 0.17, 0), qa.setFromAxisAngle(X, sit ? swing : swing * side), one).premultiply(B);
         body.legs.setMatrixAt(i * 2 + (side > 0 ? 1 : 0), L);
@@ -220,15 +250,16 @@ export class Villagers {
       L.compose(v3.set(0, 0.27, 0), qa.identity(), one).premultiply(B);
       body.torso.setMatrixAt(i, L);
       body.torso.setColorAt(i, blue);
-      L.compose(v3.set(0, 0.185, 0), qa.identity(), one).premultiply(B);
+      L.compose(v3.set(0, near ? 0.2 : 0.185, 0), qa.identity(), one).premultiply(B);
       body.belt.setMatrixAt(i, L);
       body.belt.setColorAt(i, BELT[v.role]);
-      L.compose(v3.set(0, 0.45, 0), qa.identity(), one).premultiply(B);
+      L.compose(v3.set(0, near ? 0.455 : 0.45, 0), qa.identity(), one).premultiply(B);
       body.head.setMatrixAt(i, L);
       body.head.setColorAt(i, skin);
-      L.compose(v3.set(0, 0.52, -0.005), qa.identity(), one).premultiply(B);
-      body.hair.setMatrixAt(i, L);
-      body.hair.setColorAt(i, HAIR[v.c % 4]!);
+      L.compose(v3.set(0, near ? 0.525 : 0.52, -0.005), qa.identity(), one).premultiply(B);
+      const style = (v.id * 5 + v.sk) % STYLES, hm = near ? this.styles[style]! : this.box.hair, hi = near ? hairN[style]!++ : i;
+      hm.setMatrixAt(hi, L);
+      hm.setColorAt(hi, near && style === 3 ? GREY : HAIR[v.c % 4]!);
       // arms: walk swing, work chop, wave, paddle, or up in the air when held
       for (const side of [-1, 1]) {
         let ax = walking ? -Math.sin(ph) * 0.6 * side : 0, az = 0;
@@ -237,7 +268,10 @@ export class Villagers {
         else if (wet) ax = -1.2 + Math.sin(ph * 0.8 + side * 1.6) * 0.8;
         else if (work && side > 0) ax = v.role === 'priest' ? -2.6 : v.role === 'fisher' ? -0.9 : -1.2 - Math.abs(Math.sin(time * 5 + v.id)) * 1.4;
         else if (work && v.role === 'priest') ax = -2.6;
-        else if (v.wave > 0 && side > 0) {
+        else if (dance) {
+          ax = -2.6;
+          az = 0.3 + Math.sin(beat + side) * 0.3;
+        } else if (v.wave > 0 && side > 0) {
           ax = -2.7;
           az = Math.sin(time * 12) * 0.35;
         } else az = side * 0.12;
@@ -245,6 +279,10 @@ export class Villagers {
         L.compose(v3.set(side * 0.118, 0.36, 0), q4, one).premultiply(B);
         body.arms.setMatrixAt(i * 2 + (side > 0 ? 1 : 0), L);
         body.arms.setColorAt(i * 2 + (side > 0 ? 1 : 0), skin);
+        if (near) {
+          this.fine.sleeves.setMatrixAt(i * 2 + (side > 0 ? 1 : 0), L);
+          this.fine.sleeves.setColorAt(i * 2 + (side > 0 ? 1 : 0), blue);
+        }
         if (side > 0 && v.role !== 'settler') {
           const h = v.role as Hat, arm = A.copy(L);
           L.compose(v3.set(0, -0.15, 0.02), qa.identity(), one).premultiply(arm);
@@ -253,7 +291,7 @@ export class Villagers {
       }
       if (v.role !== 'settler') {
         const h = v.role as Hat;
-        L.compose(v3.set(0, 0.55, 0), qa.identity(), one).premultiply(B);
+        L.compose(v3.set(0, 0.545, 0), qa.identity(), one).premultiply(B);
         this.hats[h].setMatrixAt(hatN[h]++, L);
       }
       // blob shadow on the ground
@@ -266,14 +304,18 @@ export class Villagers {
     }
     this.blobs.count = n;
     for (const [b, c] of [[this.box, nb], [this.fine, nf]] as const) {
-      b.torso.count = b.belt.count = b.head.count = b.hair.count = c;
+      b.torso.count = b.belt.count = b.head.count = c;
       b.legs.count = b.arms.count = c * 2;
     }
+    this.box.hair.count = nb;
+    this.fine.sleeves.count = nf * 2;
+    this.styles.forEach((m, i) => (m.count = hairN[i]!));
     for (const h of HATS) {
       this.hats[h].count = hatN[h];
       this.tools[h].count = hatN[h];
     }
-    for (const m of [...Object.values(this.box), ...Object.values(this.fine), this.blobs, ...Object.values(this.hats), ...Object.values(this.tools)]) {
+    for (const m of [...Object.values(this.box), ...Object.values(this.fine), ...this.styles, this.blobs, ...Object.values(this.hats), ...Object.values(this.tools)]) {
+      m.visible = m.count > 0; // an empty instanced mesh still costs a draw call
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }

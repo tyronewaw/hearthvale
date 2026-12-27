@@ -23,7 +23,9 @@ export function spreadTrees(S: State, R: Rng): number[] {
     const x = (t % N) + R.int(3) - 1, y = ((t / N) | 0) + R.int(3) - 1;
     if (treeCanGrow(S, x, y) && R.next() < BALANCE.treeSpreadChance) {
       const n = idx(x, y);
-      S.tree[n] = 1 + R.int(3);
+      // mostly its parent's kind, so groves keep their character
+      const k = R.int(9);
+      S.tree[n] = k < 3 ? 1 + k : S.tree[t]!;
       grown.push(n);
     }
   }

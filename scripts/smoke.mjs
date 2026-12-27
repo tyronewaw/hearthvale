@@ -2,6 +2,7 @@
 // fail on any console error, and save screenshots to shots/.
 // Usage: npm run smoke            (builds first)
 //        npm run smoke -- --no-build
+//        npm run smoke -- --only=pet,rival   (just these sections, while fixing one)
 import { execSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -10,6 +11,9 @@ import { preview } from 'vite';
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
 
+// Software GL is slow, so the game draws fewer pixels here (?res); the scene and shaders are the same.
+// Sharp pictures come from scripts/look.mjs and scripts/uishots.mjs.
+const RES = 'res=0.4';
 const PORT = 4179;
 const BASE = `http://localhost:${PORT}`;
 if (!process.argv.includes('--no-build')) execSync('npx vite build', { stdio: 'inherit' });
@@ -26,238 +30,265 @@ function watch(page, label, ignore = () => false) {
   });
   page.on('pageerror', (e) => errors.push(`${label}: ${e.message}`));
 }
-const step = (m) => console.log('·', m);
+/** Run n frames of the game (they are not drawn: software GL takes most of a second for each). */
+const frames = (page, n = 3) => page.evaluate((n) => new Promise((r) => { let i = 0; const f = () => (++i >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+/** Open a game page and wait for it to start. From then on only `snap` draws. */
+const open = async (page, query) => {
+  // ('commit': with a few pages compiling shaders at once, the load event can take its time)
+  await page.goto(`${BASE}/?${RES}${query}`, { waitUntil: 'commit' });
+  await page.waitForFunction(() => window.__hv?.ready, null, { timeout: 90000 });
+  await page.evaluate(() => { window.__hv.renderer.draw = false; });
+};
+/** Draw the next frames and save the picture. */
+const snap = async (page, name) => {
+  await page.evaluate(() => { window.__hv.renderer.draw = true; });
+  await frames(page, 2);
+  await page.screenshot({ path: `shots/${name}.png` });
+  await page.evaluate(() => { window.__hv.renderer.draw = false; });
+};
 const shot = async (page, name, fn, arg) => {
   if (fn) await page.evaluate(fn, arg);
   await frames(page, 4);
-  await page.screenshot({ path: `shots/${name}.png` });
+  await snap(page, name);
 };
-const frames = (page, n = 3) => page.evaluate((n) => new Promise((r) => { let i = 0; const f = () => (++i >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+const newPage = (label, ctx = browser) => ctx.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }).then((p) => (watch(p, label), p));
 
-try {
+const sections = {
   // ---------- desktop ----------
-  const desk = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-  watch(desk, 'desktop');
-  await desk.goto(`${BASE}/?seed=42&nohelp&sandbox&nopet`);
-  await desk.waitForFunction(() => window.__hv?.ready, null, { timeout: 30000 });
-  await desk.waitForTimeout(600); // let the loading veil fade
-  await desk.screenshot({ path: 'shots/desktop-start.png' });
+  input: async () => {
+    const desk = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    watch(desk, 'desktop');
+    await open(desk, '&seed=42&nohelp&sandbox&nopet');
+    await desk.waitForTimeout(600); // let the loading veil fade
+    await snap(desk, 'desktop-start');
 
-  // Real pointer input: click raises land at the centre of the screen.
-  await desk.evaluate(() => window.__hv.setTool('raise'));
-  const before = await desk.evaluate(() => { const s = window.__hv.sim().S; return Array.from(s.h).reduce((a, b) => a + b, 0); });
-  // (off-centre: the Hearth sits at the centre, and reshaping its tile would knock it down)
-  await desk.mouse.move(960, 260);
-  await frames(desk);
-  for (let i = 0; i < 4; i++) { await desk.mouse.down(); await desk.mouse.up(); await frames(desk, 2); }
-  await desk.mouse.click(960, 260, { button: 'right' });
-  const after = await desk.evaluate(() => { const s = window.__hv.sim().S; return Array.from(s.h).reduce((a, b) => a + b, 0); });
-  if (!(after > before)) errors.push(`desktop: clicking did not raise land (${before} -> ${after})`);
+    // Real pointer input: click raises land at the centre of the screen.
+    await desk.evaluate(() => window.__hv.setTool('raise'));
+    const before = await desk.evaluate(() => { const s = window.__hv.sim().S; return Array.from(s.h).reduce((a, b) => a + b, 0); });
+    // (off-centre: the Hearth sits at the centre, and reshaping its tile would knock it down)
+    await desk.mouse.move(960, 260);
+    await frames(desk);
+    for (let i = 0; i < 4; i++) { await desk.mouse.down(); await desk.mouse.up(); await frames(desk, 2); }
+    await desk.mouse.click(960, 260, { button: 'right' });
+    const after = await desk.evaluate(() => { const s = window.__hv.sim().S; return Array.from(s.h).reduce((a, b) => a + b, 0); });
+    if (!(after > before)) errors.push(`desktop: clicking did not raise land (${before} -> ${after})`);
 
-  // Sculpt a hill and a flat terrace with the sim API, then look at it.
-  await desk.evaluate(() => {
-    const hv = window.__hv, [sx, sy] = hv.sim().S.start;
-    // (far enough from the Hearth that the cascade can't reach its tile)
-    for (let i = 0; i < 6; i++) hv.use('raise', sx + 13, sy + 4);
-    for (let i = 0; i < 4; i++) hv.use('lower', sx - 10, sy + 9);
-  });
-  await frames(desk, 4);
-  await desk.screenshot({ path: 'shots/desktop-sculpted.png' });
+    // Sculpt a hill and a flat terrace with the sim API, then look at it.
+    await desk.evaluate(() => {
+      const hv = window.__hv, [sx, sy] = hv.sim().S.start;
+      // (far enough from the Hearth that the cascade can't reach its tile)
+      for (let i = 0; i < 6; i++) hv.use('raise', sx + 13, sy + 4);
+      for (let i = 0; i < 4; i++) hv.use('lower', sx - 10, sy + 9);
+    });
+    await frames(desk, 4);
+    await snap(desk, 'desktop-sculpted');
 
-  // Drag to pan: the focus must move.
-  const f0 = await desk.evaluate(() => [window.__hv.rig.fx, window.__hv.rig.fz]);
-  await desk.evaluate(() => window.__hv.setTool('hand'));
-  await desk.mouse.move(700, 450);
-  await desk.mouse.down();
-  for (let i = 1; i <= 10; i++) await desk.mouse.move(700 - i * 25, 450 - i * 12);
-  await desk.mouse.up();
-  const f1 = await desk.evaluate(() => [window.__hv.rig.fx, window.__hv.rig.fz]);
-  if (Math.hypot(f1[0] - f0[0], f1[1] - f0[1]) < 1) errors.push(`desktop: drag did not pan (${f0} -> ${f1})`);
+    // Drag to pan: the focus must move.
+    const f0 = await desk.evaluate(() => [window.__hv.rig.fx, window.__hv.rig.fz]);
+    await desk.evaluate(() => window.__hv.setTool('hand'));
+    await desk.mouse.move(700, 450);
+    await desk.mouse.down();
+    for (let i = 1; i <= 10; i++) await desk.mouse.move(700 - i * 25, 450 - i * 12);
+    await desk.mouse.up();
+    const f1 = await desk.evaluate(() => [window.__hv.rig.fx, window.__hv.rig.fz]);
+    if (Math.hypot(f1[0] - f0[0], f1[1] - f0[1]) < 1) errors.push(`desktop: drag did not pan (${f0} -> ${f1})`);
 
-  // Zoom out to see the curve, and turn with Q.
-  await desk.mouse.move(640, 400);
-  for (let i = 0; i < 12; i++) await desk.mouse.wheel(0, 240);
-  await desk.keyboard.down('q');
-  await desk.waitForTimeout(400);
-  await desk.keyboard.up('q');
-  await frames(desk, 4);
-  await desk.screenshot({ path: 'shots/desktop-planet.png' });
+    // Zoom out to see the curve, and turn with Q.
+    await desk.mouse.move(640, 400);
+    for (let i = 0; i < 12; i++) await desk.mouse.wheel(0, 240);
+    await desk.keyboard.down('q');
+    await desk.waitForTimeout(400);
+    await desk.keyboard.up('q');
+    await frames(desk, 4);
+    await snap(desk, 'desktop-planet');
 
-  // Sit on the wrap seam: the world must continue across it.
-  await desk.evaluate(() => { const r = window.__hv.rig; r.fx = 0.3; r.fz = 0.3; r.zoom = 0.55; r.apply(); });
-  await frames(desk, 4);
-  await desk.screenshot({ path: 'shots/desktop-seam.png' });
+    // Sit on the wrap seam: the world must continue across it.
+    await desk.evaluate(() => { const r = window.__hv.rig; r.fx = 0.3; r.fz = 0.3; r.zoom = 0.55; r.apply(); });
+    await frames(desk, 4);
+    await snap(desk, 'desktop-seam');
 
-  // A few in-game days at once (4× speed equivalent), then a frame.
-  await desk.evaluate(() => window.__hv.ff(150 * 3));
-  await frames(desk, 3);
-  const info = await desk.evaluate(() => window.__hv.info());
-  console.log('desktop renderer.info', info);
+    // A few in-game days at once (4× speed equivalent), then a frame.
+    await desk.evaluate(() => window.__hv.ff(150 * 3));
+    await frames(desk, 3);
+    const info = await desk.evaluate(() => window.__hv.info());
+    console.log('desktop renderer.info', info);
 
-  // World tour: times of day and seasons around the start site.
-  await desk.evaluate(() => { const r = window.__hv.rig, [x, z] = window.__hv.sim().S.start; r.fx = x + 0.5; r.fz = z + 0.5; r.zoom = 0.4; r.yaw = 0.7; r.apply(); });
-  const at = (day, tod) => { window.__hv.sim().S.t = (day + tod) * 150; };
-  for (const [name, day, tod] of [['tod-morning', 0, 0.36], ['tod-noon', 0, 0.5], ['tod-dusk', 0, 0.755], ['tod-night', 0, 0.93],
-    ['season-summer', 3, 0.45], ['season-autumn', 6, 0.45], ['season-winter', 9, 0.45]]) {
-    await shot(desk, name, ({ day, tod }) => { window.__hv.sim().S.t = (day + tod) * 150; }, { day, tod });
-  }
-  void at;
+    await desk.close();
+  },
+
+  // ---------- times of day and seasons ----------
+  tour: async () => {
+    const desk = await newPage('tour');
+    await open(desk, '&seed=42&nohelp&sandbox&nopet');
+    await desk.evaluate(() => window.__hv.ff(150 * 3));
+    // World tour: times of day and seasons around the start site.
+    await desk.evaluate(() => { const r = window.__hv.rig, [x, z] = window.__hv.sim().S.start; r.fx = x + 0.5; r.fz = z + 0.5; r.zoom = 0.4; r.yaw = 0.7; r.apply(); });
+    for (const [name, day, tod] of [['tod-morning', 0, 0.36], ['tod-noon', 0, 0.5], ['tod-dusk', 0, 0.755], ['tod-night', 0, 0.93],
+      ['season-summer', 3, 0.45], ['season-autumn', 6, 0.45], ['season-winter', 9, 0.45]]) {
+      await shot(desk, name, ({ day, tod }) => { window.__hv.sim().S.t = (day + tod) * 150; }, { day, tod });
+    }
+    await desk.close();
+  },
 
   // ---------- village ----------
-  await desk.evaluate(() => {
-    const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start;
-    sim.sandbox = true;
-    S.t = 150 * 0.3;
-    hv.ff(150 * 3);
-    // a farm and a lumber camp go up near the Hearth (still building when we look)
-    for (const [k, dx, dy] of [['farm', 5, 0], ['lumber', -5, 2], ['shrine', 0, 6]]) {
-      outer: for (let r = 0; r < 12; r++) for (let a = 0; a < 16; a++) {
-        if (sim.build(k, sx + dx + Math.round(Math.cos((a / 16) * Math.PI * 2) * r), sy + dy + Math.round(Math.sin((a / 16) * Math.PI * 2) * r))) break outer;
+  village: async () => {
+    const desk = await newPage('village');
+    await open(desk, '&seed=42&nohelp&sandbox&nopet');
+    await desk.evaluate(() => window.__hv.ff(150 * 3));
+    await desk.evaluate(() => {
+      const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start;
+      sim.sandbox = true;
+      S.t = 150 * 0.3;
+      hv.ff(150 * 3);
+      // a farm and a lumber camp go up near the Hearth (still building when we look)
+      for (const [k, dx, dy] of [['farm', 5, 0], ['lumber', -5, 2], ['shrine', 0, 6]]) {
+        outer: for (let r = 0; r < 12; r++) for (let a = 0; a < 16; a++) {
+          if (sim.build(k, sx + dx + Math.round(Math.cos((a / 16) * Math.PI * 2) * r), sy + dy + Math.round(Math.sin((a / 16) * Math.PI * 2) * r))) break outer;
+        }
       }
-    }
-    hv.ff(40);
-    const r = hv.rig; r.fx = sx + 0.5; r.fz = sy + 0.5; r.zoom = 0.22; r.yaw = 0.7; r.apply();
-    window.__village = { homes: S.homes.length, pop: S.popNow, vills: S.vills.length, structs: S.structs.map((s) => s.k).join(',') };
-  });
-  const village = await desk.evaluate(() => window.__village);
-  console.log('village after 3 days', village);
-  if (!village.homes) errors.push('village: no homes after 3 days');
-  if (!village.structs.includes('hearth')) errors.push('village: the Hearth is gone');
-  await shot(desk, 'village-noon', () => { const S = window.__hv.sim().S; S.t = Math.floor(S.t / 150) * 150 + 0.45 * 150; });
-  await shot(desk, 'village-night', () => { const S = window.__hv.sim().S; S.t = Math.floor(S.t / 150) * 150 + 0.9 * 150; });
-  await desk.evaluate(() => { const S = window.__hv.sim().S; S.t = Math.floor(S.t / 150) * 150 + 1.45 * 150; });
-  await frames(desk, 3);
+      hv.ff(40);
+      const r = hv.rig; r.fx = sx + 0.5; r.fz = sy + 0.5; r.zoom = 0.22; r.yaw = 0.7; r.apply();
+      window.__village = { homes: S.homes.length, pop: S.popNow, vills: S.vills.length, structs: S.structs.map((s) => s.k).join(',') };
+    });
+    const village = await desk.evaluate(() => window.__village);
+    console.log('village after 3 days', village);
+    if (!village.homes) errors.push('village: no homes after 3 days');
+    if (!village.structs.includes('hearth')) errors.push('village: the Hearth is gone');
+    await shot(desk, 'village-noon', () => { const S = window.__hv.sim().S; S.t = Math.floor(S.t / 150) * 150 + 0.45 * 150; });
+    await shot(desk, 'village-night', () => { const S = window.__hv.sim().S; S.t = Math.floor(S.t / 150) * 150 + 0.9 * 150; });
+    await desk.evaluate(() => { const S = window.__hv.sim().S; S.t = Math.floor(S.t / 150) * 150 + 1.45 * 150; });
+    await frames(desk, 3);
 
-  // The hand: grab a real villager with the mouse; a slow move drops, a flick throws.
-  await desk.evaluate(() => window.__hv.setTool('hand'));
-  await desk.waitForFunction(() => window.__hv.physicsReady(), null, { timeout: 30000 });
-  const findVillager = (skip = []) => desk.evaluate((skip) => {
-    // only our own villagers (Red ones can't be picked up outside our land), in the open middle
-    // of the screen, away from the HUD, quest and pet panels, and not ones that already refused
-    const hv = window.__hv, scr = (d) => { const p = d.p.clone().project(hv.rig.camera); return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight }; };
-    const ok = (d) => { const p = scr(d); return d.v.tribe === 0 && !skip.includes(d.v.id) && p.x > 320 && p.x < 960 && p.y > 140 && p.y < 600; };
-    const d = hv.renderer.villagers.drawn.find((x) => (x.v.type === 'settler' || x.v.type === 'worker') && x.v.dizzy <= 0 && ok(x)) ?? hv.renderer.villagers.drawn.find(ok);
-    if (!d) return null;
-    // ask them to stand still for a few seconds: slow software frames let a walker move 20+ px
-    // between reading their position and the press
-    const v = d.v;
-    v.tx = v.x; v.ty = v.y; v.think = 5; v.t = 5; v.spot = [v.x, v.y]; v.spotT = 5; v.mv = false;
-    const p = scr(d);
-    return { x: p.x, y: p.y, id: d.v.id, vx: d.v.x, vz: d.v.y, stat: { ...hv.sim().S.stat } };
-  }, skip);
-  /** Villagers keep walking: re-aim at the same one just before pressing, and retry. */
-  const grabVillager = async () => {
-    const missed = [];
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const t = await findVillager(missed);
-      if (!t) return null;
-      await desk.mouse.move(t.x, t.y);
-      await frames(desk, 2);
-      const again = await desk.evaluate((id) => {
-        const hv = window.__hv, d = hv.renderer.villagers.drawn.find((x) => x.v.id === id);
-        if (!d) return null;
-        const p = d.p.clone().project(hv.rig.camera);
-        return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };
-      }, t.id);
-      if (!again) continue;
-      await desk.mouse.move(again.x, again.y);
-      await desk.mouse.down();
-      if ((await desk.evaluate(() => window.__hv.sim().S.held?.k)) === 'v') return { ...t, ...again };
-      await desk.mouse.up();
-      missed.push(t.id);
-      await frames(desk, 3);
-    }
-    return null;
-  };
-  const waitLanded = (key, before) => desk.waitForFunction(([k, b]) => window.__hv.sim().S.stat[k] > b, [key, before], { timeout: 15000 }).then(() => true).catch(() => false);
-  let target = await grabVillager();
-  if (!target) errors.push('hand: could not grab a villager to drop');
-  else {
-    await desk.screenshot({ path: 'shots/hand-reach.png' });
-    for (let i = 1; i <= 6; i++) { await desk.mouse.move(target.x + i * 10, target.y + i * 5); await frames(desk, 2); }
-    await desk.waitForTimeout(300);
-    await desk.screenshot({ path: 'shots/hand-carry.png' });
-    await desk.mouse.up();
-    if (!(await waitLanded('drops', target.stat.drops))) errors.push('hand: dropped villager never landed');
-  }
-  // throw: a real-mouse flick (timing-dependent in headless software WebGL, so only logged) …
-  await frames(desk, 10);
-  target = await grabVillager();
-  if (target) {
-    await frames(desk, 3);
-    for (let i = 1; i <= 6; i++) { await desk.mouse.move(target.x - i * 45, target.y - i * 20); await frames(desk, 1); }
-    await desk.mouse.up();
-    await frames(desk, 4);
-    await desk.screenshot({ path: 'shots/hand-throw.png' });
-    const lt = await desk.evaluate(() => window.__hv.lastThrow());
-    console.log('real flick:', lt.thrown ? `thrown at ${Math.hypot(lt.vx, lt.vz).toFixed(1)} u/s` : `read as a drop (${lt.trail.length} trail samples)`);
-  }
-  // … and a deterministic throw through the same physics path, which must fly and land.
-  await frames(desk, 10);
-  await desk.mouse.move(640, 400);
-  await frames(desk, 3);
-  target = await desk.evaluate(() => {
-    const hv = window.__hv, S = hv.sim().S, ours = S.vills.filter((o) => o.tribe === 0), v = ours.find((o) => o.type === 'settler' || o.type === 'worker') ?? ours[0];
-    if (!v || !hv.sim().grab(v.id)) return null;
-    return { id: v.id, vx: v.x, vz: v.y, stat: { ...S.stat } };
-  });
-  if (!target) errors.push('hand: could not pick up a villager to throw');
-  else {
-    await frames(desk, 3);
-    // measure from where it left the hand (the hand need not be over the villager's old spot)
-    const from = await desk.evaluate(() => window.__hv.throwHeld(-10, -6));
-    if (from) [target.vx, target.vz] = [from.x, from.z];
-    await frames(desk, 3);
-    await desk.screenshot({ path: 'shots/hand-throw-flight.png' });
-    if (!(await waitLanded('throws', target.stat.throws))) errors.push('hand: thrown villager never landed as a throw');
+    // The hand: grab a real villager with the mouse; a slow move drops, a flick throws.
+    await desk.evaluate(() => window.__hv.setTool('hand'));
+    await desk.waitForFunction(() => window.__hv.physicsReady(), null, { timeout: 30000 });
+    const findVillager = (skip = []) => desk.evaluate((skip) => {
+      // only our own villagers (Red ones can't be picked up outside our land), in the open middle
+      // of the screen, away from the HUD, quest and pet panels, and not ones that already refused
+      const hv = window.__hv, scr = (d) => { const p = d.p.clone().project(hv.rig.camera); return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight }; };
+      const ok = (d) => { const p = scr(d); return d.v.tribe === 0 && !skip.includes(d.v.id) && p.x > 320 && p.x < 960 && p.y > 140 && p.y < 600; };
+      const d = hv.renderer.villagers.drawn.find((x) => (x.v.type === 'settler' || x.v.type === 'worker') && x.v.dizzy <= 0 && ok(x)) ?? hv.renderer.villagers.drawn.find(ok);
+      if (!d) return null;
+      // ask them to stand still for a few seconds: slow software frames let a walker move 20+ px
+      // between reading their position and the press
+      const v = d.v;
+      v.tx = v.x; v.ty = v.y; v.think = 5; v.t = 5; v.spot = [v.x, v.y]; v.spotT = 5; v.mv = false;
+      const p = scr(d);
+      return { x: p.x, y: p.y, id: d.v.id, vx: d.v.x, vz: d.v.y, stat: { ...hv.sim().S.stat } };
+    }, skip);
+    /** Villagers keep walking: re-aim at the same one just before pressing, and retry. */
+    const grabVillager = async () => {
+      const missed = [];
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const t = await findVillager(missed);
+        if (!t) return null;
+        await desk.mouse.move(t.x, t.y);
+        await frames(desk, 2);
+        const again = await desk.evaluate((id) => {
+          const hv = window.__hv, d = hv.renderer.villagers.drawn.find((x) => x.v.id === id);
+          if (!d) return null;
+          const p = d.p.clone().project(hv.rig.camera);
+          return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };
+        }, t.id);
+        if (!again) continue;
+        await desk.mouse.move(again.x, again.y);
+        await desk.mouse.down();
+        if ((await desk.evaluate(() => window.__hv.sim().S.held?.k)) === 'v') return { ...t, ...again };
+        await desk.mouse.up();
+        missed.push(t.id);
+        await frames(desk, 3);
+      }
+      return null;
+    };
+    const waitLanded = (key, before) => desk.waitForFunction(([k, b]) => window.__hv.sim().S.stat[k] > b, [key, before], { timeout: 15000 }).then(() => true).catch(() => false);
+    let target = await grabVillager();
+    if (!target) errors.push('hand: could not grab a villager to drop');
     else {
-      const moved = await desk.evaluate((t) => {
-        const S = window.__hv.sim().S, v = S.vills.find((o) => o.id === t.id);
-        if (!v) return -1;
-        const dx = ((v.x - t.vx + 192) % 128) - 64, dz = ((v.y - t.vz + 192) % 128) - 64;
-        return Math.hypot(dx, dz);
-      }, target);
-      if (moved < 0) console.log('thrown villager landed on a home and moved in');
+      await snap(desk, 'hand-reach');
+      for (let i = 1; i <= 6; i++) { await desk.mouse.move(target.x + i * 10, target.y + i * 5); await frames(desk, 2); }
+      await desk.waitForTimeout(300);
+      await snap(desk, 'hand-carry');
+      await desk.mouse.up();
+      if (!(await waitLanded('drops', target.stat.drops))) errors.push('hand: dropped villager never landed');
+    }
+    // throw: a real-mouse flick (timing-dependent in headless software WebGL, so only logged) …
+    await frames(desk, 10);
+    target = await grabVillager();
+    if (target) {
+      await frames(desk, 3);
+      for (let i = 1; i <= 6; i++) { await desk.mouse.move(target.x - i * 45, target.y - i * 20); await frames(desk, 1); }
+      await desk.mouse.up();
+      await frames(desk, 4);
+      await snap(desk, 'hand-throw');
+      const lt = await desk.evaluate(() => window.__hv.lastThrow());
+      console.log('real flick:', lt.thrown ? `thrown at ${Math.hypot(lt.vx, lt.vz).toFixed(1)} u/s` : `read as a drop (${lt.trail.length} trail samples)`);
+    }
+    // … and a deterministic throw through the same physics path, which must fly and land.
+    await frames(desk, 10);
+    await desk.mouse.move(640, 400);
+    await frames(desk, 3);
+    target = await desk.evaluate(() => {
+      const hv = window.__hv, S = hv.sim().S, ours = S.vills.filter((o) => o.tribe === 0), v = ours.find((o) => o.type === 'settler' || o.type === 'worker') ?? ours[0];
+      if (!v || !hv.sim().grab(v.id)) return null;
+      return { id: v.id, vx: v.x, vz: v.y, stat: { ...S.stat } };
+    });
+    if (!target) errors.push('hand: could not pick up a villager to throw');
+    else {
+      await frames(desk, 3);
+      // measure from where it left the hand (the hand need not be over the villager's old spot)
+      const from = await desk.evaluate(() => window.__hv.throwHeld(-10, -6));
+      if (from) [target.vx, target.vz] = [from.x, from.z];
+      await frames(desk, 3);
+      await snap(desk, 'hand-throw-flight');
+      if (!(await waitLanded('throws', target.stat.throws))) errors.push('hand: thrown villager never landed as a throw');
       else {
-        console.log('thrown villager flew', moved.toFixed(1), 'tiles');
-        if (moved < 3) errors.push(`hand: throw too short (${moved})`);
+        const moved = await desk.evaluate((t) => {
+          const S = window.__hv.sim().S, v = S.vills.find((o) => o.id === t.id);
+          if (!v) return -1;
+          const dx = ((v.x - t.vx + 192) % 128) - 64, dz = ((v.y - t.vz + 192) % 128) - 64;
+          return Math.hypot(dx, dz);
+        }, target);
+        if (moved < 0) console.log('thrown villager landed on a home and moved in');
+        else {
+          console.log('thrown villager flew', moved.toFixed(1), 'tiles');
+          if (moved < 3) errors.push(`hand: throw too short (${moved})`);
+        }
       }
     }
-  }
-  // villager voices: every clip in the table is bundled and decodes, and villagers spoke while handled
-  const lines = JSON.parse(readFileSync('src/audio/voice-lines.json', 'utf8')).lines.length;
-  const vo = await desk.evaluate(() => window.__hv.voices());
-  console.log(`voices: ${vo.count}/${lines} clips bundled, ${vo.decoded} decoded, ${vo.said} lines spoken (audio ${vo.running ? 'running' : 'not running'})`);
-  if (vo.failed.length) errors.push(`voices: ${vo.failed.length} clips failed to decode: ${vo.failed.slice(0, 3).join(', ')}`);
-  if (vo.count && vo.count !== lines) errors.push(`voices: ${vo.count} clips bundled but the table has ${lines} lines`);
-  if (vo.count && vo.decoded !== vo.count) errors.push(`voices: only ${vo.decoded} of ${vo.count} clips decoded`);
-  if (vo.count && vo.running && !vo.said) errors.push('voices: nobody spoke while villagers were picked up, dropped and thrown');
-  await desk.mouse.move(640, 420);
-  await desk.evaluate(() => window.__hv.setTool('raise'));
-  await frames(desk, 6);
-  await desk.screenshot({ path: 'shots/hand-point.png' });
-  await desk.close(); // software WebGL is CPU-bound: keep one page rendering at a time
+    // villager voices: every clip in the table is bundled and decodes, and villagers spoke while handled
+    const lines = JSON.parse(readFileSync('src/audio/voice-lines.json', 'utf8')).lines.length;
+    const vo = await desk.evaluate(() => window.__hv.voices());
+    console.log(`voices: ${vo.count}/${lines} clips bundled, ${vo.decoded} decoded, ${vo.said} lines spoken (audio ${vo.running ? 'running' : 'not running'})`);
+    if (vo.failed.length) errors.push(`voices: ${vo.failed.length} clips failed to decode: ${vo.failed.slice(0, 3).join(', ')}`);
+    if (vo.count && vo.count !== lines) errors.push(`voices: ${vo.count} clips bundled but the table has ${lines} lines`);
+    if (vo.count && vo.decoded !== vo.count) errors.push(`voices: only ${vo.decoded} of ${vo.count} clips decoded`);
+    if (vo.count && vo.running && !vo.said) errors.push('voices: nobody spoke while villagers were picked up, dropped and thrown');
+    await desk.mouse.move(640, 420);
+    await desk.evaluate(() => window.__hv.setTool('raise'));
+    await frames(desk, 6);
+    await snap(desk, 'hand-point');
+    await desk.close();
+  },
 
   // ---------- phone ----------
-  const phoneCtx = await browser.newContext({ ...devices['iPhone 13'] });
-  const phone = await phoneCtx.newPage();
-  watch(phone, 'phone');
-  await phone.goto(`${BASE}/?seed=42&nohelp&nopet`);
-  await phone.waitForFunction(() => window.__hv?.ready, null, { timeout: 30000 });
-  await phone.waitForTimeout(600);
-  await phone.screenshot({ path: 'shots/phone.png' });
-  await phone.goto(`${BASE}/?seed=42`);
-  await phone.waitForFunction(() => window.__hv?.ready, null, { timeout: 30000 });
-  await phone.waitForTimeout(600);
-  await phone.screenshot({ path: 'shots/phone-help.png' });
-  await phoneCtx.close();
+  phone: async () => {
+    const phoneCtx = await browser.newContext({ ...devices['iPhone 13'] });
+    const phone = await phoneCtx.newPage();
+    watch(phone, 'phone');
+    await open(phone, '&seed=42&nohelp&nopet');
+    await phone.waitForTimeout(600);
+    await snap(phone, 'phone');
+    await open(phone, '&seed=42');
+    await phone.waitForTimeout(600);
+    await snap(phone, 'phone-help');
+    await phoneCtx.close();
+  },
 
   // ---------- blessings, quests ----------
-  {
+  blessings: async () => {
     const pg = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     watch(pg, 'blessings');
-    await pg.goto(`${BASE}/?seed=42&nohelp&sandbox&nopet`);
-    await pg.waitForFunction(() => window.__hv?.ready, null, { timeout: 30000 });
+    await open(pg, '&seed=42&nohelp&sandbox&nopet');
     const cast = await pg.evaluate(() => {
       const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start;
       hv.ff(150 * 2.2);
@@ -274,17 +305,17 @@ try {
     for (const k of ['bloom', 'flat', 'rain', 'isle', 'fest']) if (!cast[k]) errors.push(`blessing ${k} failed`);
     await pg.mouse.move(700, 380);
     await frames(pg, 8);
-    await pg.screenshot({ path: 'shots/blessings-day.png' });
+    await snap(pg, 'blessings-day');
     await pg.evaluate(() => { const S = window.__hv.sim().S; S.t = Math.floor(S.t / 150) * 150 + 0.9 * 150; });
     await frames(pg, 8);
-    await pg.screenshot({ path: 'shots/blessings-night.png' });
+    await snap(pg, 'blessings-night');
     const quest = await pg.evaluate(() => document.getElementById('qt').textContent);
     if (!quest) errors.push('quest panel is empty');
     await pg.close();
-  }
+  },
 
   // ---------- migrating a save from the 2D prototype ----------
-  {
+  migration: async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const leg = await ctx.newPage();
     watch(leg, 'legacy-save', (t) => /Failed to load resource|ERR_|net::/.test(t));
@@ -295,27 +326,25 @@ try {
     if (!hasV2) errors.push('migration: the prototype did not save');
     const pg = await ctx.newPage();
     watch(pg, 'migrated');
-    await pg.goto(`${BASE}/?nohelp&nopet&nosave`);
-    await pg.waitForFunction(() => window.__hv?.ready, null, { timeout: 30000 });
+    await open(pg, '&nohelp&nopet&nosave');
     const m = await pg.evaluate(() => { const S = window.__hv.sim().S; return { hearth: S.structs.some((s) => s.k === 'hearth'), start: S.start, vills: S.vills.length }; });
     console.log('migrated prototype world', m);
     if (!m.hearth || m.start[0] < 32 || m.start[0] > 96) errors.push(`migration: unexpected world ${JSON.stringify(m)}`);
     await pg.waitForTimeout(1200);
-    await pg.screenshot({ path: 'shots/migrated.png' });
+    await snap(pg, 'migrated');
     await ctx.close();
-  }
+  },
 
   // ---------- the god pet ----------
-  {
+  pet: async () => {
     const pg = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     watch(pg, 'pet');
-    await pg.goto(`${BASE}/?seed=42&nohelp&sandbox`);
-    await pg.waitForFunction(() => window.__hv?.ready, null, { timeout: 30000 });
+    await open(pg, '&seed=42&nohelp&sandbox');
     // choose a pet through the real UI
     await pg.waitForSelector('#choose.show', { timeout: 5000 });
     await pg.click('.pc[data-k="monkey"]');
     await pg.fill('#petNameIn', 'Pip');
-    await pg.screenshot({ path: 'shots/pet-choose.png' });
+    await snap(pg, 'pet-choose');
     await pg.click('#bChoose');
     const pet = await pg.evaluate(() => window.__hv.sim().S.pet?.name);
     if (pet !== 'Pip') errors.push(`pet: choosing failed (${pet})`);
@@ -337,7 +366,7 @@ try {
     await pg.mouse.down();
     await pg.mouse.up();
     await frames(pg, 4);
-    await pg.screenshot({ path: 'shots/pet-stroke.png' });
+    await snap(pg, 'pet-stroke');
     const after = await pg.evaluate(() => ({ w: window.__hv.sim().S.pet.w.dance, strokes: window.__hv.sim().S.stat.strokes }));
     if (!(after.w > w0 && after.strokes === 1)) errors.push(`pet: stroke did not teach (${w0} -> ${after.w}, strokes ${after.strokes})`);
     // scold it with a right-click
@@ -345,7 +374,7 @@ try {
     const love0 = await pg.evaluate(() => window.__hv.sim().S.pet.love);
     await pg.mouse.click(at.x, at.y, { button: 'right' });
     await frames(pg, 3);
-    await pg.screenshot({ path: 'shots/pet-scold.png' });
+    await snap(pg, 'pet-scold');
     if (!(await pg.evaluate((l) => window.__hv.sim().S.pet.love < l, love0))) errors.push('pet: scold did nothing');
     // and it answered with its own sounds (a monkey: monkey_happy, monkey_sad)
     await pg.waitForTimeout(300);
@@ -362,7 +391,7 @@ try {
         const r = hv.rig; r.fx = old.x; r.fz = old.y; r.zoom = 0.1; r.apply(); }, [kind, xp]);
       await pg.mouse.move(80, 700);
       await frames(pg, 8);
-      await pg.screenshot({ path: `shots/pet-${kind}.png` });
+      await snap(pg, `pet-${kind}`);
     }
     // the pet pen: build one by the village, then see the pet asleep in it at night and about by day
     const pen = await pg.evaluate(() => {
@@ -386,7 +415,7 @@ try {
         S.t = Math.floor(S.t / 150) * 150 + 0.92 * 150;
         const r = hv.rig; r.fx = x + 0.5; r.fz = y + 0.5; r.zoom = 0.12; r.apply(); }, pen);
       await frames(pg, 10);
-      await pg.screenshot({ path: 'shots/pet-pen-night.png' });
+      await snap(pg, 'pet-pen-night');
       const e0 = await pg.evaluate(() => window.__hv.sim().S.pet.need.energy);
       await pg.evaluate(() => window.__hv.ff(30));
       const e1 = await pg.evaluate(() => window.__hv.sim().S.pet.need.energy);
@@ -394,17 +423,16 @@ try {
       await pg.evaluate(([x, y]) => { const S = window.__hv.sim().S, P = S.pet; S.t = Math.floor(S.t / 150) * 150 + 0.45 * 150;
         P.x = P.px = x + 0.5; P.y = P.py = y + 1.2; P.act = { id: 'wander', ph: 'do', tx: P.x, ty: P.y, t: 99, go: 0, tile: [x, y + 1] }; }, pen);
       await frames(pg, 10);
-      await pg.screenshot({ path: 'shots/pet-pen-day.png' });
+      await snap(pg, 'pet-pen-day');
     }
     await pg.close();
-  }
+  },
 
   // ---------- the Red tribe ----------
-  {
+  rival: async () => {
     const pg = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     watch(pg, 'rival');
-    await pg.goto(`${BASE}/?seed=42&nohelp&nopet&sandbox&nosave`);
-    await pg.waitForFunction(() => window.__hv?.ready, null, { timeout: 30000 });
+    await open(pg, '&seed=42&nohelp&nopet&sandbox&nosave');
     await pg.evaluate(() => window.__hv.ff(150 * 1.5));
     await pg.evaluate(() => localStorage.removeItem('hearthvale-border'));
     // the HUD's Red tribe row takes you to their village
@@ -412,7 +440,7 @@ try {
     await pg.evaluate(() => { const hv = window.__hv, S = hv.sim().S; S.t = Math.floor(S.t / 150) * 150 + 0.42 * 150; hv.rig.zoom = 0.32; hv.rig.apply(); });
     await pg.mouse.move(80, 700);
     await frames(pg, 10);
-    await pg.screenshot({ path: 'shots/rival-village.png' });
+    await snap(pg, 'rival-village');
     const info = await pg.evaluate(() => { const S = window.__hv.sim().S;
       return { met: !!S.hinted.metRival, homes: S.homes.filter((b) => b.tribe === 1).length, people: S.vills.filter((v) => v.tribe === 1).length }; });
     console.log('red tribe', info);
@@ -428,7 +456,7 @@ try {
     // a Red festival at dusk: their bunting and lanterns
     await pg.evaluate(() => { const S = window.__hv.sim().S; S.rival.fest = 30; S.t = Math.floor(S.t / 150) * 150 + 0.78 * 150; });
     await frames(pg, 12);
-    await pg.screenshot({ path: 'shots/rival-festival.png' });
+    await snap(pg, 'rival-festival');
     await pg.evaluate(() => { const S = window.__hv.sim().S; S.rival.fest = 0; S.t = Math.floor(S.t / 150) * 150 + 0.42 * 150; });
     if (!info.homes) errors.push('rival: no Red homes');
     // win one home over: show a half-won pennant, then bless it until it joins
@@ -436,36 +464,36 @@ try {
       reds.forEach((b, i) => { b.bel = i % 2 ? 50 : 88; });
       return reds[0] ? { id: reds[0].id, x: reds[0].x, y: reds[0].y } : null; });
     await frames(pg, 6);
-    await pg.screenshot({ path: 'shots/rival-winning.png' });
+    await snap(pg, 'rival-winning');
     if (home) {
       const joined = await pg.evaluate((h) => { const hv = window.__hv, sim = hv.sim(), S = sim.S; S.best = 999;
         sim.useTool('bloom', h.x, h.y); return S.homes.find((b) => b.id === h.id)?.tribe === 0; }, home);
       if (!joined) errors.push('rival: a blessing did not win the home over');
       await frames(pg, 30);
-      await pg.screenshot({ path: 'shots/rival-joined.png' });
+      await snap(pg, 'rival-joined');
     }
     await pg.close();
-  }
+  },
 
   // ---------- other quality tiers (single shadow map paths) ----------
-  for (const tier of ['high', 'medium', 'low']) {
-    const pg = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-    watch(pg, `q=${tier}`);
-    await pg.goto(`${BASE}/?seed=42&nohelp&nopet&q=${tier}`);
-    await pg.waitForFunction(() => window.__hv?.ready, null, { timeout: 30000 });
-    await pg.waitForTimeout(600);
-    await shot(pg, `quality-${tier}`, () => { window.__hv.sim().S.t = 0.42 * 150; });
-    console.log(`q=${tier} renderer.info`, await pg.evaluate(() => window.__hv.info()));
-    await pg.close();
-  }
+  tiers: async () => {
+    for (const tier of ['high', 'medium', 'low']) {
+      const pg = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+      watch(pg, `q=${tier}`);
+      await open(pg, `&seed=42&nohelp&nopet&q=${tier}`);
+      await pg.waitForTimeout(600);
+      await shot(pg, `quality-${tier}`, () => { window.__hv.sim().S.t = 0.42 * 150; });
+      console.log(`q=${tier} renderer.info`, await pg.evaluate(() => window.__hv.info()));
+      await pg.close();
+    }
+  },
 
   // ---------- installable and offline ----------
-  {
+  pwa: async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const pg = await ctx.newPage();
     watch(pg, 'pwa');
-    await pg.goto(`${BASE}/?seed=42&nohelp&nopet&nosave`);
-    await pg.waitForFunction(() => window.__hv?.ready, null, { timeout: 30000 });
+    await open(pg, '&seed=42&nohelp&nopet&nosave');
     const manifest = await pg.evaluate(() => document.querySelector('link[rel=manifest]')?.getAttribute('href'));
     if (!manifest) errors.push('pwa: no manifest link');
     const sw = await pg.evaluate(() => Promise.race([navigator.serviceWorker.ready.then(() => true), new Promise((r) => setTimeout(() => r(false), 20000))]));
@@ -487,17 +515,33 @@ try {
       if (!legacyOffline) errors.push('pwa: /legacy/ did not load offline');
     }
     await ctx.close();
-  }
+  },
 
   // ---------- legacy prototype ----------
-  const leg = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  // The prototype loads its font from Google; a blocked font request is not a game error.
-  watch(leg, 'legacy', (t) => /Failed to load resource|ERR_|net::/.test(t));
-  await leg.goto(`${BASE}/legacy/`);
-  await leg.waitForTimeout(1500);
-  const legOk = await leg.evaluate(() => !!document.querySelector('#cv') && document.querySelector('#cv').width > 0);
-  if (!legOk) errors.push('legacy: canvas missing');
-  await leg.screenshot({ path: 'shots/legacy.png' });
+  legacy: async () => {
+    const leg = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    // The prototype loads its font from Google; a blocked font request is not a game error.
+    watch(leg, 'legacy', (t) => /Failed to load resource|ERR_|net::/.test(t));
+    await leg.goto(`${BASE}/legacy/`);
+    await leg.waitForTimeout(1500);
+    const legOk = await leg.evaluate(() => !!document.querySelector('#cv') && document.querySelector('#cv').width > 0);
+    if (!legOk) errors.push('legacy: canvas missing');
+    await leg.screenshot({ path: 'shots/legacy.png' });
+  },
+};
+
+// The sections don't depend on each other, so a few run at once, longest first.
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(',');
+const queue = Object.keys(sections).filter((k) => !only || only.includes(k));
+const T0 = Date.now();
+try {
+  await Promise.all([0, 1, 2].map(async () => {
+    for (let k; (k = queue.shift());) {
+      const t = Date.now();
+      await sections[k]().catch((e) => errors.push(`${k}: ${e.message}`));
+      console.log(`· ${k}: ${((Date.now() - t) / 1000).toFixed(0)} s`);
+    }
+  }));
 } finally {
   await browser.close();
   await server.close();
@@ -507,4 +551,4 @@ if (errors.length) {
   console.error('SMOKE FAILED:\n' + errors.join('\n'));
   process.exit(1);
 }
-console.log('smoke ok: screenshots in shots/');
+console.log('smoke ok in ' + ((Date.now() - T0) / 1000).toFixed(0) + ' s: screenshots in shots/');

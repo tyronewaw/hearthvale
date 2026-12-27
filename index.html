@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#5b3a26">
+<meta name="theme-color" content="#1c2a4a">
 <meta name="description" content="Hearthvale: a cosy 3D god game. Shape a little planet, guide your tribe with your hand and raise a god pet.">
 <title>Hearthvale</title>
 <link rel="icon" type="image/png" href="/icons/favicon-32.png">
@@ -11,86 +11,95 @@
 </head>
 <body>
 <canvas id="cv" tabindex="0" aria-label="The world of Hearthvale"></canvas>
-<div id="loading">Hearthvale…</div>
+<div id="loading"><div><i data-g="faith"></i><h1>Hearthvale</h1></div></div>
 <div id="left">
- <div id="hud" class="panel">
-  <h1>Hearthvale</h1>
-  <div class="row"><span>Faith</span><b id="hf">0</b></div>
-  <div class="row"><span>Food</span><b id="hfo">0</b></div>
-  <div class="row"><span>Wood</span><b id="hwo">0</b></div>
-  <div class="row"><span>Villagers</span><b id="hp">0</b></div>
-  <div class="meter" id="hpm" title="Progress to the goal"><i id="hpb"></i></div>
-  <div class="row opt"><span>Homes</span><b id="hh">0</b></div>
-  <div class="row opt"><span>Wanderers</span><b id="hw">0</b></div>
-  <div class="row rival" id="hrr" hidden title="The Red tribe. Win them over with big homes and Shrines near them, festivals, blessings and a kind pet. Click to go and look."><span id="hrl">Red tribe</span><b id="hr">0</b></div>
-  <div class="row"><span id="hd">Day 1</span><b id="hs">Spring</b></div>
+ <div id="hud" class="cloth">
+  <div id="when"><div id="dial" aria-hidden="true"><i></i></div><div><b id="hs">Spring</b><span id="hd">Day 1</span></div></div>
+  <div id="stores">
+   <div class="res" data-g="faith" title="Faith, given by your people. It pays for blessings."><b id="hf">0</b><span>faith</span></div>
+   <div class="res" data-g="food" title="Food from farms and fishing. Homes grow slowly without it."><b id="hfo">0</b><span>food</span></div>
+   <div class="res" data-g="wood" title="Wood for building."><b id="hwo">0</b><span>wood</span></div>
+  </div>
+  <div id="folk" data-g="folk"><div><p><b id="hp">0</b> villagers <span id="hpg"></span></p><div class="meter" id="hpm"><i id="hpb"></i></div><p class="opt"><span id="hh"></span>, <span id="hw"></span></p></div></div>
+  <button id="hrr" hidden title="The Red tribe. Win them over with big homes and Shrines near them, festivals, blessings and a kind pet. Click to go and look."><span id="hrl">Red tribe</span><b id="hr">0</b></button>
  </div>
- <div id="quest" class="panel"><small id="qn">Quest 1</small><b id="qt"></b><p id="qx"></p></div>
+ <div id="quest" class="cloth"><small id="qn">Quest 1</small><b id="qt"></b><p id="qx"></p></div>
 </div>
 <div id="right">
  <div id="top">
-  <button class="btn" id="bMenu" aria-expanded="false">Menu</button>
-  <button class="btn" id="bPause">Pause</button>
-  <button class="btn" id="bSpeed">1×</button>
-  <button class="btn" id="bSound">Sound on</button>
-  <button class="btn" id="bVoices" hidden title="Villager voices on or off">Voices on</button>
-  <button class="btn" id="bHelp">Help</button>
-  <button class="btn" id="bInstall" hidden>Install</button>
-  <button class="btn" id="bNew">New world</button>
+  <button class="rbtn" id="bMenu" aria-expanded="false"></button>
+  <button class="rbtn" id="bPause"></button>
+  <button class="rbtn txt" id="bSpeed" title="Game speed">1×</button>
+  <button class="rbtn" id="bSound"></button>
+  <button class="rbtn" id="bVoices" hidden></button>
+  <button class="rbtn" id="bHelp"></button>
+  <button class="rbtn" id="bInstall" hidden></button>
+  <button class="rbtn" id="bNew"></button>
  </div>
- <div id="petp" class="panel">
+ <div id="petp" class="cloth">
   <div class="ph" id="petHead"><img id="petImg" alt=""><div><h3 id="petName"></h3><div class="mood" id="petMood"></div><div class="mood" id="petAlign"></div></div></div>
   <div class="body">
-   <div class="row sm"><span id="petStage">Baby</span><span id="petXp"></span></div><div class="meter"><i id="pnX"></i></div>
-   <div class="row sm"><span>Fullness</span></div><div class="meter"><i id="pnF"></i></div>
-   <div class="row sm"><span>Energy</span></div><div class="meter"><i id="pnE"></i></div>
-   <div class="row sm"><span>Fun</span></div><div class="meter"><i id="pnU"></i></div>
-   <div class="row sm"><span>Love for you</span></div><div class="meter"><i id="pnL"></i></div>
+   <div class="need"><span id="petStage">Baby</span><div class="meter"><i id="pnX"></i></div><em id="petXp"></em></div>
+   <div class="need"><span>Fullness</span><div class="meter"><i id="pnF"></i></div></div>
+   <div class="need"><span>Energy</span><div class="meter"><i id="pnE"></i></div></div>
+   <div class="need"><span>Fun</span><div class="meter"><i id="pnU"></i></div></div>
+   <div class="need love"><span>Love</span><div class="meter"><i id="pnL"></i></div></div>
    <div class="seg" role="group" aria-label="Leash"><button class="btn" id="lFree">Free</button><button class="btn" id="lFollow">Follow</button><button class="btn" id="lStay">Stay</button><button class="btn" id="bSend">Send</button></div>
    <div id="habits"></div>
-   <div class="mood" id="petTricks" style="margin-top:4px"></div>
+   <div class="mood" id="petTricks"></div>
    <div class="pbtns"><button class="btn" id="bFeed">Feed</button><button class="btn" id="bPen" title="Send your pet home to its pen">Pen</button><button class="btn" id="bFind">Find</button></div>
   </div>
  </div>
 </div>
-<div id="sub" class="panel"></div>
-<div id="desc" class="panel"></div>
-<div id="bar" class="panel"></div>
-<div id="toast" class="panel" role="status" aria-live="polite"></div>
-<div id="stats" class="panel"></div>
-<div id="tip" class="panel"></div>
+<div id="dock">
+ <div id="desc" class="cloth"></div>
+ <div id="sub" class="cloth"></div>
+ <div id="bar"></div>
+</div>
+<div id="toast" class="cloth" role="status" aria-live="polite"></div>
+<div id="stats" class="cloth"></div>
+<div id="tip" class="cloth"></div>
 
-<div id="help" class="modal"><div class="card panel">
+<div id="help" class="modal"><div class="card cloth wide">
  <h2>Welcome to Hearthvale</h2>
- <p>You are the gentle spirit of a little round world and its blue tribe. Shape the land, guide your people with your hand, and watch the village grow.</p>
- <ul>
-  <li><b>Raise and Lower</b> (<kbd>2</kbd> <kbd>3</kbd>): click to lift land, right-click anywhere to sink it, and hold to keep going. Villagers settle on flat land, and the more flat open land around a home, the bigger it grows: tepee, hut, round hut, big hut, longhouse, great lodge.</li>
-  <li><b>The Hand</b> (<kbd>1</kbd>): grab villagers, trees and rocks and drop them somewhere new. Drop a villager on a building to give them that job; drop trees on the Hearth for wood. Drag empty land to look around.</li>
-  <li><b>Build</b> (<kbd>4</kbd>): farms, lumber camps, fishing huts and shrines cost wood and take a 2×2 patch of land; the preview snaps to the corner nearest your pointer. Builders from the Hearth put them up faster.</li>
-  <li><b>Totem</b> (<kbd>5</kbd>): wanderers head there to look for land.</li>
-  <li><b>Your pet</b> has its own needs and habits. Click it with the Hand to stroke it, right-click to scold. Stroke it straight after it does something you like and it will do that more; scold it after mischief and it will do it less. Drop trees on it as snacks. Use the leash: Free, Follow your hand, Stay, or Send it somewhere.</li>
-  <li><b>Blessings</b> (<kbd>6</kbd>–<kbd>0</kbd>) unlock as your tribe grows: Bloom, Level, Rain, Rise and Festival. They cost faith, which your people (and priests) give you. Your pet learns tricks by watching you cast them.</li>
-  <li><b>The Red tribe</b> lives on a far shore. Nobody fights: win them over with big homes and Shrines near them, festivals, blessings on their land and a kind pet. Their flags turn blue as they warm to you, and they hold festivals of their own when kindness counts double. The glowing lines on the ground are the borders of your land (blue) and theirs (red): carry Red wanderers into your land and they join you. <kbd>B</kbd> shows or hides the borders.</li>
-  <li>The world is a planet: travel far enough and you come back round. Scroll to zoom, <kbd>Q</kbd> <kbd>E</kbd> or right-drag to turn, <kbd>WASD</kbd> to pan, <kbd>Space</kbd> to pause. Your world saves itself in this browser.</li>
- </ul>
- <p><a href="./legacy/">Play the original 2D prototype</a></p>
- <div class="acts"><button class="btn go" id="bStart">Begin</button></div>
+ <p class="lead">You are the gentle spirit of a little round world and its blue tribe. Shape the land, guide your people with your hand, and watch the village grow.</p>
+ <div class="steps">
+  <div><i class="stone" data-g="raise"></i><b>Flatten some land</b><span>Click to raise, right-click to lower, hold to keep going. The more flat, open land round a home, the bigger it grows.</span></div>
+  <div><i class="stone" data-g="hand"></i><b>Put people to work</b><span>Pick a villager up and drop them on a building to give them that job. Drop trees on the Hearth for wood.</span></div>
+  <div><i class="stone" data-g="bloom"></i><b>Bless and befriend</b><span>Your people give you faith to spend on blessings. Stroke your pet when it does something you like, and it will do it more.</span></div>
+ </div>
+ <dl class="keys">
+  <div><dt><kbd>1</kbd> to <kbd>0</kbd></dt><dd>pick a tool</dd></div>
+  <div><dt>Drag the land, or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>look around</dd></div>
+  <div><dt>Scroll</dt><dd>zoom</dd></div>
+  <div><dt>Right-drag, or <kbd>Q</kbd><kbd>E</kbd></dt><dd>turn</dd></div>
+  <div><dt><kbd>Space</kbd></dt><dd>pause</dd></div>
+  <div><dt><kbd>B</kbd></dt><dd>show or hide borders</dd></div>
+ </dl>
+ <details><summary>Building and blessings</summary>
+  <p>Farms, lumber camps, fishing huts, shrines and a pet pen cost wood and take a 2×2 patch of flat land. Builders from the Hearth put them up faster. Place the Totem to show wanderers where to look for land.</p>
+  <p>Bloom, Level, Rain, Rise and Festival unlock as your tribe grows and cost faith. Priests at a Shrine bring in more of it. Your pet learns a blessing after watching you cast it twice.</p></details>
+ <details><summary>Your pet</summary>
+  <p>It has its own needs and habits. Click it with the Hand to stroke it, right-click to scold it. Do either straight after it acts, and it learns to do that more or less. Drop trees on it as snacks. Tell it to roam Free, Follow your hand, Stay, or Send it somewhere.</p></details>
+ <details><summary>The Red tribe</summary>
+  <p>They live on a far shore, and nobody fights. Win them over with big homes and Shrines near them, festivals, blessings on their land and a kind pet. Their flags turn blue as they warm to you. When they hold a festival of their own, kindness counts double. Carry their wanderers into your land and they join you.</p></details>
+ <div class="acts"><button class="btn go" id="bStart">Begin</button><small>Your world saves itself in this browser. The <a href="./legacy/">original 2D prototype</a> is still here to play.</small></div>
 </div></div>
 
-<div id="choose" class="modal"><div class="card panel wide">
+<div id="choose" class="modal"><div class="card cloth wide">
  <h2>Choose your god pet</h2>
- <p>A companion to watch over your world. It grows its own habits from how you treat it: stroke it straight after something you like, scold it after mischief.</p>
+ <p class="lead">A companion to watch over your world. It grows its own habits from how you treat it.</p>
  <div class="choose" id="petCards"></div>
  <div class="acts"><label class="nm">Name <input id="petNameIn" maxlength="14" value="Wooly"></label><button class="btn go" id="bChoose">Choose</button></div>
 </div></div>
 
-<div id="win" class="modal"><div class="card panel">
+<div id="win" class="modal"><div class="card cloth">
  <h2>The valley sings</h2>
  <p id="winTxt">Your people fill the little world with song.</p>
  <div class="acts"><button class="btn go" id="bKeep">Keep playing</button></div>
 </div></div>
 
-<div id="conf" class="modal"><div class="card panel">
+<div id="conf" class="modal"><div class="card cloth">
  <h2>Start a new world?</h2>
  <p>Your current world will be replaced by a fresh one.</p>
  <div class="acts"><button class="btn go" id="bYes">New world</button><button class="btn" id="bNo">Keep this one</button></div>

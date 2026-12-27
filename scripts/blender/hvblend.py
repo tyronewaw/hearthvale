@@ -193,8 +193,9 @@ def triangles(objs: list[bpy.types.Object], origin=(0, 0, 0)) -> dict[str, list[
 
 def export(models: dict[str, dict[str, list[float]]], path: str) -> None:
     """Write named models (from `triangles`) as compact JSON: a shared colour palette and, per
-    model, base64 of int16 positions (1/4096 units), int8 normals and one byte per vertex for
-    the palette index (bit 7 set where the part is tinted). blendmodels.ts decodes it."""
+    model, base64 of: vertex count and index count (uint32), the distinct vertices as int16
+    positions (1/4096 units), int8 normals and one byte for the palette index (bit 7 set where
+    the part is tinted), then uint16 triangle indices. blendmodels.ts decodes it."""
     import base64
     import struct
     pal: list[tuple[int, int, int]] = []
@@ -202,17 +203,24 @@ def export(models: dict[str, dict[str, list[float]]], path: str) -> None:
     out_models = {}
     for k, m in models.items():
         P, Nn, C, T = m["p"], m["n"], m["c"], m["t"]
-        n = len(P) // 3
-        pos = struct.pack(f"<{n * 3}h", *[max(-32767, min(32767, round(x * 4096))) for x in P])
-        nor = struct.pack(f"<{n * 3}b", *[max(-127, min(127, round(x * 127))) for x in Nn])
-        col = bytearray(n)
-        for i in range(n):
+        verts: dict[tuple, int] = {}
+        tri = []
+        for i in range(len(P) // 3):
             q = tuple(round(c * 1000) for c in C[i * 3:i * 3 + 3])
             if q not in index:
                 index[q] = len(pal)
                 pal.append(q)
-            col[i] = index[q] | (0x80 if T[i] else 0)
-        out_models[k] = base64.b64encode(pos + nor + bytes(col)).decode()
+            v = (*[max(-32767, min(32767, round(x * 4096))) for x in P[i * 3:i * 3 + 3]],
+                 *[max(-127, min(127, round(x * 127))) for x in Nn[i * 3:i * 3 + 3]], index[q] | (0x80 if T[i] else 0))
+            tri.append(verts.setdefault(v, len(verts)))
+        vs = list(verts)
+        if len(vs) > 65535:
+            raise SystemExit(f"{k}: {len(vs)} vertices, at most 65535 fit")
+        data = struct.pack("<II", len(vs), len(tri))
+        data += struct.pack(f"<{len(vs) * 3}h", *[x for v in vs for x in v[:3]])
+        data += struct.pack(f"<{len(vs) * 3}b", *[x for v in vs for x in v[3:6]]) + bytes(v[6] for v in vs)
+        data += struct.pack(f"<{len(tri)}H", *tri)
+        out_models[k] = base64.b64encode(data).decode()
     if len(pal) > 128:
         raise SystemExit(f"{path}: {len(pal)} colours, at most 128 fit")
     os.makedirs(os.path.dirname(path), exist_ok=True)

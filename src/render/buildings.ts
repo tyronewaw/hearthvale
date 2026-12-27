@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BoxGeometry, CanvasTexture, Color, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  AdditiveBlending, CanvasTexture, Color, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   PlaneGeometry, PointLight, Quaternion, Vector3, type BufferGeometry, type Scene,
 } from 'three';
 import { STRUCT_KINDS, type StructKind } from '../sim/defs';
@@ -7,16 +7,34 @@ import { hash2 } from '../sim/rng';
 import { NEW_SIZE, sizeOf } from '../sim/village';
 import { N, tdist, wd, wrap, type State } from '../sim/world';
 import { bent } from './bend';
-import { castsShadow, tintable, worldMat } from './materials';
-import { TRIBE_BLUE, TRIBE_RED, crystalGeo, flameGeo, frameGeo, homeModels, siteGeo, structModels, totemGeo, tuftGeo, type Model } from './models';
+import { groundUniforms } from './ground';
+import { castsShadow, extendShader, tintable, worldMat } from './materials';
+import { TRIBE_BLUE, TRIBE_RED, crystalGeo, frameGeo, homeModels, siteGeo, soilGeo, structModels, totemGeo, tuftGeo, type Model } from './models';
+import { flameGeo, flameMaterial } from './fire';
+import { snowy } from './foliage';
 import type { Particles } from './particles';
 import { surfaceY } from './scale';
+import { surfaced } from './surfaces';
 
-const CROP = ['#96d06c', '#62a446', '#e4c65c', null];
-const SOIL = ['#88623e', '#88623e', '#8a6440', '#d6d4dc'];
+const CROP = ['#86b04e', '#5f8f36', '#c9a548', null];
+const SOIL = ['#7a5a3c', '#7a5a3c', '#75553a', '#a9b3c4'];
 const m4 = new Matrix4(), l4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
-const WHITE = new Color('#ffffff'), RED_CRYSTAL = new Color('#ff8a6a');
+const BLUE_CRYSTAL = new Color('#86dcff'), RED_CRYSTAL = new Color('#ff8a5c');
 const tmpC = new Color(), BLUE_C = new Color(TRIBE_BLUE[0]), RED_C = new Color(TRIBE_RED[0]);
+/** Crystal lit from within: brighter where faces turn away, with a slow shimmer running up it. */
+function crystalMaterial(): MeshBasicMaterial {
+  return extendShader(bent(new MeshBasicMaterial({ vertexColors: true })), 'crystal', (sh) => {
+    sh.uniforms.uTime = groundUniforms.uTime;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCr;').replace('#include <logdepthbuf_vertex>', `#include <logdepthbuf_vertex>
+  vec3 crN = normalize((modelViewMatrix * instanceMatrix * vec4(normal, 0.0)).xyz);
+  vCr = vec3(1.0 - abs(dot(crN, normalize(-mvPosition.xyz))), position.y, position.x);`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCr;\nuniform float uTime;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  float shimmer = pow(0.5 + 0.5 * sin(vCr.y * 26.0 + vCr.z * 14.0 - uTime * 2.2), 6.0);
+  diffuseColor.rgb *= 0.62 + 0.75 * pow(vCr.x, 1.5) + 0.55 * shimmer;`);
+  });
+}
+
 /** Homes further than this (horizontally) from the camera use the simpler far models. */
 const FAR = 30;
 /** Seconds a new home takes to rise from its frame. */
@@ -27,9 +45,10 @@ function poolTexture(): CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const x = c.getContext('2d')!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, 'rgba(255,190,110,0.9)');
-  g.addColorStop(0.5, 'rgba(255,170,80,0.35)');
-  g.addColorStop(1, 'rgba(255,160,70,0)');
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12, a = 0.85 * Math.pow(1 - t, 1.8);
+    g.addColorStop(t, `rgba(255,${Math.round(190 - t * 40)},${Math.round(110 - t * 50)},${a.toFixed(3)})`);
+  }
   x.fillStyle = g;
   x.fillRect(0, 0, 64, 64);
   return new CanvasTexture(c);
@@ -90,13 +109,14 @@ export class Buildings {
   private ghostMat: MeshLambertMaterial;
   private ghostKind: StructKind | null = null;
   private fireLight = new PointLight('#ffaa55', 0, 7, 1.6);
+  private emberT = 0;
   private smokeT = new Map<number, number>();
 
   constructor(scene: Scene, private particles: Particles) {
     // Smooth where the model is (Blender-made huts), faceted where its normals are (kit boxes).
-    const mat = worldMat(new MeshLambertMaterial({ vertexColors: true }));
+    const mat = snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.8);
     // buildings: one draw call per model, with paint, cloth and flags in the tribe's colour
-    const tmat = tintable(worldMat(new MeshLambertMaterial({ vertexColors: true })));
+    const tmat = snowy(surfaced(tintable(worldMat(new MeshLambertMaterial({ vertexColors: true })))), 0.9, true);
     this.homes = this.homeM.map((m) => im(scene, m.geo, tmat, N * N / 8, true));
     this.homesFar = this.homeFarM.map((m) => im(scene, m.geo, tmat, N * N / 8, true));
     this.structs = Object.fromEntries(STRUCT_KINDS.map((k) => [k, im(scene, this.structM[k].geo, tmat, 256, true)])) as Record<StructKind, InstancedMesh>;
@@ -111,10 +131,11 @@ export class Buildings {
     this.poolMat = bent(new MeshBasicMaterial({ map: poolTexture(), transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending }));
     this.pools = im(scene, pg, this.poolMat, N * N / 4, false);
     this.pools.renderOrder = 2;
-    this.flames = im(scene, flameGeo(), bent(new MeshBasicMaterial({ vertexColors: true })), 64, false);
-    this.crystals = im(scene, crystalGeo(), bent(new MeshBasicMaterial({ vertexColors: true })), 64, false);
-    this.soil = im(scene, new BoxGeometry(0.86, 0.03, 0.86), worldMat(new MeshLambertMaterial({ flatShading: true })), N * N / 2, false);
-    this.tufts = im(scene, tuftGeo(), worldMat(new MeshLambertMaterial({ vertexColors: true, flatShading: true })), N * N * 2, false);
+    this.flames = im(scene, flameGeo(), flameMaterial(), 64, false);
+    this.flames.renderOrder = 3;
+    this.crystals = im(scene, crystalGeo(), crystalMaterial(), 64, false);
+    this.soil = im(scene, soilGeo(), snowy(worldMat(new MeshLambertMaterial({ vertexColors: true })), 0.7), N * N / 2, false);
+    this.tufts = im(scene, tuftGeo(), worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })), N * N * 3, false);
     this.totem = new Mesh(totemGeo(), mat);
     castsShadow(this.totem);
     this.totem.frustumCulled = false;
@@ -191,7 +212,7 @@ export class Buildings {
       M.setColorAt(n, b.tribe === 1 ? tmpC.copy(RED_C).lerp(BLUE_C, b.bel / 100) : BLUE_C);
       if (night > 0.05 && rise >= 1) addGlows(model, base);
       if (night > 0.05 && np < this.pools.instanceMatrix.count) {
-        l4.compose(v3.set(base.elements[12], base.elements[13] + 0.03, base.elements[14]), q4.identity(), s3.setScalar(model.r * 3));
+        l4.compose(v3.set(base.elements[12], base.elements[13] + 0.03, base.elements[14]), q4.setFromAxisAngle(up, b.id * 2.4), s3.set(model.r * (3.2 + (b.id % 5) * 0.16), 1, model.r * (2.8 + (b.id % 7) * 0.13)));
         this.pools.setMatrixAt(np++, l4);
       }
       if (rise >= 1) smoke(b.id, model, base, b.x + 0.5, b.y + 0.5);
@@ -223,8 +244,12 @@ export class Buildings {
       if (building) continue;
       if (night > 0.05) addGlows(model, base);
       if (model.fire) {
-        const fl = 1 + Math.sin(time * 13 + s.id) * 0.12 + Math.sin(time * 7.3) * 0.08;
-        l4.compose(v3.set(...model.fire), q4.identity(), s3.set(fl, fl * (1.1 + Math.sin(time * 9) * 0.15), fl)).premultiply(base);
+        l4.compose(v3.set(...model.fire), q4.identity(), s3.setScalar(1)).premultiply(base);
+        if ((this.emberT -= dt) <= 0 && tdist(s.x, s.y, fx, fz) < 40) {
+          this.emberT = 0.22;
+          v3.setFromMatrixPosition(l4);
+          this.particles.emit('ember', v3.x, v3.y + 0.35, v3.z, 1);
+        }
         this.flames.setMatrixAt(nf++, l4);
         const p = new Vector3().setFromMatrixPosition(l4);
         const d = Math.hypot(p.x - fx, p.z - fz);
@@ -242,7 +267,7 @@ export class Buildings {
         const c = model.crystal ?? [0, 0.42, 0];
         l4.compose(v3.set(c[0], c[1] + Math.sin(time * 2 + s.id) * 0.04, c[2]), q4, s3.setScalar(1)).premultiply(base);
         this.crystals.setMatrixAt(nc, l4);
-        this.crystals.setColorAt(nc++, s.tribe === 1 ? RED_CRYSTAL : WHITE); // the Red shrine glows warm
+        this.crystals.setColorAt(nc++, s.tribe === 1 ? RED_CRYSTAL : BLUE_CRYSTAL); // the Red shrine glows warm
       }
     }
     const flush = (m: InstancedMesh, n: number) => {
@@ -270,15 +295,16 @@ export class Buildings {
     const tuftCol = CROP[season], soilCol = tmpC.set(SOIL[season]!);
     for (const t of crops) {
       const x = t % N, y = (t / N) | 0, cx = x + 0.5, cz = y + 0.5, wx = fx + wd(fx, cx), wz = fz + wd(fz, cz), gy = surfaceY(S, cx, cz);
-      l4.compose(v3.set(wx, gy + 0.012, wz), q4.identity(), s3.setScalar(1));
+      l4.compose(v3.set(wx, gy + 0.012, wz), q4.identity(), s3.set(1.04, 1, 1.04));
       this.soil.setMatrixAt(ns, l4);
       this.soil.setColorAt(ns++, soilCol);
       if (!tuftCol) continue;
       const c = new Color(tuftCol), hs = hash2(x, y);
       for (let r = 0; r < 3; r++)
-        for (let k = 0; k < 3; k++) {
-          const sz = 0.8 + ((hs >>> (r * 3 + k)) % 5) / 10;
-          l4.compose(v3.set(wx - 0.28 + k * 0.28, gy + 0.02, wz - 0.28 + r * 0.28), q4.identity(), s3.setScalar(sz));
+        for (let k = 0; k < 5; k++) {
+          const sz = 0.8 + ((hs >>> (r * 5 + k)) % 7) / 14;
+          const h2 = hash2(t, r * 5 + k);
+          l4.compose(v3.set(wx - 0.4 + k * 0.2 + ((h2 % 20) - 10) / 260, gy + 0.03, wz - 0.28 + r * 0.28 + (((h2 >>> 6) % 20) - 10) / 400), q4.setFromAxisAngle(up, h2 % 7), s3.setScalar(sz));
           this.tufts.setMatrixAt(nt, l4);
           this.tufts.setColorAt(nt++, c);
         }

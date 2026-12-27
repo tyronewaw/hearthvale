@@ -62,7 +62,8 @@ export function patchBendShader(sh: WebGLProgramParametersWithUniforms): void {
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n' + WORLDPOS_AFTER);
 }
 
-/** Make a material follow the planet curve. Returns the same material. */
+/** Make a material follow the planet curve. Returns the same material. It replaces `project_vertex`, so
+ * later patches that need `mvPosition` must hook onto `logdepthbuf_vertex`, the chunk after it. */
 export function bent<T extends Material>(m: T): T {
   const prev = m.onBeforeCompile.bind(m);
   m.onBeforeCompile = (sh, r) => {

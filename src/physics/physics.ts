@@ -1,7 +1,7 @@
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Collider, RigidBody, World } from '@dimforge/rapier3d-compat';
-import { CHUNK, CHUNKS, N, chunkOfTile, idx, wd, wrap, type Held, type State } from '../sim/world';
-import { SEA_FLOOR, WATER_Y, yOf } from '../render/scale';
+import { CHUNK, CHUNKS, N, chunksRound, wd, wrap, type Held, type State } from '../sim/world';
+import { SEA_FLOOR, SUB, WATER_Y, surfaceY } from '../render/scale';
 import { GRAVITY } from './ballistic';
 
 type Rapier = typeof RAPIER_NS;
@@ -79,14 +79,14 @@ export class Physics {
   }
 
   terrainChanged(tiles: Iterable<number>): void {
-    for (const t of tiles) this.dirty.add(chunkOfTile(t));
+    for (const t of tiles) chunksRound(t, this.dirty);
   }
 
-  /** Heights for one chunk: 17×17 samples, column-major with rows along z (Rapier's layout). */
+  /** Heights for one chunk: the drawn surface's own grid (SUB samples per tile), column-major with rows along z (Rapier's layout). */
   chunkHeights(c: number): Float32Array {
-    const cx = (c % CHUNKS) * CHUNK, cz = ((c / CHUNKS) | 0) * CHUNK, n = CHUNK + 1;
+    const cx = (c % CHUNKS) * CHUNK, cz = ((c / CHUNKS) | 0) * CHUNK, n = CHUNK * SUB + 1;
     const h = new Float32Array(n * n);
-    for (let ix = 0; ix < n; ix++) for (let iz = 0; iz < n; iz++) h[iz + ix * n] = yOf(this.S.h[idx(cx + ix, cz + iz)]!);
+    for (let ix = 0; ix < n; ix++) for (let iz = 0; iz < n; iz++) h[iz + ix * n] = surfaceY(this.S, cx + ix / SUB, cz + iz / SUB);
     return h;
   }
 
@@ -100,7 +100,7 @@ export class Physics {
     const old = this.chunks[c];
     if (old) this.world.removeCollider(old, false);
     const p = this.chunkPos(c);
-    const desc = this.R.ColliderDesc.heightfield(CHUNK, CHUNK, this.chunkHeights(c), { x: CHUNK, y: 1, z: CHUNK })
+    const desc = this.R.ColliderDesc.heightfield(CHUNK * SUB, CHUNK * SUB, this.chunkHeights(c), { x: CHUNK, y: 1, z: CHUNK })
       .setTranslation(p.x, 0, p.z).setFriction(0.9).setRestitution(0.2);
     this.chunks[c] = this.world.createCollider(desc);
   }

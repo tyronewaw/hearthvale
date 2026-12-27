@@ -1,11 +1,10 @@
-import { Color, IcosahedronGeometry, InstancedMesh, Matrix4, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry, Quaternion, Vector3, type Scene } from 'three';
+import { Color, type Scene } from 'three';
 import type { SparkKind } from '../sim/events';
 import { Rng } from '../sim/rng';
 import { wd, wrap } from '../sim/world';
-import { bent } from './bend';
-import { worldMat } from './materials';
+import { CELL, Sprites } from './sprites';
 
-export type ParticleKind = SparkKind | 'smoke';
+export type ParticleKind = SparkKind | 'smoke' | 'ember';
 
 interface P {
   kind: ParticleKind;
@@ -20,83 +19,89 @@ interface P {
   size: number;
   grow: number;
   grav: number;
-  col: Color;
+  spin: number;
+  turn: number;
 }
 
-const COL: Record<ParticleKind, string> = {
-  smoke: '#cfd0d6', heart: '#f07aa0', spark: '#ffe27a', leaf: '#6eaa50', puff: '#ececec', star: '#ffe27a',
-  note: '#fff0a0', zzz: '#ffffff', bang: '#d9533c', splash: '#dff4ff',
+/** Each kind's picture, colour, strength, and whether it darkens at night (lit) or shines (glow > 1 blooms). */
+const LOOK: Record<ParticleKind, { cell: number; col: Color; alpha: number; lit: boolean; glow: number }> = {
+  smoke: { cell: CELL.puff, col: new Color('#d3d0cc'), alpha: 0.42, lit: true, glow: 1 },
+  puff: { cell: CELL.puff, col: new Color('#cdb592'), alpha: 0.7, lit: true, glow: 1 },
+  leaf: { cell: CELL.leaf, col: new Color('#7fa844'), alpha: 1, lit: true, glow: 1 },
+  splash: { cell: CELL.drop, col: new Color('#e6f4fb'), alpha: 0.9, lit: true, glow: 1 },
+  heart: { cell: CELL.heart, col: new Color('#f0608c'), alpha: 1, lit: false, glow: 1 },
+  spark: { cell: CELL.star, col: new Color('#ffc55a'), alpha: 1, lit: false, glow: 2.6 },
+  star: { cell: CELL.star, col: new Color('#ffdf80'), alpha: 1, lit: false, glow: 2.6 },
+  note: { cell: CELL.note, col: new Color('#ffe08a'), alpha: 1, lit: false, glow: 1 },
+  zzz: { cell: CELL.zzz, col: new Color('#ffffff'), alpha: 0.95, lit: false, glow: 1 },
+  bang: { cell: CELL.bang, col: new Color('#ef5a40'), alpha: 1, lit: false, glow: 1 },
+  ember: { cell: CELL.star, col: new Color('#ff8a30'), alpha: 1, lit: false, glow: 4 },
 };
-/** Kinds drawn lit (they darken at night); the rest glow. */
-const LIT = new Set<ParticleKind>(['smoke', 'puff', 'leaf', 'splash']);
-const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3();
+/** How particles are born; anything not given comes from BASE. `rnd` scales a random extra. */
+const BASE = { life: 1.4, size: 0.1, grow: 0, grav: 0, up: 0.8, out: 0.15, burst: 0 };
+const BORN: Partial<Record<ParticleKind, Partial<typeof BASE>>> = {
+  smoke: { life: 3.6, size: 0.07, grow: 0.1, up: 0.36, out: 0.02 },
+  puff: { life: 1.1, size: 0.14, grow: 0.3, up: 0.3, out: 0.55 },
+  leaf: { up: 0.7, out: 0.7, grav: 1.2, size: 0.05 },
+  splash: { up: 2, burst: 1.5, out: 0.7, grav: 7, life: 0.8, size: 0.055 },
+  spark: { up: 1, burst: 1, out: 0.8, grav: 2, life: 1.1, size: 0.09 },
+  star: { up: 1, burst: 1, out: 0.8, grav: 2, life: 1.1, size: 0.11 },
+  ember: { up: 0.6, burst: 0.5, out: 0.18, grav: -0.2, life: 1.5, size: 0.028 },
+  bang: { up: 1.2, size: 0.12 },
+};
 
 /**
- * A small pooled particle system: chimney smoke, plus the sim's sparks (hearts, stars,
+ * A small pooled particle system: chimney smoke and embers, plus the sim's sparks (hearts, stars,
  * leaves, splashes …). Positions live on the torus and are drawn at their nearest image.
  */
 export class Particles {
-  private lit: InstancedMesh;
-  private glow: InstancedMesh;
+  private sprites: Sprites;
   private ps: P[] = [];
   private R = new Rng(17);
 
   constructor(scene: Scene, private max = 700) {
-    this.lit = new InstancedMesh(new IcosahedronGeometry(1, 0), worldMat(new MeshLambertMaterial({ flatShading: true })), max);
-    this.glow = new InstancedMesh(new OctahedronGeometry(1, 0), bent(new MeshBasicMaterial({ fog: true })), max);
-    for (const m of [this.lit, this.glow]) {
-      m.frustumCulled = false;
-      m.count = 0;
-      scene.add(m);
-    }
+    this.sprites = new Sprites(scene, max, 4);
   }
 
   emit(kind: ParticleKind, x: number, y: number, z: number, n = 1): void {
-    const R = this.R;
+    const R = this.R, b = { ...BASE, ...BORN[kind] };
     for (let i = 0; i < n && this.ps.length < this.max; i++) {
-      const a = R.next() * Math.PI * 2, sp = R.next();
-      const p: P = {
-        kind, x: wrap(x + (R.next() - 0.5) * 0.2), y, z: wrap(z + (R.next() - 0.5) * 0.2), vx: 0, vy: 0, vz: 0,
-        life: 1.4, max: 1.4, size: 0.06, grow: 0, grav: 0, col: new Color(COL[kind]),
-      };
-      if (kind === 'smoke') Object.assign(p, { vy: 0.38, vx: 0.08, life: 3, max: 3, size: 0.045, grow: 0.022 });
-      else if (kind === 'heart' || kind === 'note' || kind === 'zzz') Object.assign(p, { vy: 0.8, vx: Math.cos(a) * 0.15, vz: Math.sin(a) * 0.15, size: 0.07 });
-      else if (kind === 'spark' || kind === 'star') Object.assign(p, { vy: 1 + sp, vx: Math.cos(a) * 0.8 * sp, vz: Math.sin(a) * 0.8 * sp, grav: 2, life: 1.1, max: 1.1, size: 0.05 });
-      else if (kind === 'leaf') Object.assign(p, { vy: 0.6, vx: Math.cos(a) * 0.6, vz: Math.sin(a) * 0.6, grav: 1.2, size: 0.05 });
-      else if (kind === 'puff') Object.assign(p, { vy: 0.3, vx: Math.cos(a) * 0.4, vz: Math.sin(a) * 0.4, life: 0.9, max: 0.9, size: 0.09, grow: 0.15 });
-      else if (kind === 'splash') Object.assign(p, { vy: 2 + sp * 1.5, vx: Math.cos(a) * 0.7, vz: Math.sin(a) * 0.7, grav: 7, life: 0.8, max: 0.8, size: 0.05 });
-      else if (kind === 'bang') Object.assign(p, { vy: 1.2, size: 0.08 });
-      this.ps.push(p);
+      const a = R.next() * Math.PI * 2, r = b.burst ? R.next() : 1, life = b.life * (0.85 + R.next() * 0.3), wide = kind === 'smoke' ? 0.05 : 0.2;
+      this.ps.push({
+        kind, x: wrap(x + (R.next() - 0.5) * wide), y, z: wrap(z + (R.next() - 0.5) * wide), vx: Math.cos(a) * b.out * r, vy: b.up + b.burst * r, vz: Math.sin(a) * b.out * r,
+        life, max: life, size: b.size * (0.85 + R.next() * 0.3), grow: b.grow, grav: b.grav,
+        spin: kind === 'smoke' || kind === 'puff' || kind === 'leaf' ? a : (R.next() - 0.5) * 0.4, turn: kind === 'leaf' ? (R.next() - 0.5) * 8 : (R.next() - 0.5) * 0.5,
+      });
     }
   }
 
-  update(dt: number, fx: number, fz: number): void {
-    const out: P[] = [];
-    let nl = 0, ng = 0;
+  /** `day` 0..1 dims the lit kinds after dark. */
+  update(dt: number, fx: number, fz: number, day = 1): void {
+    const S = this.sprites, out: P[] = [];
+    S.begin();
     for (const p of this.ps) {
       p.life -= dt;
       if (p.life <= 0) continue;
       p.vy -= p.grav * dt;
+      if (p.kind === 'smoke') {
+        // rises, slows and leans away on the breeze
+        p.vx += (0.2 - p.vx) * dt * 0.5;
+        p.vz += (0.13 - p.vz) * dt * 0.5;
+        p.vy *= 1 - dt * 0.16;
+      } else if (p.kind === 'puff') {
+        p.vx *= 1 - dt * 2;
+        p.vz *= 1 - dt * 2;
+      }
       p.x = wrap(p.x + p.vx * dt);
       p.y += p.vy * dt;
       p.z = wrap(p.z + p.vz * dt);
-      if (p.kind === 'smoke') p.vx = 0.08 + Math.sin(p.life * 2) * 0.05;
+      p.spin += p.turn * dt;
       out.push(p);
-      const age = 1 - p.life / p.max;
-      const fade = Math.min(1, p.life / (p.max * 0.35));
-      const sz = (p.size + p.grow * age * p.max) * fade;
-      q4.identity();
-      m4.compose(v3.set(fx + wd(fx, p.x), p.y, fz + wd(fz, p.z)), q4, s3.setScalar(Math.max(0.001, sz)));
-      const mesh = LIT.has(p.kind) ? this.lit : this.glow, i = LIT.has(p.kind) ? nl++ : ng++;
-      mesh.setMatrixAt(i, m4);
-      mesh.setColorAt(i, p.col);
+      const L = LOOK[p.kind], age = 1 - p.life / p.max, soft = L.cell === CELL.puff;
+      const fade = soft ? Math.min(1, age * 7) * Math.pow(1 - age, 1.2) : Math.min(1, p.life / (p.max * 0.35));
+      S.put(L.cell, fx + wd(fx, p.x), p.y, fz + wd(fz, p.z), (p.size + p.grow * age * p.max * 0.5) * (soft ? 1 : 0.5 + 0.5 * fade), L.col, L.alpha * fade, p.spin, 1, L.lit ? 0.2 + 0.8 * day : L.glow);
     }
     this.ps = out;
-    this.lit.count = nl;
-    this.glow.count = ng;
-    for (const m of [this.lit, this.glow]) {
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
+    S.end();
   }
 }

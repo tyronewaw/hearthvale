@@ -22,6 +22,11 @@ function periodicNoise(R: Rng, p: number): (u: number, v: number) => number {
   };
 }
 
+const smooth = (a: number, b: number, x: number): number => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
 export function emptyState(seed: number): State {
   return {
     v: 3,
@@ -108,14 +113,20 @@ export function generateWorld(seed: number): State {
     for (let x = 0; x < N; x++)
       if (S.h[y * N + x] === 0 && D8.every(([dx, dy]) => S.h[idx(x + dx, y + dy)]! > 0)) S.h[y * N + x] = 1;
 
-  // 4. Dressing: trees, flowers, rocks.
+  // 4. Dressing: trees, flowers, rocks. Trees stand in groves with open meadows between them:
+  // pines on high ground and in dark stands, broad-leaved trees low down, bushes along the edges.
+  const G = new Rng(seed ^ 0x51ed270b), grove9 = periodicNoise(G, 11), grove26 = periodicNoise(G, 26), pines = periodicNoise(G, 8), drifts = periodicNoise(G, 22);
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++) {
       if (isWater(S, x, y)) continue;
       const t = y * N + x, flat = tileFlat(S, x, y);
-      if (R.next() < (flat ? 0.05 : 0.24)) S.tree[t] = 1 + R.int(3);
-      if (R.next() < 0.1) S.flower[t] = 1 + R.int(4);
-      const avg = (S.h[t]! + S.h[idx(x + 1, y)]! + S.h[idx(x, y + 1)]! + S.h[idx(x + 1, y + 1)]!) / 4;
+      const u = x / N, v = y / N, avg = (S.h[t]! + S.h[idx(x + 1, y)]! + S.h[idx(x, y + 1)]! + S.h[idx(x + 1, y + 1)]!) / 4;
+      const wood = smooth(0.44, 0.66, grove9(u, v) * 0.68 + grove26(u, v) * 0.32);
+      if (R.next() < (flat ? 0.015 + 0.13 * wood : 0.05 + 0.6 * wood)) {
+        const pine = smooth(0.35, 0.65, pines(u, v)) * 0.75 + smooth(2, 5, avg) * 0.6, k = R.next();
+        S.tree[t] = k < pine ? 2 : R.next() < 0.6 - wood * 0.42 ? 3 : 1;
+      }
+      if (avg < 5 && R.next() < 0.22 * smooth(0.4, 0.75, drifts(u, v)) + 0.015) S.flower[t] = 1 + R.int(4);
       if (!flat && !S.tree[t] && R.next() < (avg >= 5 ? 0.1 : 0.012)) S.rock[t] = 1 + R.int(3);
     }
 

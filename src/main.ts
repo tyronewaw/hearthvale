@@ -1,5 +1,6 @@
-import '@fontsource/pixelify-sans/400.css';
-import '@fontsource/pixelify-sans/600.css';
+import '@fontsource/alegreya-sans/latin-400.css';
+import '@fontsource/alegreya-sans/latin-700.css';
+import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
 import { Vector3 } from 'three';
 import { BMAX, BN, BTH, ROLE_NAME, STRUCTS, type StructKind, type ToolId } from './sim/defs';
@@ -31,6 +32,8 @@ import type { Held } from './sim/world';
 
 /** Debug and test hook used by scripts/smoke.mjs. */
 export interface HvDebug {
+  ui: Ui;
+  petCard: PetCard;
   ready: boolean;
   sim(): Sim;
   rig: CameraRig;
@@ -394,7 +397,7 @@ function tooltip(): string | null {
   if (sendMode) return `<b>Send ${S.pet?.name ?? ''}</b><br>Click the land where it should go and stay`;
   if (S.pet && overPet(ptr.x, ptr.y)) {
     overGrab = true;
-    return `<b>${S.pet.name}</b> · ${HNAME[S.pet.act ? S.pet.act.id : 'wander']}<br>Click to stroke, right-click to scold`;
+    return `<b>${S.pet.name}</b><br>${HNAME[S.pet.act ? S.pet.act.id : 'wander']}<br>Click to stroke, right-click to scold`;
   }
   if (tool === 'hand') {
     const p = ndc(ptr.x, ptr.y), v = R.villagers.pick(rig.camera, p.x, p.y, p.w, p.h, 16);
@@ -414,23 +417,23 @@ function tooltip(): string | null {
   const b = sim.bmap[idx(hit.tx, hit.tz)];
   if (b?.kind === 'home' && b.tribe === 1) {
     const r = beliefRate(S, b);
-    return `<b>Red tribe ${BN[b.lv]!.toLowerCase()}</b> · ${Math.floor(b.pop)} villagers<br>Won over: ${Math.floor(b.bel)}%` +
+    return `<b>Red tribe ${BN[b.lv]!.toLowerCase()}</b><br>${Math.floor(b.pop)} villagers<br>Won over: ${Math.floor(b.bel)}%` +
       `<br>${r > 0.05 ? 'Warming to you' : r > -0.05 ? 'Unsure about you' : 'Not impressed yet'}` +
       `<br><i>${rivalMood(S, b)}</i>`;
   }
   if (b?.kind === 'home') {
     const f = fields(sim, b.x, b.y);
-    return `<b>${BN[b.lv]}</b> · ${Math.floor(b.pop)} of ${BMAX[b.lv]} villagers<br>Open fields ${f} of 25` +
+    return `<b>${BN[b.lv]}</b><br>${Math.floor(b.pop)} of ${BMAX[b.lv]} villagers<br>Open fields ${f} of 25` +
       (b.lv < 5 ? `<br>${BTH[b.lv + 1]} fields to become a ${BN[b.lv + 1]!.toLowerCase()}` : '') +
       (b.tb > 1 ? `<br>Trees nearby: growth +${Math.round((b.tb - 1) * 100)}%` : '');
   }
   if (b?.kind === 'struct' && b.tribe === 1)
     return b.k === 'shrine'
-      ? `<b>The Red tribe's shrine</b>${b.prog < 1 ? ` · building ${Math.round(b.prog * 100)}%` : ''}<br>Homes near it are more loyal to their own ways`
+      ? `<b>The Red tribe's shrine</b>${b.prog < 1 ? `<br>Building: ${Math.round(b.prog * 100)}%` : ''}<br>Homes near it are more loyal to their own ways`
       : `<b>The Red tribe's Hearth</b><br>${S.rival ? S.rival.joined : 0} of them have joined you so far` +
         (S.rival && S.rival.fest > 0 ? '<br>They are celebrating! Kindness counts double' : '');
   if (b?.kind === 'struct') {
-    const D = STRUCTS[b.k], n = workersAt(S, b), building = b.prog < 1 ? ` · building ${Math.round(b.prog * 100)}%` : '';
+    const D = STRUCTS[b.k], n = workersAt(S, b), building = b.prog < 1 ? `<br>Building: ${Math.round(b.prog * 100)}%` : '';
     if (b.k === 'pen')
       return `<b>${S.pet ? S.pet.name + "'s pen" : D.name}</b>${building}<br>Sleeps here and rests twice as fast` +
         `<br>Bedding fertilises farms within ${BALANCE.penFertR} tiles`;
@@ -564,6 +567,8 @@ window.__hv = {
   sim: () => sim,
   rig,
   renderer: R,
+  ui,
+  petCard,
   setTool: pickTool,
   use: (id, vx, vz) => sim.useTool(id, vx, vz),
   ff: (seconds) => {
