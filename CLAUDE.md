@@ -119,11 +119,12 @@ src/render/   three.js only, and it reads sim state
   border.ts   land borders (daubs of paint along the 0 contour of each tribe's influenceField, B toggles) and the blessing ring,
               drawn by the ground and water shaders
   creature.ts one sculpted pet: skin, coat, eyes and lids, and the shaders for hair, fleece, feathers and skin
-  creature-anim.ts the pets' poses and gaits, blended, with springs for ears, tail, comb and belly, and where they look
+  creature-anim.ts the pets' poses and gaits, blended, with springs for ears, tail, comb and belly, and where they look;
+              each of the nine has its own way of standing (`stance`) and walking (`GAIT`)
   pets.ts     PetView: which creature, where, how big, what it is feeling; footprints, nature, thought bubble, pick()
   hand.ts     the god hand: sculpted, skinned, eight blended poses, a painted sun, leans with motion, casts a shadow
   miracle.ts  blessings as balls of light: held, poured, thrown, bursting
-  leash.ts    the rope from hand or stake to pet; swing.ts: what hangs from the hand lags and settles
+  leash.ts    the rope from hand or stake to the loop round the pet's neck (`PetView.tie`), lying over its body; swing.ts: what hangs from the hand lags and settles
   scale.ts    sim→world mapping: STEP per level, SEA_FLOOR, WATER_Y, surfaceY/standY
   camera-rig.ts orbit camera around a wrapped focus; zoom also tilts and strengthens the bend
   terrain-mesh.ts 8×8 chunks of 16×16 tiles, smooth-shaded, corner colours, painted in the shader, seasonal palettes
@@ -170,15 +171,20 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Sculpted models** (phase 20; all original designs by Claude). `scripts/creatures/sculpt.py` is a small signed-distance-field clay kit:
   soft shapes that melt together, each tied to a bone. One field gives the skin (marching cubes, simplified, pulled back onto the
   field), exact normals, bone weights, ambient occlusion and paint. `pack()` writes the `.bin` that `creature.ts` `unpack()` reads.
-  - **Pets** walk upright with hands, like a god's giant creature. Nine models, about 24k triangles of skin (roosters 34k, mostly feathers).
+  - **Pets** walk upright with hands, like a god's giant creature. Nine models, 28k to 39k triangles of skin (the birds most, for their feathers).
+    `S.focus` spends more of them on the face. Birds' wings are their arms: `feather()` lays quills along the bones.
     Hair is shells: up to 30 layers on high, 12 on medium, none on low, fewer as the pet gets small on screen (`dress()`).
     - The coat follows a smooth surface built without `S.bare` shapes (horns, collar, bell), so wool never grows on a horn.
     - `made` per vertex is shade, coat length and kind (`Paint.KIND`). Kind is a *flat* varying: blending two kinds passes through a third.
-    - Fleece (`uCurl`) is round 3D tufts; hair is strands that thin into the skin; feathers are strips cut to shape in the shader (`vVane`).
+    - Fleece (`uCurl`) is round 3D tufts; hair is thin blades combed along `vFlow` that close into one
+      coat from further off; feathers are strips cut to shape in the shader (`vVane`).
     - Coats use `alphaToCoverage`. `uiart` turns it off for the portraits, or they come out see-through.
   - **The hand** (`hand.py`): each joint has two bones, one that turns fully and one that turns half as far and swells, so a bent finger
     keeps its bulk. Creases, veins and prints are a relief map (`hand.webp`) projected on the back and palm. A light copy casts the shadow.
+    The long forearm fades into light; its far end is drawn on its own without depth, or the soft shading would darken the sky behind it.
   - **Villagers** (`folk.py`): man, woman, elder and child, two looks each, five trades; left pale so each brings their own colours.
+    Big heads that read from afar; eyes, brows and mouths are painted in the shader (`FACES` sets how childlike and how soft).
+    Hair is laid in locks (`tress`, `lock`). Clothes take the weights of the body beneath (`like`), or skin shows through.
     Animated on the graphics card from one texture of baked poses, three levels of detail.
   - **Buildings** (`scripts/buildings/`): built like carpentry, straw by straw. Vertices carry a painted material (`surf`), baked shade and a
     tribe mask. Three levels of detail each.
@@ -200,7 +206,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     compound. See *Sculpted models*.
   - **Tribe colours in one draw call.** Cloth, painted bands and flags carry a per-vertex mask; the instance colour only applies there: blue for
     ours, red for theirs, blending with belief.
-  - **Construction in stages.** Pegs, rope and materials from 0%, a scaffold, then the building itself from the ground up.
+  - **Construction in stages.** Pegs, rope and materials from 0%, a scaffold, then the building itself from the ground up, some bays ahead of others, with a pale, freshly cut edge.
   - **Homes.** A new home rises from its frame over 1.4 s of *real* time (render dt is capped per frame, so slow frames would stall it). Growing a level throws a puff of dust.
   - **Bigger buildings (phase 14).** Work buildings placed from now on cover 2×2 tiles. `Struct.sz` is 2; older saves' buildings have no `sz` and stay 1×1 (`sizeOf`), so updating never breaks a village.
     - `footprint`/`footprintAt` give the tiles, all in `bmap`. `centreX/Y` give the middle.
@@ -214,7 +220,9 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **LOD.** Close, middle and far models by distance from the camera. Empty instanced meshes are hidden, since they would still cost a draw call.
 - **The hand** picks villagers, trees and rocks in screen space from their drawn positions, not from the ground behind them. Held things hang from its grip point.
   - Pose by context: open when idle, reach when over something grabbable, point for the building and land tools, grip (lowered, fist) while you
-    pan the world, hold while carrying or leading the pet, cup under a blessing, stroke and slap on the pet.
+    pan the world, hold while carrying goods or leading the pet, cup under a blessing, stroke and slap on the pet. Villagers are pinched and hang
+    below the fingertips (`pinch`); trees stand in the fist like a torch (`club`). On the pet, the palm goes where you point (`handTouch`), and to
+    the crown of its head rather than over its face.
   - It keeps a steady size on screen (scale ≈ 0.11 × camera distance), like a cursor, and the OS cursor is hidden over the world.
   - **Things you do with it** (phase 20, as in Black & White 2): pull up trees and rocks (a tug, then roots and clods), scoop food and wood from the
     store's piles, hold a blessing as a ball of light and pour it (hold the button) or throw it, rub the pet to stroke it, right-click to slap.
@@ -240,6 +248,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - Strokes and scolds teach the habit acted on within `BALANCE.teachWindow` (20 s): ×(1+0.4·L) or ×(1−0.35·L), kept within 0.1..5. L is the species' learn rate (the monkey's is 1.5), ×1.3 for a baby.
   - Two sightings of a blessing within 10 tiles teach that trick.
   - It never dies: needs only drive what it wants.
+  - It walks round buildings (`roundabout`, `BULK` by stage, `girthOf` in village.ts), squeezes through tight gaps and stops at a wall it can't pass. Its pen is open to it.
   - With the Hand: click the pet to stroke, right-click to scold. It's never picked up, but sweeping the open hand through it nudges it, and it's a kinematic ball in physics, so thrown things bounce off it.
   - Leash: Free / Follow (walks to `sim.handGround`, set each frame from the hover point) / Stay / Send (pick a spot).
   - Monkey mischief flings villagers through a `launch` event that physics flies. Those landings are `quiet` and don't count as the player's throws.
@@ -310,11 +319,11 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Settings:** the top bar's Voices button appears once clips exist, saved as `hearthvale-voices`. Workbox precaches `*.ogg` for offline play.
 - **Gravity is 14 u/s²** (1 unit ≈ a villager's height × 2): snappy arcs, not floaty.
 - **Culling.** `GameRenderer.cull()` tests each of the 64 chunks against the camera frustum using its *bent* bounds: the drop is lowest at the far corner and highest at the near one, plus 2.2 headroom for trees and huts. The terrain hides culled chunks, and the flora only lays out instances in visible chunks. Instanced meshes stay `frustumCulled = false` because their bounds are unbent.
-- **Tree LOD.** Trees beyond `quality.trees` units (26 / 20 / 11) from the camera use a lighter crown with no trunk; it also stands in for the near crowns in the shadow pass. The flora re-lays out when the visible chunk set or the camera's 4-unit LOD cell changes.
+- **Tree LOD.** Trees beyond `quality.trees` units (26 / 20 / 11) from the camera use a lighter crown with a plain cheap trunk; it also stands in for the near crowns in the shadow pass. The flora re-lays out when the visible chunk set or the camera's 4-unit LOD cell changes.
 - **Budgets (`npm run perf`, 1280×800, village of about 80; it fails when over).** High 230 calls / 2.2M triangles, medium 160 / 1.25M,
   low 145 / 1.15M (raised in phase 19: grass, leaf-card trees and a finer terrain mesh; the game is PC-only and the user's GPU is an RX 7900 XTX).
-  - phase 20 (every model sculpted): high 1.66M–2.19M (218–224 calls); medium 0.97–1.20M (138–152); low 0.90–1.12M (109–127). Nose to nose with
-    the pet adds up to 340k.
+  - phase 20 (every model sculpted): high 1.53M–2.10M (222–228 calls); medium 0.90–1.12M (140–154); low 0.81–0.98M (111–129). Nose to nose with
+    the pet adds up to 340k. Boulders past the trees' LOD distance use one light shape (`boulderGeo(seed, true)`).
   - phase 19: high 1.84M / 1.50M / 2.18M (211–218 calls); medium 0.89–1.19M (135–152); low 0.82–1.10M (118–127). A full Red village reaches about 2.9M.
   - before culling: high 458k triangles at every zoom
   - after culling (phase 7): high 137k / 173k / 211k triangles (94–124 calls) at zoom 0.2 / 0.45 / 1; medium 93k–141k triangles (66–96 calls)
