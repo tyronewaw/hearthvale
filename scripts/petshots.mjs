@@ -23,7 +23,7 @@ try {
         P.need = { food: 100, energy: 100, fun: 100 };
         r.fx = x; r.fz = y; r.yaw = 0; r.zoom = 0; r.apply();
         for (let k = 0; k < 200 && !hv.renderer.pet.ready(kind, stage); k++) { window.__settle(1); await new Promise((f) => setTimeout(f, 30)); }
-        window.__settle(4);
+        window.__settle(40, 45); // until the sparks of its arrival have died away
         // closer than the game allows
         const cam = r.camera, top = [1, 1.9, 3][stage], apply = r.apply;
         const place = () => { cam.position.set(x, cam.userData.g + top * 0.8, y + top * 1.95); cam.lookAt(x, cam.userData.g + top * 0.45, y); cam.updateMatrixWorld(); };

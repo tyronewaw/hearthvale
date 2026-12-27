@@ -30,8 +30,8 @@ const LOOK: Record<ParticleKind, { cell: number; col: Color; alpha: number; lit:
   leaf: { cell: CELL.leaf, col: new Color('#7fa844'), alpha: 1, lit: true, glow: 1 },
   splash: { cell: CELL.drop, col: new Color('#e6f4fb'), alpha: 0.9, lit: true, glow: 1 },
   heart: { cell: CELL.heart, col: new Color('#f0608c'), alpha: 1, lit: false, glow: 1 },
-  spark: { cell: CELL.star, col: new Color('#ffc55a'), alpha: 1, lit: false, glow: 2.6 },
-  star: { cell: CELL.star, col: new Color('#ffdf80'), alpha: 1, lit: false, glow: 2.6 },
+  spark: { cell: CELL.glint, col: new Color('#ffcf6a'), alpha: 1, lit: false, glow: 2.2 },
+  star: { cell: CELL.glint, col: new Color('#ffe496'), alpha: 1, lit: false, glow: 2.2 },
   note: { cell: CELL.note, col: new Color('#ffe08a'), alpha: 1, lit: false, glow: 1 },
   zzz: { cell: CELL.zzz, col: new Color('#ffffff'), alpha: 0.95, lit: false, glow: 1 },
   bang: { cell: CELL.bang, col: new Color('#ef5a40'), alpha: 1, lit: false, glow: 1 },
@@ -101,9 +101,9 @@ export class Particles {
       p.z = wrap(p.z + p.vz * dt);
       p.spin += p.turn * dt;
       out.push(p);
-      const L = LOOK[p.kind], age = 1 - p.life / p.max, soft = L.cell === CELL.puff;
+      const L = LOOK[p.kind], age = 1 - p.life / p.max, soft = L.cell === CELL.puff, twinkle = L.cell === CELL.glint ? 0.72 + 0.28 * Math.sin(p.life * 17 + p.spin * 40) : 1;
       const fade = soft ? Math.min(1, age * 7) * Math.pow(1 - age, 1.2) : Math.min(1, p.life / (p.max * 0.35));
-      S.put(L.cell, fx + wd(fx, p.x), p.y, fz + wd(fz, p.z), (p.size + p.grow * age * p.max * 0.5) * (soft ? 1 : 0.5 + 0.5 * fade), L.col, L.alpha * fade, p.spin, 1, L.lit ? 0.2 + 0.8 * day : L.glow);
+      S.put(L.cell, fx + wd(fx, p.x), p.y, fz + wd(fz, p.z), (p.size + p.grow * age * p.max * 0.5) * (soft ? 1 : (0.5 + 0.5 * fade) * twinkle), L.col, L.alpha * fade, p.spin, 1, L.lit ? 0.2 + 0.8 * day : L.glow);
     }
     this.ps = out;
     S.end();

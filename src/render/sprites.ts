@@ -6,14 +6,14 @@ import { Rng } from '../sim/rng';
 import { bent } from './bend';
 import { extendShader } from './materials';
 
-/** Pictures on the sprite sheet (4×2 cells). */
-export const CELL = { puff: 0, heart: 1, star: 2, note: 3, zzz: 4, bang: 5, leaf: 6, drop: 7 } as const;
+/** Pictures on the sprite sheet (4×4 cells). `star` is a soft round glow, `glint` a four-pointed twinkle. */
+export const CELL = { puff: 0, heart: 1, star: 2, note: 3, zzz: 4, bang: 5, leaf: 6, drop: 7, glint: 8 } as const;
 
 /** Soft smoke and little painted symbols, drawn in code. White or grey: each sprite brings its colour. */
 function sheet(): CanvasTexture {
   const S = 128, c = document.createElement('canvas'), R = new Rng(63);
   c.width = S * 4;
-  c.height = S * 2;
+  c.height = S * 4;
   const x = c.getContext('2d')!;
   const cell = (i: number, draw: () => void) => {
     x.save();
@@ -106,6 +106,24 @@ function sheet(): CanvasTexture {
     x.arc(0, 0, 34, 0, 7);
     x.fill();
   });
+  cell(CELL.glint, () => {
+    const g = x.createRadialGradient(0, 0, 0, 0, 0, 40);
+    g.addColorStop(0, 'rgba(255,255,255,0.42)');
+    g.addColorStop(0.45, 'rgba(255,255,255,0.1)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g;
+    x.fillRect(-60, -60, 120, 120);
+    for (const [r, w, a] of [[60, 2.5, 0.55], [46, 5, 1]] as const) {
+      x.fillStyle = `rgba(255,255,255,${a})`;
+      x.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const t = (i * Math.PI) / 2, u = t + Math.PI / 4, l = i % 2 ? r * 0.72 : r;
+        x.lineTo(Math.sin(t) * l, -Math.cos(t) * l);
+        x.quadraticCurveTo(Math.sin(u) * w * 0.8, -Math.cos(u) * w * 0.8, Math.sin(t + Math.PI / 2) * (i % 2 ? r : r * 0.72), -Math.cos(t + Math.PI / 2) * (i % 2 ? r : r * 0.72));
+      }
+      x.fill();
+    }
+  });
   const t = new CanvasTexture(c);
   t.magFilter = LinearFilter;
   t.minFilter = LinearMipmapLinearFilter;
@@ -136,11 +154,11 @@ export class Sprites {
     const m = extendShader(bent(new MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })), 'sprites', (sh) => {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec4 sAt;\nattribute vec4 sLook;\nattribute vec3 sTone;\nvarying vec4 vTone;')
-        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = (vec2(mod(sLook.x, 4.0), 1.0 - floor(sLook.x / 4.0)) + uv) / vec2(4.0, 2.0);\nvTone = vec4(sTone, sLook.z);')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = (vec2(mod(sLook.x, 4.0), 3.0 - floor(sLook.x / 4.0)) + uv) / 4.0;\nvTone = vec4(sTone, sLook.z);')
         // placed at its centre, so the planet's bend moves the whole sprite; the corners are added in view space
         .replace('#include <begin_vertex>', 'vec3 transformed = sAt.xyz;');
       sh.vertexShader = sh.vertexShader.replace('gl_Position = projectionMatrix * mvPosition;', `float sC = cos(sLook.y), sS = sin(sLook.y);
-mvPosition.xy += mat2(sC, sS, -sS, sC) * position.xy * vec2(1.0, sLook.w) * sAt.w;
+mvPosition.xy += mat2(sC, sS, -sS, sC) * position.xy * vec2(1.0, sLook.w) * (sLook.x > 7.5 ? min(sAt.w, -mvPosition.z * 0.024) : sAt.w); // glints stay small however near
 gl_Position = projectionMatrix * mvPosition;`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vTone;')
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vTone.rgb;\ndiffuseColor.a *= vTone.a;');
