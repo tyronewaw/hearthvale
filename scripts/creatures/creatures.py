@@ -172,26 +172,28 @@ def monkey(stage):
     S.ball(H(0, 0.062, -0.012), R(0.092, 0.088, 0.098), "head", 0.03)
     S.ball(H(0, 0.02, 0.0), R(0.086, 0.07, 0.086), "head", 0.03)
     # muzzle: a wide upper lip over a strong chin
-    S.ball(H(0, -0.004, 0.092), R(0.06, 0.044, 0.06) if not baby else R(0.05, 0.034, 0.042), "head", 0.032)
+    S.ball(H(0, -0.004, 0.092) if not baby else H(0, -0.008, 0.084), R(0.06, 0.044, 0.06) if not baby else R(0.044, 0.03, 0.04), "head", 0.032)
     S.ball(H(0, -0.036, 0.074), R(0.05, 0.03, 0.05) if not baby else R(0.042, 0.025, 0.042), "jaw", 0.012)
     S.ball(H(0, -0.026, 0.03), R(0.07, 0.036, 0.06), "jaw", 0.03)
     S.ball(H(0.052, 0.008, 0.052), R(0.034, 0.03, 0.034), "head", 0.03, sym=True)   # cheekbones
     # brow ridge
     by, bz2, br = (0.068, 0.076, 0.0115) if baby else (0.058, 0.096, 0.0215) if not grand else (0.058, 0.1, 0.0245)
-    S.path([H(0.004, by - 0.004, bz2 + 0.004), H(0.036, by + 0.007, bz2 - 0.006), H(0.068, by - 0.004, bz2 - 0.036)], [br * hs, br * hs, br * 0.7 * hs], "head", 0.026, sym=True)
-    S.limb(H(0, 0.052, 0.09), H(0, 0.02, 0.118), 0.0145 * hs, 0.0135 * hs, "head", 0.022)  # bridge of the nose
+    S.path([H(0.004, by - 0.004, bz2 + 0.004), H(0.036, by + 0.007, bz2 - 0.006), H(0.068, by - 0.004, bz2 - 0.036)] if not baby else [H(0.012, by + 0.004, bz2 + 0.004), H(0.034, by + 0.003, bz2 + 0.0), H(0.062, by - 0.012, bz2 - 0.024)], [br * hs, br * hs, br * 0.7 * hs], "head", 0.026, sym=True)
+    S.limb(H(0, 0.052, 0.09) if not baby else H(0, 0.04, 0.078), H(0, 0.02, 0.118) if not baby else H(0, 0.014, 0.1), 0.0145 * hs if not baby else 0.017 * hs, 0.0135 * hs, "head", 0.022 if not baby else 0.035)  # bridge of the nose
     # eye sockets
-    ex, ey, ez, er = (0.0365, 0.034, 0.083, 0.0215) if baby else (0.0315, 0.035, 0.0855, 0.0152)
+    ex, ey, ez, er = (0.0365, 0.033, 0.0775, 0.0205) if baby else (0.0315, 0.035, 0.0855, 0.0152)
     S.ball(H(ex, ey, ez + 0.012), R(er * 1.18, er * 1.02, er * 1.0), "head", 0.012, "-", sym=True)
     S.ball(H(ex + 0.002, ey - er * 1.22, ez - 0.004), R(er * 1.05, er * 0.42, er * 0.62), "head", 0.009, sym=True, turn=(0.25, 0.45, 0))  # lower lids
     # nose: broad wings, nostrils opening forwards
-    S.ball(H(0, 0.012, 0.139 if not baby else 0.126), R(0.0135, 0.0105, 0.0125), "head", 0.012)
-    S.ball(H(0.0145, 0.0085, 0.134 if not baby else 0.122), R(0.0118, 0.0092, 0.0105), "head", 0.009, sym=True)
-    S.ball(H(0.0112, 0.0062, 0.1455 if not baby else 0.132), R(0.0056, 0.0042, 0.0075), "head", 0.004, "-", sym=True, turn=(0, 0, -0.35))
+    nn_, nz_ = (1.0, 0.139) if not baby else (0.78, 0.117)
+    S.ball(H(0, 0.012 * nn_, nz_), R(0.0135 * nn_, 0.0105 * nn_, 0.0125), "head", 0.012)
+    S.ball(H(0.0145 * nn_, 0.0085 * nn_, nz_ - 0.005), R(0.0118 * nn_, 0.0092 * nn_, 0.0105), "head", 0.009, sym=True)
+    S.ball(H(0.0112 * nn_, 0.0062 * nn_, nz_ + 0.0065), R(0.0056 * nn_, 0.0042 * nn_, 0.0075), "head", 0.004, "-", sym=True, turn=(0, 0, -0.35))
     # lips, and the line between them
-    S.path([H(0, -0.0225, 0.138 if not baby else 0.127), H(0.026, -0.0215, 0.13 if not baby else 0.119), H(0.05, -0.013, 0.1 if not baby else 0.092)], [0.0088 * hs, 0.0086 * hs, 0.005 * hs], "head", 0.012, sym=True)
-    S.path([H(0, -0.0395, 0.128 if not baby else 0.117), H(0.024, -0.0385, 0.12 if not baby else 0.11), H(0.047, -0.021, 0.094 if not baby else 0.086)], [0.0088 * hs, 0.0082 * hs, 0.004 * hs], "jaw", 0.012, sym=True)
-    S.path([H(0, -0.0318, 0.15), H(0.03, -0.0302, 0.137), H(0.056, -0.0165, 0.1), H(0.064, -0.008, 0.08)] if not baby else [H(0, -0.034, 0.15), H(0.026, -0.0295, 0.137), H(0.049, -0.015, 0.1), H(0.056, -0.004, 0.08)], [0.0034 * hs, 0.0034 * hs, 0.0032 * hs, 0.001 * hs], "head", 0.004, "-", sym=True)
+    S.path([H(0, -0.0225, 0.138 if not baby else 0.114), H(0.026 if not baby else 0.02, -0.0215, 0.13 if not baby else 0.108), H(0.05 if not baby else 0.036, -0.013, 0.1 if not baby else 0.09)], [(0.0088 if not baby else 0.0066) * hs, (0.0086 if not baby else 0.006) * hs, 0.005 * hs], "head", 0.012, sym=True)
+    S.path([H(0, -0.0395, 0.128 if not baby else 0.106), H(0.024 if not baby else 0.018, -0.0385, 0.12 if not baby else 0.1), H(0.047 if not baby else 0.034, -0.021 if not baby else -0.027, 0.094 if not baby else 0.084)], [(0.0088 if not baby else 0.0068) * hs, (0.0082 if not baby else 0.006) * hs, 0.004 * hs], "jaw", 0.012, sym=True)
+    mouth = [H(0, -0.0318, 0.15), H(0.03, -0.0302, 0.137), H(0.056, -0.0165, 0.1), H(0.064, -0.008, 0.08)] if not baby else [H(0, -0.0315, 0.13), H(0.018, -0.0305, 0.12), H(0.034, -0.0235, 0.098), H(0.043, -0.0125, 0.08)]
+    S.path(mouth, [0.0034 * hs, 0.0034 * hs, 0.0032 * hs, 0.001 * hs], "head", 0.004, "-", sym=True)
     # ears: a cupped shell
     ea = H(0.094 if not baby else 0.1, 0.03, -0.012)
     esz = 1.28 if baby else 1.0
@@ -199,8 +201,10 @@ def monkey(stage):
     S.ball(add(ea, R(0.011, 0.0, 0.007)), R(0.009 * esz, 0.023 * esz, 0.0165 * esz), "ear", 0.007, "-", sym=True, turn=(0.15, -0.35, 0.12))
     if grand:  # the high crown and cheek pads of an old silverback
         S.ball(H(0, 0.142, -0.03), R(0.05, 0.046, 0.07), "head", 0.05, turn=(-0.35, 0, 0))
+        S.path([H(0, -0.05, 0.075), H(0, -0.085, 0.07), H(0, -0.118, 0.05)], [0.03 * hs, 0.022 * hs, 0.007 * hs], "jaw", 0.022)  # the beard's own shape, for the hair to lie on
+        S.path([H(0.05, -0.02, 0.055), H(0.045, -0.062, 0.055), H(0.025, -0.09, 0.055)], [0.018 * hs, 0.018 * hs, 0.01 * hs], "jaw", 0.02, sym=True)
 
-    eyes = dict(at=H(ex, ey, ez), r=er * hs, turn=0.16, tilt=0.0, iris="#8a4f1c" if not grand else "#9a6a24", iris2="#d79a48", scale=0.72 if baby else 0.68, white="#efe2cc")
+    eyes = dict(at=H(ex, ey, ez), r=er * hs, turn=0.16, tilt=0.0, iris="#8a4f1c" if not grand else "#9a6a24", iris2="#d79a48", scale=0.94 if baby else 0.7, white="#efe2cc")
 
     def paint(P: Paint, p, n):
         F, F2, SK, SK2 = (("#b9713a", "#8a4c26", "#f0c09a", "#dc9c7c"), ("#9c5a2c", "#673618", "#dca888", "#bd8268"), ("#75584a", "#523a30", "#b98a76", "#93695a"))[stage]
@@ -236,11 +240,11 @@ def monkey(stage):
         P.hair(P.ball(H(0.08, -0.025, 0.015), R(0.03, 0.045, 0.04), 0.015, sym=True) * (1 - face), [0.6, 0.95, 1.4][stage])
         P.colour(P.ball(H(0, -0.002, 0.13), R(0.055, 0.034, 0.04), 0.014) * 0.45, SK2)
         P.colour(P.ball(H(ex, ey, ez + 0.004), R(er * 1.9, er * 1.5, 0.03), 0.008, sym=True) * 0.75, SK2)
-        P.colour(P.ball(H(0, 0.01, 0.14), R(0.026, 0.017, 0.022), 0.01) * 0.8, SK3)  # nose
-        P.colour(P.path([H(0, -0.031, 0.135), H(0.03, -0.03, 0.125), H(0.056, -0.016, 0.092)], 0.0115 * hs, 0.005) * 0.55, SK3)  # lips
+        P.colour(P.ball(H(0, 0.01, 0.14), R(0.026, 0.017, 0.022) if not baby else R(0.018, 0.012, 0.03), 0.01) * (0.8 if not baby else 0.6), SK3)  # nose
+        P.colour(P.path(mouth[:3], 0.0125 * hs, 0.006) * 0.5, SK3)  # lips
         P.colour(P.noise(26, 5) * 0.28 * face, SK2)
-        P.colour(P.path([H(0, -0.0318, 0.146), H(0.03, -0.0302, 0.133), H(0.058, -0.0165, 0.098)], 0.0042 * hs, 0.003) * 0.85, "#3a1c18")
-        P.colour(P.ball(H(0.0112, 0.0062, 0.1455 if not baby else 0.132), R(0.006, 0.0048, 0.009), 0.002, sym=True) * 0.9, "#24110d")
+        P.colour(P.path(mouth[:3], 0.0045 * hs, 0.003) * 0.85, "#3a1c18")
+        P.colour(P.ball(H(0.0112 * nn_, 0.0062 * nn_, nz_ + 0.0065), R(0.006 * nn_, 0.0048 * nn_, 0.009), 0.002, sym=True) * 0.9, "#24110d")
         P.sheen(face, 0.42)
         er_ = P.ball(ea, R(0.02 * esz, 0.036 * esz, 0.028 * esz), 0.006, sym=True)
         P.colour(er_, SK2)
@@ -254,12 +258,14 @@ def monkey(stage):
         P.colour(ft, SK2)
         P.hair(ft, 0.0)
         if grand:
-            beard = P.ball(H(0, -0.062, 0.05), R(0.075, 0.04, 0.07), 0.016) * P.mask(p[:, 1] - H(0, -0.043, 0)[1], 0.008)
-            P.colour(beard, "#cfc8bb")
-            P.hair(beard, 1.5)
-            P.lie(beard, (0, -1, 0.15))
-            P.colour(P.path([H(0.012, 0.074, 0.1), H(0.04, 0.081, 0.09), H(0.072, 0.07, 0.056)], 0.016 * hs, 0.01), "#cfc8bb")
-            P.hair(P.path([H(0.012, 0.076, 0.1), H(0.04, 0.083, 0.09), H(0.072, 0.072, 0.056)], 0.012 * hs, 0.006), 0.6)
+            beard = np.maximum.reduce([P.path([H(0, -0.052, 0.08), H(0, -0.085, 0.07), H(0, -0.125, 0.05)], 0.036 * hs, 0.012), P.path([H(0.056, -0.012, 0.052), H(0.05, -0.062, 0.055), H(0.025, -0.095, 0.055)], 0.026 * hs, 0.012)]) * P.mask(p[:, 1] - H(0, -0.047, 0)[1] - np.abs(z[:, 0]) * 0.55 * hs, 0.007)
+            P.colour(beard, "#d8d0c2")
+            P.colour(beard * P.noise(18, 6) * 0.5, "#a59b8d")
+            P.hair(beard, 0.85)
+            P.lie(beard, (0, -1, 0.05))
+            brow = P.path([H(0.02, 0.071, 0.104), H(0.044, 0.078, 0.09), H(0.07, 0.068, 0.058)], 0.0085 * hs, 0.006)
+            P.colour(brow * 0.8, "#b9b0a2")
+            P.hair(brow, 0.4)
         P.made(P.fur < 0.05, "skin")
     return S, paint, dict(eyes=eyes, lid=("#c98c6c", "#a87058", "#6e4a3e")[stage], coat=[0.062, 0.068, 0.076][stage], strand=1.0)
 
@@ -346,8 +352,8 @@ def sheep(stage):
     S.limb(H(0, 0.012, 0.035 + 0.085 * ml), H(0, -0.024, 0.045 + 0.118 * ml), 0.041 * hs, 0.0335 * hs, "head", 0.02)
     S.limb(H(0, -0.002, 0.02), H(0, -0.05, 0.04 + 0.098 * ml), 0.046 * hs, 0.0265 * hs, "jaw", 0.018)
     S.ball(H(0.034, 0.012, 0.045), R(0.034, 0.034, 0.042), "head", 0.025, sym=True)  # cheeks
-    ex, ey, ez, er = (0.054, 0.042, 0.062, 0.0265) if baby else (0.0505, 0.05, 0.068, 0.0182)
-    S.path([H(ex - 0.028, ey + er * 1.45, ez + 0.022), H(ex + 0.004, ey + er * 1.42, ez + 0.012), H(ex + 0.022, ey + er * 0.7, ez - 0.02)], [0.011 * hs, 0.0125 * hs, 0.009 * hs], "head", 0.018, sym=True)
+    ex, ey, ez, er = (0.0515, 0.042, 0.0565, 0.0262) if baby else (0.0505, 0.05, 0.068, 0.0182)
+    S.path([H(ex - 0.024, ey + er * 1.75, ez + 0.016), H(ex + 0.006, ey + er * 1.4, ez + 0.012), H(ex + 0.024, ey + er * 0.45, ez - 0.02)] if baby else [H(ex - 0.028, ey + er * 1.45, ez + 0.022), H(ex + 0.004, ey + er * 1.42, ez + 0.012), H(ex + 0.022, ey + er * 0.7, ez - 0.02)], [0.011 * hs, 0.0125 * hs, 0.009 * hs], "head", 0.018, sym=True)
     S.ball(H(ex + 0.007, ey, ez + 0.009), R(er * 1.1, er * 1.0, er * 1.1), "head", 0.01, "-", sym=True, turn=(0, 0.6, 0))
     S.ball(H(ex + 0.001, ey - er * 1.2, ez + 0.002), R(er * 1.1, er * 0.4, er * 0.7), "head", 0.009, sym=True, turn=(0.2, 0.75, 0))
     # nose pad, nostrils and lips
@@ -364,6 +370,7 @@ def sheep(stage):
     S.ball(ec, R(0.052, 0.0235, 0.011), "ear", 0.012, sym=True, turn=(0.35, 0.1, -0.24 if not baby else -0.42))
     S.ball(add(ec, R(0.006, 0.001, 0.0105)), R(0.038, 0.0145, 0.008), "ear", 0.006, "-", sym=True, turn=(0.35, 0.1, -0.24 if not baby else -0.42))
     # horns
+    soft = len(S.shapes)
     horn = []
     if baby:
         horn = [(H(0.036, 0.105, 0.0), 0.0135 * hs), (H(0.042, 0.13, -0.006), 0.0105 * hs), (H(0.047, 0.146, -0.016), 0.005 * hs)]
@@ -391,7 +398,8 @@ def sheep(stage):
         S.ball(add(bell, (0, -0.052, 0)), (0.05, 0.012, 0.05), "neck", 0.002, "-")
         S.ball(add(bell, (0, -0.045, 0)), 0.0105, "neck", 0.002)
 
-    eyes = dict(at=H(ex, ey, ez), r=er * hs, turn=0.62, tilt=0.0, iris="#b9842e" if not baby else "#4a2c18", iris2="#e8c169" if not baby else "#9a6436", scale=0.84 if baby else 0.7, white="#eadfcb", **({} if baby else dict(bar=1)))
+    S.bare = S.shapes[soft:]  # wool grows on the sheep, not on its horns and bell
+    eyes = dict(at=H(ex, ey, ez), r=er * hs, turn=0.62, tilt=-0.16 if baby else 0.0, iris="#b9842e" if not baby else "#4a2c18", iris2="#e8c169" if not baby else "#9a6436", scale=0.96 if baby else 0.7, white="#eadfcb", **({} if baby else dict(bar=1)))
 
     def paint(P: Paint, p, n):
         WO, WO2, FA, FA2, NO = (("#fbf0dc", "#ecd7b8", "#f0cfb4", "#dcae92", "#d98f86"), ("#f3e6cc", "#d9c19a", "#6b5245", "#4b3830", "#3a2b2d"), ("#ece3d2", "#c3b397", "#574538", "#3a2d27", "#2a2220"))[stage]
@@ -420,10 +428,11 @@ def sheep(stage):
             P.colour(P.ball(H(0, -0.035, nz - 0.02), R(0.04, 0.026, 0.04), 0.012) * 0.55, WO2)
         P.colour(P.ball(H(ex, ey, ez), R(er * 1.7, er * 1.5, er * 1.7), 0.006, sym=True) * 0.6, FA2)
         P.hair(P.ball(H(ex, ey, ez + 0.004), R(er * 1.45, er * 1.25, er * 1.5), 0.004, sym=True), 0.0)
-        # the fleece crown between the horns, bigger with age
+        # the fleece crown between the horns, trimmed so they show
+        P.hair(P.ball(H(0, 0.05, -0.03), R(0.1, 0.095, 0.1), 0.02) * (1 - short), [0.8, 0.55, 0.55][stage])
         top = P.ball(H(0, 0.128, 0.0), R(0.06, 0.036, 0.062), 0.012)
         P.colour(top, WO)
-        P.hair(top, [1.0, 0.95, 1.05][stage])
+        P.hair(top, [0.9, 0.72, 0.8][stage])
         P.lie(top, (0, 0.1, 0.4))
         if grand:  # a mane down the chest
             mane = P.ball((0, ch[1] - 0.01, 0.09), (0.13, 0.085, 0.09), 0.025) * (1 - short)
@@ -451,6 +460,11 @@ def sheep(stage):
             if i < 4:
                 seg = seg * P.mask(-(p[:, 1] - H(0, 0.098, 0)[1]), 0.006)
             hw = np.maximum(hw, seg)
+        if P.coat:  # the fleece only parts round the horns and lies flat under the collar
+            P.hair(np.clip(hw * 1.5, 0, 1), 0.45 if not baby else 0.7)
+            if not baby:
+                P.hair(np.maximum(P.limb((0, cy, -0.04), (0, cy - 0.01, 0.06), cr * 1.15, cr * 1.25, 0.012), P.ball(bell, (0.05, 0.055, 0.07), 0.012)) * (1 - short), 0.4)
+            return
         P.colour(hw, HO)
         if not baby:  # growth rings, dark in the grooves, and worn pale tips
             pts = np.array([h[0] for h in horn])
@@ -545,12 +559,12 @@ def chicken(stage):
     S.ball(H(0.026, 0.012, 0.018), R(0.036, 0.034, 0.04), "head", 0.025, sym=True)
     # beak: strong, hooked, with a gape
     bl = 0.6 if baby else 1.0
-    S.path([H(0, 0.026, 0.045), H(0, 0.02, 0.045 + 0.05 * bl), H(0, 0.0, 0.045 + 0.082 * bl), H(0, -0.0145, 0.045 + 0.092 * bl)], [0.026 * hs, 0.0185 * hs, 0.0095 * hs, 0.003 * hs], "head", 0.012)
+    S.path([H(0, 0.018, 0.045), H(0, 0.013, 0.078), H(0, 0.004, 0.104)], [0.021 * hs, 0.0135 * hs, 0.0028 * hs], "head", 0.008) if baby else S.path([H(0, 0.026, 0.045), H(0, 0.02, 0.045 + 0.05 * bl), H(0, 0.0, 0.045 + 0.082 * bl), H(0, -0.0145, 0.045 + 0.092 * bl)], [0.026 * hs, 0.0185 * hs, 0.0095 * hs, 0.003 * hs], "head", 0.012)
     S.ball(H(0, 0.002, 0.05), R(0.0245, 0.011, 0.038 * bl), "head", 0.01)
-    S.limb(H(0, -0.01, 0.036), H(0, -0.0125, 0.045 + 0.064 * bl), 0.0195 * hs, 0.0075 * hs, "jaw", 0.006)
+    S.limb(H(0, -0.01, 0.036), H(0, -0.0125 if not baby else -0.007, 0.045 + (0.064 * bl if not baby else 0.048)), 0.0195 * hs if not baby else 0.016 * hs, 0.0075 * hs if not baby else 0.003 * hs, "jaw", 0.006)
     S.path([H(0, -0.0025, 0.14), H(0.016, -0.0015, 0.105 * (0.8 if baby else 1)), H(0.03, 0.0015, 0.052)], [0.0024 * hs, 0.0024 * hs, 0.001], "head", 0.002, "-", sym=True)
     S.ball(H(0.012, 0.024, 0.045 + 0.036 * bl), R(0.0026, 0.0032, 0.0075), "head", 0.003, "-", sym=True)
-    ex, ey, ez, er = (0.0405, 0.036, 0.0445, 0.0225) if baby else (0.0385, 0.042, 0.0475, 0.0172)
+    ex, ey, ez, er = (0.0375, 0.035, 0.0395, 0.0218) if baby else (0.0385, 0.042, 0.0475, 0.0172)
     if not baby:
         S.path([H(ex - 0.014, ey + er * 1.32, ez + 0.014), H(ex + 0.008, ey + er * 1.38, ez + 0.002), H(ex + 0.018, ey + er * 0.75, ez - 0.022)], [0.0065 * hs, 0.0082 * hs, 0.006 * hs], "head", 0.014, sym=True)
     S.ball(H(ex + 0.008, ey, ez + 0.009), R(er * 1.12, er * 1.02, er * 1.1), "head", 0.008, "-", sym=True, turn=(0, 0.7, 0))
@@ -575,7 +589,7 @@ def chicken(stage):
         P.colour(P.noise(8, 1) * 0.5, A2)
         breast = P.mask(-p[:, 2] + 0.05, 0.04) * P.mask(p[:, 1] - nk[1], 0.05)
         P.colour(breast * (0.9 if not baby else 0.6), BR)
-        P.lie(1, (0, -0.85, -0.3))
+        P.lie(1, (0, -0.85, -0.3) if not baby else (0, -0.45, -0.15))
         out = np.abs(p[:, 0]) > sh[0] * 1.08
         P.lie(out * 1.0, np.stack([np.sign(p[:, 0]) * 0.45, np.full(len(p), -0.75), np.full(len(p), -0.4)], 1))
         rump = P.mask(p[:, 2] + 0.09, 0.03) * P.mask(-(p[:, 1] - hp[1] - 0.02), 0.03)
@@ -619,7 +633,7 @@ def chicken(stage):
         for a, b in claws:
             P.made(P.limb(a, b, sk * 0.62, sk * 0.5, 0.003, sym=True), "horn")
         if baby:  # down
-            P.hair(1, 0.75)
+            P.hair(1, 0.95)
             P.hair(P.ball(H(0, 0.02, 0.04), R(0.08, 0.075, 0.07), 0.03), 0.4)
             P.hair(P.ball(H(0, 0.105, -0.01), R(0.026, 0.03, 0.04), 0.015), 1.6)
             P.lie(P.ball(H(0, 0.105, -0.01), R(0.03, 0.035, 0.045), 0.015), (0, 0.6, -0.3))
@@ -628,7 +642,7 @@ def chicken(stage):
         # feathers: small and tight on head and breast, long pointed hackles round the neck
         q = np.full(len(p), 0.068 * (1 + 0.1 * grand))
         q = q + (0.03 - q) * P.ball(H(0, 0.03, 0), R(0.075, 0.07, 0.08), 0.02)
-        q = q + ((0.1 if not grand else 0.135) - q) * hack * P.mask(p[:, 1] - hd[1] + 0.005, 0.025)
+        q = q + ((0.1 if not grand else 0.13) - q) * hack * P.mask(p[:, 1] - hd[1] + 0.005, 0.025)
         q = q + (0.05 - q) * P.limb(sh, wr, 0.075, 0.06, 0.02, sym=True)
         q = q + (0.036 - q) * P.limb(wr, tip, 0.05, 0.05, 0.01, sym=True)
         q = q * (bare < 0.4) * (P.ball(H(ex, ey, ez), R(er * 2.0, er * 1.8, er * 2.0), 0.002, sym=True) < 0.4)
@@ -647,7 +661,7 @@ def chicken(stage):
         out = []
         c = lambda h: np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)])
         us = np.array([0, 0.14, 0.3, 0.46, 0.62, 0.78, 0.9, 1.0])
-        wd = np.array([0.35, 0.75, 0.95, 1.0, 0.98, 0.84, 0.55, 0.0])
+        wd = np.array([0.5, 0.85, 1.0, 1.0, 1.0, 1.0, 1.0, 0.9])
         if baby:
             return out
         names = list(S.joints)
@@ -663,27 +677,27 @@ def chicken(stage):
                     b = ("fore" if t < 0.667 else "hand") + ("L" if s > 0 else "R")
                     bi, bw = np.array([[names.index(b), 0, 0, 0]]), np.array([[1.0, 0, 0, 0]])
                     L = ln * (0.72 + 0.4 * math.sin(math.pi * (0.25 + 0.6 * t)))
-                    out.append(PL.blades((base * M)[None], (d * M)[None], (nn * M)[None], np.array([L]), np.array([0.042 * m]), c(col)[None], c(tip_)[None], bi, bw, np.array([0.9]), None, 0.0, us, wd, 0.02))
-        n = 11 if not grand else 17
+                    out.append(PL.blades((base * M)[None], (d * M)[None], (nn * M)[None], np.array([L]), np.array([0.042 * m]), c(col)[None], c(tip_)[None], bi, bw, np.array([0.9]), None, 0.0, us, wd, 0.02, 0.25))
+        n = 11 if not grand else 23
         root = np.array(tail[0]) + [0, 0.012, -0.012]
         for i in range(n):
             t = i / (n - 1) * 2 - 1
             up = 1 - abs(t)
-            L = (0.2 + 0.11 * up) if not grand else (0.3 + 0.32 * up ** 0.8) * (1 if i % 2 else 0.82)
-            d = unit3(np.array([t * 0.75, 0.85 + 0.4 * up, -0.66]))
+            L = (0.2 + 0.11 * up) if not grand else (0.3 + 0.4 * up ** 0.8) * (1 if i % 2 else 0.78)
+            d = unit3(np.array([t * 0.75, 0.85 + 0.4 * up, -0.66] if not grand else [t * 0.7, 1.15 + 0.5 * up, -0.42]))
             nn = unit3(np.cross(np.cross(d, [0, 0.4, 1.0]), d) * -1 + np.array([t * 0.6, 0, 0]))
             col, tip_ = (("#7a3a18", "#36180e") if not grand else (("#0f4a44", "#0a2230") if i % 3 else ("#1c6a54", "#123a4a")))
             seg = []
             # curl over like a sickle: a blade bent along an arc
             K = len(us)
-            ang = (0.5 if not grand else 1.45) * (0.7 + 0.5 * up)
+            ang = (0.5 if not grand else 1.75) * (0.7 + 0.5 * up)
             q = root + np.array([t * 0.03, 0, 0])
             P_, N_, C_, A_, B_ = [], [], [], [], []
             side = unit3(np.cross(d, nn))
             for j, u in enumerate(us):
                 if j:
                     du = us[j] - us[j - 1]
-                    a = ang * (us[j] + us[j - 1]) / 2
+                    a = ang * ((us[j] + us[j - 1]) / 2) ** (1.0 if not grand else 1.7)
                     dd = d * math.cos(a) + unit3(np.array([t * 0.2, -0.9, -0.55]) - d * np.dot([t * 0.2, -0.9, -0.55], d)) * math.sin(a)
                     dd = unit3(dd)
                     q = q + dd * L * du
@@ -699,7 +713,7 @@ def chicken(stage):
                     k_ = min(1, u * 0.9 + abs(v) * 0.15)
                     C_.append(c(col) * (1 - k_) + c(tip_) * k_)
                     A_.append(0.7 + 0.3 * u)
-                    B_.append([u, v * 0.98, 0])
+                    B_.append([u, v * 0.98, 0.3])
             f = []
             for j in range(K - 1):
                 for v in range(2):
@@ -709,7 +723,7 @@ def chicken(stage):
             out.append(dict(p=np.array(P_), n=np.array(N_), f=np.array(f), rgb=np.array(C_), ao=np.array(A_), fur=np.zeros(K * 3), comb=np.array(B_), kind=np.full(K * 3, 7),
                             bi=np.array([[names.index(f"tail{b}"), 0, 0, 0] for b in tb]), bw=np.tile([1.0, 0, 0, 0], (K * 3, 1))))
         return out
-    return S, paint, dict(eyes=eyes, lid=("#e8b84a", "#b8463a", "#a8342c")[stage], coat=0.046, strand=1.6 if baby else 1.05, curl=1 if baby else 0, **({} if baby else dict(plume=1))), quills
+    return S, paint, dict(eyes=eyes, lid=("#e8b84a", "#b8463a", "#a8342c")[stage], coat=0.046, strand=1.15 if baby else 1.05, curl=0, **({} if baby else dict(plume=1))), quills
 
 
 def unit3(a):
@@ -723,9 +737,13 @@ def make(kind, stage, skin=24000, coat=9000):
     S, paint, info, *more = KINDS[kind](stage)
     plume = "plume" in info
     meshes = []
-    for p, f, n in S.surface(13000 if plume else skin, coat):
+    body = S.shapes
+    for i, tris in enumerate((13000 if plume else skin, coat)):
+        S.shapes = body if i == 0 else [s for s in body if not any(s is b for b in S.bare)]
+        p, f, n = S.surface(tris)[0]
         bi, bw = S.weights(p)
         P = Paint(p, n)
+        P.coat = i == 1
         paint(P, p, n)
         P.comb /= np.maximum(1, np.linalg.norm(P.comb, axis=1, keepdims=True))
         fur = np.clip(P.fur / 2, 0, 1)
@@ -742,6 +760,7 @@ def make(kind, stage, skin=24000, coat=9000):
             m = PL.join(m, down, *more[0](S, None))
             print(f"  {len(down['f']) // 16} body feathers")
         meshes.append(m)
+    S.shapes = body
     mesh = meshes[0]
     p = mesh["p"]
     names = list(S.joints)

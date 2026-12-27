@@ -170,7 +170,7 @@ export class GameRenderer {
       this.scene.add(m);
     }
     this.hand = new Hand(this.scene);
-    this.pet = new PetView(this.scene, q.tier === 'low' ? 0 : q.tier === 'medium' ? 12 : 26);
+    this.pet = new PetView(this.scene, q.tier === 'low' ? 0 : q.tier === 'medium' ? 12 : 30);
     this.effects = new Effects(this.scene);
     this.miracles = new Miracles(this.scene);
     this.goods = new Goods(this.scene);

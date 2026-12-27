@@ -283,12 +283,12 @@ export class Animator {
     const dart = (hash(Math.floor(m.time * 0.7)) - 0.5) * 0.3 * (1 - this.lookW);
     this.c.eyes.forEach((e, i) => {
       const s = i ? -1 : 1, base = s * E.turn;
-      const ly = m.look ? max(-0.42, min(0.42, (yaw - this.lookYaw * 0.9) * this.lookW - base * 0.7)) : dart, lp = m.look ? max(-0.3, min(0.3, (pitch - this.lookPitch * 0.9) * this.lookW)) : dart * 0.3;
+      const ly = m.look ? max(-0.42, min(0.42, (yaw - this.lookYaw * 0.9) * this.lookW - base * 0.7)) : dart - base * 0.35, lp = m.look ? max(-0.3, min(0.3, (pitch - this.lookPitch * 0.9) * this.lookW)) : dart * 0.3;
       e.rotation.set(-lp, base + ly, 0, 'YXZ');
       const up = this.c.lids[i * 2]!, low = this.c.lids[i * 2 + 1]!;
       // half-spheres: at 0 they cover the top and bottom halves of the ball, so they swing back out of the way
-      up.rotation.set(mix(-1.08, 0.12, shut) - lp * 0.6, base, s * E.tilt);
-      low.rotation.set(mix(0.95, 0.1, shut * 0.8 + m.joy * 0.35 * (1 - shut)), base, 0);
+      up.rotation.set(mix(-1.08, 0.5, shut) - lp * 0.6, base, s * E.tilt);
+      low.rotation.set(mix(0.95, 0.35, shut * 0.8 + m.joy * 0.35 * (1 - shut)), base, 0);
     });
     eyeState.uPupil.value += ((m.joy > 0.1 ? 0.6 : m.hurt > 0.1 ? 0.3 : 0.47) - eyeState.uPupil.value) * min(1, m.dt * 5);
   }

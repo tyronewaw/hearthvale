@@ -68,6 +68,7 @@ def smin(a, b, k):
 class Sculpt:
     def __init__(self):
         self.shapes: list[Shape] = []
+        self.bare: list[Shape] = []  # shapes the coat does not follow (horns, a collar)
         self.joints: dict[str, tuple[np.ndarray, str | None]] = {}
 
     # ---- skeleton ----

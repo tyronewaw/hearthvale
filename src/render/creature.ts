@@ -102,11 +102,12 @@ const VERT = '#include <common>\nattribute vec3 made;\nattribute vec3 comb;\nvar
 
 /** Living skin, hide, horn and scale, with creases worked out in the shader so they stay sharp up close. */
 function skinMaterial(plume: boolean): MeshStandardMaterial {
-  return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, side: plume ? DoubleSide : FrontSide })), 'creature', (sh) => {
+  return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, side: plume ? DoubleSide : FrontSide, alphaToCoverage: plume })), 'creature', (sh) => {
     Object.assign(sh.uniforms, creatureUniforms);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', VERT).replace('#include <common>', '#include <common>\nvarying vec3 vVane;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRest = position;\n  vMade = made;\n  vVane = comb;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', VERT).replace('#include <common>', '#include <common>\nvarying vec3 vVane;\nflat varying float vKind;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRest = position;\n  vMade = made;\n  vVane = comb;\n  vKind = made.z;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vVane;
+flat varying float vKind; // whole triangles: a blend between two kinds would pass through a third
 varying vec3 vRest;
 varying vec3 vMade;
 uniform float uNature;
@@ -115,24 +116,29 @@ ${HASH}
 /** Height of the fine relief at rest position p, by what the surface is made of. */
 float crRelief(vec3 p, float kind) {
   float n = crNoise(p * 60.0);
-  if (kind < 1.5) // skin and hide: pores over soft folds
-    return n * 0.35 + (1.0 - abs(crNoise(p * vec3(30.0, 75.0, 30.0) + n * 0.6) * 2.0 - 1.0)) * 0.45 + crNoise(p * 170.0) * 0.2;
+  if (kind < 1.5) // skin and hide: a fine pebbled grain
+    return n * 0.45 + crNoise(p * vec3(90.0, 150.0, 90.0)) * 0.08 + smoothstep(0.0, 0.6, crCells(p * 210.0).y) * 0.028;
   if (kind < 2.5) return n * 0.4 + crNoise(p * vec3(190.0, 40.0, 190.0)) * 0.6; // horn: long grain
   if (kind < 3.5) return smoothstep(0.02, 0.2, crCells(p * vec3(52.0, 74.0, 52.0)).y); // scales
   if (kind < 5.5) return crNoise(p * 30.0);
   return 0.0;
 }`).replace('#include <color_fragment>', `#include <color_fragment>
-  float crKind = floor(vMade.z + 0.5);
+  float crKind = floor(vKind + 0.5);
   float crNear = 1.0 - smoothstep(0.0025, 0.009, length(fwidth(vRest))); // the relief fades out with distance
   float crH = crRelief(vRest, crKind);
   if (crKind > 6.5) {
-    // barbs slanting off the shaft, a few of them parted, and an edge that catches the light
-    float av = abs(vVane.y), bar = (vVane.x + av * 0.2) * 46.0 + crNoise(vRest * 40.0), fb = 1.0 - smoothstep(0.12, 0.4, fwidth(bar));
+    // the outline: a round-ended blade, or a long point for a hackle, its edge a little parted
+    float av = abs(vVane.y), t = clamp(vVane.x, 0.0, 1.0), bar = (t + av * 0.2) * 46.0 + crNoise(vRest * 40.0), fb = 1.0 - smoothstep(0.12, 0.4, fwidth(bar));
+    float outline = mix(sqrt(max(0.0, 1.0 - pow(t, 4.5))) * mix(0.55, 1.0, smoothstep(0.0, 0.35, t)), pow(max(0.0, 1.0 - t), 0.62) * mix(0.75, 1.5, smoothstep(0.0, 0.4, t)), clamp(vVane.z, 0.0, 1.0));
+    outline = min(outline, 1.0) - 0.09 * crNoise(vec3(bar * 0.45, vVane.y * 2.0, vRest.x * 30.0)) * step(0.25, t);
+    diffuseColor.a = clamp((outline - av) / max(fwidth(av - outline), 0.001) + 0.5, 0.0, 1.0);
+    if (diffuseColor.a < 0.06) discard;
     float barb = 0.5 + 0.5 * sin(bar * 6.2832);
     crH = mix(0.5, barb, fb);
-    diffuseColor.rgb *= mix(1.0, 0.92 + 0.14 * barb, fb) * (0.86 + 0.22 * smoothstep(0.2, 0.95, av));
-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.05, (1.0 - smoothstep(0.03, 0.09, av)) * (1.0 - smoothstep(0.5, 0.95, vVane.x)) * 0.6);
-    if (av > 0.8 && vVane.x > 0.25 && crNoise(vec3(vRest * 90.0)) > 0.93) discard;
+    diffuseColor.rgb *= mix(1.0, 0.92 + 0.14 * barb, fb) * mix(0.8, 1.14, smoothstep(0.1, 0.85, av / max(outline, 0.1)));
+    // a dark flame down the middle of each hackle, and a pale shaft
+    diffuseColor.rgb *= 1.0 - vVane.z * 0.42 * (1.0 - smoothstep(0.12, 0.5, av / max(outline, 0.1))) * smoothstep(0.2, 0.55, t);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.04, (1.0 - smoothstep(0.025, 0.07, av)) * (1.0 - smoothstep(0.5, 0.95, t)) * 0.6 * fb);
   }
   {
     ${NATURE}
@@ -147,12 +153,16 @@ float crRelief(vec3 p, float kind) {
   {
     // bump from the relief (Mikkelsen's surface gradient)
     vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition), r1 = cross(dpy, normal), r2 = cross(normal, dpx);
-    float det = dot(dpx, r1), amp = (crKind > 2.5 && crKind < 3.5 ? 0.009 : crKind > 6.5 ? 0.0009 : 0.0022) * crNear * uCrScale;
+    float det = dot(dpx, r1), amp = (crKind > 2.5 && crKind < 3.5 ? 0.0045 : crKind > 6.5 ? 0.0009 : 0.0022) * crNear * uCrScale;
     vec3 g = sign(det) * (dFdx(crH) * r1 + dFdy(crH) * r2) * amp;
     normal = normalize(abs(det) * normal - g);
   }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   // light glowing through thin skin at the edges
-  if (crKind < 0.5) totalEmissiveRadiance += diffuseColor.rgb * vec3(0.55, 0.16, 0.10) * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.5) * 0.4 * crLight;`)
+  if (crKind > 6.5) { // dark feathers turn green and violet with the light, as a cockerel's do
+    float nv = abs(dot(normal, normalize(vViewPosition))), dark = 1.0 - smoothstep(0.03, 0.14, dot(diffuseColor.rgb, vec3(0.33)));
+    totalEmissiveRadiance += mix(vec3(0.16, 0.05, 0.30), vec3(0.02, 0.24, 0.17), smoothstep(0.25, 0.75, nv)) * pow(nv, 1.5) * dark * (0.03 + 0.13 * smoothstep(0.35, 0.95, vVane.x)) * crLight;
+  }
+  if (crKind < 0.5) totalEmissiveRadiance += diffuseColor.rgb * vec3(0.55, 0.16, 0.10) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 2.5) * 0.4 * crLight;`)
       .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float crLight;');
     sh.uniforms.uCrScale = shared.uCrScale;
     sh.uniforms.crLight = shared.crLight;
@@ -174,30 +184,34 @@ const shared = {
 
 /** Shells of hair: each layer keeps only the strands long enough to reach it. */
 function furMaterial(): MeshStandardMaterial {
-  return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 })), 'creature-fur', (sh) => {
+  return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, alphaToCoverage: true })), 'creature-fur', (sh) => {
     Object.assign(sh.uniforms, creatureUniforms, shared);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `${VERT}
 attribute float shell;
 varying float vShell;
 varying vec3 vComb;
+varying vec3 vOut;
 uniform float uCoat;
+uniform float uCurl;
 uniform float uTime;
 uniform vec3 uDrag;`).replace('#include <begin_vertex>', `#include <begin_vertex>
   vRest = position;
   vMade = made;
   vShell = shell;
   float hair = uCoat * made.y;
-  // stand up from the root, then lie over the way it is combed; tips sway a little
+  // stand up from the root, then lie over the way it is combed (wool stands in curls); tips sway a little
   float lie = length(comb);
   vec3 sway = vec3(sin(uTime * 1.7 + position.y * 9.0), 0.0, cos(uTime * 1.3 + position.x * 11.0)) * 0.10 + uDrag;
-  vec3 tip = normalize(normal * mix(1.0, 0.62, lie) * (0.35 + 0.65 * smoothstep(0.0, 0.4, made.y)) + (comb - normal * dot(comb, normal)) * (0.35 + shell) * 1.1 + sway * shell * shell);
+  vec3 tip = normalize(normal * mix(1.0, 0.62, lie) * (0.35 + 0.65 * smoothstep(0.0, 0.4, made.y)) + (comb - normal * dot(comb, normal)) * (0.35 + shell) * 1.1 * (1.0 - 0.7 * uCurl * smoothstep(0.3, 0.6, made.y)) + sway * shell * shell);
   transformed += tip * hair * shell;
+  vOut = transformed;
   vComb = normalize(normalMatrix * tip);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vRest;
 varying vec3 vMade;
 varying float vShell;
 varying vec3 vComb;
+varying vec3 vOut;
 uniform float uStrand;
 uniform float uCurl;
 uniform float uNature;
@@ -206,47 +220,55 @@ uniform float crLight;
 ${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
   float crTip = vShell;
   vec3 crLean = vec3(0.0);
+  float dens = smoothstep(0.02, 0.15, vMade.y);
   {
-    if (vMade.y < 0.11) discard;
+    // where fur gives way to skin it thins out hair by hair, instead of ending at an edge
+    float crShort = 1.0 - smoothstep(0.14, 0.42, vMade.y);
+    if (dens < 0.02) discard;
     // locks: hair gathers into tufts, each with its own length, tone and pointed tip
-    vec3 lp = vRest * mix(vec3(1.0, 0.42, 0.8), vec3(1.0), uCurl * step(0.3, vMade.y)) * uStrand * mix(0.2, 0.25, uCurl), li = floor(lp - 0.5);
-    float ld = 9.0, l2 = 9.0;
+    float wool = uCurl * step(0.3, vMade.y);
+    vec3 lp = mix(vRest, vOut, wool) * mix(vec3(1.0, 0.42, 0.8), vec3(1.0), wool) * uStrand * mix(0.2, 0.25, uCurl), li = floor(lp - 0.5);
+    float ld = 9.0;
     vec4 lh = vec4(0.5);
     for (int i = 0; i < 8; i++) {
       vec3 c = li + vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
       vec4 h = crHash(c + 7.0);
       vec3 o = c + 0.15 + h.xyz * 0.7 - lp;
       float d = dot(o, o);
-      if (d < ld) { l2 = ld; ld = d; lh = h; crLean = -o; } else l2 = min(l2, d);
+      if (d < ld) { ld = d; lh = h; crLean = -o; }
     }
     ld = sqrt(ld);
-    float wool = uCurl * step(0.3, vMade.y), full = mix((0.5 + 0.5 * lh.w) * (1.0 - 0.55 * smoothstep(0.2, 0.95, ld)), (0.72 + 0.28 * lh.w) * (1.0 - 0.42 * smoothstep(0.3, 1.0, ld)), wool);
-    full = mix(0.86 + 0.14 * lh.w, full, smoothstep(0.14, 0.42, vMade.y));
-    float crFar = smoothstep(0.004, 0.011, length(fwidth(vRest)));
-    full += wool * (crNoise(vRest * 210.0 + vShell * 2.0) - 0.5) * 0.5 * (1.0 - crFar);
-    // strands
-    vec3 q = vRest * uStrand * mix(1.0, 0.62, wool);
-    // fleece: every lock winds into a curl
-    q += wool * 1.3 * vec3(sin(vShell * 7.0 + lh.x * 6.28), sin(vShell * 7.0 + lh.y * 6.28 + 1.6), cos(vShell * 7.0 + lh.x * 6.28));
-    vec3 fc = floor(q - 0.5);
-    float blur = max(max(smoothstep(0.35, 1.1, length(fwidth(q))), 1.0 - smoothstep(0.14, 0.42, vMade.y)), wool), // short hair is a sleek pelt
-       best = 9.0, id = 0.5 + (crNoise(vRest * vec3(260.0, 60.0, 260.0)) - 0.5) * 0.5 * (1.0 - crFar);
+    float full = mix((0.72 + 0.28 * lh.w) * (1.0 - 0.38 * smoothstep(0.2, 0.95, ld)), (0.72 + 0.28 * lh.w) * (1.0 - 0.42 * smoothstep(0.3, 1.0, ld)), wool);
+    full = mix(full, 0.9 + 0.1 * lh.w, crShort);
+    float px = length(fwidth(vRest)), crFar = smoothstep(0.004, 0.011, px);
+    // strands (seen from the side they broaden, or the gaps between layers would show): fine ones, finer still where the coat is short
+    float fine = uStrand * mix(mix(1.7, 2.4, crShort), 0.62, wool), fw = px * fine, graze = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
+    vec3 q = vRest * fine, fc = floor(q - 0.5);
+    float blur = max(smoothstep(0.7, 1.7, fw), wool), id = 0.5 + (crNoise(vRest * vec3(260.0, 60.0, 260.0)) - 0.5) * 0.5 * (1.0 - crFar), cov = 0.0;
     if (blur < 0.99) for (int i = 0; i < 8; i++) {
       vec3 c = fc + vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
       vec4 h = crHash(c);
-      float len = full * (0.62 + 0.38 * h.w), d = distance(q, c + 0.2 + h.xyz * 0.6) / max(0.05, 1.0 - vShell / len);
-      if (vShell < len && d < best) { best = d; id = h.x; }
+      if (fract(h.y * 7.31 + h.z) > dens) continue;
+      float len = full * (0.58 + 0.42 * h.w), rad = 0.66 * mix(0.45, 1.0, dens) * (1.0 + 0.7 * graze * graze) * sqrt(max(0.0, 1.0 - vShell / len)), k = clamp((rad - distance(q, c + 0.2 + h.xyz * 0.6)) / max(fw * 0.8, 0.04) + 0.5, 0.0, 1.0);
+      if (k > cov) { cov = k; id = mix(id, h.x, 1.0 - blur); }
     }
     // a curl wound into the face of every lock
-    if (wool > 0.0) id = mix(id, 0.5 + (0.32 * sin(ld * 26.0 + lh.x * 6.28 + atan(crLean.y, crLean.x + crLean.z) + vShell * 4.0) + 0.5 * (crNoise(vRest * 190.0) - 0.5)) * (1.0 - crFar), wool);
-    if (mix(step(best, 0.52), step(vShell, full * 0.86), blur) < 0.5) discard;
+    if (wool > 0.0) id = mix(id, 0.5 + ((0.08 + 0.2 * lh.z) * sin(ld * 19.0 + lh.x * 6.28 + atan(crLean.y, crLean.x + crLean.z) + (crNoise(vOut * 120.0) - 0.5) * 3.0) + 0.5 * (crNoise(vOut * 170.0) - 0.5) + 0.45 * (crNoise(vOut * 480.0) - 0.5)) * (1.0 - crFar), wool);
+    float mass = clamp((full * 0.86 * dens - vShell) / max(fwidth(full) * 0.7, 0.03) + 0.5, 0.0, 1.0);
+    // fleece is a crowd of round tufts, packed solid beneath and standing clear of each other at the top
+    float tuft = mix(1.25, 0.34 + 0.24 * lh.w, smoothstep(0.25, 1.0, vShell)) * smoothstep(0.0, 0.5, dens) + 0.3 * graze * graze + (crNoise(vOut * 420.0) - 0.5) * 0.22 * (1.0 - crFar) - ld;
+    mass = mix(mass, clamp(tuft / max(fwidth(ld) * 0.8, 0.05) + 0.5, 0.0, 1.0), wool);
+    cov = mix(cov, mass, blur);
+    if (cov < 0.06) discard;
+    diffuseColor.a = cov;
     ${NATURE}
     float shade = mix(0.55, 1.0, vMade.x), deep = clamp(vShell / max(0.2, full), 0.0, 1.0);
     // dark at the roots, light at the tips, each strand and lock its own tone
-    diffuseColor.rgb *= shade * mix(mix(0.5, 0.74, wool), mix(1.5, 1.22, wool), deep * deep) * (0.66 + 0.68 * id) * mix(0.80 + 0.40 * lh.y, 0.93 + 0.14 * lh.y, wool);
+    float tone = mix(mix(0.58, 0.66, wool), mix(1.38, 1.2, wool), mix(mix(deep * deep, 0.62, crShort), 1.0 - smoothstep(0.15, 0.95, ld), wool)) * mix(0.72 + 0.56 * id, 0.66 + 0.68 * id, wool) * mix(0.88 + 0.24 * lh.y, 0.93 + 0.14 * lh.y, wool);
+    diffuseColor.rgb *= shade * mix(1.0, tone, 0.25 + 0.75 * dens);
   }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   // light catches the round of each lock
-  normal = normalize(mix(normal, vComb, 0.3) + (viewMatrix * vec4(crLean, 0.0)).xyz * (0.2 + 0.35 * uCurl * step(0.3, vMade.y)));`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+  normal = normalize(mix(normal, vComb, 0.3) + (viewMatrix * vec4(crLean, 0.0)).xyz * (0.2 + 0.35 * uCurl * step(0.3, vMade.y)) * dens);`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 #if NUM_DIR_LIGHTS > 0
   {
     // hair shines in bands across its length
@@ -256,7 +278,7 @@ ${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
   }
 #endif`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   // the soft halo of lit hair round the outline
-  totalEmissiveRadiance += (diffuseColor.rgb * 0.8 + 0.06) * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0) * crTip * 0.75 * crLight;`);
+  totalEmissiveRadiance += (diffuseColor.rgb * 0.8 + 0.06) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 3.0) * crTip * 0.75 * crLight;`);
   });
 }
 
@@ -392,7 +414,7 @@ export class Creature {
     shared.uStrand.value = 190 * this.rig.strand;
     shared.uCurl.value = this.rig.curl ?? 0;
     shared.uDrag.value.copy(drag);
-    if (this.fur) (this.fur.geometry as InstancedBufferGeometry).instanceCount = Math.max(4, Math.min(this.layers, Math.round((this.layers * scale * 7) / Math.max(1, camDist))));
+    if (this.fur) (this.fur.geometry as InstancedBufferGeometry).instanceCount = Math.max(4, Math.min(this.layers, Math.round((this.layers * scale * 9) / Math.max(1, camDist))));
   }
 
   dispose(): void {

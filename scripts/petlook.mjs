@@ -15,7 +15,7 @@ try {
     const gone = [];
     for (let j = -9; j <= 14; j++) for (let i = -9; i <= 9; i++) { const k = ((S.start[1] + 5 + j + 128) % 128) * 128 + ((S.start[0] + i + 128) % 128); if (S.tree[k]) { S.tree[k] = 0; gone.push(k); } }
     sim.emit({ k: 'flora', tiles: gone });
-    window.__pose = async ({ kind, stage, act, at, view, al, tod, calm, first }) => {
+    window.__pose = async ({ kind, stage, act, at, view, al, tod, calm, first, gap }) => {
       const [sx, sy] = S.start, r = hv.rig, R = hv.renderer;
       if (first) {
         S.t = 150 * 3 + tod * 150;
@@ -38,10 +38,10 @@ try {
         const v = act === 'run' ? 2.6 * [1, 1.9, 3][stage] : 0.95 * [1, 1.9, 3][stage];
         R.pet.update = function (S2, fx, fz, time, alpha, ...rest) {
           const dt = Math.min(0.1, time - (this.pt ?? time)); this.pt = time;
-          P.y += v * dt; P.py = P.y; P.mv = true;
+          P.y -= v * dt; P.py = P.y; P.face = -Math.PI / 2; P.mv = true;
           return upd.call(this, S2, fx, fz, time, alpha, ...rest);
         };
-        window.__settle(14);
+        window.__settle(gap ? 1 : 14, gap || 50);
       } else P.mv = false;
       const apply = r.apply, place = () => {
         const g = R.pet.centre.y - top * (act === 'sleep' ? 0.18 : 0.5), a = { front: 0.5, side: 1.5, back: 2.7, face: 0.32, head: 0, other: -0.7 }[view], face = view === 'face' || view === 'head';
@@ -72,8 +72,9 @@ try {
       const [act, at] = a.split('@'), row = [];
       for (const view of views)
         for (let k = 0; k < Math.max(1, seq); k++) {
-          if (k) await page.evaluate((ms) => window.__settle(1, ms), gap);
-          row.push(await page.evaluate((o) => window.__pose(o), { kind, stage, act, at: +at || 0, view, al, tod, calm: argv.includes('--calm'), first }));
+          const step = k && (act === 'walk' || act === 'run') ? gap : 0; // a walk steps while it walks
+          if (k && !step) await page.evaluate((ms) => window.__settle(1, ms), gap);
+          row.push(await page.evaluate((o) => window.__pose(o), { kind, stage, act, at: +at || 0, view, al, tod, calm: argv.includes('--calm'), first, gap: step }));
           first = false;
         }
       rows.push(row);
