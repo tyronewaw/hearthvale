@@ -8,7 +8,7 @@ import { BALANCE } from './balance';
 import { bloom, festival, rain } from './blessings';
 import { BMAX, STRUCTS } from './defs';
 import { isWater, setVertices, tileFlat } from './terrain';
-import { builtPen, centreX, centreY, findTile, finish, hearth, homeById, impress, mkV, sizeOf, spark, structById, structOk, nudgeNature, voice, type Ctx } from './village';
+import { builtPen, centreX, centreY, findTile, finish, girthOf, hearth, homeById, impress, mkV, sizeOf, spark, structById, structOk, nudgeNature, voice, type Ctx } from './village';
 import { clamp, idx, nightF, tdist, wd, wrap, type Held, type State, type Vill } from './world';
 
 export type PetKind = 'sheep' | 'monkey' | 'chicken';
@@ -614,9 +614,18 @@ export function stepPet(c: PetCtx, dt: number): void {
       if (A.id === 'mischief' || A.id === 'help') petVoice(c, 'call', P.kind);
       else if (A.id === 'sleep') petVoice(c, 'sleep');
     } else {
-      P.face = Math.atan2(dy, dx);
       const sp = PETS[P.kind].speed * [0.8, 1, 1.15][petStage(P)]! * (A.id === 'follow' ? 1.4 : 1), k = Math.min(1, (sp * dt) / d);
-      const nx = P.x + dx * k, ny = P.y + dy * k;
+      const to = roundabout(c, P, A, P.x + dx * k, P.y + dy * k, sp * dt);
+      if (!to) {
+        // as near as it can get without walking through a wall
+        P.face = Math.atan2(dy, dx);
+        P.mv = false;
+        if (A.id === 'follow') P.act = null;
+        else A.ph = 'do';
+        return;
+      }
+      const [nx, ny] = to;
+      P.face = Math.atan2(wd(P.y, ny), wd(P.x, nx));
       if (isWater(S, Math.floor(nx), Math.floor(ny)) && !isWater(S, Math.floor(P.x), Math.floor(P.y))) {
         P.act = null;
         P.mv = false;
@@ -760,6 +769,42 @@ export function stepPoos(c: Ctx, dt: number): void {
 export const PET_STAGE_SCALE = [1, 1.9, 3] as const;
 /** How near it has to come: a giant stands back from your hand, and from the villagers it plays with. */
 const arm = (P: Pet, id: PetActId): number => 0.35 + (id === 'follow' ? 0.9 : id === 'play' || id === 'mischief' ? 0.25 : 0) * (PET_STAGE_SCALE[petStage(P)]! - (id === 'follow' ? 0 : 1));
+
+/** How much room its body takes, by stage. */
+const BULK = [0.24, 0.42, 0.62] as const;
+
+/**
+ * Its next step from here towards (nx, ny), going round any building in the way. Null when what it wants
+ * is in that building: it has arrived at the wall. (It does go into its pen, to sleep.)
+ */
+export function roundabout(c: PetCtx, P: Pet, A: PetAct, nx: number, ny: number, step: number): [number, number] | null {
+  const X = Math.floor(nx), Y = Math.floor(ny);
+  // shoulders through a gap that's too tight for it, rather than get stuck
+  for (const room of [BULK[petStage(P)]!, BULK[petStage(P)]! * 0.3]) {
+    let hit: [number, number, number] | null = null, n = 0;
+    const seen = new Set<unknown>();
+    for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
+      const b = c.bmap[idx(X + i, Y + j)];
+      if (!b || seen.has(b) || (b.kind === 'struct' && b.k === 'pen')) continue;
+      seen.add(b);
+      const [bx, by, g] = girthOf(b), R = g + room;
+      if (tdist(nx, ny, bx, by) >= R) continue;
+      if (tdist(A.tx, A.ty, bx, by) < R) {
+        if (tdist(P.x, P.y, bx, by) > R - 0.3) return null;
+        continue;
+      }
+      hit = [bx, by, R];
+      n++;
+    }
+    if (!hit) return [nx, ny];
+    if (n > 1) continue;
+    const [cx, cy, R] = hit, d = tdist(P.x, P.y, cx, cy), a = Math.atan2(wd(cy, P.y), wd(cx, P.x)), to = Math.atan2(wd(cy, A.ty), wd(cx, A.tx));
+    const side = Math.sin(to - a) < 0 ? -1 : 1, rr = Math.min(R, Math.max(d, 0.1) + step), a2 = a + (side * step) / rr;
+    const x = cx + Math.cos(a2) * rr, y = cy + Math.sin(a2) * rr;
+    return isWater(c.S, Math.floor(x), Math.floor(y)) ? [nx, ny] : [x, y];
+  }
+  return [nx, ny];
+}
 
 /**
  * Something landed on the pet: a tree is a snack, a villager gently dropped is a playmate

@@ -47,6 +47,8 @@ export interface ViewState {
   handNormal?: Vector3 | null;
   /** The hand's size, when something other than the zoom decides it. */
   handScale?: number;
+  /** The target is where the palm rests (on the pet), not where the wrist is. */
+  handTouch?: boolean;
   /** The blessing held in the hand as a ball of light, and whether it can be cast yet. */
   miracle?: { id: ToolId; ready: boolean } | null;
   /** The leash: what it's tied to (the hand, or a stake at a torus point), or null for none. */
@@ -61,7 +63,7 @@ export interface ViewState {
 
 const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(1, 1, 1);
 
-const q4a = new Vector3(), rope = new Vector3(), LAMP = new Color('#ffd9a0');
+const heldFrom = new Vector3(), heldTurn = new Quaternion(), q4a = new Vector3(), rope = new Vector3(), LAMP = new Color('#ffd9a0');
 /** The hand keeps a steady size on screen, whatever the zoom. */
 export const handSize = (dist: number): number => Math.min(6, Math.max(1.05, dist * 0.13));
 const HELD_LEAF = [new Color('#6c933a'), new Color('#41703f')], HELD_ROCK = new Color('#a29a8b');
@@ -295,7 +297,7 @@ export class GameRenderer {
 
     // The god hand, and what it holds hanging from its grip.
     // The hand keeps a steady size on screen (like a cursor), whatever the zoom.
-    this.hand.update(view.dt, time, view.handTarget, this.rig.yaw, view.handPose, view.handScale ?? handSize(this.rig.dist), view.handNormal);
+    this.hand.update(view.dt, time, view.handTarget, this.rig.yaw, view.handPose, view.handScale ?? handSize(this.rig.dist), view.handNormal, view.handTouch);
     const extra: Figure[] = [];
     const nt = [0, 0, 0];
     let nr = 0;
@@ -314,17 +316,24 @@ export class GameRenderer {
     if (h && view.handTarget) {
       const g = this.hand.grip, gx = wrap(g.x), gz = wrap(g.z);
       // it hangs from the grip with its own weight
-      const len = h.k === 'v' ? 0.27 : h.k === 'tree' ? 0.95 : 0.22, W = this.swing, at = this.heldAt;
+      const len = h.k === 'v' ? 0.47 : h.k === 'tree' ? 0.95 : 0.22, W = this.swing, at = this.heldAt;
       this.swing.update(view.dt, g, len, h.k === 'tree' ? 0.7 : 0.9);
       at.p.copy(W.at);
       at.q.copy(W.q);
+      if (h.k === 'tree') {
+        // a tree stands in the fist, held low on its trunk, its crown nodding after the hand
+        at.q.copy(this.hand.trunk).slerp(W.q, 0.3);
+        at.p.copy(g).sub(v3.set(0, 0.42, 0).applyQuaternion(at.q));
+      }
+      const hold = heldFrom.copy(at.p);
       const U = this.pull;
       if (U && (h.k === 'tree' || h.k === 'rock')) {
         // the roots hold a moment, straining, and then give way
         U.t += view.dt;
         const T = 0.34, u = Math.min(1, U.t / T), give = u * u * u * u, ox = fx + wd(fx, U.x), oz = fz + wd(fz, U.z), shake = Math.sin(U.t * 70) * 0.035 * (1 - give);
-        at.p.set(ox + (W.at.x - ox) * give + shake, U.y + 0.07 * u + (W.at.y - U.y) * give, oz + (W.at.z - oz) * give);
-        at.q.setFromUnitVectors(v3.set(0, 1, 0), q4a.set((g.x - ox) * 0.12 * u, 1, (g.z - oz) * 0.12 * u).normalize()).slerp(W.q, give);
+        heldTurn.copy(at.q);
+        at.p.set(ox + (hold.x - ox) * give + shake, U.y + 0.07 * u + (hold.y - U.y) * give, oz + (hold.z - oz) * give);
+        at.q.setFromUnitVectors(v3.set(0, 1, 0), q4a.set((g.x - ox) * 0.12 * u, 1, (g.z - oz) * 0.12 * u).normalize()).slerp(heldTurn, give);
         if (u >= 0.72 && u - view.dt / T < 0.72) {
           this.particles.emit('dirt', U.x, U.y + 0.1, U.z, 26);
           this.particles.emit('puff', U.x, U.y + 0.1, U.z, 7);
@@ -386,8 +395,8 @@ export class GameRenderer {
     const god = T && this.rig.dist < 26 && over < 2.4 ? { x: wrap(T.x), z: wrap(T.z), near: 1 - over / 2.4, miracle: !!view.miracle } : null;
     this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god);
     this.pet.update(S, fx, fz, time, view.alpha, this.rig.dist, 1 - this.sky.night);
-    const lead = view.leash, P = S.pet, tied = lead && P && this.pet.centre.visible ? this.pet.neckAt : null;
-    this.stake.visible = !!tied && Array.isArray(lead) && tdist(lead[0], lead[1], P!.x, P!.y) < 14;
+    const lead = view.leash, P = S.pet, tied = !!lead && !!P && this.pet.centre.visible;
+    this.stake.visible = tied && Array.isArray(lead) && tdist(lead[0], lead[1], P!.x, P!.y) < 14;
     let from: Vector3 | null = null;
     if (lead === 'hand' && view.handTarget) from = this.hand.fist;
     else if (this.stake.visible && Array.isArray(lead)) {
@@ -395,7 +404,8 @@ export class GameRenderer {
       this.stake.rotation.set(0.08, 0, -0.1);
       from = rope.copy(this.stake.position).setY(this.stake.position.y + 0.24);
     }
-    this.leash.update(view.dt, from, tied, 0.018 + 0.007 * (P?.stage ?? 0), (x, z) => surfaceY(S, wrap(x), wrap(z)));
+    this.pet.leashed = tied;
+    this.leash.update(view.dt, from, tied && from ? this.pet.tie(from) : null, 0.016 + 0.006 * (P?.stage ?? 0), (x, z) => surfaceY(S, wrap(x), wrap(z)), tied ? this.pet.trunk() : []);
     this.effects.update(S, fx, fz, time, this.sky.night);
     this.border.strong = view.tool === 'build' || !!view.bless;
     this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6));

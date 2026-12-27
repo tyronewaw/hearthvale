@@ -349,7 +349,7 @@ function pickStore(cx: number, cy: number): 'food' | 'wood' | null {
 
 const pn = new Vector2(), pp = new Vector3(), pr = new Vector3();
 /** Where a screen point touches the pet, and which way it faces there. */
-function petAt(cx: number, cy: number, pad = 0): { p: Vector3; n: Vector3 } | null {
+function petAt(cx: number, cy: number, pad = 0): ReturnType<typeof R.pet.hit> {
   if (!sim.S.pet) return null;
   const p = ndc(cx, cy);
   return R.pet.hit(rig.rayFrom(pn.set(p.x, p.y)).ray, pad);
@@ -480,14 +480,14 @@ function chatter(rdt: number): void {
 }
 
 /** Where the hand hovers and how it's posed, from what the player is doing. */
-function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3; scale?: number } {
+function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3; scale?: number; touch?: boolean } {
   const hit = controls.hover;
   if (!hit || !controls.pointer) return { target: null, pose: 'open' };
   let h = 1.45, pose: HandPose = 'open';
   const P = sim.S.pet;
   if (handAnim.t > 0 && P) {
     // stroke along the pet's back, or a quick swat
-    const c = R.pet.centre, sc = PET_STAGE_SCALE[petStage(P)]!, size = Math.min(handSize(rig.dist), 0.75 + sc * 0.42);
+    const c = R.pet.centre, sc = PET_STAGE_SCALE[petStage(P)]!, size = Math.min(handSize(rig.dist), 0.5 + sc * 0.27);
     const k = handAnim.k === 'slap' ? Math.max(0, handAnim.t / 0.45) : 0, right = rig.axes().right;
     // the pet's centre is stored with the bend applied; undo it, since the hand is bent in its shader
     const at = petAt(controls.pointer.x, controls.pointer.y, 0.1)?.p ?? new Vector3(c.x, c.y + bendDrop(c.x, c.z) + 0.45 * sc, c.z);
@@ -499,16 +499,19 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     // over the pet the hand lies along its body, and strokes where you rub
     const on = petAt(controls.pointer.x, controls.pointer.y, 0.05);
     if (on) {
-      const size = Math.min(handSize(rig.dist), 0.75 + PET_STAGE_SCALE[petStage(P)]! * 0.42), n = on.n.clone();
+      const size = Math.min(handSize(rig.dist), 0.5 + PET_STAGE_SCALE[petStage(P)]! * 0.27), n = on.n.clone();
       // a hand never flattens itself against a flank like a wall: it reaches over, fingers trailing down the side
-      n.y = Math.max(n.y, 0.12) + 0.75;
+      n.y = Math.max(n.y, 0.12) + (on.head ? 2.4 : 0.75);
       n.normalize();
-      return { target: on.p.addScaledVector(n, (controls.touching ? 0.05 : 0.3) * size), pose: controls.touching ? 'stroke' : 'open', normal: n, scale: size };
+      // on the head it goes to the crown, so the face stays in sight
+      if (on.head) on.p.copy(on.head.at).addScaledVector(n, on.head.r * 1.12);
+      return { touch: true, target: on.p.addScaledVector(n, (controls.touching ? 0.05 : 0.3) * size), pose: controls.touching ? 'stroke' : 'open', normal: n, scale: size };
     }
   }
   if (controls.carrying) {
-    h = 1.3;
-    pose = 'hold';
+    const k = sim.S.held?.k;
+    h = k === 'v' ? 1.2 : 1.3;
+    pose = k === 'v' ? 'pinch' : k === 'tree' ? 'club' : 'hold';
   } else if (controls.dragging) {
     h = 0.35;
     pose = 'grip';
@@ -521,11 +524,17 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   } else if (overGrab) {
     h = 0.85;
     pose = 'reach';
-  } else if (P?.mode === 'follow') pose = 'hold'; // the leash is in it
+  } else if (P?.mode === 'follow') {
+    // the leash is in it, held at the pet's side rather than over its face
+    pose = 'hold';
+    h = 1.05;
+  }
   // tip a little with the slope below
   const S = sim.S, e = 0.6, ht = (x: number, z: number) => standY(S, wrap(x), wrap(z));
   const normal = new Vector3((ht(hit.x - e, hit.z) - ht(hit.x + e, hit.z)) / (2 * e) * 0.5, 1, (ht(hit.x, hit.z - e) - ht(hit.x, hit.z + e)) / (2 * e) * 0.5).normalize();
-  return { target: new Vector3(hit.x, ht(hit.x, hit.z) + h * Math.max(0.72, handSize(rig.dist) / 1.35), hit.z), pose, normal };
+  // reaching off towards the horizon it grows a little, so it never shrinks to a speck
+  const c = rig.camera.position, scale = handSize(Math.min(Math.max(Math.hypot(c.x - hit.x, c.y - ht(hit.x, hit.z), c.z - hit.z), rig.dist), rig.dist * 1.6 + 6));
+  return { target: new Vector3(hit.x, ht(hit.x, hit.z) + h * Math.max(0.72, scale / 1.35), hit.z), pose, normal, scale };
 }
 
 function redrawBar(): void {
@@ -722,7 +731,7 @@ function frame(now: number): void {
     : null;
   R.render(now / 1000, {
     dt: rdt, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost, bless,
-    handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale,
+    handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
     miracle: isMiracle(tool) && !sendMode ? { id: tool, ready: sandbox || (sim.S.best >= TOOL[tool]!.need && sim.S.faith >= TOOL[tool]!.cost) } : null,
     leash: P?.mode === 'follow' ? 'hand' : P?.mode === 'stay' && P.post ? [P.post[0], P.post[1]] : null, flyers: physics?.poses() ?? [],
   });

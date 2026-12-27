@@ -130,12 +130,12 @@ float crRelief(vec3 p, float kind) {
   float crH = crRelief(vRest, crKind);
   if (crKind > 6.5) {
     // the outline: a round-ended blade, or a long point for a hackle, its edge a little parted
-    float av = abs(vVane.y), t = clamp(vVane.x, 0.0, 1.0), bar = (t + av * 0.2) * 46.0 + crNoise(vRest * 40.0), fb = 1.0 - smoothstep(0.12, 0.4, fwidth(bar));
+    float av = abs(vVane.y), t = clamp(vVane.x, 0.0, 1.0), bar = (t + av * 0.2) * 46.0 + crNoise(vRest * 40.0), fb = 1.0 - smoothstep(0.06, 0.2, fwidth(bar));
     float outline = mix(sqrt(max(0.0, 1.0 - pow(t, 4.5))) * mix(0.55, 1.0, smoothstep(0.0, 0.35, t)), pow(max(0.0, 1.0 - t), 0.62) * mix(0.75, 1.5, smoothstep(0.0, 0.4, t)), clamp(vVane.z, 0.0, 1.0));
     outline = min(outline, 1.0) - 0.09 * crNoise(vec3(bar * 0.45, vVane.y * 2.0, vRest.x * 30.0)) * step(0.25, t);
     diffuseColor.a = clamp((outline - av) / max(fwidth(av - outline), 0.001) + 0.5, 0.0, 1.0);
     if (diffuseColor.a < 0.06) discard;
-    float barb = 0.5 + 0.5 * sin(bar * 6.2832);
+    float barb = mix(0.5, 0.5 + 0.5 * sin(bar * 6.2832), smoothstep(0.03, 0.12, av));
     crH = mix(0.5, barb, fb);
     diffuseColor.rgb *= mix(1.0, 0.92 + 0.14 * barb, fb) * mix(0.8, 1.14, smoothstep(0.1, 0.85, av / max(outline, 0.1)));
     // a dark flame down the middle of each hackle, and a pale shaft
@@ -164,13 +164,13 @@ float crRelief(vec3 p, float kind) {
   {
     // bump from the relief (Mikkelsen's surface gradient)
     vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition), r1 = cross(dpy, normal), r2 = cross(normal, dpx);
-    float det = dot(dpx, r1), amp = (crKind > 2.5 && crKind < 3.5 ? 0.0045 : crKind > 6.5 ? 0.0009 : 0.0022) * crNear * uCrScale;
+    float det = dot(dpx, r1), amp = (crKind > 2.5 && crKind < 3.5 ? 0.0045 : crKind > 6.5 ? 0.0004 : 0.0022) * crNear * uCrScale;
     vec3 g = sign(det) * (dFdx(crH) * r1 + dFdy(crH) * r2) * amp;
     normal = normalize(abs(det) * normal - g);
   }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   // light glowing through thin skin at the edges
   if (crKind > 6.5) { // dark feathers turn green and violet with the light, as a cockerel's do
-    float nv = abs(dot(normal, normalize(vViewPosition))), dark = 1.0 - smoothstep(0.03, 0.14, dot(diffuseColor.rgb, vec3(0.33)));
+    float nv = abs(dot(normal, normalize(vViewPosition))), dark = (1.0 - smoothstep(0.03, 0.14, dot(diffuseColor.rgb, vec3(0.33)))) * smoothstep(0.7, 1.1, (diffuseColor.g + diffuseColor.b) / max(diffuseColor.r, 0.001));
     totalEmissiveRadiance += mix(vec3(0.16, 0.05, 0.30), vec3(0.02, 0.24, 0.17), smoothstep(0.25, 0.75, nv)) * pow(nv, 1.5) * dark * (0.03 + 0.13 * smoothstep(0.35, 0.95, vVane.x)) * crLight;
   }
   if (crKind < 0.5) totalEmissiveRadiance += diffuseColor.rgb * vec3(0.55, 0.16, 0.10) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 2.5) * 0.4 * crLight;`)
@@ -311,7 +311,7 @@ ${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
   }
 #endif`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   // the soft halo of lit hair round the outline
-  totalEmissiveRadiance += (diffuseColor.rgb * 0.8 + 0.06) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 3.0) * crTip * 0.75 * crLight;`);
+  totalEmissiveRadiance += (diffuseColor.rgb * 0.8 + 0.06) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 3.0) * crTip * mix(0.75, 0.22, smoothstep(0.15, 0.6, dot(diffuseColor.rgb, vec3(0.33)))) * crLight;`);
   });
 }
 

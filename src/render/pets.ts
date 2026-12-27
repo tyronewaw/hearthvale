@@ -1,5 +1,6 @@
 import {
-  CanvasTexture, Group, SRGBColorSpace, Sphere, Sprite, SpriteMaterial, Vector3, type Bone, type Ray, type Scene,
+  BufferAttribute, CanvasTexture, CatmullRomCurve3, Group, IcosahedronGeometry, Mesh, Quaternion, SRGBColorSpace, Sphere, Sprite, SpriteMaterial,
+  TubeGeometry, Vector3, type Bone, type Ray, type Scene,
 } from 'three';
 import { PET_STAGE_SCALE, alignment, petStage, type Pet, type PetKind } from '../sim/pet';
 import { isWater } from '../sim/terrain';
@@ -7,7 +8,11 @@ import { wd, wrap, type State } from '../sim/world';
 import { bendDrop } from './bend';
 import { Creature, creatureUniforms } from './creature';
 import { Animator } from './creature-anim';
+import { ropeMaterial } from './leash';
+import { castsShadow } from './materials';
 import { WATER_Y, surfaceY } from './scale';
+
+const UP = new Vector3(0, 1, 0);
 
 /** The little paintings in the pet's thought bubble, in a box from −1 to 1. */
 const THOUGHTS: Record<string, (x: CanvasRenderingContext2D) => void> = {
@@ -189,7 +194,10 @@ export class PetView {
   }
 
   /** Round lumps of its body for the hand to feel: a bone, a middle in the bone's space, a radius (model units). */
-  private lumps: { b: Bone; at: Vector3; r: number }[] = [];
+  private lumps: { b: Bone; at: Vector3; r: number; head: boolean; trunk: boolean }[] = [];
+  /** A loop of rope round its neck while it's on the leash, and how far out it lies all the way round. */
+  private noose: { mesh: Mesh; out: number[]; mid: Vector3; turn: Quaternion } | null = null;
+  leashed = false;
 
   /** Measure the lumps from the skin: what each bone mostly moves. */
   private feel(c: Creature): void {
@@ -206,15 +214,71 @@ export class PetView {
       const [name] = c.rig.bones[i]!;
       if (pts.length < 20) continue;
       const mid = pts.reduce((a, p) => a.add(p), new Vector3()).multiplyScalar(1 / pts.length), ds = pts.map((p) => p.distanceTo(mid)).sort((a, b) => a - b);
-      this.lumps.push({ b: c.bone[name]!, at: mid.clone().sub(c.rest[name]!), r: ds[Math.floor(ds.length * 0.7)]! + (c.rig.plume ? 0.01 : c.rig.coat * 0.45) });
+      this.lumps.push({ b: c.bone[name]!, at: mid.clone().sub(c.rest[name]!), r: ds[Math.floor(ds.length * 0.7)]! + (c.rig.plume ? 0.01 : c.rig.coat * 0.45), head: /^(head|jaw|ear)/.test(name), trunk: /^(hips|spine|chest|neck|head)/.test(name) });
     }
+    this.tieNeck(c);
   }
 
-  /** Where a ray from the eye (in the bent, drawn world) meets the pet: the point and which way its skin faces there. */
-  hit(ray: Ray, pad = 0): { p: Vector3; n: Vector3 } | null {
+  /** Lay the loop snugly round the neck: outside the skin and most of the coat, all the way round. */
+  private tieNeck(c: Creature): void {
+    this.noose?.mesh.geometry.dispose();
+    const neck = c.rest.neck!, up = c.rest.head!.clone().sub(neck), long = up.length(), turn = new Quaternion().setFromUnitVectors(UP, up.normalize()), back = turn.clone().invert();
+    const mid = up.clone().multiplyScalar(long * 0.3), P = c.skin.geometry.getAttribute('position'), p = new Vector3(), N = 24, near = Array.from({ length: N }, () => [] as number[]);
+    for (let i = 0; i < P.count; i++) {
+      p.fromBufferAttribute(P, i).sub(neck).sub(mid).applyQuaternion(back);
+      const r = Math.hypot(p.x, p.z);
+      if (Math.abs(p.y) > long * 0.16 || r > long * 2.2) continue;
+      const k = Math.floor(((Math.atan2(p.z, p.x) / (Math.PI * 2) + 1) % 1) * N);
+      near[k]!.push(r);
+    }
+    // the neck itself, not the shoulders or the jaw that come close to it
+    const at0 = (a: number[], u: number) => a.sort((x, y) => x - y)[Math.floor((a.length - 1) * u)] ?? 0, lean = near.map((a) => at0(a, 0.3)), mean = at0(lean.filter((r) => r > 0), 0.4);
+    let ring = lean.map((r) => Math.min(Math.max(r, mean * 0.8), mean * 1.25));
+    for (let n = 0; n < 3; n++) ring = ring.map((r, i) => Math.max(r, (ring[(i + 1) % N]! + r + ring[(i + N - 1) % N]!) / 3));
+    ring = ring.map((r) => r + (c.rig.plume ? 0.006 : c.rig.coat * 0.45));
+    const at = ring.map((r, i) => {
+      const a = ((i + 0.5) / N) * Math.PI * 2;
+      return new Vector3(Math.cos(a) * r, 0, Math.sin(a) * r).applyQuaternion(turn).add(mid);
+    });
+    const thick = 0.011, tube = new TubeGeometry(new CatmullRomCurve3(at, true), 72, thick, 7, true), knot = new IcosahedronGeometry(thick * 1.9, 2);
+    const mesh = new Mesh(tube, ropeMaterial());
+    const uv = tube.getAttribute('uv'), along = new Float32Array(uv.count * 2);
+    for (let i = 0; i < uv.count; i++) along.set([uv.getX(i) * mean * 6.3 / thick, uv.getY(i)], i * 2);
+    tube.setAttribute('along', new BufferAttribute(along, 2));
+    knot.setAttribute('along', new BufferAttribute(new Float32Array(knot.getAttribute('position').count * 2), 2));
+    mesh.frustumCulled = false;
+    castsShadow(mesh);
+    mesh.receiveShadow = true;
+    const tie = new Mesh(knot, mesh.material);
+    tie.frustumCulled = false;
+    mesh.add(tie);
+    c.bone.neck!.add(mesh);
+    mesh.visible = false;
+    this.noose = { mesh, out: ring, mid, turn };
+  }
+
+  /** Turn the knot to face `to` (world) and say where it is: the leash ties on there. */
+  tie(to: Vector3): Vector3 {
+    const K = this.noose, neck = this.creature?.bone.neck;
+    if (!K || !neck) return this.neckAt;
+    const p = neck.worldToLocal(this.neckAt.copy(to)).sub(K.mid).applyQuaternion(K.turn.clone().invert()), a = Math.atan2(p.z, p.x), N = K.out.length, u = ((a / (Math.PI * 2) + 1) % 1) * N - 0.5;
+    const i = Math.floor(u), f = u - i, r = K.out[(i + N) % N]! * (1 - f) + K.out[(i + 1) % N]! * f + 0.008;
+    p.set(Math.cos(a) * r, -0.004, Math.sin(a) * r).applyQuaternion(K.turn).add(K.mid);
+    K.mesh.children[0]!.position.copy(p);
+    return neck.localToWorld(this.neckAt.copy(p));
+  }
+
+  /** Its trunk as balls (world, unbent), for the rope to lie against. */
+  trunk(): { at: Vector3; r: number }[] {
+    const k = this.group.scale.x;
+    return this.lumps.filter((l) => l.trunk).map((l) => ({ at: l.at.clone().applyMatrix4(l.b.matrixWorld), r: l.r * k }));
+  }
+
+  /** Where a ray from the eye (in the bent, drawn world) meets the pet: the point, which way its skin faces there, and for the head its middle and size. */
+  hit(ray: Ray, pad = 0): { p: Vector3; n: Vector3; head?: { at: Vector3; r: number } } | null {
     if (!this.centre.visible || !this.creature) return null;
     const k = this.group.scale.x, drop = bendDrop(this.group.position.x, this.group.position.z), at = new Vector3(), p = new Vector3(), s = new Sphere();
-    let best: { p: Vector3; n: Vector3 } | null = null, bd = Infinity;
+    let best: { p: Vector3; n: Vector3; head?: { at: Vector3; r: number } } | null = null, bd = Infinity;
     for (const l of this.lumps) {
       at.copy(l.at).applyMatrix4(l.b.matrixWorld);
       at.y -= drop;
@@ -222,11 +286,17 @@ export class PetView {
       const d = p.distanceToSquared(ray.origin);
       if (d < bd) {
         bd = d;
-        best = { p: p.clone(), n: p.clone().sub(at).normalize() };
+        best = { p: p.clone(), n: p.clone().sub(at).normalize(), head: l.head ? this.skull() : undefined };
       }
     }
     if (best) best.p.y += drop;
     return best;
+  }
+
+  /** The middle of the head, and how big it is. */
+  private skull(): { at: Vector3; r: number } | undefined {
+    const c = this.creature, l = this.lumps.find((o) => o.b === c?.bone.head);
+    return l && { at: l.at.clone().applyMatrix4(l.b.matrixWorld), r: l.r * this.group.scale.x };
   }
 
   /** Is the creature for this pet on stage yet? */
@@ -294,6 +364,7 @@ export class PetView {
       c.bone.head!.getWorldPosition(this.headAt);
       c.bone.handR!.getWorldPosition(this.handAt);
       c.bone.neck!.localToWorld(this.neckAt.set(0, 0.02, 0.06));
+      if (this.noose) this.noose.mesh.visible = this.leashed;
     }
 
     const crown = c ? this.headAt.y + top * 0.2 : y + top, hx = c ? this.headAt.x : wx, hz = c ? this.headAt.z : wz;

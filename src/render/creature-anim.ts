@@ -57,6 +57,11 @@ class Pose {
     this.r[b] = [x, y, z];
     return this;
   }
+  add(b: string, x: number, y = 0, z = 0): this {
+    const r = this.r[b] ?? [0, 0, 0];
+    this.r[b] = [r[0] + x, r[1] + y, r[2] + z];
+    return this;
+  }
   /** The same on both sides, mirrored. */
   both(b: string, x: number, y = 0, z = 0): this {
     this.r[b + 'L'] = [x, y, z];
@@ -100,6 +105,11 @@ export class Animator {
   private lookW = 0;
   private blink = 2;
   private tailLag = 0;
+  private lastSpeed = 0;
+  private sink: number | null = null;
+  /** The top half trails when it sets off and tips on when it stops: a weight on a spring. */
+  private tip = 0;
+  private tipV = 0;
   private legL: number;
   private hipY: number;
   private H: Vector3;
@@ -121,40 +131,85 @@ export class Animator {
       if (n < 0.01 && !to) this.w.delete(k);
       else this.w.set(k, n);
     }
-    const stride = this.legL * (this.stage === 0 ? 1.35 : 1.5);
+    if (dt > 0) {
+      const push = max(-4, min(4, (m.speed - this.lastSpeed) / m.scale / dt));
+      this.lastSpeed = m.speed;
+      for (let left = min(dt, 0.1); left > 0; left -= 0.02) {
+        const h = min(0.02, left);
+        this.tipV += (-push * 1.1 - this.tip * 60 - this.tipV * 7) * h;
+        this.tip += this.tipV * h;
+      }
+    }
+    const stride = this.legL * (this.stage === 0 ? 1.25 : 1.32);
     const was = this.phase;
     this.phase = (this.phase + (m.speed * dt) / (stride * m.scale)) % 1;
     // a foot comes down at the start of each half stride
     this.step = walking && Math.floor(was * 2) !== Math.floor(this.phase * 2) ? (this.phase < 0.5 ? 'L' : 'R') : null;
     const layers: [Pose, number][] = [];
     for (const [k, w] of this.w) layers.push([(k === 'walk' ? this.walk(m, stride) : k === 'swim' ? this.swim(m) : (POSES[k] ?? POSES.idle!)(m, this)), w]);
-    if (m.joy > 0.01) layers.push([POSES.joy!(m, this), m.joy * 3]);
+    if (m.joy > 0.01) layers.push([POSES.joy!(m, this), m.joy * 9]);
     if (m.hurt > 0.01) layers.push([POSES.hurt!(m, this), m.hurt * 6]);
     this.apply(layers, m);
   }
 
-  /** Heavy steps: each foot is still on the ground while the body passes over it. */
+  /** Heavy steps: each foot is still on the ground while the body passes over it, and every kind goes its own way. */
   private walk(m: Mood, stride: number): Pose {
-    const p = new Pose(), a = this.phase * PI * 2, S = stride * 0.6, run = smooth(0.9, 2.2, m.speed / m.scale), lift = this.legL * (0.16 + run * 0.12);
+    const G = GAIT[this.kind], heavy = this.stage === 2 ? 1 : 0, baby = this.stage === 0 ? 1 : 0;
+    const p = stance(m, this), a = this.phase * PI * 2, S = stride * 0.6, run = smooth(0.9, 2.2, m.speed / m.scale), lift = this.legL * (G.lift + run * 0.1 + baby * 0.04);
     const step = (ph: number): [V3, number] => {
-      ph = ((ph % 1) + 1) % 1;
+      ph = floorMod(ph);
       if (ph < 0.6) {
         const u = ph / 0.6;
-        return [[0, 0, S * (0.5 - u)], u < 0.15 ? -0.3 * (1 - u / 0.15) : u > 0.7 ? ((u - 0.7) / 0.3) * 0.75 : 0];
+        return [[0, 0, S * (0.5 - u)], u < 0.15 ? -G.heel * (1 - u / 0.15) : u > 0.7 ? ((u - 0.7) / 0.3) * G.toe : 0];
       }
       const u = (ph - 0.6) / 0.4;
-      return [[0, lift * sin(u * PI), S * (-0.5 + u * u * (3 - 2 * u))], mix(0.75, -0.3, smooth(0, 0.8, u))];
+      // the foot leaves slowly, hangs, and comes down flat and sure
+      return [[0, lift * sin(PI * u ** 0.85), S * (-0.5 + u * u * (3 - 2 * u))], mix(G.toe, -G.heel, smooth(0, 0.8, u))];
     };
+    if (this.kind === 'monkey' && this.stage === 1) {
+      // it straightens up a little to get along
+      p.hip[1] += 0.06;
+      p.hipR[0] -= 0.06;
+      p.r.armL![0] *= 0.35;
+      p.r.armR![0] *= 0.35;
+    }
+    const wide = p.foot.L[0] * 0.4;
     [p.foot.L, p.foot.pL] = step(this.phase);
     [p.foot.R, p.foot.pR] = step(this.phase + 0.5);
-    const c1 = cos(a), s1 = sin(a), c2 = cos(a * 2 - 0.9), bulk = [0.7, 0.9, 1.1][this.stage]!;
-    p.hip = [s1 * 0.05 * bulk, -0.05 - 0.028 * c2, 0.02 + run * 0.05];
-    p.hipR = [0.05 + run * 0.16, -c1 * 0.14, s1 * 0.07 * bulk];
-    p.set('spine', 0.05, c1 * 0.1, -s1 * 0.05).set('chest', 0.05, c1 * 0.16, -s1 * 0.07).set('neck', -0.08 - run * 0.1, -c1 * 0.1).set('head', -0.05 + 0.03 * c2, -c1 * 0.08, s1 * 0.03);
-    const sw = (0.42 + run * 0.35) * (this.kind === 'chicken' ? 0.35 : 1);
-    p.set('armL', c1 * sw + 0.05, 0, -0.26).set('armR', -c1 * sw + 0.05, 0, 0.26);
-    p.set('foreL', -0.42 - max(0, -c1) * 0.4 - run * 0.5).set('foreR', -0.42 - max(0, c1) * 0.4 - run * 0.5);
-    p.both('clav', 0, 0, 0.03 * c2);
+    p.foot.L[0] += wide;
+    p.foot.R[0] -= wide;
+    // each part of the body follows the one below it a little late, so the weight travels up through it
+    const c1 = cos(a), s1 = sin(a), late = (d: number) => cos(a * 2 - 0.9 - d), roll = (d: number) => sin(a - d), twist = (d: number) => cos(a - d), B = [0.75, 0.95, 1.25][this.stage]!;
+    p.hip = [p.hip[0] + s1 * 0.055 * B * G.sway, p.hip[1] - 0.035 - G.drop * B * late(0), p.hip[2] + 0.02 + run * 0.05];
+    p.hipR = [p.hipR[0] + 0.04 + run * 0.14 + 0.02 * late(0.2), -c1 * 0.19 * G.twist, s1 * 0.085 * B * G.sway];
+    p.add('spine', 0.02 * late(0.5), twist(0.2) * 0.13 * G.twist, -roll(0.2) * 0.06 * B * G.sway);
+    p.add('chest', 0.03 * late(0.8), twist(0.35) * 0.2 * G.twist, -roll(0.4) * 0.075 * B * G.sway);
+    p.add('neck', -0.03 * late(1.1), -twist(0.5) * 0.09 * G.twist, roll(0.7) * 0.02);
+    p.add('head', -0.05 * late(1.5) - run * 0.08, -twist(0.6) * 0.07 * G.twist, roll(0.9) * 0.05 * G.sway);
+    p.both('clav', 0, 0, 0.05 * late(0.6));
+    const sw = (G.swing + run * 0.35) * (heavy ? 0.85 : 1), al = twist(0.25), be = (x: number) => max(0, x);
+    if (this.kind === 'monkey' && heavy && !m.carry) {
+      // an old ape goes on its knuckles, each hand down with the opposite foot
+      const { shoulder } = this.at, walkOn = (ph: number): V3 => {
+        const [f] = step(ph);
+        return [0, f[1] * 0.9, f[2] * 0.9];
+      }, hl = walkOn(this.phase + 0.44), hr = walkOn(this.phase + 0.94);
+      p.reach('L', [shoulder.x * 1.42, KNUCKLE + hl[1], 0.3 + hl[2]]).reach('R', [-shoulder.x * 1.42, KNUCKLE + hr[1], 0.3 + hr[2]]);
+      p.fist = 1;
+    } else if (this.kind === 'chicken') {
+      // the head waits in the air while the body walks under it, then darts forward to catch up
+      const u = floorMod(this.phase * 2 + 0.12), off = u < 0.62 ? 1 - (u / 0.62) * 2 : -1 + smooth(0, 1, (u - 0.62) / 0.38) * 2, k = (0.26 + baby * 0.06) * off;
+      p.add('chest', k * 0.12).add('neck', k).add('head', -k * 1.08);
+      p.both('arm', p.r.armL![0] + 0.05 * late(0.5), 0, p.r.armL![2] + 0.05 + 0.06 * late(0.4) + run * 0.5).both('hand', p.r.handL![0] - run * 0.4);
+      // toes curl shut as the foot comes up
+      for (const f of ['L', 'R'] as const) p.set('toes' + f, min(1, (p.foot[f][1] / lift) * 1.1) * 0.8);
+    } else {
+      p.set('armL', al * sw + p.r.armL![0], 0, p.r.armL![2]).set('armR', -al * sw + p.r.armR![0], 0, p.r.armR![2]);
+      p.set('foreL', G.elbow - be(-al) * 0.42 - run * 0.5).set('foreR', G.elbow - be(al) * 0.42 - run * 0.5);
+      p.set('handL', 0.12 * al, 0, -0.08).set('handR', -0.12 * al, 0, 0.08);
+      p.hand.wL = p.hand.wR = 0;
+    }
+    if (m.carry) shoulderLoad(p, this);
     p.look = 0.75;
     return p;
   }
@@ -217,12 +272,17 @@ export class Animator {
     // the ground under both feet lifts or sinks the hips, and the feet find it
     const gL = m.ground(rest.footL!.x + F.L[0], rest.footL!.z + F.L[2]), gR = m.ground(rest.footR!.x + F.R[0], rest.footR!.z + F.R[2]);
     const lim = L * 0.45, cg = (g: number) => max(-lim, min(lim, g));
-    bone.hips!.position.y += min(cg(gL), cg(gR)) * plant * 0.9;
+    const sink = min(cg(gL), cg(gR)) * 0.6 + (cg(gL) + cg(gR)) * 0.15;
+    this.sink = this.sink === null ? sink : this.sink + (sink - this.sink) * (1 - Math.exp(-m.dt * 7));
+    bone.hips!.position.y += this.sink * plant;
     for (const k in rest) {
       if (k === 'hips') continue;
       const r = sum[k];
       bone[k]!.quaternion.setFromEuler(e1.set(r?.[0] ?? 0, r?.[1] ?? 0, r?.[2] ?? 0, 'YXZ'));
     }
+    const tip = max(-0.3, min(0.3, this.tip));
+    bone.spine!.quaternion.premultiply(q1.setFromAxisAngle(XAX, tip * 0.8));
+    bone.head!.quaternion.premultiply(q1.setFromAxisAngle(XAX, tip * 0.9));
     bone.neck!.quaternion.premultiply(q1.setFromEuler(e1.set(-this.lookPitch * 0.35, this.lookYaw * 0.4, 0, 'YXZ')));
     bone.head!.quaternion.premultiply(q1.setFromEuler(e1.set(-this.lookPitch * 0.55, this.lookYaw * 0.5, this.lookYaw * -0.08, 'YXZ')));
     bone.jaw!.quaternion.premultiply(q1.setFromAxisAngle(XAX, jaw * 0.42));
@@ -327,38 +387,196 @@ export class Animator {
 
 type PoseFn = (m: Mood, a: Animator) => Pose;
 
+/** How each kind goes: how high it lifts its feet, how it rolls, sinks and swings. */
+const GAIT: Record<PetKind, { lift: number; heel: number; toe: number; sway: number; twist: number; drop: number; swing: number; elbow: number }> = {
+  monkey: { lift: 0.12, heel: 0.26, toe: 0.6, sway: 1.25, twist: 1.1, drop: 0.034, swing: 0.5, elbow: -0.35 },
+  sheep: { lift: 0.15, heel: 0.05, toe: 0.5, sway: 0.8, twist: 0.75, drop: 0.026, swing: 0.3, elbow: -0.85 },
+  chicken: { lift: 0.26, heel: 0.1, toe: 0.7, sway: 0.9, twist: 0.5, drop: 0.02, swing: 0, elbow: 0 },
+};
+/** How high the wrist rides when a big ape leans on its knuckles. */
+const KNUCKLE = 0.1;
+
+/** Still, then a quick turn to the next thing, then still: how a bird looks about. -1..1 */
+const dart = (t: number, seed: number): number => {
+  const k = Math.floor(t), v = (i: number) => hash(i * 3 + seed) * 2 - 1;
+  return mix(v(k - 1), v(k), smooth(0, 0.14, t - k));
+};
+
+/** How each of the nine holds itself when it has nothing to do. */
+function stance(m: Mood, a: Animator): Pose {
+  const p = new Pose(), t = m.time, br = sin(t * 1.7), sway = sin(t * 0.55), { kind, stage, shoulder, hipY } = a.at, tired = m.sleepy;
+  p.hip = [sway * 0.045, -0.035 - tired * 0.05, 0];
+  p.hipR = [0.02, sway * 0.05, sway * -0.03];
+  p.both('clav', 0, 0, br * 0.025);
+  p.set('spine', 0.04 + tired * 0.12, 0, sway * 0.03).set('chest', 0.03 - br * 0.018, 0, sway * 0.02).set('neck', -0.02).set('head', -0.03 + tired * 0.15, 0, sway * -0.03);
+  p.both('arm', 0.05 + sway * 0.03, 0, -0.27 + br * 0.012).both('fore', -0.3 - br * 0.02).both('hand', 0, 0, -0.1);
+  if (kind === 'monkey' && stage === 0) {
+    // a toddler: bow legs, belly out, hands up for balance
+    p.hip = [sway * 0.07, -0.1 - tired * 0.05, 0.02];
+    p.hipR = [-0.06, sway * 0.09, sway * -0.05];
+    p.set('spine', 0.02 + tired * 0.12, 0, sway * 0.05).set('chest', 0.12, 0, sway * 0.03).set('head', -0.08 + tired * 0.2, 0, 0.09 + sway * 0.05);
+    p.set('armL', -0.32 + sway * 0.06, 0, -0.06).set('armR', -0.42 - sway * 0.06, 0, 0.1).set('foreL', -1.05 - br * 0.03).set('foreR', -1.25 + br * 0.03).both('hand', 0.35, 0, -0.15);
+    p.foot.L = [0.022, 0, 0.012];
+    p.foot.R = [-0.022, 0, -0.004];
+    p.fist = 0.55;
+  } else if (kind === 'monkey' && stage === 1) {
+    // slouched like an ape: knees bent, back rounded, arms hanging in front, weight on one hip
+    p.hip = [0.07 + sway * 0.05, -0.13 - tired * 0.05, -0.1];
+    p.hipR = [0.2, 0.08 + sway * 0.05, -0.05 + sway * -0.03];
+    p.set('spine', 0.18 + tired * 0.1, 0, 0.05 + sway * 0.03).set('chest', 0.12 - br * 0.02, -0.06, 0.03).set('neck', -0.16).set('head', -0.24 + tired * 0.2, 0, sway * -0.04);
+    p.set('armL', -0.42 + sway * 0.05, 0, -0.2).set('armR', -0.3 - sway * 0.05, 0, 0.24).set('foreL', -0.22 - br * 0.02).set('foreR', -0.42 + br * 0.02).both('hand', 0.18, 0, -0.1);
+    p.foot.L = [0.02, 0, 0.045];
+    p.foot.R = [-0.016, 0, -0.03];
+    p.fist = 0.6;
+  } else if (kind === 'monkey') {
+    // a silverback: leaning on its knuckles, great shoulders over them, looking out from under its brow
+    p.hip = [sway * 0.03, -0.16 - tired * 0.04, -0.3];
+    p.hipR = [0.52, sway * 0.03, sway * -0.02];
+    p.set('spine', 0.16 + tired * 0.08, 0, sway * 0.02).set('chest', 0.06 - br * 0.022, 0, sway * 0.02).set('neck', -0.3).set('head', -0.42 + tired * 0.3, 0, sway * -0.03);
+    p.both('clav', 0, 0, 0.1 + br * 0.03).both('hand', 0.2);
+    p.reach('L', [shoulder.x * 1.42, KNUCKLE, 0.31]).reach('R', [-shoulder.x * 1.42, KNUCKLE, 0.27]);
+    p.fist = 1;
+    p.foot.L = [0.02, 0, 0.0];
+    p.foot.R = [-0.02, 0, 0.03];
+  } else if (kind === 'sheep' && stage === 0) {
+    // a lamb new to its legs: splayed, knees together, never quite still, hooves tucked up to its chest
+    const wob = sin(t * 2.3) * 0.6 + sin(t * 3.7) * 0.4;
+    p.hip = [wob * 0.035, -0.09 - tired * 0.05, -0.02];
+    p.hipR = [0.1, wob * 0.03, wob * -0.03];
+    p.set('spine', 0.05 + tired * 0.12, 0, wob * 0.03).set('chest', 0.02, 0, wob * 0.02).set('neck', 0.04).set('head', 0.02 + tired * 0.2, 0, -0.1 + sway * 0.05);
+    p.both('arm', -0.5 + wob * 0.03, 0, -0.42).both('fore', -1.35 - br * 0.03).both('hand', 0.9);
+    p.foot.L = [0.036, 0, 0.026];
+    p.foot.R = [-0.036, 0, -0.018];
+  } else if (kind === 'sheep' && stage === 1) {
+    // a young ram who thinks well of himself: chest out, chin in, one foot forward
+    p.hip = [-0.05 + sway * 0.03, -0.03 - tired * 0.05, 0.0];
+    p.hipR = [-0.05, -0.1 + sway * 0.03, 0.03];
+    p.set('spine', -0.05 + tired * 0.15, 0.04, -0.02).set('chest', -0.1 - br * 0.02, 0.06, 0).set('neck', 0.06).set('head', 0.12 + tired * 0.15, 0, sway * -0.03);
+    p.both('arm', 0.2, 0, -0.16 + br * 0.015).both('fore', -0.72 - br * 0.02).both('hand', 0.35, 0, -0.1);
+    p.foot.L = [0.012, 0, 0.075];
+    p.foot.R = [-0.01, 0, -0.03];
+    p.fist = 0.6;
+  } else if (kind === 'sheep') {
+    // an old ram: stooped under its horns, one hoof in the small of its back
+    p.hip = [0.03 + sway * 0.03, -0.08 - tired * 0.05, -0.05];
+    p.hipR = [0.08, sway * 0.04, sway * -0.03];
+    p.set('spine', 0.2 + tired * 0.1, 0, sway * 0.03).set('chest', 0.14 - br * 0.02, 0.04, 0).set('neck', 0.04).set('head', -0.2 + tired * 0.3, 0, 0.05 + sway * -0.03);
+    p.set('armL', 0.6, 0, -0.3).set('foreL', -0.75).set('armR', -0.22 + sway * 0.03, 0, 0.2).set('foreR', -0.45).both('hand', 0.2);
+    p.foot.L = [0.024, 0, 0.03];
+    p.foot.R = [-0.024, 0, -0.02];
+  } else {
+    // birds: wings folded along the flanks, head flicking from one thing to the next
+    const q = t * (stage === 0 ? 1.5 : 0.95), y = a.calm ? 0 : dart(q, 1), n = a.calm ? 0 : dart(q, 2), o = a.calm ? 0 : dart(q * 0.6, 5);
+    const proud = stage === 2 ? 1 : 0, chick = stage === 0 ? 1 : 0;
+    p.hip = [sway * 0.03 + (proud || chick ? 0 : -0.1), -0.03 - tired * 0.08, 0.02];
+    p.hipR = [chick ? 0.04 : -0.02 - proud * 0.1, sway * 0.03, proud || chick ? 0 : 0.05];
+    p.set('spine', -0.02 - proud * 0.05 + tired * 0.1).set('chest', -0.02 - proud * 0.08 - br * 0.02, 0, proud || chick ? 0 : -0.04).set('neck', 0.05 - proud * 0.12 + o * 0.12, y * 0.2).set('head', 0.02 + proud * 0.2 - o * 0.12 + tired * 0.25, y * 0.4, n * (chick ? 0.36 : 0.22));
+    p.both('arm', 0.3 - chick * 0.26, 0, -0.2 + proud * 0.03 + br * 0.015 + chick * 0.16).both('fore', -0.3 + chick * 0.18).both('hand', 1.0 - chick * 0.9, 0, -0.05).both('fing', 0.25 - chick * 0.25);
+    // a chick can't keep its wings still
+    if (chick && !a.calm) p.both('arm', 0.04, 0, -0.04 + max(0, sin(t * 0.8) - 0.7) * (1.2 + sin(t * 40) * 1.0));
+    p.foot.L = [-0.004, 0, 0.012];
+    p.foot.R = [0.004, 0, -0.012];
+    for (let i = 0; i < 3; i++) p.set('tail' + i, proud * 0.06 + br * 0.01);
+    p.fist = 0;
+    // a hen stands on one leg for a while, the other drawn up into its feathers
+    const up = !proud && !chick && !a.calm && hash(Math.floor(t / 11)) > 0.55 ? smooth(0.12, 0.2, (t / 11) % 1) * (1 - smooth(0.86, 0.93, (t / 11) % 1)) : 0;
+    if (up) {
+      p.foot.R = [0.02 * up, 0.11 * up, 0.03 * up];
+      p.foot.pR = 0.5 * up;
+      p.set('toesR', 1.1 * up);
+      p.hip[0] = mix(p.hip[0], 0.2, up);
+      p.hipR[2] = mix(p.hipR[2], -0.08, up);
+    }
+  }
+  void hipY;
+  return p;
+}
+
 /** Everything it does, standing still. */
 const POSES: Record<string, PoseFn> = {
   idle(m, a) {
-    const p = new Pose(), t = m.time, k = Math.floor(t / 6), u = (t / 6) % 1, h = hash(k + (a.at.kind === 'sheep' ? 7 : 0)), on = smooth(0.1, 0.25, u) * (1 - smooth(0.75, 0.92, u)), br = sin(t * 1.7), sway = sin(t * 0.55);
-    p.hip = [sway * 0.045, -0.035 - m.sleepy * 0.05, 0];
-    p.hipR = [0.02, sway * 0.05, sway * -0.03];
-    p.set('spine', 0.04 + m.sleepy * 0.12, 0, sway * 0.03).set('chest', 0.03 - br * 0.018, 0, sway * 0.02).set('neck', -0.02).set('head', -0.03 + m.sleepy * 0.15, 0, sway * -0.03);
-    p.both('clav', 0, 0, br * 0.025).both('arm', 0.05 + sway * 0.03, 0, -0.27 + br * 0.012).both('fore', -0.3 - br * 0.02).both('hand', 0, 0, -0.1);
+    const p = stance(m, a), t = m.time, k = Math.floor(t / 6), u = (t / 6) % 1, h = hash(k + (a.at.kind === 'sheep' ? 7 : 0)), on = smooth(0.1, 0.25, u) * (1 - smooth(0.75, 0.92, u)), base = (b: string, x: number, y = 0, z = 0) => {
+      // from the way it stands, towards this, and back
+      const r = p.r[b] ?? [0, 0, 0];
+      p.set(b, mix(r[0], x, on), mix(r[1], y, on), mix(r[2], z, on));
+    };
     const { head, top, shoulder } = a.at;
     if (a.calm) return p;
-    if (h < 0.16 && a.at.kind !== 'chicken') {
+    if (a.at.kind === 'chicken') {
+      if (h < 0.34) {
+        // scratches at the ground, steps back, and looks to see what it turned up
+        const s = u < 0.55 ? sin(clamp01((u - 0.2) / 0.35) * PI * 4) : 0, f = h < 0.17 ? 'L' : 'R', look = smooth(0.52, 0.62, u) * (1 - smooth(0.84, 0.94, u));
+        p.foot[f] = [p.foot[f][0], max(0, s) * 0.05, 0.02 - max(0, -s) * 0.09 + max(0, s) * 0.06];
+        p.hipR[0] += 0.12 * on + 0.45 * look;
+        p.hip[1] -= 0.18 * look;
+        p.add('spine', 0.2 * look).add('neck', 0.35 * look + 0.1 * sin(t * 13) * smooth(0.6, 0.65, u) * (1 - smooth(0.78, 0.82, u)));
+        p.look = 1 - on;
+      } else if (h < 0.52) {
+        // stretches a wing and the leg on the same side
+        const f = h < 0.43 ? 'L' : 'R', g = f === 'L' ? 1 : -1;
+        base('arm' + f, 0.5, 0, g * 0.95);
+        base('fore' + f, 0.1);
+        base('hand' + f, 0.05);
+        p.hipR[2] += g * 0.12 * on;
+        p.foot[f] = [p.foot[f][0] + g * 0.05 * on, 0, -0.11 * on];
+        p.foot[f === 'L' ? 'pL' : 'pR'] = 0.6 * on;
+      } else if (h < 0.68) {
+        // shakes itself out, feathers flying
+        const s = sin(t * 34) * on * (u > 0.3 && u < 0.62 ? 1 : 0);
+        p.hipR[1] += s * 0.1;
+        p.add('chest', 0, -s * 0.12, s * 0.05).add('head', 0, s * 0.3, -s * 0.2);
+        p.both('arm', p.r.armL![0], 0, p.r.armL![2] + (u > 0.25 && u < 0.66 ? 0.35 * on + abs(s) * 0.25 : 0));
+        p.lid = max(p.lid, abs(s) * 0.8);
+      }
+    } else if (h < 0.16) {
       // scratches its head
       const s = sin(t * 14) * 0.012 * on;
       p.near = 'head';
-      p.reach('R', [-head.x - 0.075 - s, top * 0.99 + s, head.z - 0.01], on).set('head', 0.05, 0, 0.2 * on);
+      p.hand.wL *= 1 - on;
+      p.reach('R', [-head.x - 0.075 - s, top * 0.99 + s, head.z - 0.01], on);
+      base('head', 0.05, 0, 0.2);
       p.lid += 0.25 * on;
     } else if (h < 0.3) {
       // a great stretch and a yawn
-      p.both('arm', mix(0.05, -0.4, on), 0, mix(-0.27, 1.35, on)).both('fore', mix(-0.3, -0.9, on)).set('spine', -0.16 * on).set('chest', -0.12 * on).set('head', -0.25 * on);
+      p.hand.wL *= 1 - on;
+      p.hand.wR *= 1 - on;
+      for (const f of ['L', 'R'] as const) {
+        base('arm' + f, -0.4, 0, f === 'L' ? 1.35 : -1.35);
+        base('fore' + f, -0.9);
+      }
+      base('spine', -0.16);
+      base('chest', -0.12);
+      base('head', -0.25);
+      p.hipR[0] *= 1 - on;
       p.jaw = smooth(0.25, 0.45, u) * (1 - smooth(0.6, 0.75, u));
       p.lid = mix(LID, 0.95, on);
       p.look = 1 - on;
-    } else if (h < 0.46) {
-      // hands on hips, surveying its land
-      p.reach('L', [shoulder.x * 1.02 + 0.05, a.at.hipY + 0.045, 0.03], on).reach('R', [-shoulder.x * 1.02 - 0.05, a.at.hipY + 0.045, 0.03], on);
-      p.set('chest', -0.08 * on, sin(u * PI * 2) * 0.3 * on).set('head', -0.05, sin(u * PI * 2) * 0.4 * on);
+    } else if (h < 0.46 && a.at.stage > 0) {
+      if (a.at.kind === 'monkey') {
+        // up on its hind legs to beat its chest
+        const s = sin(t * 19), up = smooth(0.12, 0.28, u) * (1 - smooth(0.7, 0.86, u)), hit = u > 0.32 && u < 0.68 ? s * 0.05 : 0;
+        p.hipR[0] = mix(p.hipR[0], -0.08, up);
+        p.hip[1] = mix(p.hip[1], -0.02, up);
+        p.hip[2] = mix(p.hip[2], 0.02, up);
+        p.set('spine', mix(p.r.spine![0], -0.1, up)).set('chest', mix(p.r.chest![0], -0.16, up), 0, hit * 0.8).set('neck', mix(p.r.neck![0], -0.05, up)).set('head', mix(p.r.head![0], -0.22, up));
+        p.near = up > 0.5 ? 'chest' : null;
+        const c = a.at.chest;
+        p.hand.wL *= 1 - up;
+        p.hand.wR *= 1 - up;
+        if (up > 0.5) p.reach('L', [0.115, c.y - 0.035, 0.17 + max(0, hit) * 1.8], up).reach('R', [-0.115, c.y - 0.035, 0.17 + max(0, -hit) * 1.8], up);
+        p.jaw = up * 0.4;
+      } else {
+        // hands on hips, surveying its land
+        p.reach('L', [shoulder.x * 1.02 + 0.05, a.at.hipY + 0.045, 0.03], on).reach('R', [-shoulder.x * 1.02 - 0.05, a.at.hipY + 0.045, 0.03], on);
+        base('chest', -0.08, sin(u * PI * 2) * 0.3);
+        base('head', -0.05, sin(u * PI * 2) * 0.4);
+      }
     } else if (h < 0.6) {
       // something on the ground: bends to look
-      p.hipR = [0.25 * on, 0, 0];
-      p.hip = [0, -0.12 * on, 0];
-      p.set('spine', 0.3 * on).set('head', 0.15 * on, sin(t * 2) * 0.2 * on, 0.12 * on);
-      p.reach('L', [0.1, a.at.hipY * 0.62, 0.12], on).reach('R', [-0.1, a.at.hipY * 0.62, 0.12], on);
+      p.hipR[0] += 0.2 * on;
+      p.hip[1] -= 0.1 * on;
+      p.add('spine', 0.25 * on).add('head', 0.15 * on, sin(t * 2) * 0.2 * on, 0.12 * on);
+      if (!p.hand.wL) p.reach('L', [0.1, a.at.hipY * 0.62, 0.12], on).reach('R', [-0.1, a.at.hipY * 0.62, 0.12], on);
       p.look = 1 - on;
     }
     if (m.carry) shoulderLoad(p, a);
@@ -478,10 +696,10 @@ const POSES: Record<string, PoseFn> = {
   },
   /** Stroked: melts into the hand, eyes shut, shoulders up, rocking. */
   joy(m) {
-    const p = new Pose(), s = sin(m.time * 5);
-    p.hip = [s * 0.05, -0.12, 0];
+    const p = new Pose(), s = sin(m.time * 5), to = m.look ? max(-1, min(1, m.look.x * 3.5)) : 0; // which side the hand is on
+    p.hip = [s * 0.04 + to * 0.02, -0.07, 0];
     p.hipR = [0.02, s * 0.08, s * 0.05];
-    p.set('spine', 0.02, 0, -s * 0.06).set('chest', -0.06, 0, -s * 0.05).set('neck', -0.12, 0, s * 0.08).set('head', -0.24, 0, s * 0.16);
+    p.set('spine', 0, 0, -s * 0.05 - to * 0.07).set('chest', -0.05, 0, -s * 0.04 - to * 0.07).set('neck', -0.08, 0, s * 0.06 - to * 0.14).set('head', -0.16, 0, s * 0.12 - to * 0.2);
     p.both('clav', 0, 0, 0.16).both('arm', -0.35, 0, -0.2 + abs(s) * 0.1).both('fore', -1.1);
     p.lid = 0.82;
     p.jaw = 0.22;
@@ -504,6 +722,7 @@ const POSES: Record<string, PoseFn> = {
 };
 
 const floorMod = (x: number) => x - Math.floor(x);
+const clamp01 = (x: number) => max(0, min(1, x));
 
 /** One arm up, steadying a tree across the shoulder. */
 function shoulderLoad(p: Pose, a: Animator): void {

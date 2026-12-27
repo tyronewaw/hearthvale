@@ -90,6 +90,11 @@ const SCENES = {
     await move(await at(P.x + 4, P.z + 1));
     await settle(70);
     await shot('leash');
+    await page.evaluate(() => { const { x, y } = window.__hv.sim().S.pet, r = window.__hv.rig; r.fx = x; r.fz = y; r.zoom = 0.02; r.apply(); });
+    await settle(4);
+    const Q = await petAt();
+    for (let i = 0; i < 8; i++) { await move(await at(Q.x + 1.6, Q.z + 1.4)); await settle(5); }
+    await shot('lead');
     await page.evaluate(() => window.__hv.sim().setLeash('stay'));
     await settle(30);
     await shot('stake');

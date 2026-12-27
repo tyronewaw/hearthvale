@@ -4,11 +4,25 @@ import { castsShadow, extendShader, worldMat } from './materials';
 const SEG = 40, SIDES = 7;
 const t = new Vector3(), n = new Vector3(), b = new Vector3(), p = new Vector3(), up = new Vector3(0, 1, 0), q = new Quaternion();
 
+/** Twisted hemp: `along` is how far along the rope (in rope widths) and how far round. */
+export function ropeMaterial(): MeshLambertMaterial {
+  return extendShader(worldMat(new MeshLambertMaterial({ color: '#ffffff' })), 'rope', (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 along;\nvarying vec2 vAlong;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vAlong = along;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vAlong;').replace('#include <color_fragment>', `#include <color_fragment>
+  // three strands laid together, with loose fibres; from afar only the hemp's own colour is left
+  float tw = vAlong.x * 0.42 + vAlong.y * 3.0, st = fract(tw), fade = clamp(1.4 - fwidth(tw) * 2.2, 0.0, 1.0);
+  float round3 = sqrt(max(0.0, 1.0 - pow(st * 2.0 - 1.0, 2.0)));
+  float fib = 0.5 + 0.5 * sin(vAlong.x * 5.0 + st * 26.0 + sin(vAlong.x * 1.7) * 2.0);
+  diffuseColor.rgb = vec3(0.50, 0.34, 0.165) * mix(0.86, (0.42 + 0.62 * round3) * (0.88 + 0.2 * fib), fade);`);
+  });
+}
+
 /** The rope between your hand (or a stake in the ground) and your pet: it sags, swings and pulls tight. */
 export class Leash {
   private mesh: Mesh;
   private pos: BufferAttribute;
   private nor: BufferAttribute;
+  private along: BufferAttribute;
   /** The rope's own points, hanging by simple physics. */
   private pts = Array.from({ length: SEG + 1 }, () => new Vector3());
   private old = Array.from({ length: SEG + 1 }, () => new Vector3());
@@ -23,16 +37,9 @@ export class Leash {
     }
     g.setAttribute('position', (this.pos = new BufferAttribute(new Float32Array(nv * 3), 3)));
     g.setAttribute('normal', (this.nor = new BufferAttribute(new Float32Array(nv * 3), 3)));
-    g.setAttribute('along', new BufferAttribute(along, 2));
+    g.setAttribute('along', (this.along = new BufferAttribute(along, 2)));
     g.setIndex(ix);
-    const mat = extendShader(worldMat(new MeshLambertMaterial({ color: '#ffffff' })), 'rope', (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 along;\nvarying vec2 vAlong;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vAlong = along;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vAlong;').replace('#include <color_fragment>', `#include <color_fragment>
-  // three strands twisted together, one of them dyed blue
-  float tw = vAlong.x * 70.0 + vAlong.y * 3.0, st = fract(tw), w = floor(mod(tw, 3.0));
-  float round3 = sqrt(max(0.0, 1.0 - pow(st * 2.0 - 1.0, 2.0)));
-  diffuseColor.rgb = mix(vec3(0.62, 0.44, 0.22), vec3(0.08, 0.2, 0.55), step(1.5, w)) * (0.35 + 0.75 * round3);`);
-    });
+    const mat = ropeMaterial();
     this.mesh = new Mesh(g, mat);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
@@ -40,8 +47,8 @@ export class Leash {
     scene.add(this.mesh);
   }
 
-  /** Hang between a and c (world points, unbent), or hide when either is missing. `ground` keeps it off the floor. */
-  update(dt: number, a: Vector3 | null, c: Vector3 | null, thick: number, ground: (x: number, z: number) => number): void {
+  /** Hang between a and c (world points, unbent), or hide when either is missing. `ground` keeps it off the floor, `body` off the pet. */
+  update(dt: number, a: Vector3 | null, c: Vector3 | null, thick: number, ground: (x: number, z: number) => number, body: { at: Vector3; r: number }[] = []): void {
     const on = !!a && !!c && a.distanceTo(c) < 40;
     this.mesh.visible = on;
     if (!on) {
@@ -53,7 +60,7 @@ export class Leash {
       P.forEach((v, i) => O[i]!.copy(v.lerpVectors(a, c, i / SEG)));
       this.live = true;
     }
-    const len = Math.max(1.4, a.distanceTo(c) * 1.06 + 0.25) / SEG, h = Math.min(0.033, dt);
+    const len = Math.max(1.4, a.distanceTo(c) * 1.1 + 0.3) / SEG, h = Math.min(0.033, dt);
     for (let i = 1; i < SEG; i++) {
       const v = P[i]!, o = O[i]!;
       p.copy(v);
@@ -73,12 +80,20 @@ export class Leash {
         else v.sub(t);
         if (i < SEG - 1) v.sub(t);
       }
+      // it lies over the pet, not through it
+      if (k > 9) for (let i = 1; i < SEG; i++) for (const o of body) {
+        t.subVectors(P[i]!, o.at);
+        const d = t.length() || 1e-4, r = o.r + thick;
+        if (d < r) P[i]!.addScaledVector(t, r / d - 1);
+      }
     }
     for (let i = 1; i < SEG; i++) P[i]!.y = Math.max(P[i]!.y, ground(P[i]!.x, P[i]!.z) + thick * 1.2);
     t.subVectors(P[1]!, P[0]!).normalize();
     n.crossVectors(t, Math.abs(t.y) > 0.9 ? b.set(1, 0, 0) : up).normalize();
     const prev = t.clone();
+    let run = 0;
     for (let i = 0; i <= SEG; i++) {
+      if (i) run += P[i]!.distanceTo(P[i - 1]!) / thick;
       t.subVectors(P[Math.min(SEG, i + 1)]!, P[Math.max(0, i - 1)]!).normalize();
       n.applyQuaternion(q.setFromUnitVectors(prev, t)).normalize();
       prev.copy(t);
@@ -86,10 +101,11 @@ export class Leash {
       for (let s = 0; s <= SIDES; s++) {
         const an = (s / SIDES) * Math.PI * 2, k = i * (SIDES + 1) + s, cs = Math.cos(an), sn = Math.sin(an);
         const nx = n.x * cs + b.x * sn, ny = n.y * cs + b.y * sn, nz = n.z * cs + b.z * sn;
+        this.along.setX(k, run);
         this.nor.setXYZ(k, nx, ny, nz);
         this.pos.setXYZ(k, P[i]!.x + nx * thick, P[i]!.y + ny * thick, P[i]!.z + nz * thick);
       }
     }
-    this.pos.needsUpdate = this.nor.needsUpdate = true;
+    this.pos.needsUpdate = this.nor.needsUpdate = this.along.needsUpdate = true;
   }
 }

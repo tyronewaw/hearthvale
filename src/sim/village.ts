@@ -333,6 +333,9 @@ export function moveTo(c: Ctx, w: Vill, dt: number, sp: number, wet: boolean): b
 
 /** How far from the middle of a home of each level its walls reach (for a great lodge, its palisade). */
 const HOME_GIRTH = [0.5, 0.55, 0.66, 0.92, 1.08, 1.94];
+/** The round of ground a building takes up: its middle, and how far out its walls reach. */
+export const girthOf = (b: Home | Struct): [number, number, number] =>
+  b.kind === 'home' ? [b.x + 0.5, b.y + 0.5, HOME_GIRTH[b.lv]!] : [centreX(b), centreY(b), sizeOf(b) / 2 + 0.12];
 /** Which way a home's door faces, as a step on the map (the renderer turns the model to match). */
 export const doorOf = (b: Home): [number, number] => ([[0, 1], [1, 0], [0, -1], [-1, 0]] as const)[hash2(b.id, 3) % 4]!.slice() as [number, number];
 /** Where people step out of a home. */
@@ -348,7 +351,7 @@ function roundabout(c: Ctx, w: Vill, nx: number, ny: number, step: number): [num
   for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
     const b = c.bmap[idx(X + i, Y + j)];
     if (!b || b === hit) continue;
-    const [bx, by, R]: [number, number, number] = b.kind === 'home' ? [b.x + 0.5, b.y + 0.5, HOME_GIRTH[b.lv]!] : [centreX(b), centreY(b), sizeOf(b) / 2 + (b.k === 'hearth' ? -0.2 : 0.12)];
+    const [bx, by, g] = girthOf(b), R: number = b.kind === 'struct' && b.k === 'hearth' ? g - 0.32 : g; // people sit in among the Hearth's things
     if (tdist(nx, ny, bx, by) >= R || tdist(w.tx, w.ty, bx, by) < R) continue;
     if (hit) return [nx, ny]; // squeezed between two: slip through
     [hit, cx, cy, r] = [b, bx, by, R];
