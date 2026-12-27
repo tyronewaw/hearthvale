@@ -15,7 +15,7 @@ import { Clouds } from './clouds';
 import { Flora } from './flora';
 import { Grass } from './grass';
 import { GroundMaps } from './ground';
-import { clearView, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
+import { setClearView, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
 import { Goods } from './goods';
 import { Leash } from './leash';
 import { castsShadow, worldMat } from './materials';
@@ -284,7 +284,7 @@ export class GameRenderer {
     const cam = this.rig.camera.position;
     this.flora.update(fx, fz, this.vis, cam.x, cam.z);
     this.maps.update(time, view.dt, view.crops);
-    clearView.value = this.rig.dist < 24 ? this.rig.dist : 0;
+    setClearView(this.rig.dist < 24 ? this.rig.dist : 0, this.rig.camera);
     this.grass.update(fx, fz, this.rig.dist, this.rig.yaw);
     this.water.update(fx, fz);
     this.sky.update(S.t);

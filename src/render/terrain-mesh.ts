@@ -3,7 +3,7 @@ import { CHUNK, CHUNKS, wd } from '../sim/world';
 import { G, GROUND_GLSL, groundUniforms, type GroundMaps } from './ground';
 import { MARKS_GLSL, markUniforms } from './border';
 import { extendShader, worldMat } from './materials';
-import { SUB } from './scale';
+import { SUB, WATER_Y } from './scale';
 
 const Q = CHUNK * SUB, V = Q + 1;
 
@@ -25,7 +25,7 @@ function groundMaterial(): MeshLambertMaterial {
   vec4 gBig = texture2D(uNoise, vGP.xz / 32.0), gMid = texture2D(uNoise, vGP.xz / 8.0), gFine = texture2D(uNoise, vGP.xz / 2.0);
   vec2 gMask;
   diffuseColor.rgb = groundColour(vGP.xz, vGP.y, vGN.x, vGN.y, gBig, gMid, gFine, gMask);`)
-      .replace('#include <opaque_fragment>', `{ vec4 marks = groundMarks(vGP.xz, length(vViewPosition)); outgoingLight = mix(outgoingLight, marks.rgb, marks.a); }\n#include <opaque_fragment>`)
+      .replace('#include <opaque_fragment>', `{ vec4 marks = groundMarks(vGP.xz, length(vViewPosition), 1.0); outgoingLight = mix(outgoingLight, marks.rgb, marks.a * smoothstep(${(WATER_Y - 0.03).toFixed(3)}, ${(WATER_Y + 0.01).toFixed(3)}, vGP.y)); }\n#include <opaque_fragment>`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
   {
     // fine relief from the noise, strongest on rock, fading out before it could shimmer

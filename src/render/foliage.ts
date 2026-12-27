@@ -1,6 +1,6 @@
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, IcosahedronGeometry, LinearFilter,
-  LinearMipmapLinearFilter, Matrix4, MeshDepthMaterial, MeshLambertMaterial, SRGBColorSpace, Vector3, type InstancedMesh, type Material,
+  LinearMipmapLinearFilter, Matrix4, MeshDepthMaterial, MeshLambertMaterial, SRGBColorSpace, Vector3, type Camera, type InstancedMesh, type Material,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../sim/rng';
@@ -246,6 +246,29 @@ export function trunkGeo(h: number, r: number, crown: readonly Blob[], seed: num
   return g;
 }
 
+/** Marks a far tree's wood: its colour is its own, not the leaves'. */
+const WOOD_UV = 2;
+
+/** A far tree's crown with a cheap trunk and boughs under it, in one mesh (the same lean as `trunkGeo` with this seed). */
+function onTrunk(crown: BufferGeometry, h: number, r: number, blobs: readonly Blob[], seed: number): BufferGeometry {
+  const R = new Rng(seed), top = v().set((R.next() - 0.5) * 0.1 * h, h, (R.next() - 0.5) * 0.1 * h), p = part();
+  const limb = (a: Vector3, b: Vector3, ra: number, rb: number, sides: number) => {
+    const up = b.clone().sub(a).normalize(), sx = v().crossVectors(up, Math.abs(up.y) > 0.95 ? v().set(0, 0, 1) : v().set(0, 1, 0)).normalize(), sz = v().crossVectors(sx, up);
+    const at = (i: number, end: number) => { const t = (i / sides) * Math.PI * 2, n = sx.clone().multiplyScalar(Math.cos(t)).addScaledVector(sz, Math.sin(t)); return { q: (end ? b : a).clone().addScaledVector(n, end ? rb : ra), n, end }; };
+    for (let i = 0; i < sides; i++)
+      for (const c of [at(i, 0), at(i + 1, 1), at(i + 1, 0), at(i, 0), at(i, 1), at(i + 1, 1)]) {
+        p.pos.push(c.q.x, c.q.y, c.q.z);
+        p.nor.push(c.n.x, c.n.y, c.n.z);
+        p.uv.push(WOOD_UV, 0.5);
+        const k = c.q.y < h * 0.4 ? 0.8 : 1;
+        p.col.push(0.16 * k, 0.105 * k, 0.062 * k);
+      }
+  };
+  limb(v().set(0, -0.12, 0), top, r * 1.25, r * 0.7, 5);
+  blobs.slice(0, 5).forEach(([x, y, z], i) => limb(top.clone().multiplyScalar(0.66 + ((i * 0.37) % 0.3)), v().set(x, y, z), r * 0.5, r * 0.25, 3));
+  return mergeGeometries([crown, geo(p)])!;
+}
+
 /** A weathered boulder with a smaller one or two leaning on it, darker at the foot. */
 export function boulderGeo(seed: number): BufferGeometry {
   const R = new Rng(seed), out: BufferGeometry[] = [];
@@ -281,7 +304,7 @@ export function flowerGeo(): BufferGeometry {
       tint.push(t);
     }
   };
-  const green = new Color('#5b7f35'), white = new Color('#ffffff'), eye = new Color('#e8b93a'), Y = 0.15;
+  const green = new Color('#86a552'), white = new Color('#ffffff'), eye = new Color('#e8b93a'), Y = 0.15;
   tri([-0.006, 0, 0], [0.006, 0, 0], [0, Y, 0], green, 0);
   tri([0, 0, -0.006], [0, 0, 0.006], [0, Y, 0], green, 0);
   tri([0, 0.01, 0], [0.05, 0.05, 0.012], [0.03, 0.03, -0.012], green, 0);
@@ -365,23 +388,37 @@ export function snowy<T extends Material>(m: T, amount = 1, paint = false, from 
 }
 
 /** How far away the thing you're looking at is (0 = never mind): trees between you and it melt away. */
-export const clearView = { value: 0 };
+const clearView = { value: 0 };
+/** The camera's own view, for the shadow pass, which draws from the sun's. */
+const eyeView = { value: new Matrix4() }, eyeProj = { value: new Matrix4() };
+export function setClearView(dist: number, cam: Camera): void {
+  clearView.value = dist;
+  eyeView.value.copy(cam.matrixWorldInverse);
+  eyeProj.value.copy(cam.projectionMatrix);
+}
 
-/** A whole tree fades as one when it stands between the camera and what you're looking at. */
-function clears<T extends Material>(m: T): T {
-  return extendShader(m, 'clears', (sh) => {
+/** A tree between the camera and what you're looking at sheds its leaves one by one until it's gone, and so does its shadow.
+ * Crowns lose whole cards (six vertices each); trunks dissolve. */
+function clears<T extends Material>(m: T, kind: 'leaves' | 'bark', shadow = false): T {
+  return extendShader(m, 'clears' + kind + shadow, (sh) => {
     sh.uniforms.uClear = clearView;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vClear;\nuniform float uClear;').replace('#include <logdepthbuf_vertex>', `#include <logdepthbuf_vertex>
+    sh.uniforms.uEyeView = eyeView;
+    sh.uniforms.uEyeProj = eyeProj;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vClear;\nuniform float uClear;\nuniform mat4 uEyeView, uEyeProj;').replace('#include <begin_vertex>', `#include <begin_vertex>
   vClear = 0.0;
 #ifdef USE_INSTANCING
   if (uClear > 0.0) {
-    vec4 heart = viewMatrix * (instanceMatrix * vec4(0.0, 0.75, 0.0, 1.0)), onScreen = projectionMatrix * heart;
+    vec4 heart = uEyeView * (instanceMatrix * vec4(0.0, 0.75, 0.0, 1.0)), onScreen = uEyeProj * heart;
     float far = -heart.z;
     vec2 at = onScreen.xy / max(onScreen.w, 0.01);
-    vClear = max(smoothstep(0.81, 0.804, far / uClear) * smoothstep(0.86, 0.852, length(at * vec2(0.85, 0.8))), smoothstep(1.72, 1.7, far));
+    // a tree behind the camera hides nothing, but its shadow stays only if it's well clear
+    vClear = max(smoothstep(0.83, 0.79, far / uClear) * smoothstep(0.88, 0.84, length(at * vec2(0.85, 0.8))) * step(0.0, far), smoothstep(1.9, 1.7, far) * step(${shadow ? '-0.5' : '-9.0'}, far));
+${kind === 'leaves' ? `    float cardId = float(gl_VertexID / 6);
+    bool heartwood = abs(uv.x - 0.5) + abs(uv.y - 0.5) < 0.001;
+    if (vClear > (heartwood ? 0.05 : 0.02 + 0.97 * fract(sin(cardId * 12.9898) * 43758.5453))) transformed = vec3(0.0, -90.0, 0.0);` : ''}
   }
 #endif`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vClear;').replace('#include <map_fragment>', `
+    if (kind === 'bark') sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vClear;').replace('#include <map_fragment>', `
   if (vClear > 0.01 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < vClear) discard;
 #include <map_fragment>`);
   });
@@ -390,15 +427,18 @@ function clears<T extends Material>(m: T): T {
 /** Cards show the crown's shading from both sides, and light glows through leaves against the sun. */
 function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLambertMaterial {
   const m = snowy(sways(worldMat(new MeshLambertMaterial({ map, vertexColors: true, side: DoubleSide, alphaTest: 0.5, alphaToCoverage: true })), 'leaves', true), 0.85, false, 0.5);
-  return extendShader(held ? m : clears(m), 'leafy' + sheds, (sh) => {
+  return extendShader(held ? m : clears(m, 'leaves'), 'leafy' + sheds, (sh) => {
     sh.uniforms.uBare = bare.uBare;
+    // a far tree's trunk is part of this mesh: it takes no tint, and an opaque spot of the leaf picture
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWood;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\n  vWood = step(1.5, uv.x);\n  if (vWood > 0.5) { vColor.rgb = color; vMapUv = vec2(0.5); }');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uBare;')
-      .replace('#include <map_fragment>', `${sheds ? '  if (uBare > 0.5 && fwidth(vMapUv.x) + fwidth(vMapUv.y) == 0.0) discard;\n' : ''}#include <map_fragment>`)
+      .replace('#include <common>', '#include <common>\nuniform float uBare;\nvarying float vWood;')
+      .replace('#include <map_fragment>', `${sheds ? '  if (uBare > 0.5 && vWood < 0.5 && fwidth(vMapUv.x) + fwidth(vMapUv.y) == 0.0) discard;\n' : ''}#include <map_fragment>`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
       // keep leaves crisp and crowns full however small they are drawn
       .replace('#include <alphatest_fragment>', `
-  { float lod = max(0.0, 0.5 * log2(max(dot(dFdx(vMapUv), dFdx(vMapUv)), dot(dFdy(vMapUv), dFdy(vMapUv))) * 65536.0));
+  if (vWood > 0.5) { diffuseColor.rgb = vColor.rgb; diffuseColor.a = 1.0; } else { float lod = max(0.0, 0.5 * log2(max(dot(dFdx(vMapUv), dFdx(vMapUv)), dot(dFdy(vMapUv), dFdy(vMapUv))) * 65536.0));
     diffuseColor.a = clamp((diffuseColor.a * (1.0 + lod * ${sheds ? '(0.22 - 0.1 * uBare)' : '0.22'}) - 0.42) / max(fwidth(diffuseColor.a), 0.02) + 0.5, 0.0, 1.0);
 #ifdef ALPHA_TO_COVERAGE
     if (diffuseColor.a < 0.08) discard;
@@ -411,7 +451,12 @@ function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLam
 }
 
 function leafDepth(map: CanvasTexture): MeshDepthMaterial {
-  return sways(bent(new MeshDepthMaterial({ map, alphaTest: 0.4, side: DoubleSide })), 'leafdepth', true);
+  return clears(sways(bent(new MeshDepthMaterial({ map, alphaTest: 0.4, side: DoubleSide })), 'leafdepth', true), 'leaves', true);
+}
+
+/** A trunk's shadow, which goes when its tree melts out of the way. */
+export function barkDepth(): MeshDepthMaterial {
+  return clears(sways(bent(new MeshDepthMaterial()), 'barkdepth'), 'bark', true);
 }
 
 export interface TreeParts {
@@ -430,15 +475,14 @@ export function treeShapes(): TreeParts[][] {
   const leafyC: Blob[] = [[0.12, 1.08, 0, 0.21], [0.4, 0.95, 0.12, 0.19], [-0.16, 0.98, -0.16, 0.21], [-0.4, 0.8, 0.05, 0.17], [0.1, 0.88, 0.34, 0.18], [0.1, 0.84, -0.38, 0.16]];
   const bushA: Blob[] = [[0, 0.24, 0, 0.23], [0.2, 0.17, 0.07, 0.17], [-0.16, 0.18, 0.1, 0.17]];
   const bushB: Blob[] = [[0.02, 0.21, 0, 0.21], [-0.2, 0.16, -0.05, 0.17], [0.08, 0.17, 0.18, 0.16], [0.16, 0.15, -0.13, 0.15]];
-  const leafy = (b: Blob[], n: number, s: number, seed: number, trunk: BufferGeometry): TreeParts =>
-    ({ crown: leafyCrown(b, n, s, seed), far: leafyCrown(b.slice(0, 5), Math.round(n / 3.4), s * 1.5, seed, 0), trunk, pine: false });
+  const leafy = (b: Blob[], n: number, s: number, seed: number, h: number, r: number): TreeParts =>
+    ({ crown: leafyCrown(b, n, s, seed), far: onTrunk(leafyCrown(b.slice(0, 5), Math.round(n / 3.4), s * 1.5, seed, 0), h, r, b, seed + 1), trunk: trunkGeo(h, r, b, seed + 1), pine: false });
+  const pine = (n: number, m: number, far: number, w: number, y: number, H: number, r: number, seed: number): TreeParts =>
+    ({ crown: pineCrown(n, m, w, y, H, seed), far: onTrunk(pineCrown(7, 6, far, y, H, seed), 0.4, r, [], seed + 1), trunk: trunkGeo(0.4, r, [], seed + 1), pine: true });
   return [
-    [leafy(leafyA, 150, 0.125, 1, trunkGeo(0.62, 0.06, leafyA, 3)), leafy(leafyB, 140, 0.12, 2, trunkGeo(0.8, 0.045, leafyB, 4)), leafy(leafyC, 145, 0.12, 13, trunkGeo(0.6, 0.052, leafyC, 14))],
-    [
-      { crown: pineCrown(12, 9, 0.44, 0.2, 1.36, 5), far: pineCrown(7, 6, 0.46, 0.2, 1.36, 5), trunk: trunkGeo(0.4, 0.045, [], 6), pine: true },
-      { crown: pineCrown(13, 8, 0.37, 0.16, 1.55, 7), far: pineCrown(7, 6, 0.39, 0.16, 1.55, 7), trunk: trunkGeo(0.4, 0.04, [], 8), pine: true },
-    ],
-    [leafy(bushA, 72, 0.1, 9, trunkGeo(0.1, 0.026, bushA, 10)), leafy(bushB, 72, 0.095, 11, trunkGeo(0.1, 0.026, bushB, 12))],
+    [leafy(leafyA, 150, 0.125, 1, 0.62, 0.06), leafy(leafyB, 140, 0.12, 2, 0.8, 0.045), leafy(leafyC, 145, 0.12, 13, 0.6, 0.052)],
+    [pine(12, 9, 0.46, 0.44, 0.2, 1.36, 0.045, 5), pine(13, 8, 0.39, 0.37, 0.16, 1.55, 0.04, 7)],
+    [leafy(bushA, 72, 0.1, 9, 0.1, 0.026), leafy(bushB, 72, 0.095, 11, 0.1, 0.026)],
   ];
 }
 
@@ -471,10 +515,13 @@ export function foliageMaterials(): FoliageMaterials {
   twigMap = sprayTexture('twig');
   return (mats = {
     leaf: leafMaterial(leafT, true), pine: leafMaterial(pineT, false),
-    bark: clears(sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark')),
+    bark: clears(sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark'), 'bark'),
     held: { leaf: leafMaterial(leafT, true, true), pine: leafMaterial(pineT, false, true), bark: sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark') },
     rock: snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true })))),
-    flower: sways(tintable(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), 'flower'),
+    flower: extendShader(sways(tintable(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), 'flower'), 'flowerlit', (sh) => {
+      // stems and petals are lit alike from both sides, or half of them would be black
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;');
+    }),
     leafDepth: leafDepth(leafT), pineDepth: leafDepth(pineT),
   });
 }

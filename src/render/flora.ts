@@ -1,7 +1,7 @@
 import { Color, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
 import { CHUNK, CHUNKS, N, idx, wd, type State } from '../sim/world';
-import { boulderGeo, castsLeafShadow, flowerGeo, foliageMaterials, setBare, treeShapes } from './foliage';
+import { barkDepth, boulderGeo, castsLeafShadow, flowerGeo, foliageMaterials, setBare, treeShapes } from './foliage';
 import { castsShadow } from './materials';
 import type { Quality } from './quality';
 import { WATER_Y, surfaceY } from './scale';
@@ -84,6 +84,7 @@ export class Flora {
       castsLeafShadow(shade, t.pine);
       castsLeafShadow(far, t.pine);
       castsShadow(trunk);
+      trunk.customDepthMaterial = barkDepth();
       return { crown, far, trunk, shade };
     }));
     this.flowers = add(new InstancedMesh(flowerGeo(), M.flower, N * N));
@@ -163,8 +164,8 @@ export class Flora {
         if (tree) {
           let px = x + 0.5 + ((h % 37) / 37 - 0.5) * 0.36, pz = y + 0.5 + (((h >>> 6) % 37) / 37 - 0.5) * 0.36, gy = surfaceY(S, px, pz);
           // a tree whose tile runs down into the sea stands on the driest part of it
-          if (gy < WATER_Y + 0.12)
-            for (const [ax, az] of [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]] as const) {
+          if (gy < WATER_Y + 0.3)
+            for (const [ax, az] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]] as const) {
               const e = surfaceY(S, x + ax, y + az);
               if (e > gy) {
                 gy = e;
@@ -207,10 +208,10 @@ export class Flora {
         }
         if (flower && se !== 3 && (se !== 2 || h % 4 === 0) && surfaceY(S, x + 0.5, y + 0.5) < ALPINE && ((h >>> 20) % 100) / 100 < this.q.flowers && Math.hypot(ox + x - camX, oz + y - camZ) < FLOWER_DIST) {
           // a drift of one or two colours, thicker in the middle
-          const n = 5 + ((h >>> 5) % 4), cx = x + 0.35 + ((h >>> 8) % 31) / 100, cz = y + 0.35 + ((h >>> 13) % 31) / 100;
+          const n = 7 + ((h >>> 5) % 6), cx = x + 0.35 + ((h >>> 8) % 31) / 100, cz = y + 0.35 + ((h >>> 13) % 31) / 100;
           for (let j = 0; j < n && nf < this.flowers.instanceMatrix.count; j++) {
             const hj = hash2(x * 7 + j, y * 13 + j * 3), a = ((hj % 628) / 100), r = 0.42 * Math.sqrt(((hj >>> 10) % 100) / 100);
-            const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, gy = surfaceY(S, px, pz), sc = 0.75 + ((hj >>> 17) % 50) / 80;
+            const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, gy = surfaceY(S, px, pz), sc = 0.46 + ((hj >>> 17) % 50) / 160;
             if (gy < WATER_Y + 0.2) continue;
             q4.setFromAxisAngle(v3.set(Math.cos(a), 6, Math.sin(a)).normalize(), a * 3);
             m4.compose(v3.set(ox + px, gy - 0.01, oz + pz), q4, s3.setScalar(sc));
