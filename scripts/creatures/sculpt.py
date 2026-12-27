@@ -70,6 +70,7 @@ class Sculpt:
         self.shapes: list[Shape] = []
         self.bare: list[Shape] = []  # shapes the coat does not follow (horns, a collar)
         self.joints: dict[str, tuple[np.ndarray, str | None]] = {}
+        self.focus: list[tuple[np.ndarray, float, float]] = []  # where detail matters: centre, radius, gain (up to 2.5)
 
     # ---- skeleton ----
     def joint(self, name, at, parent=None, sym=False):
@@ -152,6 +153,18 @@ class Sculpt:
             D[sl] = smin(D[sl], q, sh.k) if sh.op == "+" else -smin(-D[sl], q, sh.k)
         return D, lo
 
+    def swell(self, p, back=False):
+        """Space blown up round each focus (or let down again)."""
+        for c, r, gain in self.focus:
+            q = p - c
+            d = np.linalg.norm(q, axis=1)
+            x = np.linspace(0, r * 8, 4000)
+            y = x * (1 + (gain - 1) * np.exp(-((x / r) ** 2)))
+            to = np.interp(d, y, x) if back else np.interp(d, x, y)
+            far = d > x[-1]
+            p = c + q * np.where(far, 1, to / np.maximum(d, 1e-9))[:, None]
+        return p
+
     def surface(self, *sizes, res=0.0055):
         """The skin at each triangle count in `sizes`: a list of (positions, faces, normals)."""
         import fast_simplification as fs
@@ -167,10 +180,21 @@ class Sculpt:
         f = f[size[lab[f[:, 0]]] > 60]
         idx, inv = np.unique(f, return_inverse=True)
         v, f = v[idx], inv.reshape(f.shape)
+        # a face needs finer clay than a back: cut the triangles there in four, twice, and press them onto the form
+        for c, r, _ in self.focus:
+            for shrink in (1.0, 0.8):
+                near = np.linalg.norm(v - c, axis=1) < r * shrink
+                n0 = len(v)
+                v, f = split(v, f, near[f].any(1))
+                new = v[n0:]
+                for _ in range(2):
+                    new = new - self.grad(new) * np.clip(self.field(new, 0.12), -0.006, 0.006)[:, None]
+                v[n0:] = new
         out = []
         for tris in sizes:
-            w, g = fs.simplify(v.astype(np.float32), f.astype(np.int32), target_count=tris, agg=3 if tris > 1200 else 6) if len(f) > tris else (v, f)
-            w = w.astype(float)
+            # the simplifier sees a face larger than it is, so it spends more triangles there
+            w, g = fs.simplify(self.swell(v).astype(np.float32), f.astype(np.int32), target_count=tris, agg=3 if tris > 1200 else 6) if len(f) > tris else (self.swell(v), f)
+            w = self.swell(w.astype(float), back=True)
             for _ in range(3):  # back onto the exact surface
                 w = w - self.grad(w) * np.clip(self.field(w, 0.12), -0.01, 0.01)[:, None]
             n = self.grad(w)
@@ -208,6 +232,30 @@ class Sculpt:
         W4[W4 < 0.02] = 0
         W4 /= W4.sum(1, keepdims=True)
         return order, W4
+
+
+def split(v, f, pick):
+    """Cut the picked triangles in four at the middles of their edges, and their neighbours to match."""
+    e = np.sort(np.stack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]], 1), axis=2)  # (faces, 3 edges, 2)
+    key = e[..., 0].astype(np.int64) * (len(v) + 1) + e[..., 1]
+    cut = np.unique(key[pick])
+    at = np.searchsorted(cut, key)
+    has = (at < len(cut)) & (cut[np.minimum(at, len(cut) - 1)] == key)
+    mid = np.where(has, len(v) + at, -1)
+    a, b = cut // (len(v) + 1), cut % (len(v) + 1)
+    v = np.concatenate([v, (v[a] + v[b]) / 2])
+    n = has.sum(1)
+    out = [f[n == 0]]
+    t, m = f[n == 3], mid[n == 3]
+    out += [np.stack(q, 1) for q in ((t[:, 0], m[:, 0], m[:, 2]), (m[:, 0], t[:, 1], m[:, 1]), (m[:, 2], m[:, 1], t[:, 2]), (m[:, 0], m[:, 1], m[:, 2]))]
+    for k in range(3):  # one edge cut: two triangles
+        s = (n == 1) & has[:, k]
+        A, B, C, M = f[s, k], f[s, (k + 1) % 3], f[s, (k + 2) % 3], mid[s, k]
+        out += [np.stack([A, M, C], 1), np.stack([M, B, C], 1)]
+        s = (n == 2) & ~has[:, k]  # two cut, edge k whole: three triangles
+        A, B, C, M, N = f[s, k], f[s, (k + 1) % 3], f[s, (k + 2) % 3], mid[s, (k + 1) % 3], mid[s, (k + 2) % 3]
+        out += [np.stack([A, B, M], 1), np.stack([A, M, N], 1), np.stack([N, M, C], 1)]
+    return v, np.concatenate(out)
 
 
 class Paint:
