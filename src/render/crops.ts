@@ -1,0 +1,168 @@
+import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type Material, type Scene } from 'three';
+import { Rng, hash2 } from '../sim/rng';
+import { N, wd, type State } from '../sim/world';
+import { snowy } from './foliage';
+import { groundUniforms } from './ground';
+import { castsShadow, extendShader, worldMat } from './materials';
+import { surfaceY } from './scale';
+import { Surf, surfaced } from './surfaces';
+
+/** How a field stands in each season: its colour, how tall it is, and how much of an ear it carries. */
+const STAND = [
+  { col: '#7fae3c', h: 0.5, ear: 0.25 }, // spring: green shoots
+  { col: '#b5b346', h: 0.92, ear: 0.9 }, // summer: turning
+  { col: '#e3b84c', h: 1, ear: 1.1 }, // autumn: ripe
+  { col: '#a98d58', h: 0.24, ear: 0 }, // winter: stubble
+] as const;
+const SOIL = ['#7a5a3c', '#7a5a3c', '#75553a', '#75604a'];
+const NEAR = 20, m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0), col = new Color();
+
+/** A clump of wheat: stalks leaning apart, a few long leaves, and heavy bearded ears. `ear` marks the ears for the shader. */
+function wheatGeo(stalks: number, fine: boolean): BufferGeometry {
+  const pos: number[] = [], shade: number[] = [], nor: number[] = [], ear: number[] = [], R = new Rng(29);
+  const tri = (a: number[], b: number[], c: number[], sa: number, sb: number, sc: number, n: number[], e: number): void => {
+    pos.push(...a, ...b, ...c);
+    for (const s of [sa, sb, sc]) shade.push(s, s, s * 0.94);
+    nor.push(...n, ...n, ...n);
+    ear.push(e, e, e);
+  };
+  const quad = (a: number[], b: number[], c: number[], d: number[], s0: number, s1: number, n: number[], e: number): void => {
+    tri(a, b, c, s0, s0, s1, n, e);
+    tri(a, c, d, s0, s1, s1, n, e);
+  };
+  for (let i = 0; i < stalks; i++) {
+    const a = i * 2.4 + R.next() * 0.6, r0 = 0.012 + 0.03 * Math.sqrt(i / stalks), lean = 0.04 + R.next() * 0.07, h = 0.25 + R.next() * 0.09, w = fine ? 0.0042 : 0.008;
+    const cx = Math.cos(a), cz = Math.sin(a), turn = R.next() * 3.1, tx = Math.cos(turn), tz = Math.sin(turn), n = [cx * 0.4, 0.85, cz * 0.4];
+    const at = (t: number, s: number): number[] => {
+      const r = r0 + lean * t * t;
+      return [cx * r + tx * s, h * t, cz * r + tz * s];
+    };
+    quad(at(0, -w), at(0, w), at(1, w), at(1, -w), 0.34, 0.8, n, 0);
+    // the ear: a plump spindle nodding outwards, with whiskers
+    const [ex, ey, ez] = at(1, 0) as [number, number, number], L = 0.085 + R.next() * 0.02, W = 0.0135, tip = [ex + cx * 0.036, ey + L, ez + cz * 0.036], mid = (k: number): number[] => [ex + cx * 0.013 + Math.cos(k) * W, ey + L * 0.42, ez + cz * 0.013 + Math.sin(k) * W];
+    for (let k = 0; k < (fine ? 4 : 2); k++) {
+      const k0 = (k / (fine ? 4 : 2)) * Math.PI * 2 + turn, k1 = ((k + 1) / (fine ? 4 : 2)) * Math.PI * 2 + turn, nn = [Math.cos((k0 + k1) / 2) * 0.7, 0.6, Math.sin((k0 + k1) / 2) * 0.7], s = 0.92 + (k % 2) * 0.2;
+      tri([ex, ey - 0.004, ez], mid(k1), mid(k0), s * 0.8, s, s, nn, 1);
+      tri(mid(k0), mid(k1), tip, s, s, s * 1.15, nn, 1);
+    }
+    if (!fine) continue;
+    for (let k = 0; k < 3; k++) {
+      const b = turn + k * 2.1, f = 0.35 + k * 0.2;
+      tri([ex + cx * 0.012 - tx * 0.002, ey + L * f, ez + cz * 0.012 - tz * 0.002], [ex + cx * 0.012 + tx * 0.002, ey + L * f, ez + cz * 0.012 + tz * 0.002], [ex + cx * 0.04 + Math.cos(b) * 0.022, ey + L * (f + 0.95), ez + cz * 0.04 + Math.sin(b) * 0.022], 1, 1, 1.2, n, 1);
+    }
+    if (i % 2) continue;
+    // a long leaf arching away from the stalk
+    const b = a + 1.2 + R.next(), lx = Math.cos(b), lz = Math.sin(b), from = 0.35 + R.next() * 0.2, lw = 0.0075, P = (t: number, s: number): number[] => {
+      const [px, py, pz] = at(from, 0) as [number, number, number];
+      return [px + lx * 0.1 * t - lz * s, py + 0.09 * Math.sin(t * 2.3), pz + lz * 0.1 * t + lx * s];
+    };
+    quad(P(0, -lw * 0.6), P(0, lw * 0.6), P(0.5, lw), P(0.5, -lw), 0.6, 0.86, [lx * 0.3, 0.9, lz * 0.3], 0);
+    tri(P(0.5, -lw), P(0.5, lw), P(1, 0), 0.86, 0.86, 1, [lx * 0.4, 0.8, lz * 0.4], 0);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new Float32BufferAttribute(shade, 3));
+  g.setAttribute('ear', new Float32BufferAttribute(ear, 1));
+  return g;
+}
+
+/** One tile of tilled soil: ridges and furrows, crumbling into the ground at the edges. */
+function soilGeo(): BufferGeometry {
+  const n = 26, R = new Rng(5), pos: number[] = [], shade: number[] = [], surf: number[] = [], ix: number[] = [];
+  for (let j = 0; j <= n; j++)
+    for (let i = 0; i <= n; i++) {
+      const x = i / n - 0.5, z = j / n - 0.5, edge = Math.min(0.5 - Math.abs(x), 0.5 - Math.abs(z)) + (R.next() - 0.5) * 0.035;
+      const ridge = 0.5 + 0.5 * Math.cos((z / 0.25) * Math.PI * 2), k = Math.min(1, Math.max(0, (edge - 0.012) / 0.075));
+      pos.push(x + (R.next() - 0.5) * 0.016, -0.03 + k * (0.034 + ridge * 0.036 + (R.next() - 0.5) * 0.014), z + (R.next() - 0.5) * 0.016);
+      const s = 0.66 + ridge * 0.36 + (R.next() - 0.5) * 0.16;
+      shade.push(s, s * 0.98, s * 0.96);
+      surf.push(x * 1.5, z * 1.5, Surf.daub);
+      if (i < n && j < n) {
+        const a = j * (n + 1) + i;
+        ix.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2);
+      }
+    }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new Float32BufferAttribute(shade, 3));
+  g.setAttribute('surf', new Float32BufferAttribute(surf, 3));
+  g.setIndex(ix);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Wheat bows before the wind in waves that run across the whole field, and its ears swell and turn gold. */
+function windswept<T extends Material>(m: T): T {
+  return extendShader(m, 'wheat', (sh) => {
+    sh.uniforms.uNoise = groundUniforms.uNoise;
+    sh.uniforms.uTime = groundUniforms.uTime;
+    sh.uniforms.uEar = uEar;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float ear;\nuniform sampler2D uNoise;\nuniform float uTime, uEar;')
+      .replace('#include <color_vertex>', `#include <color_vertex>
+vColor.rgb *= mix(vec3(1.0), vec3(1.16, 1.02, 0.72), ear * min(1.0, uEar));`)
+      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+#ifdef USE_INSTANCING
+{
+  if (ear > 0.5 && uEar < 0.1) transformed.y = 0.0; // cut
+  vec2 at = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+  float gust = textureLod(uNoise, at / 11.0 - vec2(uTime * 0.085, uTime * 0.05), 1.0).r;
+  float h = max(position.y, 0.0) / 0.34;
+  float lean = (0.085 * smoothstep(0.32, 0.72, gust) + 0.012 * sin(uTime * 3.1 + at.x * 5.0 + at.y * 3.0)) * h * h;
+  vec2 x = normalize(instanceMatrix[0].xz);
+  transformed.xz += vec2(dot(x, vec2(0.84, 0.54)), dot(vec2(-x.y, x.x), vec2(0.84, 0.54))) * lean;
+  transformed.y -= lean * h * 0.35;
+}
+#endif`);
+    // lit alike from both sides, as thin leaves are
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal);');
+  });
+}
+const uEar = { value: 1 };
+
+/** The fields round a working farm: tilled soil and wheat, through the year. */
+export class Crops {
+  private soil: InstancedMesh;
+  private wheat: InstancedMesh[];
+
+  constructor(scene: Scene) {
+    const mesh = (g: BufferGeometry, m: Material, cap: number): InstancedMesh => {
+      const im = new InstancedMesh(g, m, cap);
+      im.frustumCulled = false;
+      im.receiveShadow = true;
+      im.count = 0;
+      scene.add(im);
+      return im;
+    };
+    this.soil = mesh(soilGeo(), snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.8), (N * N) / 2);
+    const mat = windswept(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })));
+    this.wheat = [mesh(wheatGeo(9, true), mat, 24 * 400), mesh(wheatGeo(5, false), mat, N * N * 3)];
+    castsShadow(this.wheat[1]!);
+  }
+
+  update(S: State, tiles: Set<number>, fx: number, fz: number, season: number, camX: number, camZ: number): void {
+    const now = STAND[season]!, n = [0, 0];
+    let ns = 0;
+    uEar.value = now.ear;
+    for (const t of tiles) {
+      const x = t % N, y = (t / N) | 0, cx = x + 0.5, cz = y + 0.5, wx = fx + wd(fx, cx), wz = fz + wd(fz, cz), gy = surfaceY(S, cx, cz);
+      this.soil.setMatrixAt(ns, m4.compose(v3.set(wx, gy + 0.012, wz), q4.identity(), s3.set(1.04, 1, 1.04)));
+      this.soil.setColorAt(ns++, col.set(SOIL[season]!));
+      const d = Math.hypot(wx - camX, wz - camZ), lod = d < NEAR && n[0]! < this.wheat[0]!.instanceMatrix.count - 24 ? 0 : 1, M = this.wheat[lod]!;
+      if (d > 60 || (lod === 1 && n[1]! > M.instanceMatrix.count - 24)) continue;
+      for (let r = 0; r < 4; r++)
+        for (let k = 0; k < 6; k++) {
+          const h = hash2(t, r * 6 + k), sz = 0.86 + (h % 9) / 30;
+          m4.compose(v3.set(wx - 0.4 + k * 0.16 + (((h >>> 4) % 20) - 10) / 300, gy + 0.03, wz - 0.375 + r * 0.25 + (((h >>> 9) % 20) - 10) / 420), q4.setFromAxisAngle(up, h % 7), s3.set(sz, sz * now.h, sz));
+          M.setMatrixAt(n[lod]!, m4);
+          M.setColorAt(n[lod]!++, col.set(now.col).multiplyScalar(0.92 + ((h >>> 14) % 9) / 50));
+        }
+    }
+    for (const [m, c] of [[this.soil, ns], [this.wheat[0]!, n[0]!], [this.wheat[1]!, n[1]!]] as const) {
+      m.count = c;
+      m.visible = c > 0;
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+  }
+}

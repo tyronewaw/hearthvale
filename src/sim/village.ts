@@ -331,8 +331,8 @@ export function moveTo(c: Ctx, w: Vill, dt: number, sp: number, wet: boolean): b
   return d <= step + 0.04;
 }
 
-/** How far from the middle of a home of each level its walls (and side huts) reach. */
-const HOME_GIRTH = [0.34, 0.42, 0.55, 0.85, 1.1, 1.2];
+/** How far from the middle of a home of each level its walls reach (for a great lodge, its palisade). */
+const HOME_GIRTH = [0.5, 0.55, 0.66, 0.92, 1.08, 1.94];
 /** Which way a home's door faces, as a step on the map (the renderer turns the model to match). */
 export const doorOf = (b: Home): [number, number] => ([[0, 1], [1, 0], [0, -1], [-1, 0]] as const)[hash2(b.id, 3) % 4]!.slice() as [number, number];
 /** Where people step out of a home. */
@@ -345,7 +345,7 @@ const doorstep = (b: Home): [number, number] => {
 function roundabout(c: Ctx, w: Vill, nx: number, ny: number, step: number): [number, number] {
   const X = Math.floor(nx), Y = Math.floor(ny);
   let hit: Home | Struct | null = null, cx = 0, cy = 0, r = 0;
-  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+  for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
     const b = c.bmap[idx(X + i, Y + j)];
     if (!b || b === hit) continue;
     const [bx, by, R]: [number, number, number] = b.kind === 'home' ? [b.x + 0.5, b.y + 0.5, HOME_GIRTH[b.lv]!] : [centreX(b), centreY(b), sizeOf(b) / 2 + (b.k === 'hearth' ? -0.2 : 0.12)];
@@ -868,7 +868,10 @@ export function marvel(c: Ctx, x: number, y: number, r: number): void {
 function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number): void {
   const S = c.S, b = c.bmap[idx(Math.floor(x), Math.floor(y))];
   sfx(c, 'land');
-  if (k === 'wood' && feedSite(c, x, y, n)) return nudgeNature(S, BALANCE.natureKind);
+  if (k === 'wood' && feedSite(c, x, y, n)) {
+    c.emit({ k: 'gift', to: 'site' });
+    return nudgeNature(S, BALANCE.natureKind);
+  }
   if (k === 'food') {
     let home: Home | null = b?.kind === 'home' ? b : null, bd = 1.3;
     if (!home) for (const h of S.homes) {
@@ -884,6 +887,7 @@ function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number):
       else home.pop = Math.min(BMAX[home.lv]!, home.pop + n * BALANCE.foodGrow);
       spark(c, home.x + 0.5, home.y + 0.5, 'heart', 7);
       toast(c, red ? 'The Red family is touched by your gift' : 'A feast! The family grows');
+      c.emit({ k: 'gift', to: red ? 'red' : 'home' });
       voice(c, 'grow', x, y, home.id);
       marvel(c, x, y, 4);
       return nudgeNature(S, BALANCE.natureKind);

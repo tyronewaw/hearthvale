@@ -14,6 +14,8 @@ export type SimEvent =
   | { k: 'spark'; x: number; y: number; kind: SparkKind; n: number }
   /** The pet took a lesson: it will do this more (good) or less. */
   | { k: 'lesson'; habit: Habit; good: boolean }
+  /** You gave something: a feast to a family (ours or the Red tribe's), wood to a building site, a basket to the pet. */
+  | { k: 'gift'; to: 'home' | 'red' | 'site' | 'pet' }
   /** A tool unlocked, a quest finished… anything the toolbar should redraw for. */
   | { k: 'ui' }
   /** Something must fly (the monkey flinging a villager): physics or an arc takes it. */

@@ -434,6 +434,18 @@ function showLesson(rdt: number): void {
   });
 }
 
+/** Things the two voices notice by themselves: your nature showing on the hand, a hungry pet, nightfall. */
+let wasNight = R.sky.night > 0.5;
+function observe(): void {
+  if (frameNo % 30 || paused) return;
+  const S = sim.S, night = R.sky.night > 0.5;
+  if (S.nature > 0.45) conscience.note('kindly');
+  else if (S.nature < -0.4) conscience.note('cheekily');
+  if (night && !wasNight) conscience.note('night');
+  wasNight = night;
+  if (S.pet && S.pet.need.food < 22) conscience.note('hungry');
+}
+
 /** What's near the camera, a few times a second, for the sound of the place. */
 const place: Place = { dist: 20, sea: 0, trees: 0, fire: 0, rain: 0, night: 0, season: 0 };
 let placeT = 0;
@@ -540,6 +552,10 @@ if (booted.migrated) setTimeout(() => ui.toast('Your island from the 2D Hearthva
 if (!params.has('nohelp') && !booted.loaded) ui.toggleHelp(true);
 else if (!sim.S.pet && !params.has('nopet')) setTimeout(() => petCard.openChoose(), 200);
 
+/** When the pointer last moved. */
+let restedAt = 0;
+addEventListener('pointermove', () => (restedAt = performance.now()), { passive: true });
+
 /** Tooltip for whatever is under the pointer (the prototype's hover()). */
 function tooltip(): string | null {
   const ptr = controls.pointer, hit = controls.hover, S = sim.S;
@@ -548,6 +564,8 @@ function tooltip(): string | null {
   if (sendMode) return `<b>Send ${S.pet?.name ?? ''}</b><br>Click the land where it should go and stay`;
   if (S.pet && overPet(ptr.x, ptr.y)) {
     overGrab = true;
+    // the pet's face matters more than words: the note waits until the hand has rested a moment
+    if (controls.touching || learned || performance.now() - restedAt < 900) return null;
     return `<b>${S.pet.name}</b><br>${HNAME[S.pet.act ? S.pet.act.id : 'wander']}<br>Hold and rub to praise it, swipe hard across it to scold`;
   }
   if (tool === 'hand') {
@@ -651,6 +669,7 @@ function frame(now: number): void {
       const P = sim.S.pet!, now = keen(P.w[e.habit]), next = keen(taught(P, e.habit, e.good));
       learned = { title: HNAME[e.habit], now, next, text: `${P.name} will do this ${e.good ? 'more' : 'less'}`, t: 2.4 };
     }
+    if (e.k === 'gift' && e.to !== 'pet') conscience.note(e.to === 'red' ? 'redgift' : e.to === 'site' ? 'build' : 'gift');
     if (e.k === 'toast') ui.toast(e.msg);
     else if (e.k === 'sfx') audio.sfx(e.id);
     else if (e.k === 'voice') {
@@ -713,6 +732,7 @@ function frame(now: number): void {
   ui.hud(sim.S, rdt);
   showLesson(rdt);
   conscience.update(rdt);
+  observe();
   soundscape(rdt);
   // looking at the Red village counts as meeting them
   if (!sim.S.hinted.metRival && frameNo % 30 === 0) {
@@ -779,8 +799,11 @@ window.__hv = {
 requestAnimationFrame((t) => {
   last = t;
   frame(t);
-  ui.loaded();
-  window.__hv.ready = true;
+  // the world opens once its houses and people are there
+  R.ready.catch((e) => console.warn('Some models did not load', e)).then(() => {
+    ui.loaded();
+    window.__hv.ready = true;
+  });
   // Rapier's WASM is about 2 MB, so load it after the world is on screen.
   Physics.load(sim.S).then((p) => {
     physics = p;

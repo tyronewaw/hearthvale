@@ -242,6 +242,6 @@ describe('village life', () => {
     expect(sim.S.vills).toContain(v);
     for (let i = 0; i < 200; i++) sim.tick();
     expect(sim.S.vills).not.toContain(v);
-    expect(tdist(v.x, v.y, b.x + 0.5, b.y + 0.5)).toBeLessThan(1.6);
+    expect(tdist(v.x, v.y, b.x + 0.5, b.y + 0.5)).toBeLessThan(2.4); // at the door, or a great lodge's gate
   });
 });

@@ -32,7 +32,7 @@ interface Shape {
 }
 
 /** How far a tree's trunk keeps from the middle of a home, by the home's level, so no crown grows through a roof. */
-const CLEAR = [0.6, 0.8, 0.95, 1.15, 1.3, 1.6];
+const CLEAR = [0.75, 0.85, 1.0, 1.25, 1.5, 2.2];
 /** From here up it's mountain: only (snow-dusted) pines, and no flowers. */
 const ALPINE = 3.15;
 

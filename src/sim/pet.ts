@@ -682,7 +682,6 @@ export function teach(c: PetCtx, good: boolean, how = 1): Habit | null {
     petVoice(c, 'happy');
     if (recent) {
       P.w[recent] = taught(P, recent, true, how);
-      toast(c, `${P.name} will do more ${HNAME[recent].toLowerCase()}`);
       if (recent !== 'mischief') S.stat.taught++;
       P.last = null;
     }
@@ -693,7 +692,6 @@ export function teach(c: PetCtx, good: boolean, how = 1): Habit | null {
     petVoice(c, 'sad');
     if (recent) {
       P.w[recent] = taught(P, recent, false, how);
-      toast(c, `${P.name} will do less ${HNAME[recent].toLowerCase()}`);
       P.last = null;
     } else toast(c, `${P.name} looks hurt. It wasn't doing anything wrong`);
   }
@@ -783,6 +781,7 @@ export function petCatch(c: Ctx, obj: Held, x: number, y: number, thrown: boolea
     P.need.food = Math.min(100, P.need.food + obj.n * 3);
     P.xp += 5;
     P.love = Math.min(100, P.love + 4);
+    c.emit({ k: 'gift', to: 'pet' });
     nudgeNature(S, BALANCE.natureKind);
     spark(c, P.x, P.y, 'heart', 4);
     petVoice(c, 'eat', P.kind);

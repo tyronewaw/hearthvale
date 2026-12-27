@@ -72,6 +72,8 @@ export class GameRenderer {
   readonly sky: Sky;
   readonly terrain: TerrainMesh;
   readonly villagers: Villagers;
+  /** Resolves once the buildings, their materials and the people have been fetched. */
+  readonly ready: Promise<unknown>;
   private maps: GroundMaps;
   private grass: Grass;
   private water: Water;
@@ -138,6 +140,7 @@ export class GameRenderer {
     this.particles = new Particles(this.scene);
     this.buildings = new Buildings(this.scene, this.particles);
     this.villagers = new Villagers(this.scene, q);
+    this.ready = Promise.all([this.buildings.ready, this.villagers.ready]);
 
     const cone = new ConeGeometry(0.28, 0.7, 4);
     cone.rotateX(Math.PI);

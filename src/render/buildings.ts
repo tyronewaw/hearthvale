@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, CanvasTexture, Color, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  AdditiveBlending, CanvasTexture, Color, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   PlaneGeometry, PointLight, Quaternion, Vector3, type BufferGeometry, type Scene,
 } from 'three';
 import { STRUCT_KINDS, type StructKind } from '../sim/defs';
@@ -7,17 +7,17 @@ import { hash2 } from '../sim/rng';
 import { NEW_SIZE, sizeOf } from '../sim/village';
 import { N, tdist, wd, wrap, type State } from '../sim/world';
 import { bent } from './bend';
+import { Crops } from './crops';
 import { groundUniforms } from './ground';
-import { castsShadow, extendShader, tintable, worldMat } from './materials';
-import { TRIBE_BLUE, TRIBE_RED, crystalGeo, frameGeo, homeModels, siteGeo, soilGeo, structModels, totemGeo, tuftGeo, type Model } from './models';
+import { HOMES, SCAFFOLD, SITE, STRUCT_MODELS, TOTEM, loadHouses, type Model } from './housemodels';
+import { castsShadow, extendShader, worldMat } from './materials';
+import { TRIBE_BLUE, TRIBE_RED, crystalGeo } from './models';
 import { flameGeo, flameMaterial } from './fire';
 import { snowy } from './foliage';
 import type { Particles } from './particles';
 import { surfaceY } from './scale';
-import { surfaced } from './surfaces';
+import { builtDepth, loadSurfaces, surfaced, uLit } from './surfaces';
 
-const CROP = ['#86b04e', '#5f8f36', '#c9a548', null];
-const SOIL = ['#7a5a3c', '#7a5a3c', '#75553a', '#a9b3c4'];
 const m4 = new Matrix4(), l4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
 const BLUE_CRYSTAL = new Color('#86dcff'), RED_CRYSTAL = new Color('#ff8a5c');
 const tmpC = new Color(), BLUE_C = new Color(TRIBE_BLUE[0]), RED_C = new Color(TRIBE_RED[0]);
@@ -35,8 +35,8 @@ function crystalMaterial(): MeshBasicMaterial {
   });
 }
 
-/** Homes further than this (horizontally) from the camera use the simpler far models. */
-const FAR = 30;
+/** Buildings nearer the camera than MID get every straw; past FAR, only their shape and colours. */
+const MID = 11, FAR = 28;
 /** Seconds a new home takes to rise from its frame. */
 const RISE = 1.4;
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -59,23 +59,28 @@ function im(scene: Scene, geo: BufferGeometry, mat: MeshLambertMaterial | MeshBa
   m.frustumCulled = false;
   m.count = 0;
   m.receiveShadow = true;
-  if (shadow) castsShadow(m);
+  if (shadow) castsShadow(m, builtDepth);
   scene.add(m);
   return m;
 }
 
-/** Big (2×2) buildings are drawn this much larger than the one-tile models. */
-const BIG = 1.55;
-const scaleFor = (sz: number) => (sz >= 2 ? BIG : 1);
+/** Mark a building's colour as built only up to `h` (in its own units), for the shader to cut it off there. */
+const builtTo = (c: Color, h: number) => {
+  c.r += 2 * (1 + Math.round(Math.max(0, h) * 64));
+  return c;
+};
+
+/** Work buildings are modelled for a 2×2 footprint; the one-tile ones in older saves are drawn smaller. */
+const scaleFor = (sz: number) => (sz >= 2 ? 1 : 1 / 1.55);
 
 /**
  * World placement of a building whose footprint (side sz tiles) starts at tile (x, y), at
  * its nearest image to the focus: centred on the footprint and scaled to fit it.
  */
-function place(S: State, x: number, y: number, fx: number, fz: number, yaw: number, sy = 1, out = m4, sz = 1): Matrix4 {
-  const cx = x + sz / 2, cz = y + sz / 2, k = scaleFor(sz);
+function place(S: State, x: number, y: number, fx: number, fz: number, yaw: number, out = m4, sz = 1, k = 1): Matrix4 {
+  const cx = x + sz / 2, cz = y + sz / 2;
   q4.setFromAxisAngle(up, yaw);
-  return out.compose(v3.set(fx + wd(fx, cx), surfaceY(S, wrap(cx), wrap(cz)), fz + wd(fz, cz)), q4, s3.set(k, sy * k, k));
+  return out.compose(v3.set(fx + wd(fx, cx), surfaceY(S, wrap(cx), wrap(cz)), fz + wd(fz, cz)), q4, s3.setScalar(k));
 }
 
 /**
@@ -83,28 +88,22 @@ function place(S: State, x: number, y: number, fx: number, fz: number, yaw: numb
  * calls for any size of village), with night glows, fires, crops, smoke and the build ghost.
  */
 export class Buildings {
-  private homeM: Model[] = homeModels();
-  /** Simpler homes for far away (more than FAR units from the camera). */
-  private homeFarM: Model[] = homeModels(true);
-  private structM: Record<StructKind, Model> = structModels();
-  private homes: InstancedMesh[];
-  private structs: Record<StructKind, InstancedMesh>;
-  private homesFar: InstancedMesh[];
+  private homes: InstancedMesh[][];
+  private structs: Record<StructKind, InstancedMesh[]>;
+  /** Resolves once the models and their materials have arrived. */
+  readonly ready: Promise<void>;
   /** Building sites: stakes and a wood pile, then a timber frame while the walls go up. */
   private sites: InstancedMesh;
   private frames: InstancedMesh;
   /** When each home was first seen (for rising) and its level (for level-up puffs). */
   private seen = new Map<number, { t: number; lv: number }>();
   private started = false;
-  private glow: InstancedMesh;
-  private glowMat: MeshBasicMaterial;
   private pools: InstancedMesh;
   private poolMat: MeshBasicMaterial;
   private flames: InstancedMesh;
   private crystals: InstancedMesh;
-  private soil: InstancedMesh;
-  private tufts: InstancedMesh;
-  private totem: Mesh;
+  private crops: Crops;
+  private totem: InstancedMesh;
   private ghost: Mesh;
   private ghostMat: MeshLambertMaterial;
   private ghostKind: StructKind | null = null;
@@ -113,19 +112,15 @@ export class Buildings {
   private smokeT = new Map<number, number>();
 
   constructor(scene: Scene, private particles: Particles) {
-    // Smooth where the model is (Blender-made huts), faceted where its normals are (kit boxes).
-    const mat = snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.8);
-    // buildings: one draw call per model, with paint, cloth and flags in the tribe's colour
-    const tmat = snowy(surfaced(tintable(worldMat(new MeshLambertMaterial({ vertexColors: true })))), 0.9, true);
-    this.homes = this.homeM.map((m) => im(scene, m.geo, tmat, N * N / 8, true));
-    this.homesFar = this.homeFarM.map((m) => im(scene, m.geo, tmat, N * N / 8, true));
-    this.structs = Object.fromEntries(STRUCT_KINDS.map((k) => [k, im(scene, this.structM[k].geo, tmat, 256, true)])) as Record<StructKind, InstancedMesh>;
-    this.sites = im(scene, siteGeo(), mat, 256, false);
-    this.frames = im(scene, frameGeo(), mat, 512, true);
+    // buildings: one draw call per model and distance, with paint, cloth and flags in the tribe's colour
+    const tmat = snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true })), true), 0.9, true);
+    const levels = (m: Model, cap: number) => m.geo.map((g) => im(scene, g, tmat, cap, true));
+    this.homes = HOMES.map((m) => levels(m, N * N / 8));
+    this.structs = Object.fromEntries(STRUCT_KINDS.map((k) => [k, levels(STRUCT_MODELS[k], 256)])) as Record<StructKind, InstancedMesh[]>;
+    this.ready = Promise.all([loadHouses(), loadSurfaces()]).then(() => {});
+    this.sites = im(scene, SITE.geo[0], tmat, 256, true);
+    this.frames = im(scene, SCAFFOLD.geo[0], tmat, 512, true);
 
-    this.glowMat = bent(new MeshBasicMaterial({ color: '#ffcf70', transparent: true, opacity: 0, depthWrite: false }));
-    this.glow = im(scene, new PlaneGeometry(1, 1), this.glowMat, N * N / 2, false);
-    this.glow.renderOrder = 2;
     const pg = new PlaneGeometry(1, 1);
     pg.rotateX(-Math.PI / 2);
     this.poolMat = bent(new MeshBasicMaterial({ map: poolTexture(), transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending }));
@@ -134,14 +129,11 @@ export class Buildings {
     this.flames = im(scene, flameGeo(), flameMaterial(), 64, false);
     this.flames.renderOrder = 3;
     this.crystals = im(scene, crystalGeo(), crystalMaterial(), 64, false);
-    this.soil = im(scene, soilGeo(), snowy(worldMat(new MeshLambertMaterial({ vertexColors: true })), 0.7), N * N / 2, false);
-    this.tufts = im(scene, tuftGeo(), worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })), N * N * 3, false);
-    this.totem = new Mesh(totemGeo(), mat);
-    castsShadow(this.totem);
-    this.totem.frustumCulled = false;
-    scene.add(this.totem);
+    this.crops = new Crops(scene);
+    this.totem = im(scene, TOTEM.geo[0], tmat, 1, true);
+    this.totem.setColorAt(0, BLUE_C);
     this.ghostMat = worldMat(new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.6, depthWrite: false }));
-    this.ghost = new Mesh(this.structM.farm.geo, this.ghostMat);
+    this.ghost = new Mesh(STRUCT_MODELS.farm.geo[1], this.ghostMat);
     this.ghost.frustumCulled = false;
     this.ghost.visible = false;
     scene.add(this.ghost, this.fireLight);
@@ -152,29 +144,27 @@ export class Buildings {
     this.ghost.visible = !!kind && !!tile;
     if (!kind || !tile) return;
     if (kind !== this.ghostKind) {
-      this.ghost.geometry = this.structM[kind].geo;
+      this.ghost.geometry = STRUCT_MODELS[kind].geo[1];
       this.ghostKind = kind;
     }
-    place(S, tile[0], tile[1], fx, fz, 0, 1, this.ghost.matrix, NEW_SIZE);
+    place(S, tile[0], tile[1], fx, fz, 0, this.ghost.matrix, NEW_SIZE);
     this.ghost.matrixAutoUpdate = false;
     this.ghost.matrixWorldNeedsUpdate = true;
     this.ghostMat.color.set(ok ? '#9bf07a' : '#ff6a50');
   }
 
   update(S: State, crops: Set<number>, fx: number, fz: number, time: number, dt: number, night: number, season: number, camX = fx, camZ = fz): void {
-    const counts = new Array(6).fill(0), far = new Array(6).fill(0);
-    let ng = 0, np = 0, nf = 0, nc = 0, nsite = 0, nfr = 0;
+    const counts = HOMES.map(() => [0, 0, 0]);
+    let np = 0, nf = 0, nc = 0, nsite = 0, nfr = 0;
     const now = time, first = !this.started; // real seconds (dt is capped per frame, so slow frames would stall it)
     this.started = true;
-    const sc: Record<string, number> = {};
-    const view = 70; // only emit smoke near the camera
-    const addGlows = (model: Model, base: Matrix4) => {
-      for (const [x, y, z, yaw, w, h] of model.glows) {
-        q4.setFromAxisAngle(up, yaw);
-        l4.compose(v3.set(x, y, z), q4, s3.set(w, h, 1));
-        this.glow.setMatrixAt(ng++, l4.premultiply(base));
-      }
+    const sc = Object.fromEntries(STRUCT_KINDS.map((k) => [k, [0, 0, 0]])) as Record<StructKind, [number, number, number]>;
+    /** How finely to draw something standing here. */
+    const lodAt = (e: number[]) => {
+      const d = Math.hypot(e[12]! - camX, e[14]! - camZ);
+      return d < MID ? 0 : d < FAR ? 1 : 2;
     };
+    const view = 70; // only emit smoke near the camera
     const smoke = (id: number, model: Model, base: Matrix4, x: number, y: number) => {
       if (!model.smoke || tdist(x, y, fx, fz) > view) return;
       let t = (this.smokeT.get(id) ?? (hash2(id, 7) % 100) / 50) - dt;
@@ -190,11 +180,11 @@ export class Buildings {
     const alive = new Set<number>();
     for (const b of S.homes) {
       alive.add(b.id);
-      const model = this.homeM[b.lv]!, yaw = ((hash2(b.id, 3) % 4) * Math.PI) / 2 + ((hash2(b.id, 5) % 40) - 20) / 100;
+      const model = HOMES[b.lv]!, yaw = ((hash2(b.id, 3) % 4) * Math.PI) / 2 + ((hash2(b.id, 5) % 40) - 20) / 100;
       let rec = this.seen.get(b.id);
       if (!rec) this.seen.set(b.id, (rec = { t: first ? -99 : now, lv: b.lv }));
       const rise = smooth((now - rec.t) / RISE);
-      const base = place(S, b.x, b.y, fx, fz, yaw, Math.max(0.04, rise)).clone();
+      const base = place(S, b.x, b.y, fx, fz, yaw).clone();
       if (rec.lv !== b.lv) {
         if (b.lv > rec.lv && tdist(b.x, b.y, fx, fz) < view) {
           v3.setFromMatrixPosition(base);
@@ -203,14 +193,15 @@ export class Buildings {
         rec.lv = b.lv;
       }
       if (rise < 1) {
-        l4.compose(v3.setFromMatrixPosition(base), q4.setFromAxisAngle(up, yaw), s3.set(model.r * 0.85, model.h * 0.9, model.r * 0.85));
-        this.frames.setMatrixAt(nfr++, l4);
+        l4.compose(v3.setFromMatrixPosition(base), q4.setFromAxisAngle(up, yaw), s3.set(model.r, model.h * 0.8, model.r));
+        this.frames.setMatrixAt(nfr, l4);
+        this.frames.setColorAt(nfr++, builtTo(tmpC.copy(BLUE_C), smooth(Math.min(rise * 5, (1 - rise) * 5))));
       }
-      const isFar = Math.hypot(base.elements[12] - camX, base.elements[14] - camZ) > FAR;
-      const n = isFar ? far[b.lv]++ : counts[b.lv]++, M = (isFar ? this.homesFar : this.homes)[b.lv]!;
+      const lod = lodAt(base.elements), n = counts[b.lv]![lod]!++, M = this.homes[b.lv]![lod]!;
       M.setMatrixAt(n, base);
-      M.setColorAt(n, b.tribe === 1 ? tmpC.copy(RED_C).lerp(BLUE_C, b.bel / 100) : BLUE_C);
-      if (night > 0.05 && rise >= 1) addGlows(model, base);
+      tmpC.copy(b.tribe === 1 ? RED_C : BLUE_C);
+      if (b.tribe === 1) tmpC.lerp(BLUE_C, b.bel / 100);
+      M.setColorAt(n, rise < 1 ? builtTo(tmpC, rise * model.h) : tmpC);
       if (night > 0.05 && np < this.pools.instanceMatrix.count) {
         l4.compose(v3.set(base.elements[12], base.elements[13] + 0.03, base.elements[14]), q4.setFromAxisAngle(up, b.id * 2.4), s3.set(model.r * (3.2 + (b.id % 5) * 0.16), 1, model.r * (2.8 + (b.id % 7) * 0.13)));
         this.pools.setMatrixAt(np++, l4);
@@ -221,30 +212,38 @@ export class Buildings {
 
     let nearHearth: Vector3 | null = null, hd = 1e9;
     for (const s of S.structs) {
-      const model = this.structM[s.k], building = s.prog < 1, sz = sizeOf(s);
+      const model = STRUCT_MODELS[s.k], building = s.prog < 1, sz = sizeOf(s);
       const yaw = ((hash2(s.id, 3) % 4) * Math.PI) / 2;
-      // Sites go up in stages: stakes and a wood pile (from 0), a timber frame (from 20%),
-      // then the building itself rising inside the frame (from 55%).
-      const up01 = building ? smooth((s.prog - 0.55) / 0.45) : 1;
+      // Sites go up in stages: stakes, rope and materials (from 0), a scaffold (from 15%), then
+      // the building itself, course by course from the ground up (from 35%).
+      const up01 = building ? Math.min(1, Math.max(0, (s.prog - 0.35) / 0.63)) : 1, k = scaleFor(sz);
       if (building) {
-        const at = place(S, s.x, s.y, fx, fz, yaw, 1, m4, sz).clone(), k = scaleFor(sz);
+        const at = place(S, s.x, s.y, fx, fz, yaw, m4, sz).clone();
         l4.compose(v3.setFromMatrixPosition(at), q4.setFromAxisAngle(up, yaw), s3.set(model.r * k, 1, model.r * k));
-        this.sites.setMatrixAt(nsite++, l4);
-        if (s.prog >= 0.2) {
-          const grow = smooth((s.prog - 0.2) / 0.15);
-          l4.compose(v3.setFromMatrixPosition(at), q4.setFromAxisAngle(up, yaw), s3.set(model.r * 0.9 * k, Math.max(0.05, model.h * grow * k), model.r * 0.9 * k));
-          this.frames.setMatrixAt(nfr++, l4);
+        if (s.prog < 0.8) {
+          // the piles go down as the walls go up
+          this.sites.setMatrixAt(nsite, l4);
+          this.sites.setColorAt(nsite++, builtTo(tmpC.copy(s.tribe === 1 ? RED_C : BLUE_C), 0.4 * (1 - smooth((s.prog - 0.3) / 0.5))));
+        }
+        if (s.prog >= 0.15) {
+          l4.compose(v3.setFromMatrixPosition(at), q4.setFromAxisAngle(up, yaw), s3.set(model.r * k, model.h * 0.8 * k, model.r * k));
+          this.frames.setMatrixAt(nfr, l4);
+          this.frames.setColorAt(nfr++, builtTo(tmpC.copy(BLUE_C), smooth((s.prog - 0.15) / 0.2) * 1.1));
         }
         if (up01 <= 0) continue;
       }
-      const base = place(S, s.x, s.y, fx, fz, yaw, Math.max(0.04, up01), m4, sz).clone();
-      const i = (sc[s.k] = (sc[s.k] ?? 0) + 1) - 1;
-      this.structs[s.k].setMatrixAt(i, base);
-      this.structs[s.k].setColorAt(i, s.tribe === 1 ? RED_C : BLUE_C);
+      const base = place(S, s.x, s.y, fx, fz, yaw, m4, sz, k).clone();
+      const lod = lodAt(base.elements), i = sc[s.k][lod]!++, M = this.structs[s.k][lod]!;
+      M.setMatrixAt(i, base);
+      tmpC.copy(s.tribe === 1 ? RED_C : BLUE_C);
+      M.setColorAt(i, building ? builtTo(tmpC, up01 * model.h) : tmpC);
       if (building) continue;
-      if (night > 0.05) addGlows(model, base);
+      if (night > 0.05 && !model.fire && np < this.pools.instanceMatrix.count) {
+        l4.compose(v3.set(base.elements[12]!, base.elements[13]! + 0.03, base.elements[14]!), q4.setFromAxisAngle(up, s.id * 2.4), s3.set(model.r * 2.7 * k, 1, model.r * 2.5 * k));
+        this.pools.setMatrixAt(np++, l4);
+      }
       if (model.fire) {
-        l4.compose(v3.set(...model.fire), q4.identity(), s3.setScalar(1)).premultiply(base);
+        l4.compose(v3.set(...model.fire), q4.identity(), s3.setScalar(model.fireSize ?? 1)).premultiply(base);
         if ((this.emberT -= dt) <= 0 && tdist(s.x, s.y, fx, fz) < 40) {
           this.emberT = 0.22;
           v3.setFromMatrixPosition(l4);
@@ -265,7 +264,7 @@ export class Buildings {
       if (s.k === 'shrine') {
         q4.setFromAxisAngle(up, time * 0.8);
         const c = model.crystal ?? [0, 0.42, 0];
-        l4.compose(v3.set(c[0], c[1] + Math.sin(time * 2 + s.id) * 0.04, c[2]), q4, s3.setScalar(1)).premultiply(base);
+        l4.compose(v3.set(c[0], c[1] + Math.sin(time * 2 + s.id) * 0.04, c[2]), q4, s3.setScalar(model.crystalSize ?? 1)).premultiply(base);
         this.crystals.setMatrixAt(nc, l4);
         this.crystals.setColorAt(nc++, s.tribe === 1 ? RED_CRYSTAL : BLUE_CRYSTAL); // the Red shrine glows warm
       }
@@ -276,51 +275,26 @@ export class Buildings {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     };
-    this.homes.forEach((m, i) => flush(m, counts[i]));
-    this.homesFar.forEach((m, i) => flush(m, far[i]));
-    for (const k of STRUCT_KINDS) {
-      flush(this.structs[k], sc[k] ?? 0);
-    }
-    for (const [m, n] of [[this.sites, nsite], [this.frames, nfr], [this.glow, ng], [this.pools, np], [this.flames, nf], [this.crystals, nc]] as const) flush(m, n);
+    this.homes.forEach((ms, i) => ms.forEach((m, l) => flush(m, counts[i]![l]!)));
+    for (const k of STRUCT_KINDS) this.structs[k].forEach((m, l) => flush(m, sc[k][l]!));
+    for (const [m, n] of [[this.sites, nsite], [this.frames, nfr], [this.pools, np], [this.flames, nf], [this.crystals, nc]] as const) flush(m, n);
     if (this.crystals.instanceColor) this.crystals.instanceColor.needsUpdate = true;
-    this.glowMat.opacity = Math.min(1, night * 1.2);
+    uLit.value = Math.min(1, night * 1.2);
     this.poolMat.opacity = night * 0.55;
     if (nearHearth) {
       this.fireLight.position.set(nearHearth.x, nearHearth.y + 0.6, nearHearth.z);
       this.fireLight.intensity = (0.3 + night * 3.2) * (1 + Math.sin(time * 11) * 0.08);
     } else this.fireLight.intensity = 0;
 
-    // Crops: a soil bed and rows of tufts on each field around a working farm.
-    let ns = 0, nt = 0;
-    const tuftCol = CROP[season], soilCol = tmpC.set(SOIL[season]!);
-    for (const t of crops) {
-      const x = t % N, y = (t / N) | 0, cx = x + 0.5, cz = y + 0.5, wx = fx + wd(fx, cx), wz = fz + wd(fz, cz), gy = surfaceY(S, cx, cz);
-      l4.compose(v3.set(wx, gy + 0.012, wz), q4.identity(), s3.set(1.04, 1, 1.04));
-      this.soil.setMatrixAt(ns, l4);
-      this.soil.setColorAt(ns++, soilCol);
-      if (!tuftCol) continue;
-      const c = new Color(tuftCol), hs = hash2(x, y);
-      for (let r = 0; r < 3; r++)
-        for (let k = 0; k < 5; k++) {
-          const sz = 0.8 + ((hs >>> (r * 5 + k)) % 7) / 14;
-          const h2 = hash2(t, r * 5 + k);
-          l4.compose(v3.set(wx - 0.4 + k * 0.2 + ((h2 % 20) - 10) / 260, gy + 0.03, wz - 0.28 + r * 0.28 + (((h2 >>> 6) % 20) - 10) / 400), q4.setFromAxisAngle(up, h2 % 7), s3.setScalar(sz));
-          this.tufts.setMatrixAt(nt, l4);
-          this.tufts.setColorAt(nt++, c);
-        }
-    }
-    this.soil.count = ns;
-    this.tufts.count = nt;
-    for (const m of [this.soil, this.tufts]) {
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
+    this.crops.update(S, crops, fx, fz, season, camX, camZ);
 
     // Totem
     this.totem.visible = !!S.totem;
     if (S.totem) {
       const [tx, ty] = S.totem;
-      this.totem.position.set(fx + wd(fx, tx), surfaceY(S, tx, ty), fz + wd(fz, ty));
+      this.totem.count = 1;
+      this.totem.setMatrixAt(0, m4.makeTranslation(fx + wd(fx, tx), surfaceY(S, tx, ty), fz + wd(fz, ty)));
+      this.totem.instanceMatrix.needsUpdate = true;
     }
   }
 }

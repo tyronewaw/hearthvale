@@ -1,43 +1,15 @@
-import { BufferGeometry, CylinderGeometry, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, SphereGeometry, TorusGeometry, Vector3, type Scene } from 'three';
+import { InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
 import { storeSpots } from '../sim/village';
 import { wd, type State } from '../sim/world';
 import { snowy } from './foliage';
-import { Kit } from './kit';
+import { LOG, PANNIER } from './housemodels';
 import { castsShadow, worldMat } from './materials';
 import { surfaceY } from './scale';
 import { surfaced } from './surfaces';
 
 const m4 = new Matrix4(), q4 = new Quaternion(), q2 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3();
 const Y = new Vector3(0, 1, 0);
-
-/** One log lying along x: bark, pale sawn ends with a ring, and the stub of a branch. */
-function logGeo(): BufferGeometry {
-  const k = new Kit(), side = [0, 0, Math.PI / 2] as [number, number, number];
-  k.add(new CylinderGeometry(0.062, 0.07, 0.66, 10, 1, true), '#6d4c33', { rot: side });
-  for (const s of [-1, 1]) {
-    k.add(new CylinderGeometry(0.066, 0.066, 0.012, 10), '#d8b27c', { pos: [s * 0.33, 0, 0], rot: side });
-    k.add(new CylinderGeometry(0.036, 0.036, 0.018, 10), '#c0935c', { pos: [s * 0.331, 0, 0], rot: side });
-    k.add(new CylinderGeometry(0.016, 0.016, 0.022, 8), '#9a6c3e', { pos: [s * 0.332, 0, 0], rot: side });
-  }
-  k.add(new CylinderGeometry(0.012, 0.02, 0.07, 6), '#5d402b', { pos: [0.12, 0.08, 0.02], rot: [0.2, 0, -0.5] });
-  return k.build();
-}
-
-/** A round basket heaped with the harvest: grain, gourds and red fruit. */
-function basketGeo(): BufferGeometry {
-  const k = new Kit();
-  k.add(new CylinderGeometry(0.15, 0.115, 0.15, 14, 1), '#b98a4e', { pos: [0, 0.075, 0] });
-  for (const y of [0.03, 0.075, 0.12]) k.add(new TorusGeometry(0.115 + y * 0.24, 0.011, 5, 16), '#94683a', { pos: [0, y, 0], rot: [Math.PI / 2, 0, 0] });
-  k.add(new TorusGeometry(0.152, 0.016, 6, 18), '#d3a866', { pos: [0, 0.15, 0], rot: [Math.PI / 2, 0, 0] });
-  k.add(new SphereGeometry(0.135, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2), '#dcb250', { pos: [0, 0.14, 0], scale: [1, 0.55, 1] });
-  const heap: [number, number, number, number, string][] = [
-    [0.05, 0.2, 0.05, 0.045, '#c8472f'], [-0.06, 0.2, 0.03, 0.043, '#d56a2e'], [0, 0.205, -0.06, 0.046, '#b83a30'], [0.01, 0.235, 0.0, 0.042, '#e0a13a'],
-    [0.085, 0.175, -0.04, 0.04, '#7f9a3c'], [-0.075, 0.18, -0.05, 0.044, '#e2b84a'], [-0.02, 0.185, 0.085, 0.04, '#8aa544'],
-  ];
-  for (const [x, y, z, r, c] of heap) k.add(new SphereGeometry(r, 10, 8), c, { pos: [x, y, z] });
-  return k.build();
-}
 
 /** Where each log of the pile lies: rows of 5, 4, 3… then a second stack behind it. */
 const LOGS = Array.from({ length: 30 }, (_, i) => {
@@ -56,7 +28,7 @@ export class Goods {
 
   constructor(scene: Scene) {
     const mat = snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.5);
-    [this.logs, this.baskets] = [logGeo(), basketGeo()].map((g) => {
+    [this.logs, this.baskets] = [LOG.geo[0], PANNIER.geo[0]].map((g) => {
       const m = new InstancedMesh(g, mat, 90);
       m.frustumCulled = false;
       m.receiveShadow = true;

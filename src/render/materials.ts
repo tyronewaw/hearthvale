@@ -61,7 +61,7 @@ export function tintable<T extends Material>(m: T): T {
 /** Shadow-pass material that bends like everything else, so shadows line up. */
 const depthMat = bent(new MeshDepthMaterial());
 
-export function castsShadow(mesh: Mesh): void {
+export function castsShadow(mesh: Mesh, depth: Material = depthMat): void {
   mesh.castShadow = true;
-  mesh.customDepthMaterial = depthMat;
+  mesh.customDepthMaterial = depth;
 }

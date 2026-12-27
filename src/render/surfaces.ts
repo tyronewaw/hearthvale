@@ -1,16 +1,17 @@
-import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, RepeatWrapping, UnsignedByteType, Vector3, type BufferAttribute, type Material } from 'three';
-import { Rng } from '../sim/rng';
+import { Color, DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, MeshDepthMaterial, RGBAFormat, RepeatWrapping, UnsignedByteType, Vector3, type BufferAttribute, type Material } from 'three';
+import sheetUrl from '../assets/surfaces.webp?url';
+import { bent } from './bend';
 import { groundUniforms } from './ground';
 import { extendShader } from './materials';
 
 /**
  * What a model's painted faces are made of. Buildings are plain coloured triangles; each vertex
- * also carries `surf` (u, v and one of these kinds), and `surfaced()` materials add straw
- * fibres, wood grain, stone grit or daubed wattle on top, with a little relief.
+ * also carries `surf` (u, v and one of these kinds, the K_ numbers in scripts/buildings/carpentry.py),
+ * and `surfaced()` materials lay the painted textures over them (scripts/buildings/textures.py), with relief.
  */
-export const enum Surf { plain, straw, wood, stone, daub }
+export const enum Surf { plain, straw, wood, stone, daub, flag, cloth, rings, wicker, pattern, glow, hide, rune }
 /** Flags (Kit.addCloth): u runs out from the pole and v up the cloth, both 0 to 1. */
-export const CLOTH_SURF = 5;
+export const CLOTH_SURF = Surf.flag;
 
 /** Colours by what they're made of. A colour not listed stays plain. */
 export const STRAW = ['#cdb27c', '#b99c64', '#80663c', '#b4965e', '#9c7e4b', '#6d5532', '#c9a96a', '#a98a52'];
@@ -86,113 +87,13 @@ export function surfCoords(P: BufferAttribute, N: BufferAttribute, C: BufferAttr
   return out;
 }
 
-const S = 256;
-/** Draw one tileable layer: `draw` paints with whatever offset it's given, nine times round. */
-function layer(base: number, draw: (x: CanvasRenderingContext2D, R: Rng) => void, seed: number): Uint8ClampedArray {
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = S;
-  const x = cv.getContext('2d', { willReadFrequently: true })!;
-  x.fillStyle = `rgb(${base},${base},${base})`;
-  x.fillRect(0, 0, S, S);
-  for (const oy of [-S, 0, S])
-    for (const ox of [-S, 0, S]) {
-      x.save();
-      x.translate(ox, oy);
-      draw(x, new Rng(seed));
-      x.restore();
-    }
-  return x.getImageData(0, 0, S, S).data;
-}
-const grey = (v: number, al = 1) => `rgba(${v | 0},${v | 0},${v | 0},${al})`;
+/** The painted sheet's layers, top to bottom: straw, wood, stone, daub, cloth, log ends, wicker, painted patterns. */
+const S = 512, LAYERS = 8;
 
-function surfTexture(): DataTexture {
-  // canvas y runs down, texture v runs up: straw tips point down the slope
-  const straw = layer(104, (x, R) => {
-    for (let i = 0; i < 620; i++) {
-      const px = R.next() * S, py = R.next() * S, l = 26 + R.next() * 60, w = 1.6 + R.next() * 2.4, lean = (R.next() - 0.5) * 9, v = 62 + R.next() * 176;
-      x.strokeStyle = grey(v, 0.9);
-      x.lineWidth = w;
-      x.beginPath();
-      x.moveTo(px, py);
-      x.quadraticCurveTo(px + lean * 0.3, py + l * 0.5, px + lean, py + l);
-      x.stroke();
-    }
-  }, 21);
-  const wood = layer(138, (x, R) => {
-    for (let i = 0; i < 150; i++) {
-      const px = R.next() * S, py = R.next() * S, l = 60 + R.next() * 170, v = R.next() < 0.3 ? 46 : 100 + R.next() * 110;
-      x.strokeStyle = grey(v, v < 60 ? 0.75 : 0.55);
-      x.lineWidth = 1 + R.next() * (v < 60 ? 1.6 : 4);
-      x.beginPath();
-      x.moveTo(px, py);
-      x.bezierCurveTo(px + (R.next() - 0.5) * 10, py + l * 0.3, px + (R.next() - 0.5) * 10, py + l * 0.7, px + (R.next() - 0.5) * 6, py + l);
-      x.stroke();
-    }
-    for (let i = 0; i < 3; i++) {
-      const px = R.next() * S, py = R.next() * S;
-      for (let r = 9; r > 1; r -= 2.6) {
-        x.strokeStyle = grey(60 + r * 9, 0.8);
-        x.lineWidth = 1.5;
-        x.beginPath();
-        x.ellipse(px, py, r * 0.7, r * 1.3, 0, 0, 7);
-        x.stroke();
-      }
-    }
-  }, 22);
-  const blotch = (x: CanvasRenderingContext2D, R: Rng, count: number, r0: number, r1: number, al: number) => {
-    for (let i = 0; i < count; i++) {
-      const px = R.next() * S, py = R.next() * S, r = r0 + R.next() * (r1 - r0), v = 60 + R.next() * 160;
-      const g = x.createRadialGradient(px, py, 0, px, py, r);
-      g.addColorStop(0, grey(v, al));
-      g.addColorStop(1, grey(v, 0));
-      x.fillStyle = g;
-      x.fillRect(px - r, py - r, r * 2, r * 2);
-    }
-  };
-  const stone = layer(128, (x, R) => {
-    blotch(x, R, 70, 14, 46, 0.45);
-    blotch(x, R, 620, 2, 6, 0.6);
-    for (let i = 0; i < 9; i++) {
-      let px = R.next() * S, py = R.next() * S, an = R.next() * 7;
-      x.strokeStyle = grey(44, 0.7);
-      x.lineWidth = 1.6;
-      x.beginPath();
-      x.moveTo(px, py);
-      for (let j = 0; j < 7; j++) {
-        an += (R.next() - 0.5) * 1.2;
-        px += Math.cos(an) * 11;
-        py += Math.sin(an) * 11;
-        x.lineTo(px, py);
-      }
-      x.stroke();
-    }
-  }, 23);
-  const daub = layer(132, (x, R) => {
-    blotch(x, R, 50, 16, 44, 0.4);
-    // finger strokes in the mud, bits of straw, and hairline cracks
-    for (let i = 0; i < 170; i++) {
-      const px = R.next() * S, py = R.next() * S, l = 14 + R.next() * 34;
-      x.strokeStyle = grey(R.next() < 0.5 ? 92 : 178, 0.3);
-      x.lineWidth = 2 + R.next() * 4;
-      x.beginPath();
-      x.moveTo(px, py);
-      x.quadraticCurveTo(px + l * 0.5, py + (R.next() - 0.5) * 14, px + l, py + (R.next() - 0.5) * 8);
-      x.stroke();
-    }
-    for (let i = 0; i < 80; i++) {
-      const px = R.next() * S, py = R.next() * S, an = R.next() * 7;
-      x.strokeStyle = grey(R.next() < 0.6 ? 206 : 62, 0.7);
-      x.lineWidth = 1.2;
-      x.beginPath();
-      x.moveTo(px, py);
-      x.lineTo(px + Math.cos(an) * 9, py + Math.sin(an) * 9);
-      x.stroke();
-    }
-  }, 24);
-  const data = new Uint8Array(S * S * 4);
-  // rows upside down, because a data texture's first row is v = 0
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) [straw, wood, stone, daub].forEach((l, k) => (data[((S - 1 - y) * S + x) * 4 + k] = l[(y * S + x) * 4]!));
-  const t = new DataTexture(data, S, S, RGBAFormat, UnsignedByteType);
+function arrayTexture(data: Uint8Array, s: number): DataArrayTexture {
+  const t = new DataArrayTexture(data as Uint8Array<ArrayBuffer>, s, s, LAYERS);
+  t.format = RGBAFormat;
+  t.type = UnsignedByteType;
   t.wrapS = t.wrapT = RepeatWrapping;
   t.magFilter = LinearFilter;
   t.minFilter = LinearMipmapLinearFilter;
@@ -201,19 +102,90 @@ function surfTexture(): DataTexture {
   t.needsUpdate = true;
   return t;
 }
-let tex: DataTexture | null = null;
 
-/** Give a vertex-coloured material the texture of what each face is made of (needs `surf`). */
-export function surfaced<T extends Material>(m: T): T {
-  return extendShader(m, 'surf', (sh) => {
+/** Lightness, height and slope (in red, green, and blue and alpha) of every material. Plain until the sheet arrives. */
+const uSurf = { value: arrayTexture(new Uint8Array(LAYERS * 4).map((_, i) => [143, 128, 128, 128][i % 4]!), 1) };
+/** How brightly lamps and hearths shine from doors and windows, 0 (day) to 1. */
+export const uLit = { value: 0 };
+
+/** Loads the sheet: lightness on its left half, height on its right, turned into slopes here. */
+export async function loadSurfaces(): Promise<void> {
+  const img = await createImageBitmap(await (await fetch(sheetUrl)).blob());
+  const cv = document.createElement('canvas');
+  cv.width = S * 2;
+  cv.height = S * LAYERS;
+  const x = cv.getContext('2d', { willReadFrequently: true })!;
+  x.drawImage(img, 0, 0);
+  const px = x.getImageData(0, 0, S * 2, S * LAYERS).data, out = new Uint8Array(S * S * LAYERS * 4), W = S * 2;
+  for (let l = 0; l < LAYERS; l++)
+    for (let j = 0; j < S; j++)
+      for (let i = 0; i < S; i++) {
+        const row = (l * S + j) * W, up = (l * S + ((j + 1) & (S - 1))) * W, down = (l * S + ((j - 1) & (S - 1))) * W;
+        const h = (r: number, c: number) => px[(r + S + (c & (S - 1))) * 4]!, o = ((l * S + j) * S + i) * 4;
+        out[o] = px[(row + i) * 4]!;
+        out[o + 1] = h(row, i);
+        out[o + 2] = Math.max(0, Math.min(255, 128 + (h(row, i + 1) - h(row, i - 1)) * 0.75));
+        out[o + 3] = Math.max(0, Math.min(255, 128 + (h(up, i) - h(down, i)) * 0.75));
+      }
+  uSurf.value.dispose();
+  uSurf.value = arrayTexture(out, S);
+}
+
+const CUT_VERTEX = 'varying float vCut;';
+
+/** The shadow of something still being built stops where the building does (see `builtTo` in buildings.ts). */
+export const builtDepth = extendShader(bent(new MeshDepthMaterial()), 'built', (sh) => {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${CUT_VERTEX}`).replace('#include <begin_vertex>', `#include <begin_vertex>
+vCut = -9.0;
+#ifdef USE_INSTANCING_COLOR
+  float built = floor(instanceColor.r * 0.5);
+  if (built > 0.5) vCut = position.y - (built - 1.0) / 64.0;
+#endif`);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${CUT_VERTEX}`).replace('#include <map_fragment>', 'if (vCut > 0.0) discard;\n#include <map_fragment>');
+});
+
+/**
+ * Give a vertex-coloured material the texture of what each face is made of (needs `surf`). With
+ * `tribe`, parts whose `tint` is 1 take the instance's colour: dyed straw, cloth and flags all over,
+ * painted walls and shields only where the paint is.
+ */
+export function surfaced<T extends Material>(m: T, tribe = false): T {
+  return extendShader(m, 'surf' + tribe, (sh) => {
     sh.uniforms.uTimeC = groundUniforms.uTime;
-    sh.uniforms.uSurf = { value: (tex ??= surfTexture()) };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 surf;\nuniform float uTimeC;\nvarying vec2 vSurfUv;\nvarying float vFold;\nflat varying float vSurfK;')
+    sh.uniforms.uSurf = uSurf;
+    sh.uniforms.uLit = uLit;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+attribute vec3 surf;
+${tribe ? 'attribute float tint;' : ''}
+uniform float uTimeC;
+varying vec2 vSurfUv;
+varying float vFold;
+flat varying float vSurfK, vHouse;
+varying vec3 vTribe;
+${tribe ? CUT_VERTEX : ''}`)
+      .replace('#include <color_vertex>', /* glsl */ `#include <color_vertex>
+vTribe = vec3(0.10, 0.045, 0.02);
+${tribe ? 'vCut = -9.0;' : ''}
+#ifdef USE_INSTANCING_COLOR
+  vColor.rgb = color;
+${tribe ? `  float built = floor(instanceColor.r * 0.5);
+  vec3 dye = vec3(instanceColor.r - built * 2.0, instanceColor.gb);
+  vCut = built > 0.5 ? position.y - (built - 1.0) / 64.0 : -9.0;
+  // painted patterns are tinted dab by dab, in the fragment shader
+  if (tint > 0.5) {
+    if (surf.z > 8.5) vTribe = dye;
+    else vColor.rgb *= dye;
+  }` : '  vColor.rgb *= instanceColor.rgb;'}
+#endif`)
       .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
 vSurfUv = surf.xy;
 vSurfK = surf.z;
 vFold = 0.0;
-if (surf.z > 4.5) {
+vHouse = 0.0;
+#ifdef USE_INSTANCING
+  vHouse = fract(sin(dot(floor(instanceMatrix[3].xz * 4.0 + 0.5), vec2(12.9898, 78.233))) * 43758.5453);
+#endif
+if (surf.z > 4.5 && surf.z < 5.5) {
   // ripples run out along the cloth, growing towards the free end
   float ph = surf.x * 7.0 - uTimeC * 5.2 + surf.y * 1.1 + position.x * 3.0;
 #ifdef USE_INSTANCING
@@ -225,40 +197,74 @@ if (surf.z > 4.5) {
   vFold = cos(ph) * min(1.0, surf.x * 2.0);
 }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uSurf;\nvarying vec2 vSurfUv;\nvarying float vFold;\nflat varying float vSurfK;\nfloat surfH = 0.5, surfRelief = 0.0;')
+      .replace('#include <common>', /* glsl */ `#include <common>
+uniform mediump sampler2DArray uSurf;
+uniform float uLit, uTimeC;
+varying vec2 vSurfUv;
+varying float vFold;
+flat varying float vSurfK, vHouse;
+varying vec3 vTribe;
+${tribe ? 'varying float vCut;' : ''}
+vec2 surfSlope = vec2(0.0);
+float surfRelief = 0.0;
+vec3 surfGlow = vec3(0.0);`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+${tribe ? '  if (vCut > -1.0 && vCut > texture(uSurf, vec3(vSurfUv * 0.5, 0.0)).r * 0.12 - 0.06) discard;' : ''}
   {
-    vec4 s = texture2D(uSurf, vSurfUv), big = texture2D(uSurf, vSurfUv * 0.23 + 0.37);
-    vec4 pick = vec4(equal(vec4(vSurfK), vec4(1.0, 2.0, 3.0, 4.0)));
-    float on = dot(pick, vec4(1.0));
-    surfH = mix(0.5, dot(s, pick), on);
-    surfRelief = dot(pick, vec4(0.050, 0.030, 0.045, 0.022));
-    float amount = dot(pick, vec4(1.25, 1.0, 1.05, 0.62));
-    diffuseColor.rgb *= max(0.12, 1.0 + (surfH - 0.47) * amount) * mix(1.0, 0.72 + 0.56 * dot(big, pick), on);
-    // old straw greys where the weather gets at it, and stone catches lichen
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.333))) * vec3(1.06, 1.0, 0.9), pick.x * smoothstep(0.5, 0.75, big.z) * 0.45);
-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.93, 1.02, 0.70), pick.z * smoothstep(0.52, 0.7, big.w) * 0.6);
-    if (vSurfK > 4.5) {
-      // a cream border and a painted sun on dyed cloth, light and dark along its folds
-      vec2 q = (vSurfUv - vec2(0.4, 0.5)) * vec2(1.5, 1.0);
-      float r = length(q), rays = step(0.45, abs(sin(atan(q.y, q.x) * 4.0)));
-      float cream = max(smoothstep(0.41, 0.43, abs(vSurfUv.y - 0.5)), max(smoothstep(0.17, 0.15, r), smoothstep(0.2, 0.22, r) * smoothstep(0.31, 0.29, r) * rays));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.68, 0.45), cream * 0.9) * (1.0 + vFold * 0.3);
+    int k = int(vSurfK + 0.5);
+    // which layer, how strongly its light and dark show, and how deep its relief is
+    vec3 is = k == 1 ? vec3(0.0, 1.15, 1.0) : k == 2 ? vec3(1.0, 1.1, 0.75) : k == 3 ? vec3(2.0, 1.1, 0.95) : k == 4 || k == 9 ? vec3(3.0, 0.8, 0.65)
+      : k == 5 || k == 6 || k == 11 ? vec3(4.0, 0.7, 0.5) : k == 7 ? vec3(5.0, 1.0, 0.4) : k == 8 ? vec3(6.0, 1.15, 1.1) : vec3(0.0);
+    if (is.y > 0.0) {
+      vec2 at = vSurfUv * (k == 5 || k == 11 ? 1.3 : 1.0);
+      vec4 s = texture(uSurf, vec3(at, is.x));
+      float big = k == 7 ? 0.56 : texture(uSurf, vec3(vSurfUv * 0.21 + 0.37, k == 1 ? 3.0 : is.x)).r;
+      diffuseColor.rgb *= max(0.10, 1.0 + (s.r / 0.56 - 1.0) * is.y) * (0.62 + 0.68 * big);
+      surfSlope = (s.ba - 0.502) * 2.0;
+      surfRelief = is.z;
+      // old straw greys where the weather gets at it, and stone catches lichen
+      if (k == 1) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.333))) * vec3(1.10, 1.0, 0.86), smoothstep(0.52, 0.70, big) * 0.4);
+      if (k == 3) diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.90, 1.02, 0.66), smoothstep(0.54, 0.68, big) * 0.6);
+      if (k == 9) {
+        float paint = texture(uSurf, vec3(vSurfUv, 7.0)).r;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vTribe * (0.72 + 0.5 * s.r) * dot(vColor.rgb, vec3(0.42)) * 3.1, paint * 0.93);
+      }
+      if (k == 5 || k == 11) {
+        // a cream border and a painted sun on dyed cloth (light and dark along its folds), or the other way round on a hide
+        vec2 q = k == 5 ? (vSurfUv - vec2(0.42, 0.5)) * vec2(1.5, 1.0) : (vSurfUv - 0.5) * 0.92;
+        float r = length(q), fw = fwidth(r) + 0.004, ray = abs(sin(atan(q.y, q.x) * 4.0));
+        float mark = max(smoothstep(0.15 + fw, 0.15 - fw, r), smoothstep(0.205 - fw, 0.205 + fw, r) * smoothstep(0.30 + fw, 0.30 - fw, r) * smoothstep(0.38, 0.5, ray + (0.30 - r) * 1.2));
+        float hem = k == 5 ? smoothstep(0.405, 0.43, abs(vSurfUv.y - 0.5)) : smoothstep(0.37 - fw, 0.37 + fw, r);
+        vec3 cream = vec3(0.80, 0.66, 0.42);
+        if (k == 5) diffuseColor.rgb = mix(diffuseColor.rgb, cream * (0.6 + 0.7 * s.r), max(mark, hem) * 0.92) * (1.0 + vFold * 0.3);
+        else diffuseColor.rgb = mix(diffuseColor.rgb, vTribe * (0.6 + 0.9 * s.r), max(mark, hem) * 0.94);
+      }
+    }
+    if (k == 12) {
+      // spirals cut in the shrine's stones: the tribe's colour, breathing slowly, and bright after dark
+      float breath = 0.75 + 0.25 * sin(uTimeC * 0.9 + vSurfUv.y * 5.0);
+      vec3 hue = vTribe / max(max(vTribe.r, vTribe.g), max(vTribe.b, 0.02));
+      diffuseColor.rgb = vTribe * 1.2;
+      surfGlow = mix(hue, vec3(1.0), 0.10) * (0.10 + 1.25 * uLit) * breath;
+    }
+    if (k == 10) {
+      // lamplight indoors: brightest low in the middle, flickering a little, and a few houses go to bed early
+      vec2 q = (vSurfUv - vec2(0.5, 0.36)) * vec2(1.25, 0.9);
+      float flick = 0.93 + 0.07 * sin(uTimeC * (5.0 + vHouse * 3.0) + vHouse * 40.0) * sin(uTimeC * 2.3 + vHouse * 9.0);
+      surfGlow = mix(vec3(1.0, 0.36, 0.09), vec3(1.0, 0.72, 0.34), exp(-dot(q, q) * 5.0)) * (0.35 + 1.15 * exp(-dot(q, q) * 4.0)) * uLit * flick;
+      // by day, a little of the floor shows
+      diffuseColor.rgb *= 1.0 + 1.6 * smoothstep(0.35, 0.0, vSurfUv.y);
     }
   }`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += surfGlow;')
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
   if (surfRelief > 0.0) {
-    // slopes read from the texture itself, turned into the view by the face's own uv directions
-    vec4 pick = vec4(equal(vec4(vSurfK), vec4(1.0, 2.0, 3.0, 4.0)));
-    const float e = 1.5 / 256.0;
-    float du = dot(texture2D(uSurf, vSurfUv + vec2(e, 0.0)), pick) - surfH, dv = dot(texture2D(uSurf, vSurfUv + vec2(0.0, e)), pick) - surfH;
+    // the texture's slopes, turned into the view by the face's own uv directions
     vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
     vec2 ux = dFdx(vSurfUv), uy = dFdy(vSurfUv);
     vec3 r1 = cross(py, normal), r2 = cross(normal, px), tu = r1 * ux.x + r2 * uy.x, tv = r1 * ux.y + r2 * uy.y;
-    float len = inversesqrt(max(max(dot(tu, tu), dot(tv, tv)), 1e-12));
-    // relief fades out as fibres shrink towards a pixel, so nothing sparkles
-    float fade = smoothstep(0.030, 0.007, max(length(ux), length(uy)));
-    normal = normalize(normal - (tu * du + tv * dv) * len * surfRelief * fade * 60.0);
+    float len = inversesqrt(max(max(dot(tu, tu), dot(tv, tv)), 1e-20));
+    normal = normalize(normal - (tu * surfSlope.x + tv * surfSlope.y) * len * surfRelief);
   }`);
   });
 }
