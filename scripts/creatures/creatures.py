@@ -315,14 +315,20 @@ Paint.path = _path
 
 # ------------------------------------------------------------------ the ram
 
-def billows(S, inside, r, gap, k, seed=1, sink=0.45):
-    """Heap round lumps over the clay wherever `inside(p, n)` says, about `gap` apart: a fleece's big soft masses."""
+SPREAD = 1.2  # how far the arms are held out while a woolly or downy skin is laid (radians)
+
+
+def billows(S, inside, r, gap, k, seed=1, sink=0.45, spread=0.0):
+    """Heap round lumps over the clay wherever `inside(p, n)` says, about `gap` apart: a fleece's big soft masses.
+    The arms are held out by `spread` meanwhile, so the flanks behind them get theirs; `inside` sees points as if on an arm."""
     from skimage.measure import marching_cubes
+    at_rest = S.shapes[:]
+    S.lift(spread)
     D, lo = S.grid(0.012)
     v, _, _, _ = marching_cubes(D, 0.0, spacing=(0.012,) * 3)
     v = v + lo
     n = S.grad(v)
-    ok = inside(v, n)
+    ok = inside(v, S.as_arm(v))
     v, n = v[ok], n[ok]
     rng = np.random.default_rng(seed)
     left = v[:, 0] < 0
@@ -331,7 +337,9 @@ def billows(S, inside, r, gap, k, seed=1, sink=0.45):
     for i in order:
         if all(((v[i] - v[j]) ** 2).sum() > gap * gap for j in taken):
             taken.append(i)
-    names, (bi, _) = list(S.joints), S.weights(v[taken])
+    names, (bi, bw) = list(S.joints), S.weights(v[taken])
+    v[taken], n[taken] = S.rest(v[taken], n[taken], bi, bw)
+    S.shapes = at_rest
     for i, b in zip(taken, bi[:, 0]):
         rr = r * rng.uniform(0.78, 1.22)
         c, bone = v[i] - n[i] * rr * sink, names[b]
@@ -420,8 +428,8 @@ def sheep(stage):
 
     # the fleece's own shape: soft heaps over back, chest and haunches, none on the limbs or head
     arm_free = lambda p: d_limb(np.abs(p) * [1, 0, 0] + p * [0, 1, 1], A3(lerp(sh, el, 0.45)), A3(wr), 0.06 * m, 0.09 * m)
-    woolly = lambda p, n: (p[:, 1] > lerp(kn, an, -0.1)[1]) & (arm_free(p) > 0.0) & (np.linalg.norm((p - A3(H(0, 0.0, 0.06))) / hs, axis=1) > 0.118)
-    billows(S, woolly, 0.03 * m, 0.05 * m, 0.024, seed=stage + 3, sink=0.62)
+    woolly = lambda p, arm: (p[:, 1] > lerp(kn, an, -0.1)[1]) & (arm_free(arm) > 0.0) & (np.linalg.norm((p - A3(H(0, 0.0, 0.06))) / hs, axis=1) > 0.118)
+    billows(S, woolly, 0.03 * m, 0.05 * m, 0.024, seed=stage + 3, sink=0.62, spread=SPREAD)
 
     # ---- the head: a wedge with a proud curved nose ----
     ml = [0.34, 1.0, 1.06][stage]
@@ -507,16 +515,15 @@ def sheep(stage):
         P.lie(1, (0, -0.6, 0.0))
         P.made(1, "hide")
         z = (p - A3(hd)) / hs
-        q = np.abs(p) * [1, 0, 0] + p * [0, 1, 1]
+        q = np.abs(P.arm) * [1, 0, 0] + P.arm * [0, 1, 1]
         # how far a point is past the end of the wool, along an arm or a leg (0 on the body, 1 on the bare limb)
         ease = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
         A, B = A3(sh), A3(el)
         along = ((q - A) @ (B - A)) / ((B - A) @ (B - A))
-        on_arm = P.limb(lerp(sh, el, 0.15), wr, 0.085 * m, 0.07 * m, 0.012, sym=True)
-        arm = on_arm * ease((along + ragged * 5 - 0.42) / 0.5)
-        arm = np.maximum(arm, P.limb(lerp(el, wr, 0.12), tip, 0.07 * m, 0.08 * m, 0.012, sym=True))
-        free = ease((q[:, 0] - (ha[0] - 0.05 * m)) / (0.014 * m)) if baby else 1  # not the flank the hoof hangs beside
-        arm = arm * free
+        with P.arms():
+            on_arm = P.limb(lerp(sh, el, 0.15), wr, 0.085 * m, 0.07 * m, 0.012, sym=True)
+            arm = on_arm * ease((along + ragged * 5 - 0.42) / 0.5)
+            arm = np.maximum(arm, P.limb(lerp(el, wr, 0.12), tip, 0.07 * m, 0.08 * m, 0.012, sym=True))
         leg = ease((lerp(kn, an, 0.1)[1] + 0.02 * m - (p[:, 1] + ragged * 1.2)) / (0.075 * m))
         df = np.minimum(d_ball(z, np.array([0, 0.03, 0.078]), np.array([0.1, 0.1, 0.112])), d_limb(z, np.array([0, 0.01, 0.03]), np.array([0, -0.025, nz + 0.01]), 0.082, 0.07)) + ragged * 0.25
         face = P.mask(df, 0.012)
@@ -530,7 +537,9 @@ def sheep(stage):
         dark = np.clip(bare * 1.6 - 0.35, 0, 1)
         if baby:  # a cream face, brown ears, muzzle and socks
             P.colour(face, "#f6e6cf")
-            socks = np.maximum(P.mask(p[:, 1] - 0.125 + ragged, 0.02), P.limb(lerp(el, wr, 0.75), tip, 0.06, 0.07, 0.014, sym=True) * free)
+            with P.arms():
+                mitts = P.limb(lerp(el, wr, 0.75), tip, 0.06, 0.07, 0.014, sym=True)
+            socks = np.maximum(P.mask(p[:, 1] - 0.125 + ragged, 0.02), mitts)
             muzzle0 = P.mask(d_ball(z, np.array([0, -0.022, nz + 0.012]), np.array([0.062, 0.046, 0.052])) + ragged * 0.2, 0.014)
             patch = np.maximum(P.limb(e0, e1, 0.034 * hs, 0.042 * hs, 0.01, sym=True), muzzle0 * 0.92)
             P.colour(np.maximum(socks, patch), FA)
@@ -565,9 +574,10 @@ def sheep(stage):
         P.hair(inn, 0.0)
         P.made(inn, "skin")
         # horn: hooves on all fours and the great curls
-        hf = P.limb(tb, tc, 0.0185 * m, 0.0165 * m, 0.003, sym=True)
-        for u in (-1, 1):
-            hf = np.maximum(hf, P.limb(HA + (T - HA) * 0.5 + fwd * u * 0.021 * m, HA + (T - HA) * 1.0 + fwd * u * 0.019 * m, 0.0255 * m, 0.024 * m, 0.003, sym=True) * P.mask(((q - (HA + (T - HA) * 0.42)) @ (HA - T)) / np.linalg.norm(T - HA), 0.004))
+        with P.arms():
+            hf = P.limb(tb, tc, 0.0185 * m, 0.0165 * m, 0.003, sym=True)
+            for u in (-1, 1):
+                hf = np.maximum(hf, P.limb(HA + (T - HA) * 0.5 + fwd * u * 0.021 * m, HA + (T - HA) * 1.0 + fwd * u * 0.019 * m, 0.0255 * m, 0.024 * m, 0.003, sym=True) * P.mask(((q - (HA + (T - HA) * 0.42)) @ (HA - T)) / np.linalg.norm(T - HA), 0.004))
         hv = np.maximum(P.mask(p[:, 1] - 0.036, 0.004), hf)
         P.colour(hv, "#3a2c26" if not baby else "#4a372e")
         P.hair(hv, 0)
@@ -591,7 +601,7 @@ def sheep(stage):
         P.colour(hw, HO)
         if not baby:  # growth rings, dark in the grooves, and worn pale tips
             pts = np.array([h[0] for h in horn])
-            near = ((q[:, None] - pts[None]) ** 2).sum(2).argmin(1)
+            near = (((np.abs(p) * [1, 0, 0] + p * [0, 1, 1])[:, None] - pts[None]) ** 2).sum(2).argmin(1)
             P.colour(hw * (0.5 - 0.5 * np.sin(near * 2 * math.pi / 5)) ** 2 * 0.9, HO2)
             P.colour(hw * np.clip(near / len(horn) * 1.6 - 0.9, 0, 1), "#4a382a")
         P.hair(hw, 0)
@@ -614,7 +624,7 @@ def sheep(stage):
             P.colour(b, "#e0ab3c")
             P.hair(b, 0)
             P.made(b, "metal")
-    return S, paint, dict(eyes=eyes, lid=("#ecd9c0", "#4a3831", "#453629")[stage], coat=[0.042, 0.05, 0.056][stage], strand=1.15, curl=1, lock=[0.25, 0.75, 1.0][stage])
+    return S, paint, dict(eyes=eyes, lid=("#ecd9c0", "#4a3831", "#453629")[stage], coat=[0.042, 0.05, 0.056][stage], strand=1.15, curl=1, spread=SPREAD, ease=0.04 * m, lock=[0.25, 0.75, 1.0][stage])
 
 
 # ------------------------------------------------------------------ the rooster
@@ -752,13 +762,14 @@ def chicken(stage):
     eyes = dict(at=H(ex, ey, ez), r=er * hs, turn=0.98 if not baby else 0.86, tilt=0.0, iris="#c0511a" if not baby else "#3c2210", iris2="#f0a93a" if not baby else "#7a4a24", scale=1.02 if baby else 0.82, white="#e9d2a8" if not baby else "#efe2c8")
 
     def paint(P: Paint, p, n):
-        A1, A2, BR, HK, SH = (("#ffd257", "#f0ab2e", "#ffe08a", "#ffd257", "#e99a34"), ("#c06a28", "#863c16", "#e9bd84", "#e8a23c", "#e2a83e"), ("#8e2f18", "#4f1a14", "#22343a", "#e98a1f", "#d9a339"))[stage]
+        A1, A2, BR, HK, SH = (("#f7cc56", "#e5a636", "#f8d987", "#f7cc56", "#e49730"), ("#c06a28", "#863c16", "#e9bd84", "#e8a23c", "#e2a83e"), ("#8e2f18", "#4f1a14", "#22343a", "#e98a1f", "#d9a339"))[stage]
         P.colour(1, A1)
         P.colour(P.noise(8, 1) * 0.5, A2)
         breast = P.mask(-p[:, 2] + 0.03, 0.05) * P.mask(p[:, 1] - nk[1], 0.05)
         P.colour(breast * (0.9 if not baby else 0.6), BR)
         P.lie(1, (0, -0.75, -0.5) if not baby else (0, -0.5, -0.3))
-        out = np.maximum(P.limb(sh, el, 0.05 * m, 0.04 * m, 0.012, sym=True), P.limb(el, ha, 0.04 * m, 0.035 * m, 0.012, sym=True))
+        with P.arms():
+            out = np.maximum(P.limb(sh, el, 0.05 * m, 0.04 * m, 0.012, sym=True), P.limb(el, ha, 0.04 * m, 0.035 * m, 0.012, sym=True))
         P.lie(out, np.stack([np.sign(p[:, 0]) * 0.25, np.full(len(p), -0.8), np.full(len(p), -0.55)], 1))
         rump = P.mask(p[:, 2] + 0.1 * m, 0.03) * P.mask(-(p[:, 1] - hp[1] - 0.02), 0.03)
         P.lie(rump, (0, 0.1, -0.95))
@@ -915,7 +926,7 @@ def chicken(stage):
             out.append(dict(p=np.array(P_), n=np.array(N_), f=np.array(f), rgb=np.array(C_), ao=np.array(A_), fur=np.zeros(K * 3), comb=np.array(B_), kind=np.full(K * 3, 7),
                             bi=np.array([[names.index(f"tail{b}"), 0, 0, 0] for b in tb]), bw=np.tile([1.0, 0, 0, 0], (K * 3, 1))))
         return out
-    return S, paint, dict(eyes=eyes, lid=("#e8b84a", "#b8463a", "#a8342c")[stage], coat=0.046, strand=1.15 if baby else 1.05, curl=0, **({} if baby else dict(plume=1))), quills
+    return S, paint, dict(eyes=eyes, lid=("#e8b84a", "#b8463a", "#a8342c")[stage], coat=0.046, strand=1.15 if baby else 1.05, curl=0, **(dict(spread=SPREAD, ease=0.03) if baby else dict(plume=1))), quills
 
 
 def unit3(a):
@@ -927,19 +938,28 @@ KINDS = {"sheep": sheep, "monkey": monkey, "chicken": chicken}
 
 def make(kind, stage, skin=28000, coat=9000):
     S, paint, info, *more = KINDS[kind](stage)
+    ease = info.pop("ease", 0)
+    if "spread" in info:
+        S.lift(info["spread"])
     plume = "plume" in info
     meshes = []
     body = S.shapes
     for i, tris in enumerate((22000 if plume else skin, coat)):
         S.shapes = body if i == 0 else [s for s in body if not any(s is b for b in S.bare)]
         p, f, n = S.surface(tris)[0]
-        bi, bw = S.weights(p)
+        bi, bw = S.weights(p, f=f if ease else None, ease=ease)
+        ao = S.occlusion(p, n)
+        arm = p
+        if S.angle:
+            arm = S.as_arm(p)
+            p, n = S.rest(p, n, bi, bw)
         P = Paint(p, n)
+        P.arm = arm
         P.coat = i == 1
         paint(P, p, n)
         P.comb /= np.maximum(1, np.linalg.norm(P.comb, axis=1, keepdims=True))
         fur = np.clip(P.fur / 2, 0, 1)
-        m = dict(p=p, n=n, f=f, bi=bi, bw=bw, rgb=np.clip(P.rgb, 0, 1), ao=S.occlusion(p, n), fur=fur, comb=P.comb, kind=P.kind)
+        m = dict(p=p, n=n, f=f, bi=bi, bw=bw, rgb=np.clip(P.rgb, 0, 1), ao=ao, fur=fur, comb=P.comb, kind=P.kind)
         if meshes:  # the shell only covers what grows hair
             f = f[(fur[f] > 0.02).any(1)]
             idx, inv = np.unique(f, return_inverse=True)
@@ -962,20 +982,26 @@ def make(kind, stage, skin=28000, coat=9000):
     return meshes, rig
 
 
+def build(name):
+    (mesh, coat), rig = make(name[:-1], int(name[-1]))
+    data = pack(mesh, coat)
+    open(os.path.join(OUT, name + ".bin"), "wb").write(data)
+    print(f"{name}: {len(mesh['p'])} points, {len(mesh['f'])} triangles, {len(data) // 1024} KB", flush=True)
+    if "--preview" in sys.argv:
+        from preview import preview
+        preview(mesh, rig, os.path.join(ROOT, "shots", f"creature-{name}.png"))
+    return name, rig
+
+
 def main():
+    from multiprocessing import Pool
     os.makedirs(OUT, exist_ok=True)
     args = [a for a in sys.argv[1:] if not a.startswith("--")] or [f"{k}{s}" for k in KINDS for s in range(3)]
+    with Pool(min(4, len(args), os.cpu_count() or 1)) as pool:
+        made = pool.map(build, args, chunksize=1)
     path = os.path.join(OUT, "rig.json")
     rigs = json.load(open(path)) if os.path.exists(path) else {}
-    for name in args:
-        (mesh, coat), rig = make(name[:-1], int(name[-1]))
-        data = pack(mesh, coat)
-        open(os.path.join(OUT, name + ".bin"), "wb").write(data)
-        rigs[name] = rig
-        print(f"{name}: {len(mesh['p'])} points, {len(mesh['f'])} triangles, {len(data) // 1024} KB")
-        if "--preview" in sys.argv:
-            from preview import preview
-            preview(mesh, rig, os.path.join(ROOT, "shots", f"creature-{name}.png"))
+    rigs.update(made)
     json.dump(dict(sorted(rigs.items())), open(path, "w"), separators=(",", ":"))
 
 

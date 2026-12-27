@@ -600,8 +600,23 @@ const POSES: Record<string, PoseFn> = {
     return p;
   },
   sleep(m, a) {
+    const p = new Pose(), br = sin(m.time * 1.1), { shoulder, kind, stage } = a.at;
+    if (kind === 'chicken') {
+      // birds roost: down on folded legs like a hen on eggs, the head laid back under a wing (a chick's just sinks into its fluff)
+      const chick = stage === 0 ? 1 : 0;
+      p.look = 0;
+      p.hip = [0, ((chick ? 0.088 : 0.118) - a.at.hipY) / a.at.L, chick ? 0 : 0.12];
+      p.hipR = [chick ? 0.02 : 0.12, 0, 0];
+      p.set('spine', 0.05 - br * 0.02).set('chest', 0.04 - br * 0.03);
+      if (chick) p.set('neck', 0.18 + br * 0.02, 0.2).set('head', 0.2, 0.25, 0.1);
+      else p.set('neck', -0.95, 0.55).set('head', 0.95 + br * 0.02, 1.5, 0);
+      p.both('arm', 0.42 - chick * 0.4, 0, -0.16 + chick * 0.16 + br * 0.015).both('fore', -0.25 + chick * 0.1).both('hand', 1.0 - chick * 0.9).both('fing', 0.25 - chick * 0.25);
+      for (let i = 0; i < 3; i++) p.set('tail' + i, -0.08);
+      p.lid = 1.15; // quite shut, even a baby's
+      p.fist = 0;
+      return p;
+    }
     // curled on its side, one hand under its head
-    const p = new Pose(), br = sin(m.time * 1.1), { shoulder } = a.at;
     p.plant = 0;
     p.look = 0;
     p.hip = [0, (shoulder.x * 0.78 + 0.02 - a.at.hipY) / a.at.L, 0];
@@ -609,7 +624,7 @@ const POSES: Record<string, PoseFn> = {
     p.set('spine', 0.3 + br * 0.02, 0, 0.03).set('chest', 0.2 - br * 0.03, 0, 0.05).set('neck', 0.18, 0, 0.12).set('head', 0.15, 0, 0.2);
     p.set('armR', -1.5, 0, 0.35).set('foreR', -1.9).set('armL', -1.0, 0, -0.42).set('foreL', -1.25).both('fing', 0);
     p.set('thighL', -1.35, 0, -0.1).set('shinL', 1.75).set('thighR', -1.1, 0, -0.05).set('shinR', 1.6).both('foot', 0.3);
-    p.lid = 1;
+    p.lid = 1.15; // quite shut, even a baby's
     p.jaw = max(0, br) * 0.16;
     p.fist = 0.5;
     return p;

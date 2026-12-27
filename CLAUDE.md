@@ -52,7 +52,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - `scripts/voicegen/animals.py <sources.json> <out> [ast dir]` cuts pet sounds from real recordings (usage in its docstring).
   `voices/animal-sources.json` lists the recordings the shipped sheep and hen clips come from.
 - **Models are made by Python scripts** (needs `numpy scipy scikit-image fast-simplification pillow`, and `bpy` only for `--preview`; no GPU):
-  - `scripts/creatures/creatures.py [monkey1 …]` the pets, `folk.py` the villagers, `hand.py` the god hand (each 2 to 10 s)
+  - `scripts/creatures/creatures.py [monkey1 …]` the pets, `folk.py` the villagers, `hand.py` the god hand (10 s each; all nine pets 40 s)
   - `scripts/buildings/buildings.py [home5 …]` the buildings, `textures.py` their painted surfaces
   - They write `src/assets/{creatures,folk,hand,buildings}` and `surfaces.webp`. Run `npm run uiart` afterwards for the menu pictures.
 - `npm run balance` runs a headless scripted player for `DAYS` (default 30) and writes a day-by-day table to `shots/balance.txt`. It takes about 3 s.
@@ -173,6 +173,8 @@ legacy/       the 2D prototype (design reference; do not edit)
   field), exact normals, bone weights, ambient occlusion and paint. `pack()` writes the `.bin` that `creature.ts` `unpack()` reads.
   - **Pets** walk upright with hands, like a god's giant creature. Nine models, 28k to 39k triangles of skin (the birds most, for their feathers).
     `S.focus` spends more of them on the face. Birds' wings are their arms: `feather()` lays quills along the bones.
+    Wool and down are laid with the arms held out (`S.lift`, `spread` in the rig) and folded back to rest, or arms fuse to the flanks and
+    stretch into sheets when raised; the fleece's curls are worked out in that pose too (`laid` in `creature.ts`). Always check `--act trick,mischief`.
     Hair is shells: up to 30 layers on high, 12 on medium, none on low, fewer as the pet gets small on screen (`dress()`).
     - The coat follows a smooth surface built without `S.bare` shapes (horns, collar, bell), so wool never grows on a horn.
     - `made` per vertex is shade, coat length and kind (`Paint.KIND`). Kind is a *flat* varying: blending two kinds passes through a third.

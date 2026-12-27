@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import math
 import struct
+from contextlib import contextmanager
 
 import numpy as np
 from skimage.measure import marching_cubes
@@ -70,6 +71,7 @@ class Sculpt:
         self.shapes: list[Shape] = []
         self.bare: list[Shape] = []  # shapes the coat does not follow (horns, a collar)
         self.joints: dict[str, tuple[np.ndarray, str | None]] = {}
+        self.angle = 0.0  # how far the arms are held out while the skin is laid
         self.focus: list[tuple[np.ndarray, float, float]] = []  # where detail matters: centre, radius, gain (up to 2.5)
 
     # ---- skeleton ----
@@ -114,6 +116,43 @@ class Sculpt:
         if not sym or bone in self.joints:
             return bone
         return bone + ("L" if s > 0 else "R")
+
+    # ---- arms held out while the skin is laid, so they never fuse to the flanks ----
+    def lift(self, angle):
+        """Hold both arms out by `angle` about the shoulder. The skin is made in this pose; `rest` brings it back."""
+        self.angle = angle
+        for i, sh in enumerate(self.shapes):
+            side = self.on_arm(sh.bone)
+            if side:
+                c, R = self.at("arm" + ("L" if side > 0 else "R")), rot(0, 0, angle * side)
+                mid, half = (sh.lo + sh.hi) / 2, (sh.hi - sh.lo) / 2
+                mid, half = c + R @ (mid - c), np.abs(R) @ half
+                self.shapes[i] = Shape(lambda p, d=sh.d, c=c, R=R: d((p - c) @ R + c), mid - half, mid + half, sh.bone, sh.k, sh.op)
+
+    @staticmethod
+    def on_arm(bone):
+        return (1 if bone[-1] == "L" else -1) if bone[:-1] in ("arm", "fore", "hand", "fing") else 0
+
+    def lowered(self, p, w=1.0):
+        """Points of the lifted pose let down to rest, each by its arm's share `w` of the weight; and the turn that did it."""
+        side = np.where(p[:, 0] < 0, -1.0, 1.0)
+        c = np.where(side[:, None] > 0, self.at("armL"), self.at("armR"))
+        a, b = 1 - w + w * np.cos(self.angle), w * np.sin(self.angle) * side
+        q, m = p - c, a * a + b * b
+        out = np.stack([(a * q[:, 0] + b * q[:, 1]) / m, (-b * q[:, 0] + a * q[:, 1]) / m, q[:, 2]], 1) + c
+        return out, np.arctan2(b, a)
+
+    def as_arm(self, p):
+        """Where points of the lifted pose would lie at rest if they all belonged to an arm (those that can't: far away)."""
+        q = self.lowered(p)[0]
+        return np.where((q[:, :1] * p[:, :1] < 0) & (np.abs(q[:, :1]) > 1e-4), 9.0, q)
+
+    def rest(self, p, n, bi, bw):
+        """The skin as it hangs at rest (the inverse of the game's own skinning)."""
+        share = np.isin(bi, [i for i, b in enumerate(self.joints) if self.on_arm(b)])
+        q, t = self.lowered(p, (bw * share).sum(1))
+        co, si = np.cos(t), np.sin(t)
+        return q, np.stack([co * n[:, 0] + si * n[:, 1], -si * n[:, 0] + co * n[:, 1], n[:, 2]], 1)
 
     # ---- the field ----
     def field(self, p, cull=None):
@@ -210,7 +249,9 @@ class Sculpt:
             occ += w * np.clip((h - self.field(p + n * h, 0.16)) / h, 0, 1)
         return np.clip(1 - occ * 0.42, 0, 1)
 
-    def weights(self, p, soft=0.022, hops=2):
+    def weights(self, p, soft=0.022, hops=2, f=None, ease=0.0):
+        """Four bones a point. With the skin's triangles `f`, shares are spread about `ease` over it round the shoulders,
+        so a raised arm draws up the whole flank instead of a narrow web."""
         names = list(self.joints)
         ids = {n: i for i, n in enumerate(names)}
         D = np.full((len(p), len(names)), 9.0)
@@ -227,6 +268,17 @@ class Sculpt:
         near = D.argmin(1)
         D = np.where(reach[near], D, 9.0)
         W = np.exp(-(D - D.min(1, keepdims=True)) / soft)
+        if f is not None:
+            from scipy.sparse import coo_matrix, diags
+            W /= W.sum(1, keepdims=True)
+            e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+            G = coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(len(p),) * 2).tocsr()
+            G = diags(1 / np.maximum(1, np.asarray(G.sum(1)).ravel())) @ G
+            step = np.linalg.norm(p[e[:, 0]] - p[e[:, 1]], axis=1).mean()
+            far = np.minimum(*[np.linalg.norm(p - self.at("arm" + s), axis=1) for s in "LR"])
+            near = np.clip(1.6 - far / (ease * 3), 0, 1)[:, None]
+            for _ in range(int((ease / step) ** 2)):
+                W += (G @ W - W) * near
         order = np.argsort(-W, axis=1)[:, :4]
         W4 = np.take_along_axis(W, order, 1)
         W4[W4 < 0.02] = 0
@@ -265,7 +317,7 @@ class Paint:
     KIND = {"skin": 0, "hide": 1, "horn": 2, "scale": 3, "wet": 4, "cloth": 5, "metal": 6, "feather": 7}
 
     def __init__(self, p, n):
-        self.p, self.n = p, n
+        self.p, self.n, self.arm = p, n, p
         m = len(p)
         self.rgb = np.zeros((m, 3))
         self.fur = np.zeros(m)
@@ -305,6 +357,13 @@ class Paint:
             R = rot(turn[0], turn[1] * s, turn[2] * s) if any(turn) else None
             w = np.maximum(w, self.mask(d_ball(self.p, _v(c) * _v((s, 1, 1)), r, R), soft))
         return w
+
+    @contextmanager
+    def arms(self):
+        """Within `with P.arms():` every point is taken as part of an arm, so the flank an arm hangs beside is not painted."""
+        keep, self.p = self.p, self.arm
+        yield
+        self.p = keep
 
     def limb(self, a, b, ra, rb, soft=0.015, sym=False):
         w = 0

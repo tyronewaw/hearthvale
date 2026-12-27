@@ -23,6 +23,8 @@ export interface Rig {
   curl?: number;
   /** How far a grown fleece hangs in wavy locks instead of round curls, 0..1. */
   lock?: number;
+  /** How far the arms were held out while the skin was laid (radians); its fleece is laid out in that pose too. */
+  spread?: number;
   /** 1 for a body of real feathers. */
   plume?: number;
 }
@@ -57,6 +59,23 @@ export function unpack(buf: ArrayBuffer, at: number, nv: number, ni: number): [B
   g.setAttribute('skinIndex', new BufferAttribute(bi.slice(), 4));
   g.setIndex(new BufferAttribute(new Uint16Array(buf, at, ni), 1));
   return [g, at + (ni + (ni % 2)) * 2];
+}
+
+/** Where each point lay while the skin was laid, arms held out by `spread`, and how far it has turned since: curls
+ *  worked out there keep their shape under a raised arm, where the resting skin is folded away. */
+function laid(g: BufferGeometry, rig: Rig): BufferAttribute {
+  const P = g.getAttribute('position'), I = g.getAttribute('skinIndex'), W = g.getAttribute('skinWeight'), out = new Float32Array(P.count * 4), a = rig.spread ?? 0;
+  const side = rig.bones.map(([n]) => (/^(arm|fore|hand|fing)[LR]$/.test(n) ? (n.endsWith('L') ? 1 : -1) : 0)), at = (s: number) => rig.bones.find(([n]) => n === (s > 0 ? 'armL' : 'armR'))!;
+  for (let i = 0; i < P.count; i++) {
+    let w = 0, s = 0;
+    for (let k = 0; k < 4; k++) {
+      const b = side[I.getComponent(i, k)]!, x = W.getComponent(i, k);
+      if (b && x) { w += x; s = b; }
+    }
+    const [, , cx, cy] = at(s || 1), c = 1 - w + w * Math.cos(a), t = w * Math.sin(a) * s, x = P.getX(i) - cx, y = P.getY(i) - cy;
+    out.set(w ? [cx + c * x - t * y, cy + t * x + c * y, P.getZ(i), Math.atan2(t, c)] : [P.getX(i), P.getY(i), P.getZ(i), 0], i * 4);
+  }
+  return new BufferAttribute(out, 4);
 }
 
 /** The pet's own look on top of its painted skin: how kind or cheeky it is, how wet, how well fed. */
@@ -200,6 +219,7 @@ function furMaterial(): MeshStandardMaterial {
     Object.assign(sh.uniforms, creatureUniforms, shared);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `${VERT}
 attribute float shell;
+attribute vec4 laid;
 varying float vShell;
 varying vec3 vComb;
 varying vec3 vFlow;
@@ -208,7 +228,7 @@ uniform float uCoat;
 uniform float uCurl;
 uniform float uTime;
 uniform vec3 uDrag;`).replace('#include <begin_vertex>', `#include <begin_vertex>
-  vRest = position;
+  vRest = laid.xyz;
   vMade = made;
   vShell = shell;
   float hair = uCoat * made.y;
@@ -217,7 +237,8 @@ uniform vec3 uDrag;`).replace('#include <begin_vertex>', `#include <begin_vertex
   vec3 sway = vec3(sin(uTime * 1.7 + position.y * 9.0), 0.0, cos(uTime * 1.3 + position.x * 11.0)) * 0.10 + uDrag;
   vec3 tip = normalize(normal * mix(1.0, 0.62, lie) * (0.35 + 0.65 * smoothstep(0.0, 0.4, made.y)) + (comb - normal * dot(comb, normal)) * (0.35 + shell) * 1.1 * (1.0 - 0.7 * uCurl * smoothstep(0.2, 0.4, made.y)) + sway * shell * shell);
   transformed += tip * hair * shell;
-  vOut = transformed;
+  float lc = cos(laid.w), ls = sin(laid.w);
+  vOut = laid.xyz + vec3(lc * tip.x - ls * tip.y, ls * tip.x + lc * tip.y, tip.z) * hair * shell;
   vFlow = comb;
   vComb = normalize(normalMatrix * tip);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -311,7 +332,7 @@ ${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
   }
 #endif`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   // the soft halo of lit hair round the outline
-  totalEmissiveRadiance += (diffuseColor.rgb * 0.8 + 0.06) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 3.0) * crTip * mix(0.75, 0.22, smoothstep(0.15, 0.6, dot(diffuseColor.rgb, vec3(0.33)))) * crLight;`);
+  totalEmissiveRadiance += (diffuseColor.rgb * 0.8 + 0.06) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 3.0) * crTip * mix(0.75, 0.1, smoothstep(0.12, 0.5, dot(diffuseColor.rgb, vec3(0.33)))) * crLight;`);
   });
 }
 
@@ -402,6 +423,7 @@ export class Creature {
     if (layers && ci) {
       const [coat] = unpack(buf, at, cv, ci), g = new InstancedBufferGeometry();
       for (const k of Object.keys(coat.attributes)) g.setAttribute(k, coat.getAttribute(k));
+      g.setAttribute('laid', laid(coat, rig));
       g.setIndex(coat.index);
       g.setAttribute('shell', new InstancedBufferAttribute(Float32Array.from({ length: layers }, (_, i) => (i + 1) / layers), 1));
       g.instanceCount = layers;
