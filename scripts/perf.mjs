@@ -1,33 +1,55 @@
-// Performance probe: renderer.info (draw calls, triangles) and frame time at a few zooms,
-// for a grown village. Usage: node scripts/perf.mjs [--no-build]
-import { execSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { preview } from 'vite';
+// Performance probe: draw calls and triangles at three zooms on each quality tier, for a grown
+// village, and what the triangles are spent on. The clock is stepped by hand and few frames are
+// drawn, because software GL says nothing useful about real frame times.
+// Usage: node scripts/perf.mjs [--tier high|medium|low] [--parts]
+import { openStage } from './stage.mjs';
 
-const require = createRequire(import.meta.url);
-const { chromium } = require('playwright');
-if (!process.argv.includes('--no-build')) execSync('npx vite build', { stdio: 'inherit' });
-const server = await preview({ preview: { port: 4191, strictPort: true }, logLevel: 'warn' });
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const frames = (page, n) => page.evaluate((n) => new Promise((r) => { const t0 = performance.now(); let i = 0; const f = () => (++i >= n ? r(performance.now() - t0) : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
-try {
-  for (const q of ['high', 'medium']) {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-    await page.goto(`http://localhost:4191/?seed=42&nohelp&nopet&nosave&sandbox&q=${q}`);
-    await page.waitForFunction(() => window.__hv?.ready);
-    await page.evaluate(() => { const hv = window.__hv; hv.ff(150 * 6); hv.sim().S.t = Math.floor(hv.sim().S.t / 150) * 150 + 0.45 * 150; });
-    for (const zoom of [0.2, 0.45, 1]) {
-      await page.evaluate((z) => { const r = window.__hv.rig, [sx, sy] = window.__hv.sim().S.start; r.fx = sx; r.fz = sy; r.zoom = z; r.apply(); }, zoom);
-      await frames(page, 5);
-      const ms = (await frames(page, 20)) / 20;
-      const info = await page.evaluate(() => window.__hv.info());
-      console.log(`q=${q} zoom=${zoom}: ${info.calls} calls, ${(info.triangles / 1000).toFixed(0)}k tris, ${ms.toFixed(1)} ms/frame (software GL)`);
+const argv = process.argv.slice(2), only = argv.includes('--tier') ? [argv[argv.indexOf('--tier') + 1]] : ['high', 'medium', 'low'], parts = argv.includes('--parts');
+/** The most a tier may use at any zoom: [draw calls, thousand triangles]. */
+const BUDGET = { high: [230, 2200], medium: [160, 1250], low: [145, 1150] };
+let over = false;
+await Promise.all(only.map(async (q) => {
+  const { page, finish } = await openStage({ query: `&seed=42&q=${q}`, port: 4300 + ['high', 'medium', 'low'].indexOf(q) });
+  try {
+    const rows = await page.evaluate(({ parts }) => {
+      const hv = window.__hv, S = hv.sim().S, r = hv.rig, out = [];
+      hv.ff(150 * 6);
+      S.t = Math.floor(S.t / 150) * 150 + 0.45 * 150;
+      for (const zoom of [0.2, 0.45, 1]) {
+        r.fx = S.start[0]; r.fz = S.start[1]; r.zoom = zoom; r.apply();
+        window.__settle(20);
+        window.__step(16);
+        const i = hv.info(), row = { zoom, calls: i.calls, tris: i.triangles };
+        if (parts) {
+          const by = {};
+          hv.renderer.scene.traverseVisible((o) => {
+            if (!o.geometry) return;
+            const n = ((o.geometry.index ?? o.geometry.attributes.position).count / 3) * (o.isInstancedMesh ? o.count : o.geometry.instanceCount && Number.isFinite(o.geometry.instanceCount) ? o.geometry.instanceCount : 1);
+            const owner = Object.entries(hv.renderer).find(([, v]) => v && typeof v === 'object' && (v === o || v.group === o.parent || JSONish(v, o)))?.[0] ?? 'other';
+            const k = owner + (o.castShadow ? ' (casts)' : '');
+            by[k] = (by[k] ?? 0) + n;
+          });
+          row.by = Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${(n / 1000).toFixed(0)}k`).join(', ');
+        }
+        out.push(row);
+      }
+      function JSONish(v, o, d = 0) {
+        if (d > 3 || !v || typeof v !== 'object' || ArrayBuffer.isView(v)) return false;
+        if (v === o) return true;
+        if (v.isObject3D || v.isMaterial || v.isBufferGeometry || v.isTexture) return false;
+        for (const x of v instanceof Map ? v.values() : Object.values(v)) if (x && typeof x === 'object' && JSONish(x, o, d + 1)) return true;
+        return false;
+      }
+      return { out, pop: S.popNow };
+    }, { parts });
+    for (const w of rows.out) {
+      const bad = w.calls > BUDGET[q][0] || w.tris / 1000 > BUDGET[q][1];
+      over ||= bad;
+      console.log(`${q} zoom ${w.zoom}: ${w.calls} calls, ${(w.tris / 1000).toFixed(0)}k triangles${bad ? '  OVER BUDGET ' + BUDGET[q].join(' / ') + 'k' : ''}${w.by ? '\n   ' + w.by : ''}`);
     }
-    const pop = await page.evaluate(() => window.__hv.sim().S.popNow);
-    console.log(`  village: ${pop} villagers`);
-    await page.close();
+    console.log(`  ${q}: ${rows.pop} villagers`);
+  } finally {
+    await finish();
   }
-} finally {
-  await browser.close();
-  await server.close();
-}
+}));
+process.exitCode = over ? 1 : 0;

@@ -1,60 +1,64 @@
-import { Color, IcosahedronGeometry, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type Scene } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Color, Vector3, type Scene } from 'three';
 import { Rng } from '../sim/rng';
 import { N, wd, wrap } from '../sim/world';
-import { castsShadow, worldMat } from './materials';
+import { CLOUD_SHADE, type Post } from './post';
+import { CELL, Sprites } from './sprites';
 
-interface Cloud {
-  x: number;
-  z: number;
-  y: number;
-  s: number;
-  speed: number;
-  rot: number;
-}
+interface Puff { x: number; y: number; z: number; r: number; spin: number }
+interface Cloud { x: number; z: number; y: number; s: number; speed: number; puffs: Puff[] }
 
-const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
+const c = new Color();
+const DAY_HI = new Color('#ffffff'), DAY_LO = new Color('#b4c3d8'), DUSK_HI = new Color('#ffc9a0'), DUSK_LO = new Color('#b0758e');
+const NIGHT_HI = new Color('#5d6a96'), NIGHT_LO = new Color('#2a335a');
 
-/** Puffy low-poly clouds drifting round the planet, casting soft travelling shadows. */
+/** Heaped clouds of soft puffs drifting round the planet, each with its own shadow on the land. */
 export class Clouds {
-  private mesh: InstancedMesh;
+  private sprites: Sprites;
   private clouds: Cloud[] = [];
-  private day = new Color('#ffffff');
-  private dusk = new Color('#ffd2c0');
-  private nightCol = new Color('#7c86b0');
 
   constructor(scene: Scene, count: number) {
     const R = new Rng(99);
-    const puffs = [
-      [0, 0, 0, 1],
-      [0.9, -0.15, 0.2, 0.75],
-      [-0.85, -0.2, -0.1, 0.7],
-      [0.3, 0.35, -0.3, 0.6],
-      [-0.3, 0.1, 0.45, 0.55],
-    ].map(([x, y, z, r]) => {
-      const g = new IcosahedronGeometry(r!, 0);
-      g.translate(x!, y!, z!);
-      return g;
-    });
-    const g = mergeGeometries(puffs)!;
-    g.scale(1.6, 0.9, 1.2);
-    this.mesh = new InstancedMesh(g, worldMat(new MeshLambertMaterial({ flatShading: true, color: '#ffffff' })), count);
-    this.mesh.frustumCulled = false;
-    castsShadow(this.mesh);
-    scene.add(this.mesh);
-    for (let i = 0; i < count; i++)
-      this.clouds.push({ x: R.next() * N, z: R.next() * N, y: 9 + R.next() * 4, s: 0.8 + R.next() * 0.9, speed: 0.25 + R.next() * 0.35, rot: R.next() * 6.28 });
+    for (let i = 0; i < count; i++) {
+      const puffs: Puff[] = [], n = 13 + Math.floor(R.next() * 6), long = 1.5 + R.next() * 1.1;
+      for (let j = 0; j < n; j++) {
+        // heaped in the middle, flat underneath
+        const a = R.next() * 6.28, d = Math.sqrt(R.next()), e = 1 - d;
+        puffs.push({ x: Math.cos(a) * d * long, z: Math.sin(a) * d * 0.95, y: R.next() * e * 0.95, r: 0.55 + e * 0.5 + R.next() * 0.2, spin: R.next() * 6.28 });
+      }
+      this.clouds.push({ x: R.next() * N, z: R.next() * N, y: 9.5 + R.next() * 3.5, s: 1.3 + R.next() * 1.1, speed: 0.25 + R.next() * 0.35, puffs });
+    }
+    this.sprites = new Sprites(scene, count * 20, 5);
   }
 
-  update(time: number, fx: number, fz: number, night: number, dusk: number): void {
-    this.clouds.forEach((c, i) => {
-      const x = wrap(c.x + time * c.speed), z = c.z;
-      q4.setFromAxisAngle(up, c.rot);
-      m4.compose(v3.set(fx + wd(fx, x), c.y + Math.sin(time * 0.3 + i) * 0.2, fz + wd(fz, z)), q4, s3.setScalar(c.s));
-      this.mesh.setMatrixAt(i, m4);
-    });
-    this.mesh.instanceMatrix.needsUpdate = true;
-    const mat = this.mesh.material as MeshLambertMaterial;
-    mat.color.copy(this.day).lerp(this.dusk, dusk).lerp(this.nightCol, night);
+  /** `sun` points at the key light; `cam` is the camera, for drawing the farthest first. */
+  update(time: number, fx: number, fz: number, dist: number, night: number, dusk: number, sun: Vector3, cam: Vector3, post: Post | null): void {
+    const S = this.sprites, day = 1 - night;
+    const at = this.clouds.map((k) => {
+      const x = fx + wd(fx, wrap(k.x + time * k.speed)), z = fz + wd(fz, k.z);
+      return { k, x, z, d: (x - cam.x) ** 2 + (z - cam.z) ** 2 };
+    }).sort((a, b) => b.d - a.d);
+    S.begin();
+    for (const { k, x, z } of at) {
+      // clouds part over whatever you are looking at, and thin away into the haze
+      const r = Math.hypot(x - fx, z - fz), near = Math.min(1, Math.max(0, (r - 7 - dist * 0.12) / (6 + dist * 0.22))), far = Math.min(1, Math.max(0, (62 + dist * 0.3 - r) / 16));
+      const alpha = near * near * (3 - 2 * near) * far;
+      if (alpha <= 0) continue;
+      for (const p of k.puffs) {
+        const top = Math.min(1, p.y * 0.75 + 0.35 + p.x * sun.x * 0.12);
+        c.copy(DAY_LO).lerp(DAY_HI, top).lerp(DUSK_LO, dusk * (1 - top) * 0.9).lerp(DUSK_HI, dusk * top * 0.9);
+        c.lerp(NIGHT_LO, night * (1 - top)).lerp(NIGHT_HI, night * top);
+        S.put(CELL.puff, x + p.x * k.s * 1.25, k.y + p.y * k.s, z + p.z * k.s, p.r * k.s * 1.5, c, alpha * 0.92, p.spin * 0.08 - 0.25, 0.86, 1.05);
+      }
+    }
+    S.end();
+    if (!post) return;
+    for (let i = 0; i < CLOUD_SHADE; i++) {
+      const a = at[at.length - 1 - i], v = post.clouds[i]!;
+      if (!a) v.set(0, 0, 0, 0);
+      else {
+        const l = a.k.y / Math.max(0.35, sun.y);
+        v.set(a.x - sun.x * l, a.z - sun.z * l, a.k.s * 3.4, Math.min(1, sun.y * 2.2) * day);
+      }
+    }
   }
 }

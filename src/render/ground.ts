@@ -1,0 +1,374 @@
+import {
+  Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, RGFormat, RedFormat,
+  RepeatWrapping, SRGBColorSpace, UnsignedByteType, Vector3, type Texture,
+} from 'three';
+import { Rng, hash2 } from '../sim/rng';
+import { sizeOf } from '../sim/village';
+import { CHUNK, CHUNKS, N, idx, tdist, wd, wrap, type State } from '../sim/world';
+import { SUB, WATER_Y, surfaceY } from './scale';
+
+/** Samples round the planet in the height map: the drawn mesh's own grid. */
+export const G = N * SUB;
+/** Samples round the planet in the shore map. */
+const SH = N * 2;
+/** How far (in tiles) the shore map reaches out to sea and inland. */
+export const SHORE_SEA = 12, SHORE_LAND = 4;
+
+type RGB = readonly [number, number, number];
+interface Palette { grass: RGB; dry: RGB; meadow: RGB; high: RGB; rock: RGB; sand: RGB; dirt: RGB; snow: RGB; seabed: RGB; cover: number }
+
+/** Ground colours per season (spring, summer, autumn, winter). `cover` is how much snow lies on open ground. */
+const PALS: readonly Palette[] = [
+  { grass: [78, 120, 54], dry: [116, 144, 72], meadow: [112, 152, 76], high: [80, 110, 64], rock: [134, 124, 110], sand: [222, 200, 152], dirt: [146, 118, 88], snow: [238, 243, 250], seabed: [120, 150, 128], cover: 0 },
+  { grass: [78, 112, 52], dry: [128, 138, 76], meadow: [114, 142, 74], high: [84, 106, 62], rock: [138, 126, 110], sand: [226, 203, 152], dirt: [150, 122, 90], snow: [238, 243, 250], seabed: [120, 150, 128], cover: 0 },
+  { grass: [108, 118, 54], dry: [188, 136, 62], meadow: [158, 146, 74], high: [124, 98, 58], rock: [132, 118, 104], sand: [216, 192, 146], dirt: [138, 104, 70], snow: [238, 243, 250], seabed: [116, 142, 126], cover: 0 },
+  { grass: [128, 136, 108], dry: [156, 152, 122], meadow: [160, 164, 140], high: [120, 126, 112], rock: [130, 128, 130], sand: [200, 192, 176], dirt: [140, 122, 104], snow: [226, 234, 246], seabed: [104, 130, 132], cover: 1 },
+];
+const KEYS = ['grass', 'dry', 'meadow', 'high', 'rock', 'sand', 'dirt', 'snow', 'seabed'] as const;
+
+/** A tileable 256² noise texture: soft blobs, finer blobs, grain and stretched fibres in r, g, b, a. */
+function noiseTexture(): DataTexture {
+  const S = 256, R = new Rng(4711), data = new Uint8Array(S * S * 4);
+  const layer = (cx: number, cy: number): ((x: number, y: number) => number) => {
+    const g = new Float32Array(cx * cy);
+    for (let i = 0; i < g.length; i++) g[i] = R.next();
+    return (x, y) => {
+      const u = (x / S) * cx, v = (y / S) * cy, x0 = Math.floor(u), y0 = Math.floor(v);
+      let a = u - x0, b = v - y0;
+      a = a * a * a * (a * (a * 6 - 15) + 10);
+      b = b * b * b * (b * (b * 6 - 15) + 10);
+      const at = (p: number, q: number) => g[(q % cy) * cx + (p % cx)]!;
+      return (at(x0, y0) * (1 - a) + at(x0 + 1, y0) * a) * (1 - b) + (at(x0, y0 + 1) * (1 - a) + at(x0 + 1, y0 + 1) * a) * b;
+    };
+  };
+  const fbm = (cx: number, cy: number, oct: number) => {
+    const ls = Array.from({ length: oct }, (_, i) => layer(cx << i, cy << i));
+    return (x: number, y: number) => {
+      let s = 0, w = 0, k = 1;
+      for (const l of ls) {
+        s += l(x, y) * k;
+        w += k;
+        k *= 0.55;
+      }
+      return s / w;
+    };
+  };
+  const f = [fbm(4, 4, 5), fbm(8, 8, 5), fbm(32, 32, 3), fbm(4, 64, 2)];
+  for (let ch = 0; ch < 4; ch++) {
+    const v = new Float32Array(S * S);
+    let lo = 1, hi = 0;
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const n = f[ch]!(x, y);
+        v[y * S + x] = n;
+        if (n < lo) lo = n;
+        if (n > hi) hi = n;
+      }
+    for (let i = 0; i < v.length; i++) data[i * 4 + ch] = Math.round(((v[i]! - lo) / (hi - lo)) * 255);
+  }
+  const t = new DataTexture(data, S, S, RGBAFormat, UnsignedByteType);
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+
+function mapTexture(data: Uint16Array<ArrayBuffer> | Uint8Array<ArrayBuffer>, size: number, two: boolean): DataTexture {
+  const t = new DataTexture(data, size, size, two ? RGFormat : RedFormat, data instanceof Uint16Array ? HalfFloatType : UnsignedByteType);
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.magFilter = t.minFilter = LinearFilter;
+  t.generateMipmaps = false;
+  return t;
+}
+
+/** Shared by every material that needs to know the ground: the terrain, the grass and the sea. */
+export const groundUniforms = {
+  uNoise: { value: null as Texture | null },
+  uHeight: { value: null as Texture | null },
+  uShoreD: { value: null as Texture | null },
+  uWear: { value: null as Texture | null },
+  uTime: { value: 0 },
+  uPal: { value: KEYS.map(() => new Vector3()) },
+  uCover: { value: 0 },
+};
+
+/** GLSL: map lookups and the ground's painted colour, periodic in the planet's size. */
+export const GROUND_GLSL = /* glsl */ `
+uniform sampler2D uNoise, uHeight, uShoreD, uWear;
+uniform vec3 uPal[9];
+uniform float uCover, uTime;
+const float GN = ${N}.0;
+vec2 gHeight(vec2 p) { return textureLod(uHeight, (p + ${(0.5 / SUB).toFixed(4)}) / GN, 0.0).rg; }
+float gShore(vec2 p) { return textureLod(uShoreD, (p + 0.25) / GN, 0.0).r; }
+vec2 gWear(vec2 p) { return textureLod(uWear, (p + ${(0.5 / SUB).toFixed(4)}) / GN, 0.0).rg; }
+// Returns the colour; mask.x is how much grass can grow here, mask.y how rocky it is.
+vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMid, vec4 nFine, out vec2 mask) {
+  float shore = gShore(p);
+  vec2 wear = gWear(p);
+  vec3 grass = mix(uPal[0], uPal[1], smoothstep(0.28, 0.78, nBig.r * 0.7 + nMid.g * 0.3));
+  grass = mix(grass, uPal[2], flatness * (0.35 + 0.35 * nBig.g));
+  grass = mix(grass, uPal[3], smoothstep(1.6, 3.6, y + (nMid.r - 0.5)));
+  grass *= 0.84 + 0.32 * nMid.g;
+  // rock and scree on steep ground and high up, banded like bedded stone
+  float steep = 1.0 - ny + (nMid.r - 0.5) * 0.14 + smoothstep(2.6, 4.4, y) * 0.12;
+  float rocky = smoothstep(0.215, 0.3, steep) * smoothstep(0.75, 1.3, y);
+  vec3 bank = uPal[6] * (0.72 + 0.4 * nMid.g);
+  // beds of stone: pale ledges with dark, broken cracks between them
+  float bed = abs(fract(y * 2.6 + nBig.r * 1.4 + (nMid.g - 0.5) * 0.9) * 2.0 - 1.0);
+  vec3 rock = uPal[4] * (0.66 + 0.5 * nMid.g) * (0.84 + 0.3 * nFine.b) * mix(0.62, 1.12, smoothstep(0.08, 0.5, bed + (nFine.g - 0.5) * 0.5));
+  vec3 c = mix(grass, bank, smoothstep(0.17, 0.225, steep) * smoothstep(0.6, 1.0, y) * 0.55);
+  // alpine ground: heath thins to scree and bare stone below the snow line
+  float alp = y + (nMid.r - 0.5) * 1.1 + (nFine.g - 0.5) * 0.5;
+  float scree = smoothstep(3.35, 4.0, alp) * 0.85;
+  rocky = max(rocky, scree);
+  c = mix(c, rock, rocky);
+  // trodden earth: yards and paths, ragged at the edges
+  float tread = wear.r + (nMid.g - 0.5) * 0.46 + (nFine.g - 0.5) * 0.34 + (nFine.b - 0.5) * 0.24;
+  float worn = smoothstep(0.42, 0.53, tread);
+  vec3 dirt = uPal[6] * (0.74 + 0.36 * nMid.g) * (0.82 + 0.36 * nFine.b);
+  // pale where feet have packed it hard, dark and crumbly along the turf's edge
+  dirt *= mix(0.74, 1.08, smoothstep(0.5, 0.95, tread));
+  c = mix(c, dirt, worn * 0.95);
+  // snow lies on open ground in winter, and on the highest peaks all year
+  float peak = smoothstep(3.98, 4.5, y + (nBig.g - 0.5) * 1.1 + (nMid.r - 0.5) * 0.7 + (nFine.b - 0.5) * 0.22 - steep * 1.9);
+  float snow = max(peak, uCover * smoothstep(0.34, 0.2, steep) * (1.0 - worn * 0.75) * smoothstep(0.1, 0.4, nMid.r + 0.25));
+  // beach: sand near the sea while the ground is low
+  float beach = smoothstep(-1.75, -0.85, shore + (nMid.r - 0.5) * 1.3) * smoothstep(1.0, 0.62, y);
+  beach = max(beach, smoothstep(0.42, 0.3, y));
+  vec3 sand = uPal[5] * (0.86 + 0.2 * nMid.g) * (0.94 + 0.12 * nFine.b);
+  c = mix(c, sand, beach);
+  snow *= 1.0 - beach * smoothstep(0.62, 0.3, y);
+  c = mix(c, uPal[7] * mix(vec3(0.62, 0.7, 0.84), vec3(0.94), smoothstep(0.2, 0.75, nMid.g * 0.6 + nBig.g * 0.4)), snow);
+  // the sea floor, and a dark wet line where the waves reach
+  c = mix(c, uPal[8] * (0.8 + 0.4 * nMid.g), smoothstep(-0.25, -0.62, y));
+  float damp = smoothstep(0.34, 0.2, y + (nMid.g - 0.5) * 0.16);
+  c *= mix(vec3(1.0), vec3(0.58, 0.6, 0.66), damp);
+  // pebbles and broken shell along the tide line
+  float tide = smoothstep(0.1, 0.0, abs(y - 0.3 - (nBig.r - 0.5) * 0.2)) * smoothstep(0.45, 0.6, nMid.b);
+  c = mix(c, mix(vec3(0.2, 0.19, 0.18), vec3(0.62, 0.58, 0.52), step(0.5, nFine.r)), tide * smoothstep(0.66, 0.74, nFine.g) * 0.75);
+  mask = vec2((1.0 - beach) * (1.0 - rocky) * (1.0 - snow * 0.92) * (1.0 - smoothstep(0.12, 0.42, wear.r + (nMid.g - 0.5) * 0.25)) * (1.0 - wear.g), rocky);
+  return c;
+}
+`;
+
+/**
+ * Maps of the ground shared by the shaders, all periodic round the planet:
+ * - heights of the smooth surface (and how level the land is there),
+ * - signed distance to the shoreline (for shallows, foam and beaches),
+ * - wear: yards and the paths people tread between homes, and where grass can't grow.
+ */
+export class GroundMaps {
+  /** Smooth ground height and flatness on the mesh grid. */
+  readonly Y = new Float32Array(G * G);
+  readonly F = new Float32Array(G * G);
+  private hf = new Uint16Array(G * G * 2);
+  private sf = new Uint16Array(SH * SH);
+  private wear = new Uint8Array(G * G * 2);
+  private hTex = mapTexture(this.hf, G, true);
+  private sTex = mapTexture(this.sf, SH, false);
+  private wTex = mapTexture(this.wear, G, true);
+  private shoreAt = 0;
+  private wearSig = '';
+  private wearAt = 0;
+  private from = KEYS.map(() => new Vector3());
+  private to = KEYS.map(() => new Vector3());
+  private season = -1;
+  private blend = 1;
+
+  constructor(private S: State) {
+    groundUniforms.uNoise.value ??= noiseTexture();
+    groundUniforms.uHeight.value = this.hTex;
+    groundUniforms.uShoreD.value = this.sTex;
+    groundUniforms.uWear.value = this.wTex;
+    this.setState(S);
+  }
+
+  setState(S: State): void {
+    this.S = S;
+    for (let c = 0; c < CHUNKS * CHUNKS; c++) this.sample(c);
+    this.shoreAt = this.wearAt = 0;
+    this.wearSig = '';
+    this.bakeShore();
+  }
+
+  /** Re-sample one chunk's heights after an edit. */
+  sample(c: number): void {
+    const S = this.S, H = S.h, cx = (c % CHUNKS) * CHUNK, cz = ((c / CHUNKS) | 0) * CHUNK;
+    // how level the land round each vertex is: the share of its four tiles that are flat
+    const flatAt = (x: number, z: number) => {
+      let n = 0;
+      for (const [ox, oz] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
+        const a = H[idx(x + ox, z + oz)]!;
+        if (a > 0 && a === H[idx(x + ox + 1, z + oz)] && a === H[idx(x + ox, z + oz + 1)] && a === H[idx(x + ox + 1, z + oz + 1)]) n++;
+      }
+      return n / 4;
+    };
+    for (let z = 0; z < CHUNK; z++)
+      for (let x = 0; x < CHUNK; x++) {
+        const f00 = flatAt(cx + x, cz + z), f10 = flatAt(cx + x + 1, cz + z), f01 = flatAt(cx + x, cz + z + 1), f11 = flatAt(cx + x + 1, cz + z + 1);
+        for (let j = 0; j < SUB; j++)
+          for (let i = 0; i < SUB; i++) {
+            const a = i / SUB, b = j / SUB, k = ((cz + z) * SUB + j) * G + (cx + x) * SUB + i;
+            this.Y[k] = surfaceY(S, cx + x + a, cz + z + b);
+            this.F[k] = (f00 * (1 - a) + f10 * a) * (1 - b) + (f01 * (1 - a) + f11 * a) * b;
+            this.hf[k * 2] = DataUtils.toHalfFloat(this.Y[k]!);
+            this.hf[k * 2 + 1] = DataUtils.toHalfFloat(this.F[k]!);
+          }
+      }
+    this.hTex.needsUpdate = true;
+    this.shoreAt ||= 1;
+  }
+
+  /** Signed distance to the shoreline in tiles: positive out at sea, negative inland. */
+  private bakeShore(): void {
+    const wet = (x: number, z: number) => this.Y[z * SUB / 2 * G + x * SUB / 2]! < WATER_Y;
+    const INF = 1e6, reach = SHORE_SEA * 2 + 2;
+    const edt = (inside: boolean): Float32Array => {
+      const d = new Float32Array(SH * SH), g = new Float32Array(SH);
+      // columns: distance to the nearest seed along z, going round the planet
+      for (let x = 0; x < SH; x++) {
+        let run = INF;
+        for (let k = -SH; k < SH; k++) {
+          const z = (k + SH) % SH;
+          run = wet(x, z) === inside ? 0 : run + 1;
+          if (k >= 0) d[z * SH + x] = run;
+        }
+        run = INF;
+        for (let k = SH * 2 - 1; k >= 0; k--) {
+          const z = k % SH;
+          run = wet(x, z) === inside ? 0 : run + 1;
+          if (k < SH) d[z * SH + x] = Math.min(d[z * SH + x]!, run);
+        }
+      }
+      // rows: the nearest of the neighbours' columns
+      for (let z = 0; z < SH; z++) {
+        for (let x = 0; x < SH; x++) g[x] = d[z * SH + x]!;
+        for (let x = 0; x < SH; x++) {
+          let best = g[x]! * g[x]!;
+          for (let o = 1; o <= reach && o * o < best; o++) {
+            const l = g[(x - o + SH) % SH]!, r = g[(x + o) % SH]!, m = Math.min(l, r);
+            best = Math.min(best, m * m + o * o);
+          }
+          d[z * SH + x] = Math.sqrt(best);
+        }
+      }
+      return d;
+    };
+    const sea = edt(false), land = edt(true), raw = new Float32Array(SH * SH);
+    for (let i = 0; i < raw.length; i++) raw[i] = Math.max(-SHORE_LAND, Math.min(SHORE_SEA, (sea[i]! > 0 ? sea[i]! - 0.5 : 0.5 - land[i]!) / 2));
+    // a small blur takes the stair-steps out
+    for (let z = 0; z < SH; z++)
+      for (let x = 0; x < SH; x++) {
+        let s = 0;
+        for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) s += raw[((z + j + SH) % SH) * SH + ((x + i + SH) % SH)]! * (i && j ? 1 : i || j ? 2 : 4);
+        this.sf[z * SH + x] = DataUtils.toHalfFloat(s / 16);
+      }
+    this.sTex.needsUpdate = true;
+  }
+
+  /** Yards round buildings, and paths linking each tribe's homes and buildings back to its Hearth. */
+  private bakeWear(crops: Set<number>): void {
+    const S = this.S, W = this.wear;
+    W.fill(0);
+    const stamp = (x: number, z: number, r: number, soft: number, ch: number, amount: number) => {
+      const R = r + soft, x0 = Math.floor((x - R) * SUB), x1 = Math.ceil((x + R) * SUB), z0 = Math.floor((z - R) * SUB), z1 = Math.ceil((z + R) * SUB);
+      for (let j = z0; j <= z1; j++)
+        for (let i = x0; i <= x1; i++) {
+          const d = Math.hypot(i / SUB - x, j / SUB - z), v = Math.min(1, Math.max(0, (R - d) / (soft || 1))) * amount;
+          const k = ((((j % G) + G) % G) * G + (((i % G) + G) % G)) * 2 + ch;
+          if (v * 255 > W[k]!) W[k] = v * 255;
+        }
+    };
+    const dry = (x: number, z: number) => surfaceY(S, wrap(x), wrap(z)) > WATER_Y + 0.12;
+    for (const tribe of [0, 1]) {
+      type Node = { x: number; z: number; r: number; id: number };
+      const nodes: Node[] = [];
+      for (const s of S.structs) {
+        if (s.tribe !== tribe) continue;
+        const z = sizeOf(s), n = { x: s.x + z / 2, z: s.y + z / 2, r: s.k === 'hearth' ? 1.15 : z * 0.62, id: s.id };
+        if (s.k === 'hearth') nodes.unshift(n);
+        else nodes.push(n);
+      }
+      for (const b of S.homes) if (b.tribe === tribe) nodes.push({ x: b.x + 0.5, z: b.y + 0.5, r: [0.3, 0.45, 0.55, 0.72, 0.95, 1.7][b.lv]!, id: b.id });
+      for (const n of nodes) {
+        stamp(n.x, n.z, n.r * 0.75, 0.6, 0, 1);
+        stamp(n.x, n.z, n.r * 0.8, 0.1, 1, 1);
+      }
+      if (nodes.length < 2) continue;
+      // each place joins the nearest one already on the network, so paths branch like real ones
+      const on = [nodes[0]!], left = nodes.slice(1), near = left.map((n) => ({ to: on[0]!, d: tdist(n.x, n.z, on[0]!.x, on[0]!.z) }));
+      while (left.length) {
+        let bi = 0;
+        for (let i = 1; i < left.length; i++) if (near[i]!.d < near[bi]!.d) bi = i;
+        const n = left[bi]!, { to, d } = near[bi]!;
+        left.splice(bi, 1);
+        near.splice(bi, 1);
+        left.forEach((o, i) => {
+          const e = tdist(o.x, o.z, n.x, n.z);
+          if (e < near[i]!.d) near[i] = { to: n, d: e };
+        });
+        on.push(n);
+        if (d > 24) continue;
+        const dx = wd(n.x, to.x), dz = wd(n.z, to.z), steps = Math.ceil(d * 4), h = hash2(n.id, to.id);
+        const bow = (((h % 100) / 100) - 0.5) * 0.3 * Math.min(d, 8), wob = 0.22 + ((h >>> 8) % 50) / 200, ph = (h >>> 16) % 7;
+        const at = (t: number): [number, number] => {
+          const side = Math.sin(t * Math.PI) * bow + Math.sin(t * d * 1.1 + ph) * wob * Math.sin(t * Math.PI);
+          return [n.x + dx * t - (dz / d) * side, n.z + dz * t + (dx / d) * side];
+        };
+        let wet = 0;
+        for (let i = 0; i <= steps; i++) if (!dry(...at(i / steps))) wet++;
+        if (wet > steps * 0.08) continue;
+        for (let i = 0; i <= steps; i++) {
+          const [x, z] = at(i / steps);
+          stamp(x, z, 0.12, 0.46, 0, 0.92);
+        }
+      }
+    }
+    for (const t of crops) stamp((t % N) + 0.5, ((t / N) | 0) + 0.5, 0.56, 0.12, 1, 1);
+    this.wTex.needsUpdate = true;
+  }
+
+  /** Turn the ground to a season's colours, over a couple of seconds. */
+  setSeason(se: number): void {
+    if (se === this.season) return;
+    const first = this.season < 0, p = PALS[se] ?? PALS[0]!, c = new Color();
+    this.season = se;
+    KEYS.forEach((k, i) => {
+      this.from[i]!.copy(groundUniforms.uPal.value[i]!);
+      const v = p[k];
+      c.setRGB(v[0] / 255, v[1] / 255, v[2] / 255, SRGBColorSpace);
+      this.to[i]!.set(c.r, c.g, c.b);
+    });
+    this.blend = first ? 1 : 0;
+    if (first) {
+      KEYS.forEach((_, i) => groundUniforms.uPal.value[i]!.copy(this.to[i]!));
+      groundUniforms.uCover.value = p.cover;
+    }
+  }
+
+  update(time: number, dt: number, crops: Set<number>): void {
+    groundUniforms.uTime.value = time;
+    if (this.blend < 1) {
+      this.blend = Math.min(1, this.blend + dt / 2.5);
+      KEYS.forEach((_, i) => groundUniforms.uPal.value[i]!.lerpVectors(this.from[i]!, this.to[i]!, this.blend));
+      const goal = PALS[this.season]!.cover;
+      groundUniforms.uCover.value += (goal - groundUniforms.uCover.value) * (this.blend >= 1 ? 1 : Math.min(1, dt * 1.6));
+    }
+    // the shoreline follows land edits a few times a second
+    if (this.shoreAt && time > this.shoreAt) {
+      this.bakeShore();
+      this.shoreAt = 0;
+    } else if (this.shoreAt === 1) this.shoreAt = time + 0.12;
+    if (time > this.wearAt) {
+      this.wearAt = time + 0.7;
+      const sig = this.S.homes.map((b) => `${b.id},${b.lv},${b.tribe}`).join(';') + '|' + this.S.structs.map((s) => `${s.id},${s.tribe}`).join(';') + '|' + crops.size;
+      if (sig !== this.wearSig) {
+        this.wearSig = sig;
+        this.bakeWear(crops);
+      }
+    }
+  }
+}

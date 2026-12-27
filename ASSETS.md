@@ -4,15 +4,17 @@ Every third-party asset shipped with the game is listed here. Only add CC0 asset
 
 | Asset | Source | Licence | Used for |
 |---|---|---|---|
-| Pixelify Sans (font) | [@fontsource/pixelify-sans](https://www.npmjs.com/package/@fontsource/pixelify-sans); © 2021 The Pixelify Sans Project Authors ([github.com/eifetx/Pixelify-Sans](https://github.com/eifetx/Pixelify-Sans)) | SIL Open Font License 1.1 (`node_modules/@fontsource/pixelify-sans/LICENSE`) | All UI text. Self-hosted so the game works offline. |
+| Grenze (font, SemiBold) | [@fontsource/grenze](https://www.npmjs.com/package/@fontsource/grenze); by Omnibus-Type ([github.com/Omnibus-Type/Grenze](https://github.com/Omnibus-Type/Grenze)) | SIL Open Font License 1.1 (`node_modules/@fontsource/grenze/LICENSE`) | Titles. Self-hosted so the game works offline. |
+| Alegreya Sans (font, Regular and Bold) | [@fontsource/alegreya-sans](https://www.npmjs.com/package/@fontsource/alegreya-sans); by Juan Pablo del Peral, Huerta Tipográfica ([github.com/huertatipografica/Alegreya-Sans](https://github.com/huertatipografica/Alegreya-Sans)) | SIL Open Font License 1.1 (`node_modules/@fontsource/alegreya-sans/LICENSE`) | All other text. Self-hosted. |
 
 ## Made for this game (no third-party licence)
-- All 3D models are original, made for this game: built in code (terrain, water, buildings, far trees) or made in
-  Blender by Claude from scripts in `scripts/blender/` (huts, villagers up close, the god hand, near trees, pets), exported to
+- All 3D models are original, made for this game: built in code (terrain, water, trees, grass, rocks, clouds, props) or made in
+  Blender by Claude from scripts in `scripts/blender/` (huts, villagers up close, the god hand, pets), exported to
   `src/assets/models/*.json`. Blender (GPL) is only the tool: its licence does not cover what it makes.
-- Toolbar icons: pixel sprites from the original prototype (`src/ui/icons.ts`).
-- Pet portraits: the prototype's pixel pets (`src/ui/petcard.ts`).
-- App icons (`public/icons/*.png`): a pixel-art hut drawn in code by `scripts/icons.mjs`.
+- Tool icons: drawn for this game as SVG (`src/ui/icons.ts`).
+- Building pictures and pet portraits (`src/assets/ui/*.webp`): rendered from the game's own models by `scripts/uiart.mjs`.
+- App icons (`public/icons/*.png`): the game's own round hut, by `scripts/icons.mjs`.
+- Surface textures (thatch, stone, wood, water, clouds, grass): generated in code when the game starts.
 - Sound effects and music: synthesised at runtime with WebAudio (`src/audio/audio.ts`).
 
 ## Villager voices (`src/assets/voices/*.ogg`)

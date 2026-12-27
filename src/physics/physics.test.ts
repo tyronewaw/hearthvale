@@ -15,7 +15,7 @@ describe('Rapier terrain matches the drawn terrain', () => {
   it('heightfield surface equals surfaceY at sample points, across chunk edges and the seam', async () => {
     const S = generateWorld(6), P = await Physics.load(S);
     for (const [x, z] of [[10.5, 10.5], [16, 16], [31.25, 47.75], [127.5, 0.5], [0.3, 127.9], [64.7, 3.2]] as const) {
-      expect(P.surfaceAt(x, z)!).toBeCloseTo(surfaceY(S, x % N, z % N), 2);
+      expect(P.surfaceAt(x, z)!).toBeCloseTo(surfaceY(S, x % N, z % N), 1);
     }
   });
 

@@ -26,8 +26,8 @@ export default defineConfig({
         name: 'Hearthvale',
         short_name: 'Hearthvale',
         description: 'A cosy god game: shape a little round world, guide your tribe with your hand and raise a god pet.',
-        theme_color: '#5b3a26',
-        background_color: '#a9d8f2',
+        theme_color: '#1c2a4a',
+        background_color: '#4f8fce',
         display: 'standalone',
         start_url: '.',
         scope: '.',
@@ -38,7 +38,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,woff,woff2,png,webmanifest,ogg}'],
+        globPatterns: ['**/*.{js,css,html,woff,woff2,png,webp,webmanifest,ogg}'],
         // Rapier's WASM is inlined in its JS chunk (~2 MB), so allow big files in the precache.
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         // /legacy/ is its own page, not the 3D game's fallback.

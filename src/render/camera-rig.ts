@@ -38,7 +38,7 @@ export class CameraRig {
     return 7 + 68 * Math.pow(this.zoom, 1.5);
   }
   get pitch(): number {
-    return 0.6 + 0.55 * this.zoom;
+    return 0.47 + 0.68 * this.zoom;
   }
 
   /** Ease the focus height toward the ground below it, then reposition. */

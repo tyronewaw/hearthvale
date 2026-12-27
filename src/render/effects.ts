@@ -1,51 +1,75 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, IcosahedronGeometry, InstancedMesh,
-  Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Points, PointsMaterial, Quaternion, RingGeometry,
-  SphereGeometry, Vector3, type Scene,
+  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, InstancedMesh,
+  Matrix4, MeshBasicMaterial, MeshLambertMaterial, Points, PointsMaterial, Quaternion,
+  Vector3, type Scene,
 } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash2, Rng } from '../sim/rng';
-import { idx, season, wd, wrap, type State } from '../sim/world';
+import { isWater } from '../sim/terrain';
+import { season, tdist, wd, wrap, type State, type Struct } from '../sim/world';
 import { bent } from './bend';
-import { castsShadow, worldMat } from './materials';
+import { worldMat } from './materials';
 import { TRIBE_BLUE, TRIBE_RED } from './models';
-import { standY, yOf } from './scale';
+import { CELL, Sprites } from './sprites';
+import { standY } from './scale';
 
-const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
+const m4 = new Matrix4(), q4 = new Quaternion(), qa = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0), ahead = new Vector3(1, 0, 0);
+const PUFFS = 26, STREAKS = 170, SPLASHES = 36, RAIN_R = 3.1;
+const DROP = new Color('#dbe9f7'), HALO = new Color('#ffb648'), dropCol = new Color();
+/** Festival poles stand in a ring round the Hearth. */
+const POLES = 7, POLE_H = 1.75;
+const RAIN_HI = new Color('#aab6c6'), RAIN_LO = new Color('#5c6980'), rainCol = new Color();
 const FLAG = [TRIBE_BLUE[0]!, '#d9574a', '#e3b33c', '#6aaf5a'].map((c) => new Color(c));
 /** The Red tribe's own festival bunting. */
 const FLAG_RED = [TRIBE_RED[0]!, '#f2b632', '#e3793c', '#fff1d6'].map((c) => new Color(c));
 
-function cloudGeo(): BufferGeometry {
-  const parts = [[0, 0, 0, 0.9], [0.8, -0.1, 0.2, 0.7], [-0.8, -0.1, -0.1, 0.65], [0.2, 0.3, -0.3, 0.55], [-0.3, 0.05, 0.5, 0.55], [0.4, 0, 0.6, 0.5]]
-    .map(([x, y, z, r]) => new IcosahedronGeometry(r!, 0).translate(x!, y!, z!));
-  return mergeGeometries(parts)!.scale(1.4, 0.75, 1.2);
+/** A soft round spot of light. */
+function glowDot(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const x = c.getContext('2d')!, g = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.18, 'rgba(255,255,255,0.9)');
+  g.addColorStop(0.35, 'rgba(255,255,255,0.22)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 32, 32);
+  return new CanvasTexture(c);
 }
 
 /**
  * Blessing visuals: rain clouds with falling streaks, festival bunting and lanterns, fireflies
- * on summer nights, and the radius ring shown under the cursor for blessing tools.
+ * on summer nights.
  */
 export class Effects {
-  private clouds: InstancedMesh;
-  private drops: InstancedMesh;
+  private clouds: Sprites;
+  private rain: Sprites;
+  private halos: Sprites;
   private flags: InstancedMesh;
+  private strings: InstancedMesh;
+  private poles: InstancedMesh;
   private lanterns: InstancedMesh;
   private lanternMat: MeshBasicMaterial;
   private flies: Points;
   private fliesMat: PointsMaterial;
   private fly: { x: number; z: number; p: number; h: number }[] = [];
-  private ring: Mesh;
-  private square: Mesh;
+  private nf = 0;
+  private nl = 0;
+  private ns = 0;
 
   constructor(scene: Scene) {
-    this.clouds = new InstancedMesh(cloudGeo(), worldMat(new MeshLambertMaterial({ color: '#9aa7b8', flatShading: true, transparent: true, opacity: 0.88 })), 24);
-    castsShadow(this.clouds);
-    this.drops = new InstancedMesh(new BoxGeometry(0.02, 0.28, 0.02), bent(new MeshBasicMaterial({ color: '#c8dcf0', transparent: true, opacity: 0.75 })), 24 * 70);
-    this.flags = new InstancedMesh(new ConeGeometry(0.07, 0.14, 3).rotateX(Math.PI), worldMat(new MeshLambertMaterial({ flatShading: true })), 4096);
+    this.clouds = new Sprites(scene, 24 * PUFFS, 5);
+    this.rain = new Sprites(scene, 24 * (STREAKS + SPLASHES), 6);
+    this.halos = new Sprites(scene, 2048, 6);
+    // a pennant hangs from its string by the top edge
+    const pennant = new BufferGeometry();
+    pennant.setAttribute('position', new BufferAttribute(new Float32Array([-0.062, 0, 0, 0.062, 0, 0, 0, -0.17, 0]), 3));
+    pennant.setAttribute('normal', new BufferAttribute(new Float32Array([0, 0.5, 0.86, 0, 0.5, 0.86, 0, 0.5, 0.86]), 3));
+    this.flags = new InstancedMesh(pennant, worldMat(new MeshLambertMaterial({ side: DoubleSide })), 6000);
+    this.strings = new InstancedMesh(new BoxGeometry(1, 0.012, 0.012), worldMat(new MeshLambertMaterial({ color: '#6b4a2c' })), 3000);
+    this.poles = new InstancedMesh(new CylinderGeometry(0.028, 0.042, POLE_H, 6).translate(0, POLE_H / 2, 0), worldMat(new MeshLambertMaterial({ color: '#7a5330' })), 64);
     this.lanternMat = bent(new MeshBasicMaterial({ color: '#ffd27a' }));
-    this.lanterns = new InstancedMesh(new SphereGeometry(0.05, 6, 4), this.lanternMat, 2048);
-    for (const m of [this.clouds, this.drops, this.flags, this.lanterns]) {
+    this.lanterns = new InstancedMesh(new CylinderGeometry(0.034, 0.03, 0.09, 7), this.lanternMat, 2048);
+    for (const m of [this.flags, this.strings, this.poles, this.lanterns]) {
       m.frustumCulled = false;
       m.count = 0;
       scene.add(m);
@@ -55,86 +79,111 @@ export class Effects {
     for (let i = 0; i < n; i++) this.fly.push({ x: (R.next() - 0.5) * 40, z: (R.next() - 0.5) * 40, p: R.next() * 6.28, h: 0.3 + R.next() * 1.1 });
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(pos, 3));
-    this.fliesMat = bent(new PointsMaterial({ color: '#e8ff8a', size: 4, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending }));
+    this.fliesMat = bent(new PointsMaterial({ color: '#e8ff8a', map: glowDot(), size: 11, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending }));
     this.flies = new Points(g, this.fliesMat);
     this.flies.frustumCulled = false;
     scene.add(this.flies);
-    // blessing radius cursor
-    const rg = new RingGeometry(0.92, 1, 40);
-    rg.rotateX(-Math.PI / 2);
-    const cursorMat = bent(new MeshBasicMaterial({ color: '#fff3c0', transparent: true, opacity: 0.85, depthTest: false }));
-    this.ring = new Mesh(rg, cursorMat);
-    const sq = new PlaneGeometry(1, 1);
-    sq.rotateX(-Math.PI / 2);
-    this.square = new Mesh(sq, bent(new MeshBasicMaterial({ color: '#fff3c0', transparent: true, opacity: 0.3, depthTest: false })));
-    for (const m of [this.ring, this.square]) {
-      m.frustumCulled = false;
-      m.renderOrder = 3;
-      m.visible = false;
-      scene.add(m);
+  }
+
+  /** One stretch of bunting from a to b, sagging in the middle, with pennants that flutter and a lantern now and then. */
+  private bunting(a: Vector3, b: Vector3, sag: number, cols: Color[], seed: number, fade: number, time: number, step = 0.17): void {
+    const len = a.distanceTo(b), n = Math.max(1, Math.round(len / step)), along = Math.atan2(-(b.z - a.z), b.x - a.x);
+    const at = (f: number, o: Vector3) => o.lerpVectors(a, b, f).setY(a.y + (b.y - a.y) * f - sag * 4 * f * (1 - f));
+    const p = new Vector3(), q = new Vector3();
+    for (let i = 0; i < n; i++) {
+      at(i / n, p);
+      at((i + 1) / n, q);
+      if (this.ns < this.strings.instanceMatrix.count) {
+        const d = p.distanceTo(q);
+        this.strings.setMatrixAt(this.ns++, m4.compose(v3.addVectors(p, q).multiplyScalar(0.5), q4.setFromUnitVectors(ahead, q.sub(p).normalize()), s3.set(d, 1, 1)));
+      }
+      const lamp = (i + seed) % 5 === 2;
+      at((i + 0.5) / n, p);
+      if (lamp && this.nl < this.lanterns.instanceMatrix.count) {
+        this.lanterns.setMatrixAt(this.nl++, m4.compose(v3.set(p.x, p.y - 0.06, p.z), q4.identity(), s3.setScalar(fade)));
+        this.lamps.push(p.x, p.y - 0.06, p.z);
+      } else if (this.nf < this.flags.instanceMatrix.count) {
+        q4.setFromAxisAngle(up, along).multiply(qa.setFromAxisAngle(ahead, Math.sin(time * 3.4 + i * 0.7 + seed) * 0.28));
+        this.flags.setMatrixAt(this.nf, m4.compose(p, q4, s3.setScalar(fade)));
+        this.flags.setColorAt(this.nf++, cols[(i + seed) % cols.length]!);
+      }
     }
   }
-
-  /** Show the area a blessing will touch: a ring of radius r, or Level's 4×4 square. */
-  cursor(S: State, at: { vx: number; vz: number } | null, r: number, square: boolean, fx: number, fz: number, ok: boolean): void {
-    this.ring.visible = !!at && r > 0 && !square;
-    this.square.visible = !!at && square;
-    if (!at) return;
-    const x = fx + wd(fx, at.vx), z = fz + wd(fz, at.vz), y = Math.max(yOf(S.h[idx(at.vx, at.vz)]!), 0.16) + 0.06;
-    const col = ok ? '#fff3c0' : '#ff8a70';
-    (this.ring.material as MeshBasicMaterial).color.set(col);
-    (this.square.material as MeshBasicMaterial).color.set(col);
-    this.ring.position.set(x, y, z);
-    this.ring.scale.setScalar(r);
-    this.square.position.set(x, y, z);
-    this.square.scale.setScalar(4);
-  }
+  private lamps: number[] = [];
 
   update(S: State, fx: number, fz: number, time: number, night: number): void {
-    // Rain clouds and falling streaks.
-    let nc = 0, nd = 0;
+    // Rain clouds, soft slanting streaks, and little splashes where they land.
+    this.clouds.begin();
+    this.rain.begin();
     for (const r of S.rains) {
       const k = Math.min(1, r.t / 2, (25 - r.t + 0.5) / 1.5 + 0.2);
       const x = fx + wd(fx, r.x + 0.5), z = fz + wd(fz, r.y + 0.5), base = standY(S, wrap(r.x + 0.5), wrap(r.y + 0.5));
       const top = base + 5.2 + Math.sin(time * 1.3 + r.x) * 0.1;
-      q4.setFromAxisAngle(up, r.x * 0.7);
-      for (const [ox, oz, sc] of [[0, 0, 0.85], [1.2, 0.5, 0.65], [-1.1, -0.4, 0.7]] as const) {
-        this.clouds.setMatrixAt(nc++, m4.compose(v3.set(x + ox, top, z + oz), q4, s3.setScalar(sc * Math.max(0.05, k))));
+      for (let i = 0; i < PUFFS; i++) {
+        const h = hash2(i, r.x * 17 + r.y), a = (h % 628) / 100, d = Math.sqrt(((h >>> 10) % 100) / 100), e = 1 - d;
+        rainCol.copy(RAIN_LO).lerp(RAIN_HI, 0.2 + e * 0.6).multiplyScalar(1 - night * 0.7);
+        this.clouds.put(CELL.puff, x + Math.cos(a) * d * RAIN_R, top + e * ((h >>> 17) % 100) / 130, z + Math.sin(a) * d * RAIN_R * 0.85, (1 + e * 0.7) * Math.max(0.05, k), rainCol, 0.8 * Math.min(1, k + 0.1), a * 0.1);
       }
-      for (let i = 0; i < 70; i++) {
-        const h = hash2(i, r.x * 31 + r.y), ox = ((h % 1000) / 1000 - 0.5) * 4, oz = (((h >>> 10) % 1000) / 1000 - 0.5) * 3.2;
-        const fall = ((time * 7 + ((h >>> 20) % 100) / 100 * 5) % 5);
-        this.drops.setMatrixAt(nd++, m4.compose(v3.set(x + ox, top - 0.4 - fall, z + oz), q4.identity(), s3.setScalar(k > 0.3 ? 1 : 0)));
+      if (k <= 0.3) continue;
+      dropCol.copy(DROP).multiplyScalar(1 - night * 0.6);
+      for (let i = 0; i < STREAKS + SPLASHES; i++) {
+        const h = hash2(i, r.x * 31 + r.y), a = (h % 6283) / 1000, d = Math.sqrt(((h >>> 13) % 1000) / 1000) * RAIN_R, off = ((h >>> 23) % 100) / 100;
+        const dx = x + Math.cos(a) * d, dz = z + Math.sin(a) * d * 0.9;
+        if (i < STREAKS) {
+          const f = (time * 1.7 + off) % 1, drop = top - 0.3 - base;
+          this.rain.put(CELL.drop, dx + (1 - f) * 0.35, top - 0.3 - f * drop, dz, 0.022, dropCol, 0.85 * Math.min(1, f * 5) * k, 0.07, 15);
+        } else {
+          const f = (time * 2.2 + off) % 1; // a ring of spray that spreads and fades
+          this.rain.put(CELL.puff, dx, standY(S, wrap(dx), wrap(dz)) + 0.04 + f * 0.05, dz, 0.06 + f * 0.12, dropCol, 0.9 * (1 - f) * k, 0, 0.45);
+        }
       }
     }
-    this.clouds.count = nc;
-    this.drops.count = nd;
+    this.clouds.end();
+    this.rain.end();
 
-    // Festival: bunting round every home's eaves, and lanterns that glow after dark. The Red
-    // tribe's own festivals dress only their homes, in their colours.
-    let nf = 0, nl = 0;
+    // Festival: bunting round every home's eaves and strung between poles round the Hearth, with
+    // lanterns that glow after dark. The Red tribe's own festivals dress only their homes, in
+    // their colours.
+    this.nf = this.nl = this.ns = this.lamps.length = 0;
+    let np = 0;
     const redFest = S.rival && !S.rival.united ? S.rival.fest : 0;
     if (S.fest > 0 || redFest > 0) {
+      const a = new Vector3(), b2 = new Vector3();
       for (const b of S.homes) {
         if (b.lv < 1) continue;
         const theirs = b.tribe === 1 && redFest > 0 && !(S.fest > 0);
         if (!(S.fest > 0) && !theirs) continue;
         const fade = Math.min(1, (theirs ? redFest : S.fest) / 2), cols = theirs ? FLAG_RED : FLAG;
         const cx = fx + wd(fx, b.x + 0.5), cz = fz + wd(fz, b.y + 0.5), gy = standY(S, b.x + 0.5, b.y + 0.5);
-        const rr = 0.42 + b.lv * 0.08, h = 0.35 + b.lv * 0.05, n = 8 + b.lv * 2;
+        const rr = 0.47 + b.lv * 0.08, h = 0.4 + b.lv * 0.05, n = 6;
         for (let i = 0; i < n; i++) {
-          const a = (i / n) * Math.PI * 2 + time * 0.2;
-          q4.setFromAxisAngle(up, -a);
-          this.flags.setMatrixAt(nf, m4.compose(v3.set(cx + Math.cos(a) * rr, gy + h + Math.sin(time * 4 + i) * 0.02, cz + Math.sin(a) * rr), q4, s3.setScalar(fade)));
-          this.flags.setColorAt(nf++, cols[(i + b.id) % 4]!);
-          if (i % 3 === 0) this.lanterns.setMatrixAt(nl++, m4.compose(v3.set(cx + Math.cos(a + 0.2) * rr, gy + h - 0.1, cz + Math.sin(a + 0.2) * rr), q4.identity(), s3.setScalar(fade)));
+          const t = (i / n) * Math.PI * 2 + b.id, u = ((i + 1) / n) * Math.PI * 2 + b.id;
+          this.bunting(a.set(cx + Math.cos(t) * rr, gy + h, cz + Math.sin(t) * rr), b2.set(cx + Math.cos(u) * rr, gy + h, cz + Math.sin(u) * rr), 0.05, cols, b.id + i, fade, time, 0.15);
         }
       }
+      for (const s of S.structs) {
+        if (s.k !== 'hearth' || !(s.tribe === 1 && !S.rival?.united ? redFest > 0 : S.fest > 0)) continue;
+        const red = s.tribe === 1 && !S.rival?.united, fade = Math.min(1, (red ? redFest : S.fest) / 2);
+        const ring = this.poleSpots(S, s);
+        const tops: Vector3[] = [];
+        for (const [px, pz] of ring) {
+          const wx = fx + wd(fx, px), wz = fz + wd(fz, pz), y = standY(S, wrap(px), wrap(pz)) - 0.05;
+          if (np < this.poles.instanceMatrix.count) this.poles.setMatrixAt(np++, m4.compose(v3.set(wx, y, wz), q4.identity(), s3.set(1, fade, 1)));
+          tops.push(new Vector3(wx, y + POLE_H * fade - 0.05, wz));
+        }
+        for (let i = 0; i < tops.length && tops.length > 1; i++) this.bunting(tops[i]!, tops[(i + 1) % tops.length]!, 0.32 * fade, red ? FLAG_RED : FLAG, i * 3, fade, time);
+      }
     }
-    this.flags.count = nf;
-    this.lanterns.count = nl;
-    this.lanternMat.color.setRGB(1, 0.82, 0.48).multiplyScalar(0.55 + night * 0.6);
-    for (const m of [this.clouds, this.drops, this.flags, this.lanterns]) {
+    this.halos.begin();
+    if (night > 0.05) for (let i = 0; i < this.lamps.length; i += 3) this.halos.put(CELL.star, this.lamps[i]!, this.lamps[i + 1]!, this.lamps[i + 2]!, 0.34, HALO, night * (0.5 + 0.08 * Math.sin(time * 5 + i)), 0, 1, 1.3);
+    this.halos.end();
+    this.flags.count = this.nf;
+    this.lanterns.count = this.nl;
+    this.strings.count = this.ns;
+    this.poles.count = np;
+    this.lanternMat.color.setRGB(1, 0.72, 0.34).multiplyScalar(0.7 + night * 1.1);
+    for (const m of [this.flags, this.strings, this.poles, this.lanterns]) {
+      m.visible = m.count > 0; // an empty instanced mesh still costs a draw call
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
@@ -153,5 +202,22 @@ export class Effects {
       });
       pos.needsUpdate = true;
     }
+  }
+
+  /** Where the poles round a Hearth stand: a ring, each nudged in or out to miss buildings and water. */
+  private poleSpots(S: State, s: Struct): [number, number][] {
+    const c = (s.sz ?? 1) / 2, out: [number, number][] = [];
+    for (let i = 0; i < POLES; i++) {
+      const a = (i / POLES) * Math.PI * 2 + 0.3;
+      for (const r of [2.9, 3.4, 2.4, 3.9]) {
+        const x = wrap(s.x + c + Math.cos(a) * r), z = wrap(s.y + c + Math.sin(a) * r);
+        if (isWater(S, Math.floor(x), Math.floor(z))) continue;
+        if (S.homes.some((h) => tdist(x, z, h.x + 0.5, h.y + 0.5) < 1.25)) continue;
+        if (S.structs.some((o) => o !== s && tdist(x, z, o.x + (o.sz ?? 1) / 2, o.y + (o.sz ?? 1) / 2) < 1.6)) continue;
+        out.push([x, z]);
+        break;
+      }
+    }
+    return out;
   }
 }

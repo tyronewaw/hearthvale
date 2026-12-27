@@ -13,6 +13,7 @@ Writes src/assets/models/huts.json.
 """
 import math
 import os
+import random
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -20,12 +21,13 @@ import bpy  # noqa: E402,F401  (loads Blender, which provides mathutils and bmes
 
 import bmesh  # noqa: E402
 from mathutils import Vector  # noqa: E402
+from mathutils.bvhtree import BVHTree  # noqa: E402
 from hvblend import cone, cube, export, lathe, lumpy, part, preview, reset, sphere, triangles  # noqa: E402
 
-THATCH = ["#ecca72", "#d4a64a", "#a9792e"]
-THATCH2 = ["#e2b25c", "#c38d3a", "#916224"]
+THATCH = ["#cdb27c", "#b99c64", "#80663c"]
+THATCH2 = ["#b4965e", "#9c7e4b", "#6d5532"]
 ROOFS = {"THATCH": THATCH, "THATCH2": THATCH2}
-WATTLE = ["#b98d5c", "#9b7147", "#77522f"]
+WATTLE = ["#cbb490", "#b49a74", "#8a7050"]
 STONES = ["#9a9284", "#b3ab9c", "#8a8274", "#a39b8b"]
 TIMBER, TIMBER2, ROPE, DOOR = "#7a4e2a", "#5e3b1e", "#5a3c22", "#2e1c12"
 PAINT, PAINT2 = "#ffffff", "#c8c8c8"
@@ -72,6 +74,38 @@ def roof_profile(rr: float, top: float, roofH: float, tiers: int) -> list[tuple[
     return prof
 
 
+def draped(roof: BVHTree, rows: list[tuple[float, float]], seg: int) -> bmesh.types.BMesh:
+    """A band laid on the thatch: rows of (height, how far it stands off), pulled onto the uneven straw."""
+    bm = lathe([(1.0, z) for z, _ in rows], seg)
+    off = {round(z, 5): o for z, o in rows}
+    for v in bm.verts:
+        a = math.atan2(v.co.y, v.co.x)
+        d = Vector((math.cos(a), math.sin(a), 0))
+        hit = roof.ray_cast(d * 4 + Vector((0, 0, v.co.z)), -d)[0]
+        rad = (hit.xy.length if hit else 0.02) + off[round(v.co.z, 5)]
+        v.co.x, v.co.y = d.x * rad, d.y * rad
+    return bm
+
+
+def fringe(rad: float, z: float, drop: float, n: int, seed: float) -> bmesh.types.BMesh:
+    """Loose straw hanging over an eave: tapering tufts of uneven length, leaning this way and that."""
+    rnd = random.Random(seed)
+    bm = bmesh.new()
+    for i in range(n):
+        a = (i + rnd.uniform(-0.35, 0.35)) / n * math.tau
+        w = math.tau / n * rnd.uniform(0.75, 1.25)
+        long = drop * rnd.uniform(0.45, 1.15)
+        lean = rnd.uniform(-0.5, 0.5) * w
+        flare = rnd.uniform(0.01, 0.05) * rad
+        at = lambda ang_, r_, z_: bm.verts.new((math.cos(ang_) * r_, math.sin(ang_) * r_, z_))
+        top = z + drop * 0.55
+        l, r, m, t = at(a - w / 2, rad * 0.965, top), at(a + w / 2, rad * 0.965, top), at(a + lean * 0.4, rad * 1.012 + flare * 0.5, z - long * 0.25), at(a + lean, rad * 1.0 + flare, z - long)
+        bm.faces.new((l, r, m))
+        bm.faces.new((l, m, t))
+        bm.faces.new((m, r, t))
+    return bm
+
+
 def hut(r, wallH, roofH, roof, posts, ropes, sx, tier, lod):
     pal = ROOFS[roof]
     seg = 7 if lod else max(9, round(r * 21))
@@ -109,7 +143,7 @@ def hut(r, wallH, roofH, roof, posts, ropes, sx, tier, lod):
     # thatch: layered, shaggy at the edges
     top = y0 + wallH
     rr = r * 1.32
-    tiers = 2 if lod else 3
+    tiers = 2 if lod else 3 if r < 0.45 else 4
     bm = lathe(roof_profile(rr, top, roofH, tiers), seg * (1 if lod else 2))
     if not lod:
         lumpy(bm, 0.014 * (r / 0.4) + 0.006, 18, seed + 2)
@@ -118,21 +152,28 @@ def hut(r, wallH, roofH, roof, posts, ropes, sx, tier, lod):
         # bundles of straw running down the slope; the undersides of the lips in shadow tones
         if n.z < 0.15:
             return pal[2]
-        a = int((ang(c) + math.pi) / math.tau * seg * 2)
-        return pal[1] if a % 3 == 0 else pal[0]
+        return pal[0] if math.sin(ang(c) * 5 + c.z * 9 + seed) > -0.35 else pal[1]
+    roof_at = BVHTree.FromBMesh(bm)
     round_parts.append(part(bm, straw, name="roof"))
     # a dyed band of thatch just above the eave
-    f0, f1 = 0.12, 0.24
-    ra, rb = rr * (1 - f0) + 0.03 * rr, rr * (1 - f1) + 0.03 * rr
-    bm = lathe([(ra + 0.004, top + roofH * f0 - 0.01), (rb + 0.004, top + roofH * f1 - 0.01)], seg * 2)
+    lip = 1 / (tiers + 0.6)
+    f0, f1 = 0.07, min(0.24, lip - 0.035)
+    n = 1 if lod else 3
+    bm = draped(roof_at, [(top + roofH * (f0 + (f1 - f0) * i / n), 0.004 if lod else 0.007) for i in range(n + 1)], seg * 2)
     zz = lambda c, n: PAINT if int((ang(c) + math.pi) / math.tau * seg * 2) % 2 else PAINT2
     round_parts.append(part(bm, zz, tint=True, name="dyed"))
+    # loose straw hanging over every lip
+    if not lod:
+        lips = [(rr * 1.02, top - 0.022, 0.075 + r * 0.05)] + [(rr * (1 - i / (tiers + 0.6)) + 0.036 * rr, top + roofH * i / (tiers + 0.6) - 0.035 * roofH, 0.05 + r * 0.04) for i in range(1, tiers + 1)]
+        for i, (rad, z, drop) in enumerate(lips):
+            bm = fringe(rad, z, drop, max(9, round(rad * 74)), seed + i)
+            round_parts.append(part(bm, lambda c, n: pal[int(abs(math.sin(ang(c) * 57 + c.z * 90)) * 2.99) % 2], smooth=False, name="fringe"))
     # rope bindings
     if not lod:
-        for i in range(1, ropes + 1):
-            f = i / (ropes + 1.6) + 0.06
-            z, rad = top + roofH * f, rr * (1 - f) + 0.015 * rr
-            bm = lathe([(rad - 0.006, z - 0.014), (rad + 0.012, z), (rad - 0.006, z + 0.014)], seg)
+        for i in range(1, max(2, ropes)):
+            # half way up a layer, well clear of the lips and the loose straw that hangs over them
+            z = top + roofH * lip * (i + 0.42)
+            bm = draped(roof_at, [(z - 0.011, 0.004), (z - 0.005, 0.019), (z + 0.005, 0.019), (z + 0.011, 0.004)], seg * 4)
             round_parts.append(part(bm, ROPE, name="rope"))
     apex = top + roofH
     if tier:

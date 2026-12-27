@@ -16,33 +16,40 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
     pitch", then picked the mix: real sheep and hen, cartoon monkey)
   - phase 18: the "vibe pass" towards Black & White / Populous (the user's ask): smooth, painted rolling terrain, warmer light,
     a gradient sky, and models made in Blender by Claude in the cloud (villagers, huts, the god hand, trees, the pets).
+  - phase 19: the art pass (the user's ask: "go over each inch of the game", to a standard a professional would be impressed by):
+    painted ground with paths and snow, real grass, new trees, sea, sky, haze and soft shading, furry pets, mountains, a new
+    interface, festivals and rain rebuilt.
 
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
 ## Commands
-- `npm run dev` starts the Vite dev server. Useful URL flags: `?seed=42`, `?sandbox` (tools are free), `?stats` (fps, draw calls, triangles, tier), `?nohelp`, `?q=low|medium|high` (quality tier), `?nobend` (flat world, for debugging).
+- `npm run dev` starts the Vite dev server. Useful URL flags: `?seed=42`, `?sandbox` (tools are free), `?stats` (fps, draw calls, triangles, tier), `?nohelp`, `?q=low|medium|high` (quality tier), `?res=0.4` (draw fewer pixels), `?nobend` (flat world, for debugging).
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-- `node scripts/icons.mjs` regenerates `public/icons/*.png` (a pixel-art hut drawn in code) in headless Chromium.
-- `npm run perf` measures draw calls, triangles and frame time on the high and medium tiers at three zooms, with a grown village (software GL, so trust the counts, not the ms).
+  It is split into independent sections (input, tour, village, phone, blessings, migration, pet, rival, tiers, pwa, legacy), three at a time, about 4 minutes in all.
+  `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow.
+- `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
+  `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
+- `npm run uiart` renders the menus' pictures (buildings, every pet stage) from the game's own models into `src/assets/ui/*.webp`, then the app icons.
+  Run it after changing a building or pet. `npm run uishots` photographs every panel and dialog.
+- `node scripts/icons.mjs` regenerates `public/icons/*.png` from `scripts/hut.webp` (made by `uiart`).
+- `npm run perf` checks draw calls and triangles against the budgets on every tier at three zooms (`--parts` breaks them down), with a grown village.
 - `npm run buildshots` renders every building (home levels, work buildings, a site at three stages, Red homes) into `shots/buildings.png`, for reviewing building art.
-- `npm run petshots` renders every pet species at every growth stage into `shots/pets-growth.png` (3×3), for reviewing pet art.
+- `npm run petshots` renders every pet species at every growth stage into `shots/pets-growth.jpg` (3×3), for reviewing pet art.
 - `npm run voicesheet` rewrites the villager voice sheet (`voices/`) from `src/audio/voice-lines.json`; `npm run voices -- <zip or folder>` turns recordings (the user's, or `scripts/voicegen/` output) into game clips.
 - `npm run voicepreview` strings the clips together as the game plays them, for listening: `shots/voices-preview.mp3` (villagers) and `shots/pet-<kind>.mp3` (each pet's sounds at young pitch, then some at baby and grand pitch).
 - `scripts/voicegen/` (Python, `pip install -r scripts/voicegen/requirements.txt`, about 7 GB with PyTorch plus the 4.7 GB model): `design.py` designs the voices, and `gen.py` makes lines, best of N takes. Usage is in each file's docstring. Use the cloud environment **hearthvale**, which allows HuggingFace (huggingface.co and us.aws.cdn.hf.co).
 - `scripts/voicegen/animals.py <sources.json> <out> [ast dir]` cuts pet sounds from real recordings (usage in its docstring).
   `voices/animal-sources.json` lists the recordings the shipped sheep and hen clips come from.
-- `npm run vibeshots` takes look-review screenshots from the dev server (`shots/vibe-*.png`: village, close-up, wide, dusk,
-  autumn, villagers up close, the hand). `-- --q 'tm=agx&ex=1.2' --tag -agx` adds URL flags and a file suffix, for comparing looks.
 - `scripts/blender/` builds models in Blender, run as the `bpy` Python module (`python3.13 -m venv venv && venv/bin/pip install bpy`,
-  about 400 MB, no GPU needed). `venv/bin/python scripts/blender/<huts|villager|hand|trees>.py [--preview shots/blender-x.png]`
-  (also `pets`) rewrites `src/assets/models/<name>.json` and optionally renders a Cycles preview of exactly what the game gets.
+  about 400 MB, no GPU needed). `venv/bin/python scripts/blender/<huts|villager|hand|pets>.py [--preview shots/blender-x.png]`
+  rewrites `src/assets/models/<name>.json` and optionally renders a Cycles preview of exactly what the game gets.
 - `npm run balance` runs a headless scripted player for `DAYS` (default 30) and writes a day-by-day table to `shots/balance.txt`. It takes about 3 s.
 - Add `?fresh` to start a new world instead of loading the save, and `?nosave` to stop autosaving.
 
 ## Stack
-Vite 8, TypeScript 7 (strict), three 0.187 (WebGL2), @dimforge/rapier3d-compat 0.21 (from phase 4), Vitest 5. Pixelify Sans is self-hosted through @fontsource. There is no UI framework: the overlay is plain DOM.
+Vite 8, TypeScript 7 (strict), three 0.187 (WebGL2), @dimforge/rapier3d-compat 0.21 (from phase 4), Vitest 5. The fonts (Grenze for headings, Alegreya Sans for text) are self-hosted; see ASSETS.md. There is no UI framework: the overlay is plain DOM.
 
 ## Architecture
 ```
@@ -75,9 +82,19 @@ src/render/   three.js only, and it reads sim state
   bend.ts     planet-curve vertex shader patch (`bent(material)`) and JS `bendDrop`
   materials.ts worldMat() = CSM hookup + bend, extendShader(), castsShadow() (bent depth material)
   quality.ts  tiers: low / medium (one shadow map) and high (CSM); auto-detected, ?q= overrides
+  ground.ts   the maps every ground shader reads (heights, shore distance, paths and yards, seasons, snow cover) and the ground's GLSL
+  grass.ts    grass round the camera: tufts on a planet-fixed grid, placed and bent entirely in the vertex shader
+  skycolour.ts the sky's colour as GLSL, shared by the dome, the sea's reflections and the haze on things past the planet's edge
   sky.ts      day/night: sun/moon key light, hemisphere fill, sky and fog colours, stars, shadows
+  post.ts     full-screen passes: soft contact shading (AO), bloom, cloud shadows, night colour (none on low)
   water.ts    stylised sea: shore-distance texture (BFS from land, RepeatWrapping) → shallows, foam, sparkle
-  flora.ts    instanced trees (3 kinds, canopy + trunk), flowers, rocks; seasonal colours
+  foliage.ts  tree and bush models built from painted leaf cards on real boughs, boulders, flowers, sway, `snowy()`
+  rocks.ts    chiselled, worn stone shapes
+  flora.ts    lays out trees (near and far models), flowers, rocks; keeps trees off homes; only pines high up
+  surfaces.ts painted thatch, timber, stone, cloth and plaster textures for buildings and rocks
+  fur.ts      shells of hair, wool and feathers on the pets
+  fire.ts     flame cards for the Hearth and fire pits
+  sprites.ts  small painted sprites for particles and halos
   clouds.ts   drifting instanced clouds that cast shadows
   blendmodels.ts decodes the Blender-made models (src/assets/models/*.json): blendGeo(file, name) → geometry or null
   kit.ts      model kit: primitives + per-face colours → one merged vertex-coloured geometry; parts added
@@ -92,8 +109,8 @@ src/render/   three.js only, and it reads sim state
               blob shadows, culled to the view, screen-space pick()
   particles.ts pooled particles: lit (smoke, puffs, leaves, splashes) and glowing (sparks, hearts…)
   effects.ts  rain clouds and streaks, festival bunting and lanterns (ours, and the Red tribe's in their colours), fireflies, blessing radius cursor
-  border.ts   land borders on the ground: the 0 contour of each tribe's influenceField, as instanced segments (B toggles)
-  contour.ts  marching squares on the wrapped vertex grid (pure, tested)
+  border.ts   land borders (daubs of paint along the 0 contour of each tribe's influenceField, B toggles) and the blessing ring,
+              drawn by the ground and water shaders
   pets.ts     PetView: sheep / monkey / chicken built in code, a different look per stage (lamb / sheep /
               ram with horns and bell; baby / monkey / grand old monkey with crest, beard, curled tail;
               chick / hen / rooster with tall comb, ruff and tail fan), ×0.6 / ×1.15 / ×1.75 by stage,
@@ -111,8 +128,8 @@ src/input/    controls.ts (pointer, wheel, pinch, twist, keys, hold-to-repeat, c
 src/audio/    audio.ts  synthesised WebAudio sound effects and generative music (ported), Sound toggle
   voices.ts villager voice clips and pet sounds: per-villager pitch (pets by stage), distance and pan, gaps, Voices toggle
   voice-lines.json the voices, events and lines (one table for the recording sheet and the game)
-src/ui/       hud.ts (HUD, quest panel, toolbar, toasts, modals, win), icons.ts (prototype pixel icons), styles.css,
-              petcard.ts (pet card + choose screen; portraits are the prototype's pixel pets)
+src/ui/       hud.ts (HUD, quest panel, toolbar, toasts, modals, win), icons.ts (drawn icons and pictures), styles.css,
+              petcard.ts (pet card + choose screen; portraits per species and stage from src/assets/ui)
 src/main.ts   bootstrap, fixed-tick loop with speed ×1/2/4, event routing, window.__hv debug hook
 scripts/smoke.mjs  Playwright smoke test
 legacy/       the 2D prototype (design reference; do not edit)
@@ -128,19 +145,21 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Fixed tick.** The sim runs at 10 Hz (dt 0.1, the prototype's step, so its tuning numbers carry over). Each frame runs at most 8 ticks. Render interpolation of moving entities arrives with villagers in phase 3.
 - **Sim → outside only through events** (`terrain`, `toast`, `sfx`). UI and render never mutate the sim except through its command methods (`useTool`, …).
 - **Colours.** Flat tiles get a lighter "meadow" tone, which shows where homes and fields can go. Height bands follow the prototype's `pal()` thresholds, with one palette per season. Trees use the prototype's LEAF/PINE colours (rare pink blossom in spring, snow in winter).
-- **The look (phase 18, towards Black & White / Populous: The Beginning, with original art).**
-  - **Terrain** is smooth-shaded: normals from the heightmap per corner. Colours are per corner too: height bands blend smoothly,
-    corners blend towards meadow by how many of their four tiles are flat, and shores are sand.
-  - **Painted ground** in the terrain shader (`painterly`): warm and cool patches, brush strokes along x or z, dark tufts, and
-    earth then rock on steep slopes. Every noise layer is periodic in N (its frequency × N is a whole number), so the wrap seam
-    never shows. A `tc` attribute carries each corner's absolute tile position.
-  - **Light:** Neutral tone mapping (`?tm=none|aces|agx|neutral`, `?ex=` to compare), a warmer sun, a softer hemisphere fill.
-  - **Sky:** a dome round the camera (horizon haze up to a deeper zenith, `ZENITH` keys, and a glow round the sun), tone mapped
-    like the world so the fog meets it at the horizon.
+- **The look (phases 18 and 19, towards Black & White / Populous: The Beginning, with original art).**
+  - **Ground** (`ground.ts`): the terrain mesh, the grass and the paths all read the same maps, so they always agree on colour and height.
+    Grass, dry grass, meadow, rock, sand, dirt and snow blend by height, slope and noise; paths link homes and buildings. Every noise layer is
+    periodic in N, so the wrap seam never shows. Snow lies above about world y 3.7 all year (`snowy()` does the same for trees and rocks).
+  - **Trees:** crowns are clumps of leaf cards with a small dark heart, each on its own bough. In winter broadleaf cards swap to a bare, snowy
+    twig texture (`setBare`). `alphaToCoverage` needs multisampling: the low tier turns it off (`renderer.ts`), or leaves punch holes in the canvas.
+  - **Haze:** things that stick up past the planet's edge fade to the sky behind them (the fog patch in `snowy()`), not to the paler fog colour.
+  - **Light:** Neutral tone mapping (`?tm=none|aces|agx|neutral`, `?ex=` to compare), a warm sun, cool shadows; at night colours drain and the fires lead.
+  - **Groves:** worldgen gathers trees into woods and clearings, pines on high ground and flowers in drifts (its own Rng, so terrain seeds are unchanged).
+  - **Shader hooks:** `bent()` replaces `project_vertex`, so later patches that need `mvPosition` hook onto `logdepthbuf_vertex`.
+  - **Interface:** a dyed-cloth panel look (deep blue, stitched edge, gold for what's active), round tool buttons, menu pictures from the game's models.
 - **Blender-made models** (`scripts/blender/`, by Claude, original designs). Helpers in `hvblend.py`: `part()` (a bmesh with a
   colour or colour function, tint, smooth or flat), `lathe`, `lumpy` (noise along normals), `triangles` (to game axes: Blender
   z up / front -y → game y up / front +z), `export`, `preview` (Cycles).
-  - **Format:** one JSON per set: a colour palette (linear, ≤128) and per model base64 of int16 positions (1/4096), int8 normals
+  - **Format:** one JSON per set: a colour palette (linear, ≤128) and per model base64 of indexed int16 positions (1/4096), int8 normals
     and a palette byte (bit 7 = tint). `blendGeo` returns null for a missing model, and every user falls back to its code-built
     version, so a stale or partial file never breaks the game.
   - **Huts:** keyed by the hut() call's measurements (`r|wallH|roofH|roof|posts|ropes|sx|tier|lod`, numbers as JS prints them).
@@ -148,10 +167,9 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Villagers:** rounded parts with the same pivots as the boxes, white with dark details (the instance colour multiplies).
     Only villagers within `FINE_R` (13) of the camera, up to `FINE_CAP` (160), get them; the rest stay boxes.
   - **Hand:** palm and finger segments by name (`palm`, `f<finger>s<seg>`, `t0`, `t1`); hand.ts still poses them.
-  - **Trees:** lumpy leafy crowns, bushes and trunks for near trees (smooth, lighter on top); pines stay crisp code-built cones.
   - **Pets:** `<kind><stage>_<body|head|leg|tail>`, with the code-built pieces' pivots; pets.ts keeps headAt, legs, tailAt and
     the poses. `tube()` (a bevelled curve) makes tails, horns and feathers.
-  - **Size:** the model JSON is about 1.1 MB in the bundle (huts 544 KB, pets 447 KB). If it grows, fetch it as binary instead.
+  - **Size:** the model JSON is about 2.2 MB in the bundle (mostly pets, huts and the hand). If it grows, fetch it as binary instead.
   - Building, hand and near-tree materials are smooth (no `flatShading`): Blender parts bring their own normals, and kit boxes
     and octahedra are faceted anyway.
 - **Materials.** Always create world materials through `worldMat()`. CSM's `setupMaterial` replaces `onBeforeCompile`, so the order is CSM, then bend, then any `extendShader` patches. Shadow casters use `castsShadow(mesh)`, which sets the bent depth material; without it, shadows slide off away from the focus.
@@ -160,7 +178,7 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Hashes are unsigned.** `hash2` returns a uint32, so always shift it with `>>>`, never `>>`. A signed shift makes negative indices into palette arrays.
 - **Day/night timing** follows the prototype: night before 0.2 and after 0.81 (`nightF`). The sun rises at 0.245 and sets at 0.765, and its light fades to zero at the horizon, so the swap to the moon is invisible.
 - **Entity references are ids.** `Vill.job` and `Vill.home` hold ids, which keeps saves plain. The tile→building map (`bmap`) and the crop set are derived in the Sim, not saved.
-- **Hunger slows growth to a 10% floor** (`BALANCE.hungerFloor`). The prototype stopped growth entirely at 0 food; the cosy rule says hunger only slows it. **The goal is 1000 villagers** (the prototype's 500 ×2 for four times the land). The balance probe reaches 500 around day 9 and 1000 around day 14.
+- **Hunger slows growth to a 10% floor** (`BALANCE.hungerFloor`). The prototype stopped growth entirely at 0 food; the cosy rule says hunger only slows it. **The goal is 1000 villagers** (the prototype's 500 ×2 for four times the land). The balance probe reaches 500 around day 10 and 1000 around day 18.
 - **Villagers render cheaply.** Each body part is one InstancedMesh, so about 20 draw calls for everyone. Only villagers within the view radius are drawn, nearest first, up to 900 (500 on low). They get blob shadows instead of shadow casting. Positions interpolate between ticks (`px`/`py` → `x`/`y`, wrap-aware).
 - **Buildings** (phase 13: the user asked for buildings "like Populous: The Beginning"). These are *original* designs with that chunky, hand-built tribal feel, not copies of that game's art.
   - **Models.** Stone plinths, wattle walls with timber posts, rope-bound thatch, carved posts with painted caps, hide door curtains, pots, woodpiles and benches. The great lodge has a two-tier roof and a totem. Work buildings: a stilt granary farm, a lean-to lumber camp, a stilt fishing hut with a drying rack and canoe, and a standing-stone shrine with a carved pillar. Merged vertex-coloured models, one InstancedMesh per model, re-laid out every frame.
@@ -265,9 +283,10 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Settings:** the top bar's Voices button appears once clips exist, saved as `hearthvale-voices`. Workbox precaches `*.ogg` for offline play.
 - **Gravity is 14 u/s²** (1 unit ≈ a villager's height × 2): snappy arcs, not floaty.
 - **Culling.** `GameRenderer.cull()` tests each of the 64 chunks against the camera frustum using its *bent* bounds: the drop is lowest at the far corner and highest at the near one, plus 2.2 headroom for trees and huts. The terrain hides culled chunks, and the flora only lays out instances in visible chunks. Instanced meshes stay `frustumCulled = false` because their bounds are unbent.
-- **Tree LOD.** Trees more than 28 units (horizontally) from the camera use a simple canopy with no trunk. The flora re-lays out when the visible chunk set or the camera's 4-unit LOD cell changes.
-- **Budgets (`npm run perf`, 1280×800, village of about 80).** Keep high under 150 calls and 400k triangles (raised from 300k in
-  phase 18: the game is PC-only, and medium and low stay lean for weaker GPUs).
+- **Tree LOD.** Trees beyond `quality.trees` units (26 / 20 / 11) from the camera use a lighter crown with no trunk; it also stands in for the near crowns in the shadow pass. The flora re-lays out when the visible chunk set or the camera's 4-unit LOD cell changes.
+- **Budgets (`npm run perf`, 1280×800, village of about 80; it fails when over).** High 230 calls / 2.2M triangles, medium 160 / 1.25M,
+  low 145 / 1.15M (raised in phase 19: grass, leaf-card trees and a finer terrain mesh; the game is PC-only and the user's GPU is an RX 7900 XTX).
+  - phase 19: high 1.84M / 1.50M / 2.18M (211–218 calls); medium 0.89–1.19M (135–152); low 0.82–1.10M (118–127). A full Red village reaches about 2.9M.
   - before culling: high 458k triangles at every zoom
   - after culling (phase 7): high 137k / 173k / 211k triangles (94–124 calls) at zoom 0.2 / 0.45 / 1; medium 93k–141k triangles (66–96 calls)
   - phase 13 detailed buildings, with home LOD and the tint mask: high 193k / 229k / 247k triangles (118 / 125 / 147 calls); medium 123k–163k triangles (80–109 calls)
@@ -288,19 +307,19 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Look.** Red villagers wear terracotta (`TRIBE_RED`). Every home carries a pennant: ours blue, theirs red, blending to blue with belief. The HUD's "Red tribe" row shows their number and jumps the camera there, which meets the "Neighbours" quest.
   - **Quests.** "Neighbours", "A warm welcome" and "One people" (chain version 3).
   - **Borders** (phase 11). `influenceSources(S, tribe)` defines each tribe's land, and `inInfluence` and `influenceField` both read it.
-    - `influenceField` is r − d per vertex. Its 0 contour, traced by marching squares in `render/contour.ts`, is exactly where `inInfluence` changes; a test checks this.
-    - `render/border.ts` re-traces a tribe only when its sources change (checked twice a second) and lays out segments within 70 units of the focus. Ours is blue, theirs red.
+    - `influenceField` is r − d per vertex. Its 0 contour is exactly where `inInfluence` changes; a test checks this.
+    - `render/border.ts` uploads a tribe's field only when its sources change (checked twice a second); the shader paints the daubs. They show more strongly while you build or bless.
     - `B` toggles both, saved as `hearthvale-border`.
   - **Red festivals** (phase 11). About every 300 s (±20%) they celebrate for 35 s.
     - Their homes grow ×1.5. Bunting and lanterns go up in their colours, and notes rise from their people.
-    - Our blessings, festivals and pet impress them ×2 meanwhile (`rivalFestJoy`). The HUD row reads "Red festival!".
+    - Our blessings, festivals and pet impress them ×2 meanwhile (`rivalFestJoy`). The HUD row reads "Red tribe, celebrating".
   - **Red shrine** (phase 11). At 40 people their elder builds a shrine (tribe 1, self-builds) within 6 tiles of their Hearth.
     - Red homes within 8 tiles of it lose 0.12 belief a second more.
     - Its crystal glows warm red. The pet's Build trick ignores Red sites, and Red buildings finish without a toast.
   - **Mood.** `rivalMood(S, home)` puts one line of advice in a Red home's tooltip: celebrating, pet mischief, no homes nearby, homes too small, no Shrine nearby, loyal core, or warming.
-  - **Balance probe.** With 2×2 buildings: 500 people around day 9 and 1000 around day 15. The Red tribe caps at 160 by day 3, and a player who just expands wins them over around days 25–30.
+  - **Balance probe.** With 2×2 buildings: 500 people around day 10 and 1000 around day 18 (seeds vary; phase 19's groves changed where trees stand). The Red tribe caps at 160 by day 3, and a player who just expands wins them over around days 25–30.
     - The probe's scripted player only acts for our tribe, never digs under its own buildings, and searches outwards from the Hearth for the nearest valid site (40 random tries rarely found a free 2×2 in a crowded village).
-- **Our tribe is blue (user's choice).** Villagers wear tribe-blue clothing, from the prototype's `TRIBE` blues (#3f6fc4, #3566b0, #4a7fd6, #2f5ea8). Jobs show as accents on top of the blue: farmer straw hat, forester green cap, fisher teal hat, builder orange headband and tool, priest white robe trim with a feather headdress. That way the whole tribe reads as one blue people from afar, and jobs are still clear up close. Blue also tints tribe flags and festival bunting. A future rival tribe gets a different colour.
+- **Our tribe is blue (user's choice).** Villagers wear tribe-blue clothing, from the prototype's `TRIBE` blues (#3f6fc4, #3566b0, #4a7fd6, #2f5ea8) and faded shades of them, under a hide mantle. Jobs show as accents on top of the blue: farmer straw hat, forester green cap, fisher teal hat, builder orange headband and tool, priest white robe trim with a feather headdress. That way the whole tribe reads as one blue people from afar, and jobs are still clear up close. Blue also tints tribe flags and festival bunting. A future rival tribe gets a different colour.
 
 ## Conventions
 - Cosy rules: nobody dies, hunger only slows growth, throws always land safely.

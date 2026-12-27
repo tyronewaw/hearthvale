@@ -58,6 +58,12 @@ export function chunkOfTile(t: number): number {
   return ((iy(t) / CHUNK) | 0) * CHUNKS + ((ix(t) / CHUNK) | 0);
 }
 
+/** The chunks of a tile and its eight neighbours: the smooth ground of a tile depends on the heights one tile further out. */
+export function chunksRound(t: number, out: Set<number>): void {
+  const x = ix(t), y = iy(t);
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) out.add(chunkOfTile(idx(x + dx, y + dy)));
+}
+
 export function clamp(v: number, a: number, b: number): number {
   return v < a ? a : v > b ? b : v;
 }

@@ -8,24 +8,25 @@ import { nightF, tod } from '../sim/world';
 import type { CameraRig } from './camera-rig';
 import { useCSM } from './materials';
 import type { Quality } from './quality';
+import { SKY_GLSL, skyNoise, skyUniforms } from './skycolour';
 
 type Key = readonly [number, string];
 /** Sky (background and fog) through the day; timing follows the prototype's SKY table. */
 const SKY: readonly Key[] = [
-  [0, '#141b36'], [0.2, '#141b36'], [0.255, '#d99a8c'], [0.32, '#a9d8f2'],
-  [0.69, '#a9d8f2'], [0.75, '#eea07c'], [0.81, '#141b36'], [1, '#141b36'],
+  [0, '#2a3a68'], [0.2, '#2a3a68'], [0.255, '#d99a8c'], [0.32, '#a9d8f2'],
+  [0.67, '#a9d8f2'], [0.72, '#f0c79a'], [0.75, '#e2a08c'], [0.81, '#2a3a68'], [1, '#2a3a68'],
 ];
 /** The sky overhead through the day: deeper than the haze at the horizon. */
 const ZENITH: readonly Key[] = [
-  [0, '#070b1e'], [0.2, '#070b1e'], [0.255, '#6f7fb8'], [0.32, '#5a9ad6'],
-  [0.69, '#5a9ad6'], [0.75, '#7d6fa8'], [0.81, '#070b1e'], [1, '#070b1e'],
+  [0, '#0a1230'], [0.2, '#0a1230'], [0.255, '#6f7fb8'], [0.32, '#5a9ad6'],
+  [0.69, '#5a9ad6'], [0.75, '#7d6fa8'], [0.81, '#0a1230'], [1, '#0a1230'],
 ];
 const SUNRISE = 0.245, SUNSET = 0.765;
 
-/** A dome round the camera: haze at the horizon fading up to the zenith, and a glow round the sun. */
+/** A dome round the camera, painted by skyColour(): haze, zenith, sun and high clouds. */
 function skyDome(): Mesh<SphereGeometry, ShaderMaterial> {
   const m = new ShaderMaterial({
-    uniforms: { uTop: { value: new Color() }, uHorizon: { value: new Color() }, uSun: { value: new Vector3(0, 1, 0) }, uSunCol: { value: new Color() } },
+    uniforms: { ...skyUniforms, ...skyNoise },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -33,14 +34,12 @@ function skyDome(): Mesh<SphereGeometry, ShaderMaterial> {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uTop, uHorizon, uSunCol, uSun;
+      uniform sampler2D uNoise;
+      uniform float uTime;
       varying vec3 vDir;
+      ${SKY_GLSL}
       void main() {
-        vec3 d = normalize(vDir);
-        vec3 c = mix(uHorizon, uTop, pow(smoothstep(-0.02, 0.75, d.y), 0.7));
-        float s = max(dot(d, uSun), 0.0);
-        c += uSunCol * (pow(s, 12.0) * 0.35 + pow(s, 600.0) * 1.2);
-        gl_FragColor = vec4(c, 1.0);
+        gl_FragColor = vec4(skyColour(normalize(vDir), 1.0), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -66,7 +65,7 @@ function sample(keys: readonly Key[], t: number, out: Color): Color {
 
 /** Direction to a body crossing the sky: phase 0 = rising in the east, 1 = setting in the west. */
 function arc(phase: number, maxEl: number, out: Vector3): Vector3 {
-  const az = Math.PI * phase, el = Math.max(MathUtils.degToRad(14), Math.sin(Math.PI * phase) * maxEl);
+  const az = Math.PI * phase, el = Math.max(MathUtils.degToRad(19), Math.sin(Math.PI * phase) * maxEl);
   return out.set(Math.cos(az) * Math.cos(el), Math.sin(el), 0.42 * Math.cos(el)).normalize();
 }
 
@@ -79,13 +78,16 @@ export class Sky {
   readonly sky = new Color();
   /** 0 by day, 1 at night (the prototype's nightF). */
   night = 0;
+  /** How low the sun is: 1 at dawn and dusk. */
+  low = 0;
   private hemi = new HemisphereLight('#dce8ff', '#6b6a40', 1.5);
   private dome = skyDome();
   private key: DirectionalLight | null = null;
   /** Exposed for debugging through window.__hv.renderer.sky.csm. */
   readonly csm: CSM | null = null;
   private stars: Points;
-  private dir = new Vector3();
+  /** Direction to the sun or moon. */
+  readonly dir = new Vector3();
   private lastFar = 0;
 
   constructor(private scene: Scene, gl: WebGLRenderer, private rig: CameraRig, q: Quality) {
@@ -146,9 +148,9 @@ export class Sky {
     this.night = nightF(t);
     sample(SKY, d, this.sky);
     (this.scene.fog as Fog).color.copy(this.sky);
-    const du = this.dome.material.uniforms;
-    du.uHorizon!.value.copy(this.sky);
-    sample(ZENITH, d, du.uTop!.value);
+    const du = skyUniforms;
+    du.uHorizon.value.copy(this.sky);
+    sample(ZENITH, d, du.uTop.value);
 
     // Key light: the sun by day, the moon by night, dimming to nothing at the horizon so
     // the swap is invisible.
@@ -157,20 +159,26 @@ export class Sky {
     if (d > SUNRISE && d < SUNSET) {
       const p = (d - SUNRISE) / (SUNSET - SUNRISE), up = Math.sin(Math.PI * p);
       arc(p, MathUtils.degToRad(62), this.dir);
-      intensity = 3.0 * MathUtils.smoothstep(up, 0, 0.3);
-      col.set('#ff9e66').lerp(tmpB.set('#ffe8c6'), MathUtils.smoothstep(up, 0.1, 0.6));
+      intensity = 3.1 * MathUtils.smoothstep(up, 0, 0.12);
+      col.set('#ffb074').lerp(tmpB.set('#fff0da'), MathUtils.smoothstep(up, 0.08, 0.5));
     } else {
       const p = ((d - SUNSET + 1) % 1) / (1 - SUNSET + SUNRISE), up = Math.sin(Math.PI * p);
       arc(p, MathUtils.degToRad(48), this.dir);
-      intensity = 0.7 * MathUtils.smoothstep(up, 0, 0.35);
+      intensity = 1.9 * MathUtils.smoothstep(up, 0, 0.35);
       col.set('#a9b9ff');
     }
     const day = 1 - this.night;
-    this.hemi.intensity = 0.7 + 0.45 * day;
-    this.hemi.color.set('#4a5a96').lerp(tmpB.set('#d6e4ff'), day);
-    this.hemi.groundColor.set('#1e2236').lerp(tmpB.set('#6b6a40'), day);
-    du.uSun!.value.copy(this.dir);
-    du.uSunCol!.value.copy(col).multiplyScalar(d > SUNRISE && d < SUNSET ? MathUtils.smoothstep(intensity, 0, 1) : 0);
+    const low = this.low = Math.max(0, 1 - Math.abs(d - 0.262) / 0.06, 1 - Math.abs(d - 0.745) / 0.06);
+    // the sky keeps some light of its own after sunset, before the moon is up
+    const gap = this.night * (1 - Math.min(1, intensity / 1.2));
+    this.hemi.intensity = 1.0 + 0.3 * day + 0.75 * low + 0.3 * this.night + 0.9 * gap;
+    this.hemi.color.set('#5a72b8').lerp(tmpB.set('#d3e2ff'), day).lerp(tmpB.set('#c79ab4'), low * 0.6);
+    this.hemi.groundColor.set('#232a48').lerp(tmpB.set('#64694a'), day);
+    du.uSun.value.copy(this.dir);
+    du.uSunCol.value.copy(col).multiplyScalar(d > SUNRISE && d < SUNSET ? MathUtils.smoothstep(intensity, 0, 1) : 0);
+    // high clouds: white by day, lit from below at dusk and dawn, faint in the moonlight
+    du.uCloudHi.value.set('#5a6488').lerp(tmpB.set('#ffffff'), day).lerp(tmpB.set('#ffc79a'), low * 0.9);
+    du.uCloudLo.value.set('#1c2342').lerp(tmpB.set('#c3d3e6'), day).lerp(tmpB.set('#a3668a'), low * 0.85);
     const cam = this.rig.camera;
     this.dome.position.copy(cam.position);
     this.dome.scale.setScalar(cam.far * 0.9);

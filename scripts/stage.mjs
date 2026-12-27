@@ -1,0 +1,44 @@
+// The game in headless Chromium with its clock stepped by hand (window.__step(ms) runs one frame),
+// for screenshots that are exact, repeatable and quick even in software GL.
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { createServer } from 'vite';
+
+const require = createRequire(import.meta.url);
+
+/** Open the game from source. Returns the page, the errors it logs, and `finish()`, which closes everything and exits 1 on errors. */
+export async function openStage({ width = 1280, height = 800, scale = 1, query = '&seed=42&q=high', port = 4190 + Math.floor(Math.random() * 700) } = {}) {
+  const { chromium } = require('playwright');
+  mkdirSync('shots', { recursive: true });
+  const server = await createServer({ server: { port, strictPort: true, hmr: false }, logLevel: 'error' });
+  await server.listen();
+  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const errors = [];
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
+  page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !/GPU stall/.test(m.text())) errors.push(m.text().slice(0, 3000)); });
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    let q = [], now = 1000;
+    window.requestAnimationFrame = (f) => q.push(f);
+    performance.now = () => now;
+    window.__step = (ms = 33.3) => { now += ms; const r = q; q = []; for (const f of r) f(now); };
+    /** Run frames without drawing them, so motion settles quickly. */
+    window.__settle = (n = 40, ms = 50) => {
+      const gl = window.__hv.renderer.gl, draw = gl.render;
+      gl.render = () => {};
+      for (let i = 0; i < n; i++) window.__step(ms);
+      gl.render = draw;
+    };
+  });
+  await page.goto(`http://localhost:${port}/?nohelp&sandbox&nopet&fresh&nosave${query}`);
+  await page.waitForFunction(() => window.__hv?.sim, null, { timeout: 60000, polling: 100 });
+  const finish = async () => {
+    await browser.close();
+    await server.close();
+    if (errors.length) {
+      console.error([...new Set(errors)].slice(0, 8).join('\n'));
+      process.exit(1);
+    }
+  };
+  return { page, errors, finish };
+}

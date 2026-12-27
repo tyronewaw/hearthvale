@@ -1,0 +1,100 @@
+// Renders the pictures the menus use (work buildings and pet portraits) from the game's own 3D
+// models, on a transparent background, into src/assets/ui/*.webp, and the hut on the app icon into scripts/hut.webp. Run it after changing a model.
+// Usage: node scripts/uiart.mjs [--size 256] [--only farm,sheep]
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { openStage } from './stage.mjs';
+
+const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
+const size = Number(arg('--size', 256)), only = arg('--only', '').split(',').filter(Boolean);
+const ITEMS = [
+  ...['hearth', 'farm', 'lumber', 'fish', 'shrine', 'pen'].map((k) => ({ name: k, struct: k })),
+  // (each growth stage has its own look: 0 baby, 1 young, 2 grand; the menus use 1)
+  ...['sheep', 'monkey', 'chicken'].flatMap((k) => [0, 1, 2].map((stage) => ({ name: stage === 1 ? k : k + stage, pet: k, stage }))),
+  { name: 'hut', home: 2, size: 512 }, // for the app icon (scripts/icons.mjs)
+].filter((i) => !only.length || only.includes(i.name));
+const { page, finish } = await openStage({ width: 480, height: 480 });
+try {
+  const pics = await page.evaluate(async ({ items, size: std }) => {
+    const hv = window.__hv, R = hv.renderer, sim = hv.sim(), S = sim.S, [sx, sy] = S.start, scene = R.scene, gl = R.gl, cam = hv.rig.camera, r = hv.rig, out = {};
+    const T = await import('/node_modules/.vite/deps/three.js').catch(() => import('/node_modules/three/build/three.module.js'));
+    sim.tick = () => {};
+    S.vills = [];
+    S.homes = [];
+    const parts = (o, d = 0, seen = new Set()) => {
+      if (!o || typeof o !== 'object' || seen.has(o) || d > 4) return seen;
+      seen.add(o);
+      if (!o.isObject3D) for (const v of Object.values(o)) if (v && typeof v === 'object' && !ArrayBuffer.isView(v)) parts(v, d + 1, seen);
+      return seen;
+    };
+    const big = 1024, rt = new T.WebGLRenderTarget(big, big, { type: T.FloatType, samples: 4 });
+    for (const it of items) {
+      const size = it.size ?? std;
+      S.t = 3 * 150 + 0.4 * 150;
+      S.homes = it.home ? [{ kind: 'home', id: 900001, x: sx, y: sy, pop: 2, tb: 1, lv: it.home, tribe: 0, bel: 0 }] : [];
+      S.structs = it.struct ? [{ kind: 'struct', id: 900000, x: sx, y: sy, fert: 0, k: it.struct, prog: 1, tribe: 0, sz: 2 }] : [];
+      let x = sx + 1, y = sy + 1;
+      if (!it.struct) { x = sx + 0.5; y = sy + 0.5; }
+      if (it.pet) {
+        sim.choosePet(it.pet, it.pet, x, y);
+        const P = S.pet;
+        P.x = P.px = x; P.y = P.py = y; P.xp = [0, 60, 200][it.stage]; P.stage = it.stage; P.face = Math.PI / 2 - 0.5; P.need = { food: 100, energy: 100, fun: 100 };
+      }
+      r.fx = x; r.fz = y; r.yaw = 0; r.zoom = 0; r.apply();
+      window.__settle(it.home ? 70 : 40);
+      const g = it.pet ? R.pet.centre.y - 0.45 : r.fy, apply = r.apply;
+      const [d, up, look] = it.pet ? [2.3, 0.75, 0.5].map((v) => v * [0.6, 1, 1.6][it.stage]) : it.home ? [2.0, 0.85, 0.44] : [3.4, 2.5, 0.42];
+      r.apply = r.update = () => { cam.position.set(x + (it.pet ? 0 : d * 0.55), g + up, y + d); cam.lookAt(x, g + look, y); cam.updateMatrixWorld(); };
+      window.__step(16);
+      r.apply = apply;
+      delete r.update;
+      // draw only the model, over nothing
+      const keep = parts(it.pet ? R.pet : R.buildings), was = scene.children.map((c) => c.visible);
+      scene.children.forEach((c) => { if (!c.isLight && !keep.has(c)) c.visible = false; });
+      if (it.pet) R.pet.halo.visible = false;
+      const bg = scene.background, fog = [scene.fog.near, scene.fog.far];
+      scene.background = null;
+      scene.fog.near = 1e5; scene.fog.far = 2e5;
+      gl.setClearColor(0, 0);
+      gl.setRenderTarget(rt);
+      gl.clear();
+      gl.render(scene, cam);
+      const px = new Float32Array(big * big * 4);
+      gl.readRenderTargetPixels(rt, 0, 0, big, big, px);
+      gl.setRenderTarget(null);
+      scene.background = bg;
+      [scene.fog.near, scene.fog.far] = fog;
+      scene.children.forEach((c, i) => { c.visible = was[i]; });
+      // crop to what was drawn, average down, and tone it like the game does
+      let x0 = big, x1 = 0, y0 = big, y1 = 0;
+      for (let j = 0; j < big; j++) for (let i = 0; i < big; i++) if (px[(j * big + i) * 4 + 3] > 0.3) { x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, j); y1 = Math.max(y1, j); }
+      const side = Math.max(x1 - x0, y1 - y0) * 1.04, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, k = side / size, cv = document.createElement('canvas');
+      cv.width = cv.height = size;
+      const c2 = cv.getContext('2d'), im = c2.createImageData(size, size);
+      const srgb = (v) => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(Math.min(1, v), 1 / 2.4) - 0.055);
+      for (let j = 0; j < size; j++)
+        for (let i = 0; i < size; i++) {
+          const s = [0, 0, 0, 0], n = Math.max(2, Math.ceil(k));
+          for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
+            const u = Math.floor(cx - side / 2 + (i + (a + 0.5) / n) * k), v = Math.floor(cy + side / 2 - (j + (b + 0.5) / n) * k);
+            if (u < 0 || v < 0 || u >= big || v >= big) continue;
+            const o = (v * big + u) * 4, al = Math.min(1, Math.max(0, px[o + 3]));
+            for (let q = 0; q < 3; q++) s[q] += Math.min(1.5, px[o + q]);
+            s[3] += al;
+          }
+          const al = s[3] / (n * n), o = (j * size + i) * 4;
+          if (al < 0.01) continue;
+          for (let q = 0; q < 3; q++) im.data[o + q] = srgb(Math.min(1, (s[q] / s[3]) * 1.12));
+          im.data[o + 3] = al * 255;
+        }
+      c2.putImageData(im, 0, 0);
+      out[it.name] = cv.toDataURL('image/webp', 0.9).split(',')[1];
+      if (it.pet) S.pet = null;
+    }
+    return out;
+  }, { items: ITEMS, size });
+  mkdirSync('src/assets/ui', { recursive: true });
+  for (const [n, b] of Object.entries(pics)) writeFileSync(n === 'hut' ? 'scripts/hut.webp' : `src/assets/ui/${n}.webp`, Buffer.from(b, 'base64'));
+} finally {
+  await finish();
+}
+console.log('wrote', ITEMS.map((i) => i.name).join(', '));

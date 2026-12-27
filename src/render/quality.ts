@@ -15,12 +15,18 @@ export interface Quality {
   clouds: number;
   /** Fraction of flower tiles that get drawn. */
   flowers: number;
+  /** Trees further than this from the camera use simple crowns with no trunk. */
+  trees: number;
+  /** How far grass grows round the camera, in tiles (0 = none). */
+  grass: number;
+  /** Post-processing: glow and colour grading, plus contact shadows on `full`. */
+  post: 'none' | 'glow' | 'full';
 }
 
 const TIERS: Record<Tier, Omit<Quality, 'tier' | 'pixelRatio'>> = {
-  low: { antialias: false, shadows: 'single', shadowSize: 1024, softShadows: false, stars: 160, clouds: 6, flowers: 0.5 },
-  medium: { antialias: true, shadows: 'single', shadowSize: 2048, softShadows: true, stars: 300, clouds: 10, flowers: 1 },
-  high: { antialias: true, shadows: 'csm', shadowSize: 2048, softShadows: true, stars: 400, clouds: 12, flowers: 1 },
+  low: { antialias: false, shadows: 'single', shadowSize: 1024, softShadows: false, stars: 160, clouds: 6, flowers: 0.5, trees: 11, grass: 0, post: 'none' },
+  medium: { antialias: true, shadows: 'single', shadowSize: 2048, softShadows: true, stars: 300, clouds: 10, flowers: 1, trees: 20, grass: 12, post: 'glow' },
+  high: { antialias: true, shadows: 'csm', shadowSize: 2048, softShadows: true, stars: 400, clouds: 12, flowers: 1, trees: 26, grass: 20, post: 'full' },
 };
 
 export function detectQuality(): Quality {
@@ -29,5 +35,7 @@ export function detectQuality(): Quality {
   const cores = navigator.hardwareConcurrency || 4;
   const tier: Tier = q === 'low' || q === 'medium' || q === 'high' ? q : coarse ? 'low' : cores <= 4 ? 'medium' : 'high';
   const dpr = devicePixelRatio || 1;
-  return { tier, ...TIERS[tier], pixelRatio: Math.min(dpr, tier === 'low' ? 1.75 : 2) };
+  // ?res=0.4 draws fewer pixels with everything else unchanged (the smoke test runs in software GL)
+  const res = Number(new URLSearchParams(location.search).get('res')) || 1;
+  return { tier, ...TIERS[tier], pixelRatio: Math.min(dpr, tier === 'low' ? 1.75 : 2) * res };
 }

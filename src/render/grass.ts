@@ -1,0 +1,141 @@
+import { InstancedBufferAttribute, InstancedBufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, type Scene } from 'three';
+import { hash2 } from '../sim/rng';
+import { GROUND_GLSL, groundUniforms } from './ground';
+import { extendShader, worldMat } from './materials';
+import type { Quality } from './quality';
+
+/** Spacing of the tufts, in tiles. A whole fraction of the planet, so tufts match across the seam. */
+const CELL = 0.2;
+/** Tufts within this many tiles get full, curved blades. */
+const NEAR = 7;
+
+/** One tuft: a few tapering, curved blades leaning outwards. `blade` is (lean x, lean z, height along the blade, shade). */
+function tuft(blades: number, simple: boolean): { pos: Float32Array; blade: Float32Array } {
+  const pos: number[] = [], bl: number[] = [];
+  for (let b = 0; b < blades; b++) {
+    const h = hash2(b, 77), a = (b / blades) * Math.PI * 2 + (h % 100) / 90, lean = 0.25 + ((h >>> 8) % 100) / 180, r = 0.03 + ((h >>> 16) % 100) / 1400;
+    const w = 0.013, tall = 0.62 + ((h >>> 12) % 100) / 260, cx = Math.cos(a), cz = Math.sin(a);
+    const at = (side: number, t: number) => {
+      const width = w * (1 - t * t) * side, out = r + lean * t * t * 0.17 * tall;
+      return [cx * out - cz * width, t * tall, cz * out + cx * width];
+    };
+    const rows = [0, 0.5, 1];
+    const quad: [number, number][] = [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1], [-1, 1], [1, 1], [0, 2]];
+    for (const [s, k] of simple ? ([[-1.25, 0], [1.25, 0], [0, 2]] as const) : quad) {
+      pos.push(...at(s, rows[k]!));
+      bl.push(cx * lean, cz * lean, rows[k]!, ((h >>> 20) % 100) / 100);
+    }
+  }
+  return { pos: new Float32Array(pos), blade: new Float32Array(bl) };
+}
+
+/**
+ * Grass round the camera: tufts on a grid fixed to the planet, placed, coloured and bent by the
+ * wind entirely in the vertex shader from the ground maps. They take the colour of the ground
+ * they stand on, thin out with distance, and never grow on sand, rock, paths, yards or fields.
+ */
+export class Grass {
+  /** Full blades near the camera, and single-triangle ones beyond. */
+  private near: Mesh;
+  private far: Mesh;
+  private nearN = 0;
+  private counts: number[] = [];
+  private u = { uBase: { value: [0, 0] }, uReach: { value: 10 }, uCam: { value: [0, 0] } };
+
+  constructor(scene: Scene, private q: Quality) {
+    const R = Math.ceil(q.grass / CELL), cells: [number, number, number][] = [];
+    for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) {
+      const d = Math.hypot(x, z);
+      if (d <= R) cells.push([x, z, d]);
+    }
+    // nearest first, so a smaller reach is just a smaller count
+    cells.sort((a, b) => a[2] - b[2]);
+    for (let r = 0; r <= R; r++) this.counts.push(cells.findIndex((c) => c[2] > r));
+    this.nearN = Math.max(0, this.counts[Math.min(R, Math.round(NEAR / CELL))]!);
+    const at = new Float32Array(cells.flatMap(([x, z]) => [x, z])), blades = q.tier === 'high' ? 6 : 4;
+    const make = (simple: boolean, from: number, to: number) => {
+      const g = new InstancedBufferGeometry(), { pos, blade } = tuft(blades, simple);
+      g.setAttribute('position', new BufferAttribute(pos, 3));
+      g.setAttribute('normal', new BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+      g.setAttribute('blade', new BufferAttribute(blade, 4));
+      g.setAttribute('cell', new InstancedBufferAttribute(at.slice(from * 2, to * 2), 2));
+      const m = new Mesh(g, mat);
+      m.frustumCulled = false;
+      m.receiveShadow = true;
+      m.visible = false;
+      scene.add(m);
+      return m;
+    };
+    const mat = extendShader(worldMat(new MeshLambertMaterial()), 'grass', (sh) => {
+      Object.assign(sh.uniforms, groundUniforms, this.u);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', /* glsl */ `#include <common>
+attribute vec4 blade;
+attribute vec2 cell;
+uniform vec2 uBase, uCam;
+uniform float uReach;
+varying vec3 vGrass;
+${GROUND_GLSL}
+vec2 cellHash(vec2 c) {
+  vec3 q = fract(vec3(c.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.xx + q.yz) * q.zy);
+}`)
+        .replace('#include <beginnormal_vertex>', /* glsl */ `
+  vec2 gCell = uBase + cell, gId = mod(gCell, GN / ${CELL.toFixed(2)});
+  vec2 gRnd = cellHash(gId), gRnd2 = cellHash(gId + 91.7);
+  vec2 gAt = (gCell + 0.15 + 0.7 * gRnd) * ${CELL.toFixed(2)};
+  vec2 gHF = gHeight(gAt);
+  vec3 gN = normalize(vec3(gHeight(gAt - vec2(0.5, 0.0)).r - gHeight(gAt + vec2(0.5, 0.0)).r, 1.0, gHeight(gAt - vec2(0.0, 0.5)).r - gHeight(gAt + vec2(0.0, 0.5)).r));
+  vec3 objectNormal = gN;`)
+        .replace('#include <begin_vertex>', /* glsl */ `
+  vec4 gBig = textureLod(uNoise, gAt / 32.0, 0.0), gMid = textureLod(uNoise, gAt / 8.0, 0.0), gFine = textureLod(uNoise, gAt / 2.0, 1.0);
+  vec2 gMask;
+  vec3 gCol = groundColour(gAt, gHF.r, gN.y, gHF.g, gBig, gMid, gFine, gMask);
+  float gFar = distance(gAt, uCam) / uReach;
+  // thin out with distance: each tuft shrinks away at its own radius, so nothing pops
+  float gGrow = smoothstep(0.0, 0.18, 1.0 - gFar - gRnd2.x * 0.45) * step(gRnd2.y * 0.75 + 0.12, gMask.x);
+  float gTall = (0.10 + 0.13 * gMid.r * gMid.r + 0.07 * gBig.g) * (0.75 + 0.5 * gRnd.y) * gGrow;
+  float gA = gRnd.x * 6.2832, gS = sin(gA), gC = cos(gA);
+  mat2 gRot = mat2(gC, gS, -gS, gC);
+  vec3 transformed = vec3(gRot * position.xz * (0.8 + 0.5 * gRnd2.x) * step(0.001, gTall), 0.0).xzy;
+  transformed.y = position.y * gTall;
+  transformed.xz += gRot * blade.xy * blade.z * blade.z * gTall * 0.6;
+  // gusts roll across the land, with a little flutter of its own on each blade
+  float gust = textureLod(uNoise, gAt / 32.0 - vec2(uTime * 0.021, uTime * 0.013), 1.0).r;
+  float sway = (gust - 0.35) * 0.9 + sin(uTime * 3.1 + gRnd.x * 6.3 + blade.w * 4.0) * 0.1;
+  transformed.xz += vec2(0.84, 0.54) * sway * blade.z * blade.z * gTall * 0.8;
+  transformed.xz += gAt;
+  transformed.y += gHF.r - 0.012;
+  vGrass = gCol * mix(vec3(0.72, 0.78, 0.7), vec3(1.22, 1.3, 1.05), blade.z) * (0.9 + 0.2 * blade.w);
+  vGrass *= 1.0 + (gust - 0.5) * 0.35 * blade.z;`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;')
+        // blades are lit like the ground under them, from both sides
+        .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vGrass;');
+    });
+    mat.side = 2;
+    this.near = make(false, 0, this.nearN);
+    this.far = make(true, this.nearN, cells.length);
+  }
+
+  /** Follow the camera: `dist` is how far it is from its focus, `yaw` which side it's on. */
+  update(fx: number, fz: number, dist: number, yaw: number): void {
+    if (!this.q.grass) return;
+    // full reach close in, gone by the time a blade is thinner than a pixel
+    const fade = 1 - Math.min(1, Math.max(0, (dist - 22) / 16)), reach = this.q.grass * fade;
+    this.near.visible = this.far.visible = reach > 1;
+    if (reach <= 1) return;
+    // centred a little beyond the focus, where most of the visible ground is
+    const ahead = Math.min(reach * 0.35, 4), cx = fx - Math.sin(yaw) * ahead, cz = fz - Math.cos(yaw) * ahead;
+    this.u.uBase.value = [Math.round(cx / CELL), Math.round(cz / CELL)];
+    this.u.uCam.value = [cx, cz];
+    this.u.uReach.value = reach;
+    const last = this.counts[Math.ceil(reach / CELL) + 1] ?? -1, n = last < 0 ? 1e9 : last;
+    (this.near.geometry as InstancedBufferGeometry).instanceCount = Math.min(n, this.nearN);
+    const far = Math.max(0, Math.min(n - this.nearN, this.far.geometry.getAttribute('cell').count));
+    (this.far.geometry as InstancedBufferGeometry).instanceCount = far;
+    this.far.visible = far > 0;
+  }
+}

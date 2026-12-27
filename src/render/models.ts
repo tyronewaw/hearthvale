@@ -1,15 +1,19 @@
 import {
-  BoxGeometry, ConeGeometry, CylinderGeometry, DodecahedronGeometry, Euler, OctahedronGeometry, Quaternion, Vector3, type BufferGeometry,
+  BoxGeometry, BufferGeometry, ConeGeometry, CylinderGeometry, Euler, Float32BufferAttribute, LatheGeometry,
+  OctahedronGeometry, Quaternion, SphereGeometry, Vector2, Vector3,
 } from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Rng } from '../sim/rng';
 import type { StructKind } from '../sim/defs';
 import { Kit, type FaceColour, type Place } from './kit';
 import { blendGeo } from './blendmodels';
+import { chiselled } from './rocks';
 import hutFile from '../assets/models/huts.json';
 
-/** Colours from the prototype's hut sprites. */
-const THATCH = ['#ecca72', '#d4a64a', '#a9792e'];
-const THATCH2 = ['#e2b25c', '#c38d3a', '#916224'];
-const WATTLE = ['#b98d5c', '#9b7147', '#77522f'];
+/** Weathered straw, daubed walls, timber and stone. Every colour here that has a texture is listed in surfaces.ts. */
+const THATCH = ['#cdb27c', '#b99c64', '#80663c'];
+const THATCH2 = ['#b4965e', '#9c7e4b', '#6d5532'];
+const WATTLE = ['#cbb490', '#b49a74', '#8a7050'];
 const POLE = '#6b4426', DOOR = '#3a2418', STONE = '#9a9284', STONE2 = '#b3ab9c', WOOD = '#8a5a30', LOG_END = '#e0bc88';
 /** Our tribe is blue (the user's choice): flags and trims use the prototype's TRIBE blues. */
 export const TRIBE_BLUE = ['#3f6fc4', '#3566b0', '#4a7fd6', '#2f5ea8'];
@@ -48,6 +52,48 @@ class Two {
   }
 }
 
+/** A stone, chiselled by a few random planes. `s` is its half-size; tall ones make standing stones. */
+function stone(k: Kit, pos: [number, number, number], s: [number, number, number], seed: number, yaw = 0, lean = 0): void {
+  const g = chiselled(seed, 2).scale(s[0] * 1.3, s[1] * 1.3, s[2] * 1.3);
+  g.computeVertexNormals();
+  const col = [STONE, STONE2, '#8a8274', '#a39b8b'][seed % 4]!;
+  k.add(g, col, { pos, rot: [lean, yaw, lean * 0.6] });
+}
+
+/**
+ * A sloping thatched roof, `w` wide and `len` down the slope, centred at `pos`: three overlapping
+ * courses with loose straw hanging over every edge. It slopes down towards +z by `slope`,
+ * then turns by `yaw`.
+ */
+function thatch(k: Kit, w: number, len: number, pos: [number, number, number], slope: number, yaw = 0, seed = 1): void {
+  const R = new Rng(seed * 31 + 7), sub = new Kit(), n = 3, step = len / n;
+  const tuft = (x: number, y: number, z: number, wide: number, drop: number, side: number) => {
+    // a tapering tuft hanging off an edge: side 0 is the lower eave, ±1 the gable ends
+    const g = new BufferGeometry(), out = drop * (0.6 + R.next() * 0.7), sag = -0.014 - R.next() * 0.03;
+    const p = side ? [x, y, z - wide / 2, x, y, z + wide / 2, x + side * out * 0.45, y + sag, z + out * 0.3] : [x - wide / 2, y, z, x + wide / 2, y, z, x + (R.next() - 0.5) * wide, y + sag, z + out];
+    g.setAttribute('position', new Float32BufferAttribute(p, 3));
+    g.computeVertexNormals();
+    if (g.getAttribute('normal').getY(0) < 0) {
+      g.setAttribute('position', new Float32BufferAttribute([...p.slice(3, 6), ...p.slice(0, 3), ...p.slice(6)], 3));
+      g.computeVertexNormals();
+    }
+    sub.add(g, THATCH[R.next() < 0.6 ? 0 : 1]!);
+  };
+  for (let i = 0; i < n; i++) {
+    // each course lies over the one below it, a little thicker at its lower edge
+    const z0 = -len / 2 + i * step, d = step * 1.25, y = (n - i) * 0.016, g = new BoxGeometry(w, 0.034, d, 6, 1, 2), P = g.getAttribute('position');
+    for (let j = 0; j < P.count; j++) {
+      const wob = Math.sin(P.getX(j) * 21 + i * 2 + seed) * 0.005 + Math.sin(P.getX(j) * 47 + seed) * 0.003;
+      P.setY(j, P.getY(j) + wob + (P.getZ(j) > 0 ? 0.008 : 0));
+    }
+    g.computeVertexNormals();
+    sub.add(g, (_f, _n, c: Vector3) => (c.y < y - 0.01 ? THATCH[2]! : THATCH[i % 2]!), { pos: [0, y, z0 + step / 2] });
+    for (let j = 0, m = Math.round(w / 0.016); j < m; j++) tuft(-w / 2 + ((j + R.next()) / m) * w, y + 0.012 + R.next() * 0.01, z0 + step / 2 + d / 2 - 0.006, 0.02 + R.next() * 0.014, 0.05, 0);
+    for (const s of [-1, 1]) for (let j = 0; j < 12; j++) tuft((s * w) / 2 - s * 0.004, y + 0.016, z0 + ((j + R.next()) / 12) * step, 0.024, 0.05, s);
+  }
+  k.addKit(new Kit().addKit(sub, { rot: [slope, 0, 0] }), { pos, rot: [0, yaw, 0] });
+}
+
 /** A low ring of stones the walls stand on. */
 function plinth(k: Kit, r: number, at: [number, number, number], sx = 1, seg = 12): void {
   k.add(new CylinderGeometry(r * 1.06, r * 1.12, 0.07, seg), (f) => (f % 3 === 0 ? STONE : f % 3 === 1 ? STONE2 : '#8a8274'), { pos: [at[0], at[1] + 0.035, at[2]], scale: [sx, 1, 1] });
@@ -63,7 +109,7 @@ function carvedPost(m: Two, x: number, z: number, h: number, at: [number, number
 /** A pole with a tribe-coloured banner. */
 function banner(m: Two, x: number, z: number, h: number, w = 0.2): void {
   m.k.add(new CylinderGeometry(0.016, 0.018, h, 5), TIMBER2, { pos: [x, h / 2, z] });
-  m.t.add(new BoxGeometry(w, w * 0.62, 0.012), PAINT, { pos: [x + w / 2 + 0.01, h - w * 0.36, z] });
+  m.k.addCloth(x + 0.012, h - w * 0.42, z, w * 1.35, w * 0.8, PAINT);
   m.t.add(new ConeGeometry(0.025, 0.06, 4), CLOTH, { pos: [x, h + 0.03, z] });
 }
 
@@ -139,7 +185,7 @@ function hut(m: Two, r: number, wallH: number, roofH: number, at: [number, numbe
   if (!lod) k.add(new CylinderGeometry(0.03, 0.045, 0.06, 6), ROPE, { pos: [at[0], apex - 0.01, at[2]] });
   k.add(new CylinderGeometry(0.012, 0.012, 0.3, 3), TIMBER2, { pos: [at[0], apex + 0.14, at[2]] });
   t.add(new ConeGeometry(0.05, 0.12, 5), PAINT, { pos: [at[0], apex + 0.06, at[2]] });
-  if (r >= 0.25) t.add(new BoxGeometry(0.16, 0.1, 0.012), PAINT, { pos: [at[0] + 0.085, apex + 0.24, at[2]] }); // a little flag
+  if (r >= 0.25) k.addCloth(at[0] + 0.01, apex + 0.235, at[2], 0.2, 0.115, PAINT); // a little flag
   // door: timber frame and a hide curtain
   const dw = r * 0.42, dh = wallH * 0.8, dz = at[2] + r * 0.99;
   if (lod) {
@@ -162,39 +208,94 @@ function beam(k: Kit, a: [number, number, number], b: [number, number, number], 
   k.add(new BoxGeometry(w, len, w), col, { pos: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], rot: [ee.x, ee.y, ee.z] });
 }
 
+/** A round clay pot with a painted shoulder and a rolled lip. */
 function pot(k: Kit, x: number, z: number, s = 1): void {
-  k.add(new CylinderGeometry(0.04 * s, 0.03 * s, 0.07 * s, 7), (f) => (f % 2 ? CLAY : CLAY2), { pos: [x, 0.035 * s, z] });
-  k.add(new CylinderGeometry(0.025 * s, 0.04 * s, 0.025 * s, 7), CLAY2, { pos: [x, 0.08 * s, z] });
+  const prof = [[0, 0], [0.028, 0], [0.042, 0.022], [0.045, 0.042], [0.036, 0.064], [0.025, 0.074], [0.03, 0.084], [0.026, 0.088], [0.02, 0.078], [0, 0.07]];
+  const g = new LatheGeometry(prof.map(([r, y]) => new Vector2(r! * s, y! * s)), 14);
+  k.add(g, (_f, _n, c) => (c.y > 0.046 * s && c.y < 0.06 * s ? '#e6c79a' : c.y > 0.068 * s && Math.hypot(c.x - x, c.z - z) < 0.02 * s ? '#3a2418' : c.y > 0.06 * s ? CLAY2 : CLAY), { pos: [x, 0, z] });
+}
+
+/** A woven basket heaped with fruit. */
+function basket(k: Kit, x: number, z: number, r: number): void {
+  const prof = [[0, 0.01], [0.72, 0], [0.86, 0.5], [1, 0.98], [1.08, 1.02], [1.08, 1.12], [0.96, 1.12], [0.9, 0.9], [0, 0.85]];
+  k.add(new LatheGeometry(prof.map(([a, y]) => new Vector2(a! * r, y! * r)), 18), (f, _n, c) => (c.y > r * 1.0 ? '#8a5a30' : c.y > r * 0.42 && c.y < r * 0.56 ? '#a98a52' : f % 4 < 2 ? '#c9a96a' : '#b99c64'), { pos: [x, 0, z] });
+  const R = new Rng(5);
+  for (let i = 0; i < 11; i++) {
+    const a = i * 2.4, d = Math.sqrt(i / 11) * r * 0.78, col = ['#c8402c', '#d9632f', '#e3a62c', '#b8342a'][i % 4]!;
+    k.add(new SphereGeometry(r * 0.27, 10, 7), col, { pos: [x + Math.cos(a) * d, r * (1.12 + 0.2 * (1 - i / 11)) + R.next() * 0.004, z + Math.sin(a) * d], scale: [1, 0.92, 1] });
+  }
+}
+
+/** A cut log lying along z (before turning): bark round it and pale ends with a dark ring. */
+function log(k: Kit, r: number, len: number, at: Place): void {
+  k.add(new CylinderGeometry(r, r * 1.04, len, 10), (f) => (f < 20 ? WOOD : LOG_END), at);
 }
 
 function woodpile(k: Kit, x: number, z: number, n = 3, yaw = 0): void {
   for (let r = 0; r < 2; r++)
     for (let i = 0; i < n - r; i++)
-      k.add(new CylinderGeometry(0.035, 0.035, 0.26, 6), (f) => (f < 6 ? WOOD : LOG_END), {
+      log(k, 0.035, 0.24 + ((i * 7 + r * 3) % 5) * 0.012, {
         pos: [x + Math.cos(yaw) * (i - (n - r - 1) / 2) * 0.075, 0.035 + r * 0.062, z + Math.sin(yaw) * (i - (n - r - 1) / 2) * 0.075],
         rot: [Math.PI / 2, yaw, 0],
       });
 }
 
 function bench(k: Kit, x: number, z: number, yaw: number): void {
-  k.add(new CylinderGeometry(0.045, 0.045, 0.32, 6), (f) => (f < 6 ? WOOD : LOG_END), { pos: [x, 0.045, z], rot: [0, yaw, Math.PI / 2] });
+  log(k, 0.045, 0.32, { pos: [x, 0.045, z], rot: [0, yaw, Math.PI / 2] });
 }
 
 function tepee(): Model {
   const m = new Two(), k = m.k, H = 0.95, R = 0.36;
-  k.add(new ConeGeometry(R, H, 8, 4), (_f, _n, c: Vector3) => (c.x < -0.08 ? HIDE[0]! : c.x < 0.12 ? HIDE[1]! : HIDE[2]!), { pos: [0, H / 2, 0] });
-  // a painted band round the hide
-  const y = 0.42, rb = R * (1 - y / H) + 0.008, rt = R * (1 - (y + 0.1) / H) + 0.008;
-  m.t.add(new CylinderGeometry(rt, rb, 0.1, 8, 1, true), PAINT, { pos: [0, y + 0.05, 0] });
-  for (const a of [-0.45, 0.45, 0]) k.add(new CylinderGeometry(0.012, 0.012, 0.35, 4), POLE, { pos: [a * 0.12, H + 0.04, 0], rot: [a * 0.3, 0, a] });
-  k.add(new ConeGeometry(0.11, 0.3, 3), DOOR, { pos: [0, 0.15, R * 0.62], rot: [0.35, 0, 0] });
+  // hides stretched over eight poles: the skin sags between them and is laced down the front
+  const at = (a: number, t: number, lift = 0): [number, number, number] => {
+    const pole = Math.abs(Math.sin(a * 4)), r = (R * (1 - t * 0.94) + lift) * (1 - 0.055 * pole * (1 - t));
+    return [Math.sin(a) * r, t * H, Math.cos(a) * r * 1.02];
+  };
+  const skin = (t0: number, t1: number, rows: number, lift: number, from = 0, to = Math.PI * 2, seg = 48): BufferGeometry => {
+    const P: number[] = [];
+    for (let j = 0; j < rows; j++)
+      for (let i = 0; i < seg; i++) {
+        const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([u, v]) => at(from + ((to - from) * u!) / seg, t0 + ((t1 - t0) * v!) / rows, lift));
+        for (const n of [0, 1, 2, 0, 2, 3]) P.push(...q[n]!);
+      }
+    const g = mergeVertices(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(P, 3)), 1e-5);
+    g.computeVertexNormals();
+    return g;
+  };
+  // sewn panels, a sooty top and a mud-splashed foot
+  k.add(skin(0, 1, 9, 0), (f, _n, c) => (f >= 2 * 48 * 8 ? '#6b5236' : f < 2 * 48 ? HIDE[2]! : Math.floor((Math.atan2(c.x, c.z) + Math.PI) / (Math.PI / 4)) % 2 ? HIDE[0]! : HIDE[1]!));
+  // painted bands, with a row of dyed triangles between them
+  m.t.add(skin(0.36, 0.4, 1, 0.004), PAINT);
+  m.t.add(skin(0.56, 0.585, 1, 0.004), PAINT);
+  for (let i = 0; i < 12; i++) {
+    const a = ((i + 0.5) / 12) * Math.PI * 2, w = 0.17, g = new BufferGeometry();
+    g.setAttribute('position', new Float32BufferAttribute([...at(a - w, 0.415, 0.005), ...at(a + w, 0.415, 0.005), ...at(a, 0.54, 0.005)], 3));
+    g.computeVertexNormals();
+    m.t.add(g, PAINT);
+  }
+  // poles crossing at the top, tied with rope
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.3;
+    beam(k, [Math.sin(a) * 0.03, H * 0.9, Math.cos(a) * 0.03], [-Math.sin(a) * 0.09, H + 0.17 + (i % 3) * 0.03, -Math.cos(a) * 0.09], 0.011, POLE);
+  }
+  k.add(new CylinderGeometry(0.026, 0.034, 0.045, 10), ROPE, { pos: [0, H * 0.955, 0] });
+  // the doorway: a dark opening with a flap folded back, and lacing pins above it
+  const door = new BufferGeometry();
+  door.setAttribute('position', new Float32BufferAttribute([...at(-0.27, 0.015, 0.004), ...at(0.27, 0.015, 0.004), ...at(0, 0.34, 0.004)], 3));
+  door.computeVertexNormals();
+  k.add(door, DOOR);
+  const flap = new BufferGeometry(), f0 = at(0.27, 0.015, 0.006), f1 = at(0, 0.34, 0.006), f2: [number, number, number] = [f0[0] + 0.12, 0.05, f0[2] + 0.02];
+  flap.setAttribute('position', new Float32BufferAttribute([...f0, ...f2, ...f1, ...f0, ...f1, ...f2], 3));
+  flap.computeVertexNormals();
+  k.add(flap, HIDE[2]!);
+  for (let i = 0; i < 6; i++) k.add(new BoxGeometry(0.045, 0.007, 0.007), TIMBER, { pos: [0, (0.38 + i * 0.075) * H, at(0, 0.38 + i * 0.075)[2] + 0.006] });
   // a little fire ring out front
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
     k.add(new BoxGeometry(0.05, 0.035, 0.05), i % 2 ? STONE : STONE2, { pos: [0.32 + Math.cos(a) * 0.08, 0.018, 0.38 + Math.sin(a) * 0.08], rot: [0, a, 0] });
   }
   k.add(new CylinderGeometry(0.06, 0.06, 0.01, 6), ASH, { pos: [0.32, 0.005, 0.38] });
-  return { ...m.build(), glows: [[0, 0.13, R * 0.72, 0, 0.12, 0.2]], smoke: [0.32, 0.08, 0.38], fire: null, r: R, h: H };
+  return { ...m.build(), glows: [[0, 0.1, R * 0.95, 0, 0.1, 0.17]], smoke: [0.32, 0.08, 0.38], fire: null, r: R, h: H };
 }
 
 /**
@@ -208,15 +309,16 @@ function compound(m: Two, R: number, lod: boolean): void {
     k.add(new CylinderGeometry(R, R, 0.3, 14, 1, true, gap, Math.PI * 2 - gap * 2), (f) => (f % 2 ? WOOD : TIMBER2), { pos: [0, 0.15, 0] });
     return;
   }
-  const n = 34;
+  // round sharpened logs, uneven in height and lean, lashed to two rails
+  const n = 74, R0 = new Rng(74);
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
     if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < gap) continue;
-    const h = 0.32 + (i % 3) * 0.04, x = Math.sin(a) * R, z = Math.cos(a) * R;
-    k.add(new BoxGeometry(0.07, h, 0.07), i % 2 ? WOOD : TIMBER, { pos: [x, h / 2, z], rot: [0, a, 0] });
-    k.add(new ConeGeometry(0.05, 0.1, 4), TIMBER2, { pos: [x, h + 0.05, z], rot: [0, a + Math.PI / 4, 0] });
+    const h = 0.3 + R0.next() * 0.1, w = 0.036 + R0.next() * 0.01, x = Math.sin(a) * R, z = Math.cos(a) * R, lean: [number, number, number] = [(R0.next() - 0.5) * 0.09, a, (R0.next() - 0.5) * 0.09];
+    k.add(new CylinderGeometry(w * 0.94, w, h, 7, 1, true), i % 3 ? WOOD : TIMBER, { pos: [x, h / 2, z], rot: lean });
+    k.add(new ConeGeometry(w * 0.94, 0.085, 7, 1, true), '#c79a63', { pos: [x + lean[2] * -h * 0.5, h + 0.042, z + lean[0] * h * 0.5], rot: lean });
   }
-  k.add(new CylinderGeometry(R - 0.04, R - 0.04, 0.03, 24, 1, true, gap, Math.PI * 2 - gap * 2), TIMBER2, { pos: [0, 0.2, 0] });
+  for (const y of [0.1, 0.22]) k.add(new CylinderGeometry(R - 0.045, R - 0.045, 0.024, 40, 1, true, gap, Math.PI * 2 - gap * 2), ROPE, { pos: [0, y, 0] });
   // the gate: carved posts with painted caps and a bannered lintel
   const gx = Math.sin(gap) * R, gz = Math.cos(gap) * R;
   carvedPost(m, -gx, gz, 0.62);
@@ -298,30 +400,70 @@ function hearthModel(): Model {
   // a stone fire pit with an ash bed
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
-    k.add(new BoxGeometry(0.11, 0.08, 0.09), i % 2 ? STONE : STONE2, { pos: [Math.cos(a) * 0.3, 0.04, Math.sin(a) * 0.3], rot: [0, -a, 0] });
+    stone(k, [Math.cos(a) * 0.31, 0.035, Math.sin(a) * 0.31], [0.055, 0.05 + (i % 3) * 0.008, 0.068], i + 1, -a, (i % 2) * 0.12);
   }
   k.add(new CylinderGeometry(0.25, 0.27, 0.03, 12), ASH, { pos: [0, 0.015, 0] });
+  // charred logs stacked in the fire
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.2;
+    beam(k, [Math.cos(a) * 0.2, 0.03, Math.sin(a) * 0.2], [Math.cos(a + 0.4) * -0.02, 0.17, Math.sin(a + 0.4) * -0.02], 0.042, '#3a2418');
+  }
   // log benches round the fire
   for (const a of [0.4, 2.0, 3.6, 5.1]) bench(k, Math.cos(a) * 0.62, Math.sin(a) * 0.62, -a + Math.PI / 2);
-  // a cooking tripod with a pot
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2 + 0.5;
-    beam(k, [Math.cos(a) * 0.2, 0, Math.sin(a) * 0.2], [0, 0.58, 0], 0.022, POLE);
-  }
-  k.add(new CylinderGeometry(0.075, 0.06, 0.09, 8), '#3a3a3a', { pos: [0, 0.4, 0] });
   // the store: a lean-to with logs, and food baskets
   for (const z of [-0.32, 0.22]) {
     k.add(new BoxGeometry(0.05, 0.44, 0.05), TIMBER2, { pos: [-0.6, 0.22, z] });
     k.add(new BoxGeometry(0.05, 0.16, 0.05), TIMBER2, { pos: [-0.95, 0.08, z] });
   }
-  k.add(new BoxGeometry(0.42, 0.04, 0.66), (f) => (f % 4 < 2 ? THATCH[0]! : THATCH[1]!), { pos: [-0.78, 0.3, -0.05], rot: [0, 0, 0.62] });
+  thatch(k, 0.74, 0.5, [-0.78, 0.31, -0.05], 0.62, -Math.PI / 2, 2);
   woodpile(k, -0.72, -0.05, 4, Math.PI / 2);
-  k.add(new CylinderGeometry(0.14, 0.11, 0.16, 8), '#c9a35a', { pos: [0.72, 0.08, 0.3] });
-  k.add(new DodecahedronGeometry(0.05, 0), '#d9533c', { pos: [0.69, 0.18, 0.3] });
-  k.add(new DodecahedronGeometry(0.05, 0), '#f2b632', { pos: [0.77, 0.18, 0.34] });
-  pot(k, 0.82, 0.05, 1.3);
+  basket(k, 0.74, 0.3, 0.095);
+  basket(k, 0.56, 0.5, 0.07);
+  pot(k, 0.84, 0.06, 1.7);
+  pot(k, 0.95, 0.17, 1.15);
   banner(m, 0.65, -0.62, 1.15, 0.26);
   return { ...m.build(), glows: [], smoke: null, fire: [0, 0.03, 0], r: 0.9, h: 0.5 };
+}
+
+/** A stack of hay round a pole, shaggy at the foot. */
+function haystack(k: Kit, x: number, z: number, r: number, h: number): void {
+  const prof = [[0, h], [0.12, h * 0.97], [0.5, h * 0.72], [0.86, h * 0.38], [1, h * 0.14], [0.94, 0]];
+  k.add(new LatheGeometry(prof.map(([a, y]) => new Vector2(a! * r, y!)).reverse(), 14), (f) => (f % 5 < 3 ? '#c9a96a' : '#a98a52'), { pos: [x, 0, z] });
+  const R = new Rng(9);
+  for (let i = 0; i < 46; i++) {
+    const a = R.next() * Math.PI * 2, t = R.next(), rr = r * (1.0 - t * 0.62), y = h * (0.1 + t * 0.62), g = new BufferGeometry(), w = 0.014, l = 0.05;
+    const cx = Math.sin(a), cz = Math.cos(a);
+    g.setAttribute('position', new Float32BufferAttribute([cx * rr - cz * w, y, cz * rr + cx * w, cx * (rr + l * 0.45), y - l, cz * (rr + l * 0.45), cx * rr + cz * w, y, cz * rr - cx * w], 3));
+    g.computeVertexNormals();
+    k.add(g, i % 3 ? '#c9a96a' : '#a98a52', { pos: [x, 0, z] });
+  }
+  beam(k, [x, h * 0.9, z], [x + 0.006, h + 0.07, z], 0.009, POLE);
+}
+
+/** A dugout canoe, pointed at both ends, with a bench and a paddle, lying along x. */
+function canoe(k: Kit, at: Place): void {
+  const c = new Kit(), P: number[] = [], L = 0.34, seg = 14, hull = (u: number, v: number, inner: number): [number, number, number] => {
+    const t = u * 2 - 1, w = Math.pow(1 - t * t, 0.6) * 0.075 * inner, rise = 0.045 * t * t * t * t, a = (v - 0.5) * Math.PI;
+    return [t * L * (inner < 1 ? 0.97 : 1), rise + 0.075 - Math.cos(a) * 0.07 * inner * (0.35 + 0.65 * Math.pow(1 - t * t, 0.4)), Math.sin(a) * w];
+  };
+  for (const inner of [1, 0.82])
+    for (let i = 0; i < seg; i++)
+      for (let j = 0; j < 8; j++) {
+        const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([u, v]) => hull(u! / seg, v! / 8, inner));
+        for (const n of inner === 1 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) P.push(...q[n]!);
+      }
+  const g = mergeVertices(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(P, 3)), 1e-5);
+  g.computeVertexNormals();
+  const half = (seg * 8 * 2);
+  c.add(g, (f) => (f < half ? WOOD : '#7a4e2a'));
+  for (const x of [-0.13, 0.12]) c.add(new BoxGeometry(0.035, 0.01, 0.125), TIMBER2, { pos: [x, 0.066, 0] });
+  k.addKit(c, at);
+}
+
+/** A split fish hung to dry: a flat body and a forked tail. */
+function driedFish(k: Kit, x: number, y: number, z: number): void {
+  k.add(new SphereGeometry(0.5, 8, 6), '#b9c6cc', { pos: [x, y - 0.055, z], scale: [0.022, 0.1, 0.042] });
+  k.add(new ConeGeometry(0.018, 0.035, 4), '#93a3ac', { pos: [x, y - 0.008, z], scale: [0.4, 1, 1], rot: [Math.PI, 0, 0] });
 }
 
 function farmModel(): Model {
@@ -335,7 +477,7 @@ function farmModel(): Model {
   for (let i = -3; i <= 3; i++) k.add(new BoxGeometry(0.035, 0.18, 0.035), WOOD, { pos: [i * 0.13, 0.09, 0.4] });
   k.add(new BoxGeometry(0.85, 0.025, 0.025), WOOD, { pos: [0, 0.13, 0.4] });
   k.add(new BoxGeometry(0.85, 0.025, 0.025), WOOD, { pos: [0, 0.06, 0.4] });
-  k.add(new ConeGeometry(0.14, 0.22, 7), (f) => (f % 2 ? '#e2c071' : '#c9a24a'), { pos: [0.34, 0.11, 0.06] });
+  haystack(k, 0.34, 0.06, 0.13, 0.21);
   k.add(new BoxGeometry(0.02, 0.3, 0.02), POLE, { pos: [-0.34, 0.15, 0.12], rot: [0, 0, 0.25] });
   return { ...m.build(), glows: [g], smoke: null, fire: null, r: 0.5, h: 0.72 };
 }
@@ -347,8 +489,8 @@ function lumberModel(): Model {
     k.add(new BoxGeometry(0.05, 0.52, 0.05), POLE, { pos: [x, 0.26, 0.02] });
     k.add(new BoxGeometry(0.05, 0.2, 0.05), POLE, { pos: [x, 0.1, -0.38] });
   }
-  k.add(new BoxGeometry(0.8, 0.045, 0.56), (f) => (f % 4 < 2 ? THATCH[0]! : THATCH[1]!), { pos: [0, 0.36, -0.18], rot: [-0.6, 0, 0] });
-  m.t.add(new BoxGeometry(0.8, 0.014, 0.08), PAINT, { pos: [0, 0.5, 0.05], rot: [-0.6, 0, 0] });
+  thatch(k, 0.84, 0.62, [0, 0.37, -0.18], 0.6, Math.PI, 3);
+  m.t.add(new BoxGeometry(0.88, 0.02, 0.05), PAINT, { pos: [0, 0.545, 0.05], rot: [-0.6, 0, 0] });
   // a log pile, a sawhorse with a log, and a chopping block with an axe
   woodpile(k, -0.05, 0.28, 4, 0);
   for (const s of [-1, 1]) {
@@ -372,20 +514,27 @@ function fishModel(): Model {
   k.add(new BoxGeometry(0.03, 0.4, 0.03), POLE, { pos: [0.42, 0.2, -0.15] });
   k.add(new BoxGeometry(0.03, 0.4, 0.03), POLE, { pos: [0.42, 0.2, 0.2] });
   k.add(new BoxGeometry(0.03, 0.03, 0.4), WOOD, { pos: [0.42, 0.39, 0.025] });
-  for (let i = 0; i < 3; i++) k.add(new BoxGeometry(0.02, 0.11, 0.05), '#b7c3c9', { pos: [0.42, 0.31, -0.08 + i * 0.1] });
-  k.add(new BoxGeometry(0.22, 0.008, 0.18), '#6f6a58', { pos: [-0.4, 0.09, 0.2], rot: [0.2, 0.3, 0.6] });
-  k.add(new CylinderGeometry(0.07, 0.07, 0.55, 8, 1, false, 0, Math.PI), (f) => (f % 2 ? WOOD : '#6e4426'), { pos: [-0.1, 0.06, 0.45], rot: [Math.PI, 0, Math.PI / 2], scale: [1, 1, 0.8] });
+  for (let i = 0; i < 5; i++) driedFish(k, 0.42, 0.375, -0.1 + i * 0.062);
+  // a net slung from a post, knotted from cord
+  for (let i = 0; i < 6; i++) for (const s of [-1, 1]) beam(k, [-0.33 - 0.015 * i, 0.2 - Math.abs(i - 2.5) * 0.004, 0.05 + i * 0.045], [-0.42 + 0.01 * i, 0.03, 0.05 + i * 0.045 + s * 0.09], 0.0035, '#b99c64');
+  canoe(k, { pos: [-0.08, 0, 0.47], rot: [0, 0.12, 0.02] });
   banner(m, -0.24, -0.24, 0.85, 0.16);
   return { ...m.build(), glows: [g], smoke: null, fire: null, r: 0.55, h: 0.85 };
 }
 
 function shrineModel(): Model {
   const m = new Two(), k = m.k;
-  k.add(new CylinderGeometry(0.58, 0.62, 0.05, 12), (f) => (f % 2 ? STONE2 : STONE), { pos: [0, 0.025, 0] });
+  // a floor of fitted flagstones, sunk a little into the turf
+  stone(k, [0, 0.012, 0], [0.15, 0.035, 0.15], 40);
+  for (const [n, rad, size, turn] of [[6, 0.27, 0.115, 0], [12, 0.5, 0.108, 0.26]] as const)
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + turn;
+      stone(k, [Math.cos(a) * rad, 0.008 + ((i * 7) % 3) * 0.004, Math.sin(a) * rad], [size, 0.035, size * 1.12], 41 + i + n, -a);
+    }
   // a ring of standing stones
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2 + 0.3, h = 0.3 + ((i * 37) % 3) * 0.07;
-    k.add(new BoxGeometry(0.12, h, 0.09), (f) => (f < 4 ? STONE : STONE2), { pos: [Math.cos(a) * 0.48, h / 2, Math.sin(a) * 0.48], rot: [0, -a, (i % 2 ? 0.05 : -0.05)] });
+    stone(k, [Math.cos(a) * 0.48, h * 0.48, Math.sin(a) * 0.48], [0.05, h * 0.56, 0.075], i + 3, -a, i % 2 ? 0.06 : -0.05);
   }
   // a carved central pillar with painted rings; the crystal floats above it
   k.add(new BoxGeometry(0.16, 0.36, 0.16), (f) => (f % 4 < 2 ? '#857e72' : '#9a9284'), { pos: [0, 0.2, 0] });
@@ -409,10 +558,10 @@ function penModel(): Model {
   }
   k.add(new BoxGeometry(0.7, 0.36, 0.035), (f) => (f % 3 ? WATTLE[0]! : WATTLE[1]!), { pos: [0, 0.18, -0.58] });
   for (const x of [-0.33, 0.33]) k.add(new BoxGeometry(0.035, 0.26, 0.035), POLE, { pos: [x, 0.13, -0.2] });
-  k.add(new BoxGeometry(0.84, 0.045, 0.52), (f) => (f % 4 < 2 ? THATCH[0]! : THATCH[1]!), { pos: [0, 0.32, -0.4], rot: [0.32, 0, 0] });
-  k.add(new CylinderGeometry(0.3, 0.33, 0.05, 12), (f) => (f % 3 ? '#e8c860' : '#d4ad48'), { pos: [0, 0.025, -0.08], scale: [1, 1, 0.8] });
+  thatch(k, 0.86, 0.56, [0, 0.33, -0.4], 0.32, Math.PI, 4);
+  k.add(new CylinderGeometry(0.3, 0.33, 0.05, 12), (f) => (f % 3 ? '#c9a96a' : '#a98a52'), { pos: [0, 0.025, -0.08], scale: [1, 1, 0.8] });
   k.add(new BoxGeometry(0.32, 0.09, 0.13), WOOD, { pos: [0.42, 0.045, 0.2], rot: [0, 0.5, 0] });
-  k.add(new BoxGeometry(0.27, 0.02, 0.09), '#c9a35a', { pos: [0.42, 0.095, 0.2], rot: [0, 0.5, 0] });
+  k.add(new BoxGeometry(0.27, 0.02, 0.09), '#c9a96a', { pos: [0.42, 0.095, 0.2], rot: [0, 0.5, 0] });
   banner(m, -0.3, R + 0.02, 0.62, 0.17);
   return { ...m.build(), glows: [[0.26, 0.3, R + 0.03, 0, 0.06, 0.08]], smoke: null, fire: null, r: R + 0.05, h: 0.62 };
 }
@@ -450,31 +599,95 @@ export function frameGeo(): BufferGeometry {
 
 /** The totem wanderers gather round (prototype colours). */
 export function totemGeo(): BufferGeometry {
-  const k = new Kit();
-  k.add(new BoxGeometry(0.16, 0.9, 0.16), (f) => (f % 3 ? '#9a6236' : '#3a2418'), { pos: [0, 0.45, 0] });
-  k.add(new BoxGeometry(0.34, 0.06, 0.1), '#9a6236', { pos: [0, 0.62, 0] });
-  k.add(new OctahedronGeometry(0.11, 0), '#e0533f', { pos: [0, 1.02, 0] });
-  k.add(new OctahedronGeometry(0.06, 0), '#ffd35a', { pos: [0, 1.02, 0.06] });
+  const k = new Kit(), RED = '#c8492f', GOLD = '#e8a93a', CREAM = '#f0e2c0', INK = '#2c2018', TEAL = '#2f7f86';
+  // three carved heads, one above another, each with its own brow, eyes and mouth
+  const faces = [{ y: 0.17, r: 0.125, col: '#9a6236' }, { y: 0.42, r: 0.115, col: '#8a5a30' }, { y: 0.655, r: 0.105, col: '#9a6236' }];
+  k.add(new CylinderGeometry(0.15, 0.17, 0.06, 16), STONE, { pos: [0, 0.03, 0] });
+  faces.forEach((f, i) => {
+    k.add(new LatheGeometry([[0, -0.115], [f.r * 0.86, -0.11], [f.r, -0.06], [f.r * 1.02, 0.03], [f.r * 0.9, 0.095], [0, 0.11]].map(([a, y]) => new Vector2(a!, y!)), 18), f.col, { pos: [0, f.y, 0] });
+    k.add(new CylinderGeometry(f.r * 0.93, f.r * 0.93, 0.022, 18), i % 2 ? TEAL : RED, { pos: [0, f.y + 0.112, 0] });
+    for (const s of [-1, 1]) {
+      const ex = s * f.r * 0.42, ez = f.r * 0.88;
+      k.add(new SphereGeometry(0.027, 10, 7), CREAM, { pos: [ex, f.y + 0.02, ez], scale: [1.1, 1, 0.5] });
+      k.add(new SphereGeometry(0.0135, 8, 5), INK, { pos: [ex * 0.96, f.y + 0.018, ez + 0.011], scale: [1, 1.1, 0.5] });
+      k.add(new BoxGeometry(0.068, 0.018, 0.03), i === 1 ? GOLD : RED, { pos: [ex, f.y + 0.056, ez * 0.98], rot: [0, s * 0.42, s * (i === 1 ? 0.28 : -0.22)] });
+    }
+    k.add(new ConeGeometry(0.022, 0.06, 6), i === 1 ? GOLD : '#7a4e2a', { pos: [0, f.y - 0.012, f.r * 1.03], rot: [0.25, 0, 0] });
+    k.add(new BoxGeometry(0.085, i === 0 ? 0.03 : 0.02, 0.02), INK, { pos: [0, f.y - 0.062, f.r * 0.93] });
+    if (i === 0) for (const x of [-0.026, 0, 0.026]) k.add(new BoxGeometry(0.014, 0.022, 0.012), CREAM, { pos: [x, f.y - 0.058, f.r * 1.0] });
+  });
+  // spread wings of painted feathers, and a sun to walk towards
+  for (const s of [-1, 1])
+    for (let i = 0; i < 5; i++)
+      k.add(new SphereGeometry(0.5, 8, 5), [RED, GOLD, CREAM, TEAL, RED][i]!, { pos: [s * (0.15 + i * 0.035), 0.62 - i * 0.012 + (4 - i) * 0.018, -0.01], rot: [0, 0, s * (-0.95 + i * 0.32)], scale: [0.042, 0.2 - i * 0.012, 0.018] });
+  k.add(new CylinderGeometry(0.075, 0.075, 0.03, 20), GOLD, { pos: [0, 0.9, 0], rot: [Math.PI / 2, 0, 0] });
+  k.add(new CylinderGeometry(0.045, 0.045, 0.04, 16), RED, { pos: [0, 0.9, 0], rot: [Math.PI / 2, 0, 0] });
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    k.add(new ConeGeometry(0.017, 0.055, 4), GOLD, { pos: [Math.sin(a) * 0.1, 0.9 + Math.cos(a) * 0.1, 0], rot: [0, 0, -a] });
+  }
   return k.build();
 }
 
 /** A shrine's floating crystal (lit separately so it can glow). */
 export function crystalGeo(): BufferGeometry {
   const k = new Kit();
-  k.add(new OctahedronGeometry(0.1, 0), '#a9ecff', { scale: [0.8, 1.5, 0.8] });
+  // a tall six-sided crystal with two shards beside it, each face its own shade
+  const shades = ['#cfcfcf', '#f4f4f4', '#a8a8a8', '#e2e2e2', '#ffffff', '#bcbcbc']; // tinted per tribe
+  for (const [x, y, z, r, h, lean] of [[0, 0, 0, 0.062, 0.3, 0], [0.085, -0.05, 0.02, 0.028, 0.13, -0.25], [-0.075, -0.06, -0.035, 0.024, 0.11, 0.3]] as const) {
+    const prof = [[0, -h / 2], [r, -h * 0.2], [r * 0.92, h * 0.22], [0, h / 2]];
+    const g = new LatheGeometry(prof.map(([a, b]) => new Vector2(a!, b!)), 6).toNonIndexed();
+    g.computeVertexNormals();
+    k.add(g, (_f, _n, c) => shades[(((Math.floor(((Math.atan2(c.z - z, c.x - x) + Math.PI) / (Math.PI * 2)) * 6) + (c.y - y > h * 0.2 ? 2 : c.y - y < -h * 0.2 ? 4 : 0)) % 6) + 6) % 6]!, { pos: [x, y, z], rot: [0, 0, lean] });
+  }
   return k.build();
 }
 
-export function flameGeo(): BufferGeometry {
-  const k = new Kit();
-  k.add(new ConeGeometry(0.12, 0.34, 5), '#ff9a3a', { pos: [0, 0.17, 0] });
-  k.add(new ConeGeometry(0.07, 0.24, 5), '#ffd35a', { pos: [0, 0.14, 0.02] });
-  return k.build();
-}
-
-/** A crop tuft (one row plant). */
+/** A young crop plant: a spray of arching leaves round a taller shoot. White, coloured per season. */
 export function tuftGeo(): BufferGeometry {
-  const k = new Kit();
-  k.add(new ConeGeometry(0.05, 0.16, 4), '#ffffff', { pos: [0, 0.08, 0] });
-  return k.build();
+  const pos: number[] = [], col: number[] = [], nor: number[] = [], R = new Rng(17);
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4 + R.next() * 0.5, up = i < 3, h = up ? 0.17 + R.next() * 0.05 : 0.09 + R.next() * 0.05, out = up ? 0.02 : 0.065 + R.next() * 0.03, w = 0.011 + R.next() * 0.005;
+    const cx = Math.cos(a), cz = Math.sin(a), at = (t: number, s: number): number[] => {
+      const r = 0.008 + out * t, y = h * (up ? t : Math.sin(t * 2.2) / 0.98), k = w * Math.sin(Math.PI * (0.15 + t * 0.85)) * s;
+      return [cx * r - cz * k, y, cz * r + cx * k];
+    };
+    const ts = [0, 0.38, 0.72, 1];
+    for (let j = 0; j < 3; j++) {
+      const q = [at(ts[j]!, -1), at(ts[j]!, 1), at(ts[j + 1]!, 1), at(ts[j + 1]!, -1)], sh = [0.45 + ts[j]! * 0.6, 0.45 + ts[j + 1]! * 0.6];
+      for (const [m, s] of j === 2 ? [[0, 0], [1, 0], [2, 1]] as const : [[0, 0], [1, 0], [2, 1], [0, 0], [2, 1], [3, 1]] as const) {
+        pos.push(...q[m]!);
+        col.push(sh[s]!, sh[s]!, sh[s]! * 0.92);
+        nor.push(cx * 0.35, 0.9, cz * 0.35);
+      }
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  return g;
+}
+
+/** One tile of tilled soil: ridges and furrows, crumbling into the ground at the edges. */
+export function soilGeo(): BufferGeometry {
+  const n = 26, R = new Rng(5), pos: number[] = [], col: number[] = [], ix: number[] = [];
+  for (let j = 0; j <= n; j++)
+    for (let i = 0; i <= n; i++) {
+      const x = i / n - 0.5, z = j / n - 0.5, edge = Math.min(0.5 - Math.abs(x), 0.5 - Math.abs(z)) + (R.next() - 0.5) * 0.035;
+      const ridge = 0.5 + 0.5 * Math.cos((z / 0.28) * Math.PI * 2), k = Math.min(1, Math.max(0, (edge - 0.012) / 0.075));
+      pos.push(x + (R.next() - 0.5) * 0.016, -0.03 + k * (0.036 + ridge * 0.042 + (R.next() - 0.5) * 0.014), z + (R.next() - 0.5) * 0.016);
+      const s = 0.66 + ridge * 0.36 + (R.next() - 0.5) * 0.16;
+      col.push(s, s * 0.98, s * 0.96);
+      if (i < n && j < n) {
+        const a = j * (n + 1) + i;
+        ix.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2);
+      }
+    }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  g.setIndex(ix);
+  g.computeVertexNormals();
+  return g;
 }

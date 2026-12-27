@@ -1,12 +1,13 @@
 import {
   BoxGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, Group, IcosahedronGeometry, Mesh, MeshBasicMaterial,
-  MeshLambertMaterial, NearestFilter, Sprite, SpriteMaterial, TorusGeometry, type BufferGeometry, type Scene,
+  MeshLambertMaterial, SRGBColorSpace, Sprite, SpriteMaterial, TorusGeometry, type BufferGeometry, type Scene,
 } from 'three';
 import { alignment, petStage, type Pet, type PetKind } from '../sim/pet';
 import { isWater } from '../sim/terrain';
 import { wd, type State } from '../sim/world';
 import { bendDrop } from './bend';
 import { blendGeo } from './blendmodels';
+import { coatMaterial, furShells, type Coat } from './fur';
 import { Kit } from './kit';
 import petFile from '../assets/models/pets.json';
 import { castsShadow, worldMat } from './materials';
@@ -148,47 +149,124 @@ function chicken(stage: number): Model {
 
 const MODELS: Record<PetKind, (stage: number) => Model> = { sheep, monkey, chicken };
 
-/** Thought-bubble icons, from the prototype's BUBI sprites. */
-const BUBI: Record<string, [string[], Record<string, string>]> = {
-  eat: [['.gg..', '.rr..', 'rrrr.', 'rrrr.', '.rr..'], { g: '#5fa65a', r: '#e0533f' }],
-  sleep: [['wwww.', '..w..', '.w...', 'wwww.'], { w: '#4f6fa8' }],
-  play: [['.bb..', 'byyb.', 'byyb.', '.bb..'], { b: '#4f8fd1', y: '#f2b632' }],
-  help: [['..y..', '.yyy.', 'yyyyy', '.yyy.', '..y..'], { y: '#f2b632' }],
-  plant: [['..g..', '.ggg.', 'ggggg', '..b..', '..b..'], { g: '#5fa65a', b: '#7a4b2a' }],
-  dance: [['..kk.', '..k.k', '..k..', 'kkk..', 'kk...'], { k: '#3a2418' }],
-  mischief: [['.r.', '.r.', '.r.', '...', '.r.'], { r: '#d9533c' }],
-  love: [['.p.p.', 'ppppp', 'ppppp', '.ppp.', '..p..'], { p: '#f07aa0' }],
-  trick: [['y...y', '.y.y.', '..y..', '.y.y.', 'y...y'], { y: '#b07ad9' }],
+/** Each species' coat by stage: wool, fur, and down that turns to sleek feathers. */
+const COATS: Record<PetKind, [Coat, Coat, Coat]> = {
+  sheep: [{ length: 0.03, density: 82, droop: 0.2 }, { length: 0.028, density: 76, droop: 0.2 }, { length: 0.034, density: 68, droop: 0.35 }],
+  monkey: [{ length: 0.026, density: 74, droop: 0.5 }, { length: 0.024, density: 74, droop: 0.6 }, { length: 0.034, density: 66, droop: 0.8 }],
+  chicken: [{ length: 0.034, density: 66, droop: 0.15 }, { length: 0.012, density: 70, droop: 0.4 }, { length: 0.012, density: 70, droop: 0.4 }],
 };
 
+/** The little paintings in the pet's thought bubble, in a box from −1 to 1. */
+const THOUGHTS: Record<string, (x: CanvasRenderingContext2D) => void> = {
+  // a rosy apple
+  eat: (x) => {
+    blot(x, '#d8503c', [[-0.28, 0.14, 0.52], [0.28, 0.14, 0.52], [0, 0.3, 0.55]]);
+    blot(x, '#f0937a', [[-0.34, -0.06, 0.15]]);
+    stroke(x, '#6b4630', 0.13, [[0, -0.3], [0.04, -0.62], [0.16, -0.8]]);
+    leaf(x, '#6aa852', 0.12, -0.55, 0.5, -0.5);
+  },
+  sleep: (x) => {
+    for (const [cx, cy, r] of [[-0.5, 0.55, 0.26], [0.3, -0.22, 0.48]] as const) stroke(x, '#4f6fa8', r * 0.42, [[cx - r, cy - r], [cx + r, cy - r], [cx - r, cy + r], [cx + r, cy + r]]);
+  },
+  // a stitched ball
+  play: (x) => {
+    blot(x, '#4f8fd1', [[0, 0, 0.8]]);
+    x.save();
+    x.beginPath();
+    x.arc(0, 0, 0.8, 0, 7);
+    x.clip();
+    stroke(x, '#f6c84c', 0.36, [[-0.9, 0.42], [0, 0.12], [0.9, 0.42]]);
+    blot(x, '#ffffff66', [[-0.3, -0.38, 0.2]]);
+    x.restore();
+  },
+  // a helping star
+  help: (x) => star(x, '#f2b632', 5, 0.92, 0.45),
+  // a sapling
+  plant: (x) => {
+    stroke(x, '#7a4b2a', 0.16, [[0, 0.85], [0, 0.1]]);
+    leaf(x, '#5c9c48', 0, 0.3, 0.8, -0.45);
+    leaf(x, '#76b659', 0, 0.12, -0.8, -0.7);
+  },
+  dance: (x) => {
+    stroke(x, '#4a3226', 0.15, [[-0.36, 0.5], [-0.36, -0.62], [0.55, -0.8], [0.55, 0.32]]);
+    blot(x, '#4a3226', [[-0.56, 0.54, 0.26], [0.35, 0.36, 0.26]]);
+  },
+  mischief: (x) => {
+    stroke(x, '#d9533c', 0.34, [[0.04, -0.72], [0, 0.18]]);
+    blot(x, '#d9533c', [[0, 0.7, 0.21]]);
+  },
+  love: (x) => {
+    x.fillStyle = '#ee6f96';
+    x.beginPath();
+    x.moveTo(0, 0.85);
+    x.bezierCurveTo(-1.5, -0.2, -0.62, -1.15, 0, -0.42);
+    x.bezierCurveTo(0.62, -1.15, 1.5, -0.2, 0, 0.85);
+    x.fill();
+    blot(x, '#ffc2d2', [[-0.42, -0.32, 0.14]]);
+  },
+  // a sparkle of magic
+  trick: (x) => {
+    star(x, '#a86fd6', 4, 0.95, 0.26);
+    blot(x, '#e9d2fa', [[0, 0, 0.17]]);
+  },
+};
+
+function blot(x: CanvasRenderingContext2D, col: string, at: number[][]): void {
+  x.fillStyle = col;
+  for (const [cx, cy, r] of at) {
+    x.beginPath();
+    x.arc(cx!, cy!, r!, 0, 7);
+    x.fill();
+  }
+}
+
+function stroke(x: CanvasRenderingContext2D, col: string, w: number, at: number[][]): void {
+  x.strokeStyle = col;
+  x.lineWidth = w;
+  x.lineCap = x.lineJoin = 'round';
+  x.beginPath();
+  for (const [px, py] of at) x.lineTo(px!, py!);
+  x.stroke();
+}
+
+function leaf(x: CanvasRenderingContext2D, col: string, ax: number, ay: number, bx: number, by: number): void {
+  const mx = (ax + bx) / 2, my = (ay + by) / 2, nx = (by - ay) * 0.42, ny = (ax - bx) * 0.42;
+  x.fillStyle = col;
+  x.beginPath();
+  x.moveTo(ax, ay);
+  x.quadraticCurveTo(mx + nx, my + ny, bx, by);
+  x.quadraticCurveTo(mx - nx, my - ny, ax, ay);
+  x.fill();
+}
+
+function star(x: CanvasRenderingContext2D, col: string, points: number, R: number, r: number): void {
+  x.fillStyle = x.strokeStyle = col;
+  x.lineWidth = 0.12;
+  x.lineJoin = 'round';
+  x.beginPath();
+  for (let i = 0; i < points * 2; i++) {
+    const a = (i / points) * Math.PI - Math.PI / 2, d = i % 2 ? r : R;
+    x.lineTo(Math.cos(a) * d, Math.sin(a) * d);
+  }
+  x.closePath();
+  x.fill();
+  x.stroke();
+}
+
+/** A soft thought cloud with a painting in it, and two puffs trailing down to the pet. */
 function bubbleTexture(key: string): CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 16;
-  c.height = 16;
-  const x = c.getContext('2d')!;
-  x.fillStyle = '#fffaf0';
-  x.fillRect(2, 1, 12, 11);
-  x.fillRect(1, 2, 14, 9);
-  x.fillRect(4, 12, 3, 2);
-  x.fillRect(3, 14, 1, 1);
-  x.fillStyle = '#5b3a26';
-  x.fillRect(2, 0, 12, 1);
-  x.fillRect(2, 12, 12, 1);
-  x.fillRect(0, 2, 1, 9);
-  x.fillRect(15, 2, 1, 9);
-  const [rows, pal] = BUBI[key]!;
-  const ox = 8 - Math.ceil(rows[0]!.length / 2), oy = 6 - Math.ceil(rows.length / 2);
-  rows.forEach((r, j) => {
-    for (let i = 0; i < r.length; i++) {
-      const col = pal[r[i]!];
-      if (col) {
-        x.fillStyle = col;
-        x.fillRect(ox + i, oy + j, 1, 1);
-      }
-    }
-  });
+  const S = 256, c = document.createElement('canvas'), x = c.getContext('2d')!;
+  c.width = c.height = S;
+  x.scale(S / 2, S / 2);
+  x.translate(1, 1);
+  const puffs = [[-0.42, -0.2, 0.42], [0.02, -0.38, 0.46], [0.46, -0.22, 0.42], [0.34, 0.12, 0.4], [-0.28, 0.14, 0.42], [0.02, -0.1, 0.5], [-0.55, 0.66, 0.13], [-0.74, 0.86, 0.075]];
+  blot(x, '#6b4a3a', puffs.map(([a, b, r]) => [a!, b!, r! + 0.045]));
+  blot(x, '#fffaf0', puffs);
+  x.translate(0.02, -0.12);
+  x.scale(0.42, 0.42);
+  THOUGHTS[key]!(x);
   const t = new CanvasTexture(c);
-  t.magFilter = t.minFilter = NearestFilter;
+  t.colorSpace = SRGBColorSpace;
   return t;
 }
 
@@ -204,7 +282,7 @@ export class PetView {
   private legs: Mesh[] = [];
   private tail: Mesh | null = null;
   private halo: Mesh;
-  private haloMat = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 });
+  private haloMat = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, toneMapped: false });
   private bubble: Sprite;
   private bubbleTex: Record<string, CanvasTexture> = {};
   private kind: PetKind | null = null;
@@ -214,8 +292,9 @@ export class PetView {
   /** World position of the pet's middle (for hand picking). */
   centre = { x: 0, y: 0, z: 0, r: 0.4, visible: false };
 
-  constructor(scene: Scene) {
-    this.halo = new Mesh(new TorusGeometry(0.17, 0.025, 6, 20), this.haloMat);
+  /** `layers`: how many shells of fur (0 = none, for weak graphics cards). */
+  constructor(scene: Scene, private layers = 14) {
+    this.halo = new Mesh(new TorusGeometry(0.16, 0.009, 8, 40), this.haloMat);
     this.halo.rotation.x = Math.PI / 2;
     this.bubble = new Sprite(new SpriteMaterial({ transparent: true, fog: false, depthTest: false }));
     this.bubble.renderOrder = 5;
@@ -242,11 +321,14 @@ export class PetView {
     if (m.tail) m.tail = blendGeo(petFile, k + 'tail') ?? m.tail;
     this.body.clear();
     const mat = worldMat(new MeshLambertMaterial({ vertexColors: true }));
+    const coat = this.layers ? coatMaterial(COATS[kind][stage]!) : null;
     const mk = (g: BufferGeometry) => {
       const m = new Mesh(g, mat);
       castsShadow(m);
       m.receiveShadow = true;
       m.frustumCulled = false;
+      const fur = coat && furShells(g, coat, this.layers);
+      if (fur) m.add(fur);
       this.body.add(m);
       return m;
     };
@@ -313,14 +395,14 @@ export class PetView {
 
     // thought bubble: what it wants, or what it's doing
     const n = P.need, want = A && A.ph !== 'go' ? null : n.food < 30 ? 'eat' : n.energy < 22 ? 'sleep' : n.fun < 25 ? 'play' : A ? (A.id === 'follow' ? 'love' : A.id) : null;
-    const key = want && BUBI[want] ? want : null;
+    const key = want && THOUGHTS[want] ? want : null;
     this.bubble.visible = !!key && !sleep;
     if (key) {
       this.bubble.material.map = this.bubbleTex[key] ??= bubbleTexture(key);
       this.bubble.material.needsUpdate = true;
       const bx = wx + 0.35 * sc, bz = wz, by = top + 0.35 * sc;
       this.bubble.position.set(bx, by - bendDrop(bx, bz), bz);
-      this.bubble.scale.setScalar(0.42 * Math.max(1, sc));
+      this.bubble.scale.setScalar(0.46 * Math.max(1, sc));
     }
     this.centre = { x: wx, y: y + this.model.top * sc * 0.5 - bendDrop(wx, wz), z: wz, r: 0.45 * sc, visible: true };
   }

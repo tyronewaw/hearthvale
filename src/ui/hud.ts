@@ -1,7 +1,7 @@
 import { BALANCE } from '../sim/balance';
 import { STRUCTS, STRUCT_KINDS, TOOLS, type StructKind, type ToolId } from '../sim/defs';
 import { DAY, SEASONS, season, tod, type State } from '../sim/world';
-import { icon, structIcon } from './icons';
+import { glyph, picture } from './icons';
 import { blueHomes, tribePop } from '../sim/village';
 import { QUESTS } from '../sim/quests';
 
@@ -21,16 +21,31 @@ export interface UiHandlers {
   findRival(): void;
 }
 
+/** Give a round button its glyph and its name (shown as a tooltip, and as text in the phone menu). */
+function face(id: string, g: string, name: string): void {
+  const b = $(id);
+  b.innerHTML = glyph(g) + `<span>${name}</span>`;
+  b.title = name;
+  b.setAttribute('aria-label', name);
+}
+
 /** The HTML overlay: HUD, toolbar, toasts, tooltips and modals. Reads sim state, never writes it. */
 export class Ui {
   private toastQ: string[] = [];
   private toastOn = false;
   private hudT = 0;
 
+  private descT = 0;
+  private barKey = '';
+
   constructor(private h: UiHandlers) {
-    $('bPause').onclick = () => {
-      $('bPause').textContent = this.h.togglePause() ? 'Play' : 'Pause';
-    };
+    for (const e of document.querySelectorAll<HTMLElement>('[data-g]')) e.insertAdjacentHTML('afterbegin', glyph(e.dataset.g!));
+    face('bMenu', 'menu', 'Menu');
+    face('bHelp', 'help', 'Help');
+    face('bNew', 'globe', 'New world');
+    face('bInstall', 'install', 'Install as an app');
+    this.setPaused(false);
+    $('bPause').onclick = () => this.setPaused(this.h.togglePause());
     $('bSpeed').onclick = () => {
       $('bSpeed').textContent = this.h.cycleSpeed() + '×';
     };
@@ -69,8 +84,7 @@ export class Ui {
       $('bMenu').setAttribute('aria-expanded', String(t.classList.contains('open')));
     };
     const setLayout = () => {
-      const coarse = matchMedia('(pointer: coarse)').matches;
-      document.body.classList.toggle('m', innerWidth < 760 || (coarse && innerHeight < 520));
+      document.body.classList.toggle('m', innerWidth < 900 || innerHeight < 560);
     };
     setLayout();
     addEventListener('resize', setLayout);
@@ -83,11 +97,11 @@ export class Ui {
   /** The Voices button only shows once the game has recorded voices. */
   setVoices(on: boolean, available: boolean): void {
     $('bVoices').hidden = !available;
-    $('bVoices').textContent = on ? 'Voices on' : 'Voices off';
+    face('bVoices', on ? 'voice' : 'hush', on ? 'Voices on' : 'Voices off');
   }
 
   setSound(on: boolean): void {
-    $('bSound').textContent = on ? 'Sound on' : 'Sound off';
+    face('bSound', on ? 'sound' : 'mute', on ? 'Sound on' : 'Sound off');
   }
 
   /** The quest panel: the current quest, or all done. */
@@ -104,28 +118,55 @@ export class Ui {
   }
 
   setPaused(p: boolean): void {
-    $('bPause').textContent = p ? 'Play' : 'Pause';
+    face('bPause', p ? 'play' : 'pause', p ? 'Play (Space)' : 'Pause (Space)');
+    $('bPause').classList.toggle('on', p);
+    document.body.classList.toggle('paused', p);
+  }
+
+  /** A line about a tool, shown over the toolbar while you point at it and for a while after you pick it. */
+  private describe(id: ToolId, k: StructKind, best: number, stay: boolean): void {
+    const T = TOOLS.find((t) => t.id === id)!, wood = (n: number) => (n ? `${n} wood` : 'free');
+    const [name, cost, text] = id === 'build'
+      ? [STRUCTS[k].name, wood(STRUCTS[k].wood), STRUCTS[k].desc]
+      : [T.name, best < T.need ? `unlocks at ${T.need} villagers` : T.cost ? `${T.cost} faith` : '', T.desc];
+    const el = $('desc');
+    el.innerHTML = `<b>${name}</b>${cost ? `<i>${cost}</i>` : ''}<span>${text}</span>`;
+    el.classList.add('peek');
+    clearTimeout(this.descT);
+    if (!stay) this.descT = window.setTimeout(() => el.classList.remove('peek'), id === 'build' ? 12000 : 7000);
   }
 
   drawBar(tool: ToolId, bsel: StructKind, best: number): void {
-    $('bar').innerHTML = TOOLS.map((t, i) => {
+    const bar = $('bar'), sub = $('sub'), hover = (el: HTMLElement, id: ToolId, k: StructKind) => {
+      el.onpointerenter = (e) => e.pointerType === 'mouse' && this.describe(id, k, best, true);
+      el.onpointerleave = (e) => e.pointerType === 'mouse' && this.describe(tool, bsel, best, false);
+    };
+    bar.innerHTML = TOOLS.map((t, i) => {
       const lk = best < t.need;
-      const cost = lk ? 'at ' + t.need + ' villagers' : t.cost ? t.cost + ' faith' : t.id === 'build' ? 'wood' : 'free';
-      return `<button class="tool${t.id === tool ? ' on' : ''}${lk ? ' locked' : ''}" id="t-${t.id}" title="${t.name} (key ${(i + 1) % 10})">` +
-        `<img alt="" src="${icon(t.id)}"><span>${t.name}</span><em>${cost}</em></button>`;
+      return `<button class="tool ${t.need ? 'bless' : 'work'}${t.id === tool ? ' on' : ''}${lk ? ' locked' : ''}" id="t-${t.id}" aria-pressed="${t.id === tool}" aria-label="${t.name}${lk ? `, unlocks at ${t.need} villagers` : ''}">` +
+        `<span class="stone">${glyph(t.id)}<kbd>${(i + 1) % 10}</kbd></span><span class="nm">${t.name}</span><em>${lk ? glyph('folk') + t.need : t.cost ? glyph('faith') + t.cost : ''}</em></button>`;
     }).join('');
-    for (const t of TOOLS) $('t-' + t.id).onclick = () => this.h.pickTool(t.id);
-    const sub = $('sub');
     sub.classList.toggle('show', tool === 'build');
     sub.innerHTML = STRUCT_KINDS.map((k) =>
-      `<button class="tool${k === bsel ? ' on' : ''}" id="s-${k}"><img alt="" src="${structIcon(k)}"><span>${STRUCTS[k].name}</span>` +
-      `<em>${STRUCTS[k].wood ? STRUCTS[k].wood + ' wood' : 'free'}</em></button>`,
+      `<button class="bcard${k === bsel ? ' on' : ''}" id="s-${k}" aria-pressed="${k === bsel}"><img alt="" src="${picture(k)}"><span class="nm">${STRUCTS[k].name}</span>` +
+      `<em>${STRUCTS[k].wood ? glyph('wood') + STRUCTS[k].wood : 'free'}</em></button>`,
     ).join('');
-    for (const k of STRUCT_KINDS) $('s-' + k).onclick = () => this.h.pickStruct(k);
-    const T = TOOLS.find((t) => t.id === tool)!;
-    $('desc').textContent = tool === 'build'
-      ? `Build ${STRUCTS[bsel].name} · ${STRUCTS[bsel].wood ? STRUCTS[bsel].wood + ' wood' : 'free'}. ${STRUCTS[bsel].desc}`
-      : `${T.name} · ${T.cost ? T.cost + ' faith' : 'free'}. ${best < T.need ? 'Unlocks at ' + T.need + ' villagers.' : T.desc}`;
+    for (const t of TOOLS) {
+      const el = $('t-' + t.id);
+      el.onclick = () => this.h.pickTool(t.id);
+      hover(el, t.id, bsel);
+    }
+    for (const k of STRUCT_KINDS) {
+      const el = $('s-' + k);
+      el.onclick = () => this.h.pickStruct(k);
+      hover(el, 'build', k);
+    }
+    const key = tool + bsel;
+    if (key !== this.barKey) {
+      // say what a newly picked tool does; the very first drawing of the bar stays quiet
+      if (this.barKey) this.describe(tool, bsel, best, false);
+      this.barKey = key;
+    }
   }
 
   /** Refresh the HUD numbers (throttled to 4 Hz). */
@@ -133,22 +174,25 @@ export class Ui {
     if ((this.hudT -= rdt) > 0) return;
     this.hudT = 0.25;
     $('hf').textContent = String(Math.floor(S.faith));
-    $('hfo').textContent = Math.floor(S.food) + (S.food <= 0 ? ' (hungry)' : '');
+    $('hfo').textContent = String(Math.floor(S.food));
+    $('hfo').parentElement!.classList.toggle('low', S.food <= 0);
     $('hwo').textContent = String(Math.floor(S.wood));
     $('hp').textContent = String(S.popNow);
     $('hpb').style.width = Math.min(100, (S.popNow / BALANCE.goal) * 100) + '%';
-    $('hpm').title = `Progress to ${BALANCE.goal} villagers`;
-    $('hh').textContent = String(blueHomes(S));
-    $('hw').textContent = String(S.vills.filter((v) => v.type === 'settler' && v.tribe === 0).length);
+    $('hpg').textContent = `of ${BALANCE.goal}`;
+    const homes = blueHomes(S), free = S.vills.filter((v) => v.type === 'settler' && v.tribe === 0).length;
+    $('hh').textContent = `${homes} ${homes === 1 ? 'home' : 'homes'}`;
+    $('hw').textContent = free ? `${free} looking for land` : 'everyone settled';
     const rv = S.rival && !S.rival.united;
     $('hrr').hidden = !rv;
     if (rv) {
       $('hr').textContent = String(tribePop(S, 1));
-      $('hrl').textContent = S.rival!.fest > 0 ? 'Red festival!' : 'Red tribe';
+      $('hrl').textContent = S.rival!.fest > 0 ? 'Red tribe, celebrating' : 'Red tribe';
     }
     const t = tod(S.t);
+    $('dial').style.setProperty('--turn', `${(t - 0.5) * 360}deg`);
     $('hd').textContent = `Day ${Math.floor(S.t / DAY) + 1}`;
-    $('hs').textContent = `${SEASONS[season(S.t)]}, ${t < 0.22 || t > 0.8 ? 'night' : t < 0.5 ? 'morning' : t < 0.68 ? 'afternoon' : 'evening'}`;
+    $('hs').textContent = `${SEASONS[season(S.t)]} ${t < 0.22 || t > 0.8 ? 'night' : t < 0.5 ? 'morning' : t < 0.68 ? 'afternoon' : 'evening'}`;
   }
 
   /** Show a tooltip near the pointer, or hide it with html = null. */

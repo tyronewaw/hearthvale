@@ -19,7 +19,9 @@
     "voicesheet": "node scripts/voicesheet.mjs",
     "voices": "node scripts/voices.mjs",
     "voicepreview": "node scripts/voicepreview.mjs",
-    "vibeshots": "node scripts/vibeshots.mjs"
+    "look": "node scripts/look.mjs",
+    "uishots": "node scripts/uishots.mjs",
+    "uiart": "node scripts/uiart.mjs && node scripts/icons.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
@@ -31,7 +33,8 @@
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
-    "@fontsource/pixelify-sans": "^5.3.0",
+    "@fontsource/alegreya-sans": "^6.0.1",
+    "@fontsource/grenze": "^6.0.1",
     "three": "^0.187.0"
   }
 }
