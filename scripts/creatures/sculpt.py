@@ -1,0 +1,305 @@
+"""Clay for the god pets: a small signed-distance-field sculpting kit.
+
+A creature is a list of soft shapes (tapered limbs and ellipsoids) that melt into each other like
+clay, each belonging to a bone. From that one field come all the things a hand-sculpted, hand-rigged
+character has:
+
+  surface   marching cubes over the field, simplified, then pulled back exactly onto it
+  normals   the field's own gradient, so muscles and creases shade smoothly
+  weights   how near each bone's own shapes are, so skin stretches over every joint
+  shade     ambient occlusion, measured through the field
+  paint     strokes of colour, fur length, combing direction and surface kind
+
+Axes are the game's: y up, the creature faces +z, its left side is +x. Shapes given for the left
+are mirrored to the right when `sym` is set (bone names end in L and R).
+"""
+from __future__ import annotations
+
+import base64
+import math
+import struct
+
+import numpy as np
+from skimage.measure import marching_cubes
+
+A = np.asarray
+
+
+def _v(p):
+    return np.array(p, dtype=np.float64)
+
+
+def rot(rx=0.0, ry=0.0, rz=0.0):
+    """Rotation matrix, applied x then y then z."""
+    cx, sx, cy, sy, cz, sz = math.cos(rx), math.sin(rx), math.cos(ry), math.sin(ry), math.cos(rz), math.sin(rz)
+    X = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+    Y = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
+    Z = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+    return Z @ Y @ X
+
+
+class Shape:
+    """One lump of clay: `d(p)` is the distance to it, (lo, hi) its bounds."""
+
+    def __init__(self, fn, lo, hi, bone, k, op):
+        self.d, self.lo, self.hi, self.bone, self.k, self.op = fn, _v(lo), _v(hi), bone, k, op
+
+
+def d_limb(p, a, b, ra, rb):
+    ab = b - a
+    t = np.clip(((p - a) @ ab) / max(1e-9, ab @ ab), 0, 1)
+    return np.linalg.norm(p - a - t[..., None] * ab, axis=-1) - (ra + (rb - ra) * t)
+
+
+def d_ball(p, c, r, R=None):
+    q = p - c
+    if R is not None:
+        q = q @ R
+    k0 = np.linalg.norm(q / r, axis=-1)
+    k1 = np.linalg.norm(q / (r * r), axis=-1)
+    return np.where(k0 < 1e-6, -r.min(), k0 * (k0 - 1) / np.maximum(k1, 1e-9))
+
+
+def smin(a, b, k):
+    h = np.maximum(k - np.abs(a - b), 0) / k
+    return np.minimum(a, b) - h * h * k * 0.25
+
+
+class Sculpt:
+    def __init__(self):
+        self.shapes: list[Shape] = []
+        self.joints: dict[str, tuple[np.ndarray, str | None]] = {}
+
+    # ---- skeleton ----
+    def joint(self, name, at, parent=None, sym=False):
+        if sym:
+            for s, n in ((1, "L"), (-1, "R")):
+                par = parent + n if parent and parent + n in self.joints else parent
+                self.joints[name + n] = (_v((at[0] * s, at[1], at[2])), par)
+        else:
+            self.joints[name] = (_v(at), parent)
+
+    def at(self, name):
+        return self.joints[name][0]
+
+    # ---- clay ----
+    def _add(self, fn, lo, hi, bone, k, op):
+        self.shapes.append(Shape(fn, lo, hi, bone, k, op))
+
+    def limb(self, a, b, ra, rb, bone, k=0.03, op="+", sym=False):
+        """A tapered limb from a to b."""
+        for s in ((1, -1) if sym else (1,)):
+            m = _v((s, 1, 1))
+            A_, B_ = _v(a) * m, _v(b) * m
+            r = max(ra, rb)
+            self._add(lambda p, A_=A_, B_=B_: d_limb(p, A_, B_, ra, rb), np.minimum(A_, B_) - r, np.maximum(A_, B_) + r, self._b(bone, s, sym), k, op)
+
+    def ball(self, c, r, bone, k=0.03, op="+", sym=False, turn=(0, 0, 0)):
+        """An ellipsoid with radii r (x, y, z), turned by Euler angles."""
+        r = _v((r, r, r)) if np.isscalar(r) else _v(r)
+        for s in ((1, -1) if sym else (1,)):
+            C = _v(c) * _v((s, 1, 1))
+            R = rot(turn[0], turn[1] * s, turn[2] * s) if any(turn) else None
+            ext = np.abs(R) @ r if R is not None else r
+            self._add(lambda p, C=C, R=R: d_ball(p, C, r, R), C - ext, C + ext, self._b(bone, s, sym), k, op)
+
+    def path(self, pts, radii, bones, k=0.02, op="+", sym=False):
+        """A chain of limbs through pts; one bone for all or one per stretch."""
+        for i in range(len(pts) - 1):
+            self.limb(pts[i], pts[i + 1], radii[i], radii[i + 1], bones if isinstance(bones, str) else bones[i], k if i == 0 else 0.008, op, sym)
+
+    def _b(self, bone, s, sym):
+        if not sym or bone in self.joints:
+            return bone
+        return bone + ("L" if s > 0 else "R")
+
+    # ---- the field ----
+    def field(self, p, cull=None):
+        """Signed distance at points p (n, 3). With `cull`, shapes further than that are skipped."""
+        d = np.full(p.shape[:-1], 9.0)
+        for sh in self.shapes:
+            if cull is not None:
+                m = np.all((p > sh.lo - cull) & (p < sh.hi + cull), axis=-1)
+                if not m.any():
+                    continue
+                q = sh.d(p[m])
+                d[m] = smin(d[m], q, sh.k) if sh.op == "+" else -smin(-d[m], q, sh.k)
+            else:
+                q = sh.d(p)
+                d = smin(d, q, sh.k) if sh.op == "+" else -smin(-d, q, sh.k)
+        return d
+
+    def grad(self, p, e=0.0012):
+        k = np.array([[1, -1, -1], [-1, -1, 1], [-1, 1, -1], [1, 1, 1]], float)
+        g = sum(s * self.field(p + s * e, 0.12)[:, None] for s in k)
+        return g / np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-9)
+
+    def grid(self, res):
+        add = [s for s in self.shapes if s.op == "+"]
+        lo = np.min([s.lo for s in add], axis=0) - 4 * res
+        hi = np.max([s.hi for s in add], axis=0) + 4 * res
+        n = np.ceil((hi - lo) / res).astype(int) + 1
+        ax = [lo[i] + np.arange(n[i]) * res for i in range(3)]
+        D = np.full(tuple(n), 9.0)
+        for sh in self.shapes:
+            pad = 0.05
+            i0 = np.clip(np.floor((sh.lo - pad - lo) / res).astype(int), 0, n - 1)
+            i1 = np.clip(np.ceil((sh.hi + pad - lo) / res).astype(int) + 1, 1, n)
+            sl = tuple(slice(i0[i], i1[i]) for i in range(3))
+            P = np.stack(np.meshgrid(*[ax[i][sl[i]] for i in range(3)], indexing="ij"), axis=-1)
+            q = sh.d(P)
+            D[sl] = smin(D[sl], q, sh.k) if sh.op == "+" else -smin(-D[sl], q, sh.k)
+        return D, lo
+
+    def surface(self, *sizes, res=0.0055):
+        """The skin at each triangle count in `sizes`: a list of (positions, faces, normals)."""
+        import fast_simplification as fs
+        D, lo = self.grid(res)
+        v, f, _, _ = marching_cubes(D, 0.0, spacing=(res,) * 3)
+        v = v + lo
+        # drop stray crumbs
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        g = coo_matrix((np.ones(len(f) * 2), (np.r_[f[:, 0], f[:, 1]], np.r_[f[:, 1], f[:, 2]])), shape=(len(v),) * 2)
+        _, lab = connected_components(g, directed=False)
+        size = np.bincount(lab)
+        f = f[size[lab[f[:, 0]]] > 60]
+        idx, inv = np.unique(f, return_inverse=True)
+        v, f = v[idx], inv.reshape(f.shape)
+        out = []
+        for tris in sizes:
+            w, g = fs.simplify(v.astype(np.float32), f.astype(np.int32), target_count=tris, agg=3) if len(f) > tris else (v, f)
+            w = w.astype(float)
+            for _ in range(3):  # back onto the exact surface
+                w = w - self.grad(w) * np.clip(self.field(w, 0.12), -0.01, 0.01)[:, None]
+            n = self.grad(w)
+            fn = np.cross(w[g[:, 1]] - w[g[:, 0]], w[g[:, 2]] - w[g[:, 0]])
+            if (np.einsum("ij,ij->i", fn, n[g[:, 0]]) < 0).mean() > 0.5:
+                g = g[:, ::-1]
+            out.append((w, g, n))
+        return out
+
+    def occlusion(self, p, n):
+        occ = np.zeros(len(p))
+        for h, w in ((0.012, 0.9), (0.03, 0.8), (0.06, 0.6), (0.11, 0.42)):
+            occ += w * np.clip((h - self.field(p + n * h, 0.16)) / h, 0, 1)
+        return np.clip(1 - occ * 0.42, 0, 1)
+
+    def weights(self, p, soft=0.022, hops=2):
+        names = list(self.joints)
+        ids = {n: i for i, n in enumerate(names)}
+        D = np.full((len(p), len(names)), 9.0)
+        for sh in self.shapes:
+            if sh.op == "+":
+                i = ids[sh.bone]
+                D[:, i] = np.minimum(D[:, i], sh.d(p))
+        # bones only share skin with near relations
+        adj = np.eye(len(names), dtype=bool)
+        for n, (_, par) in self.joints.items():
+            if par:
+                adj[ids[n], ids[par]] = adj[ids[par], ids[n]] = True
+        reach = np.linalg.matrix_power(adj.astype(int), hops) > 0
+        near = D.argmin(1)
+        D = np.where(reach[near], D, 9.0)
+        W = np.exp(-(D - D.min(1, keepdims=True)) / soft)
+        order = np.argsort(-W, axis=1)[:, :4]
+        W4 = np.take_along_axis(W, order, 1)
+        W4[W4 < 0.02] = 0
+        W4 /= W4.sum(1, keepdims=True)
+        return order, W4
+
+
+class Paint:
+    """Strokes over the skin. Channels: rgb (sRGB 0..1), fur (0..1 of the coat's length), comb
+    (direction the hair lies in), gloss and kind (what the skin is made of, see KIND)."""
+
+    KIND = {"skin": 0, "hide": 1, "horn": 2, "scale": 3, "wet": 4, "cloth": 5, "metal": 6, "feather": 7}
+
+    def __init__(self, p, n):
+        self.p, self.n = p, n
+        m = len(p)
+        self.rgb = np.zeros((m, 3))
+        self.fur = np.zeros(m)
+        self.comb = np.zeros((m, 3))
+        self.gloss = np.full(m, 0.2)
+        self.kind = np.zeros(m, int)
+
+    def mask(self, d, soft=0.015):
+        """1 inside a distance, easing to 0 over `soft`."""
+        t = np.clip(0.5 - d / (2 * soft), 0, 1)
+        return t * t * (3 - 2 * t)
+
+    def colour(self, w, col, mix=1.0):
+        c = np.array([int(col[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+        a = (np.broadcast_to(w, (len(self.p),)) * mix)[:, None]
+        self.rgb = self.rgb * (1 - a) + c * a
+
+    def hair(self, w, length):
+        w = np.broadcast_to(w, (len(self.p),))
+        self.fur = self.fur * (1 - w) + length * w
+
+    def lie(self, w, dirs):
+        w = np.broadcast_to(w, (len(self.p),))[:, None]
+        self.comb = self.comb * (1 - w) + np.broadcast_to(np.asarray(dirs, float), self.p.shape) * w
+
+    def sheen(self, w, g):
+        w = np.broadcast_to(w, (len(self.p),))
+        self.gloss = self.gloss * (1 - w) + g * w
+
+    def made(self, w, kind):
+        self.kind = np.where(np.broadcast_to(w, (len(self.p),)) > 0.5, self.KIND[kind], self.kind)
+
+    def ball(self, c, r, soft=0.015, sym=False, turn=(0, 0, 0)):
+        r = _v((r, r, r)) if np.isscalar(r) else _v(r)
+        w = 0
+        for s in ((1, -1) if sym else (1,)):
+            R = rot(turn[0], turn[1] * s, turn[2] * s) if any(turn) else None
+            w = np.maximum(w, self.mask(d_ball(self.p, _v(c) * _v((s, 1, 1)), r, R), soft))
+        return w
+
+    def limb(self, a, b, ra, rb, soft=0.015, sym=False):
+        w = 0
+        for s in ((1, -1) if sym else (1,)):
+            m = _v((s, 1, 1))
+            w = np.maximum(w, self.mask(d_limb(self.p, _v(a) * m, _v(b) * m, ra, rb), soft))
+        return w
+
+    def noise(self, freq, seed=0):
+        """Smooth value noise, 0..1."""
+        q = self.p * freq + seed * 17.3
+        i = np.floor(q).astype(np.int64)
+        f = q - i
+        f = f * f * (3 - 2 * f)
+
+        def h(o):
+            j = i + o
+            x = np.sin(j[:, 0] * 127.1 + j[:, 1] * 311.7 + j[:, 2] * 74.7) * 43758.5453
+            return x - np.floor(x)
+        out = 0
+        for o in np.ndindex(2, 2, 2):
+            o = np.array(o)
+            out = out + h(o) * np.prod(np.where(o, f, 1 - f), axis=1)
+        return out
+
+
+def pack(skin, coat) -> bytes:
+    """A creature's skin and its coarser furry shell as bytes (read by src/render/creature.ts): the
+    four counts, then per vertex position, normal + kind, colour + shade, comb + fur, bones and
+    weights, then the triangles."""
+    i8 = lambda a: np.clip(np.round(a * 127), -127, 127).astype(np.int8)
+    u8 = lambda a: np.clip(np.round(a * 255), 0, 255).astype(np.uint8)
+    four = lambda a, b: np.concatenate([a, b[:, None]], axis=1).tobytes()
+    out = [struct.pack("<IIII", len(skin["p"]), skin["f"].size, len(coat["p"]), coat["f"].size)]
+    for m in (skin, coat):
+        out.append(np.clip(np.round(m["p"] * 16384), -32767, 32767).astype("<i2").tobytes())
+        if len(m["p"]) % 2:
+            out.append(b"\0\0")
+        out.append(four(i8(m["n"]), m["kind"].astype(np.int8)))
+        out.append(four(u8(m["rgb"]), u8(m["ao"])))
+        out.append(four(i8(m["comb"]), i8(m["fur"])))
+        out.append(m["bi"].astype(np.uint8).tobytes())
+        out.append(u8(m["bw"]).tobytes())
+        out.append(m["f"].astype("<u2").tobytes())
+        if m["f"].size % 2:
+            out.append(b"\0\0")
+    return b"".join(out)

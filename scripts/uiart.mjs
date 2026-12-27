@@ -40,9 +40,10 @@ try {
         P.x = P.px = x; P.y = P.py = y; P.xp = [0, 60, 200][it.stage]; P.stage = it.stage; P.face = Math.PI / 2 - 0.5; P.need = { food: 100, energy: 100, fun: 100 };
       }
       r.fx = x; r.fz = y; r.yaw = 0; r.zoom = 0; r.apply();
+      if (it.pet) { R.pet.calm = true; for (let i = 0; i < 200 && !R.pet.ready(it.pet, it.stage); i++) { window.__settle(1); await new Promise((f) => setTimeout(f, 30)); } }
       window.__settle(it.home ? 70 : 40);
-      const g = it.pet ? R.pet.centre.y - 0.45 : r.fy, apply = r.apply;
-      const [d, up, look] = it.pet ? [2.3, 0.75, 0.5].map((v) => v * [0.6, 1, 1.6][it.stage]) : it.home ? [2.0, 0.85, 0.44] : [3.4, 2.5, 0.42];
+      const sc = it.pet ? [1, 1.9, 3][it.stage] : 1, g = it.pet ? R.pet.centre.y - R.pet.creature.rig.top * sc * 0.5 : r.fy, apply = r.apply;
+      const [d, up, look] = it.pet ? [2.2, 0.8, 0.5].map((v) => v * sc) : it.home ? [2.0, 0.85, 0.44] : [3.4, 2.5, 0.42];
       r.apply = r.update = () => { cam.position.set(x + (it.pet ? 0 : d * 0.55), g + up, y + d); cam.lookAt(x, g + look, y); cam.updateMatrixWorld(); };
       window.__step(16);
       r.apply = apply;
@@ -50,7 +51,6 @@ try {
       // draw only the model, over nothing
       const keep = parts(it.pet ? R.pet : R.buildings), was = scene.children.map((c) => c.visible);
       scene.children.forEach((c) => { if (!c.isLight && !keep.has(c)) c.visible = false; });
-      if (it.pet) R.pet.halo.visible = false;
       const bg = scene.background, fog = [scene.fog.near, scene.fog.far];
       scene.background = null;
       scene.fog.near = 1e5; scene.fog.far = 2e5;

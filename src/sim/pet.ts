@@ -735,7 +735,7 @@ export function stepPoos(c: Ctx, dt: number): void {
 
 
 /** Pet size by stage, for catching things dropped on it (render uses the same scales). */
-export const PET_STAGE_SCALE = [0.6, 1.15, 1.75] as const;
+export const PET_STAGE_SCALE = [1, 1.9, 3] as const;
 
 /**
  * Something landed on the pet: a tree is a snack, a villager gently dropped is a playmate

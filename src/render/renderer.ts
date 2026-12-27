@@ -138,7 +138,7 @@ export class GameRenderer {
       this.scene.add(m);
     }
     this.hand = new Hand(this.scene);
-    this.pet = new PetView(this.scene, q.tier === 'low' ? 0 : q.tier === 'medium' ? 8 : 14);
+    this.pet = new PetView(this.scene, q.tier === 'low' ? 0 : q.tier === 'medium' ? 12 : 26);
     this.effects = new Effects(this.scene);
   }
 
@@ -257,7 +257,7 @@ export class GameRenderer {
     this.rocks.visible = nr > 0;
     this.rocks.instanceMatrix.needsUpdate = true;
     this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position);
-    this.pet.update(S, fx, fz, time, view.alpha);
+    this.pet.update(S, fx, fz, time, view.alpha, this.rig.dist, 1 - this.sky.night);
     this.effects.update(S, fx, fz, time, this.sky.night);
     this.border.strong = view.tool === 'build' || !!view.bless;
     this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6));
