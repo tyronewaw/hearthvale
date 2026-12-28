@@ -254,7 +254,7 @@ def monkey(stage):
         S.ball(P_(0, G["lip"] + 0.002, mz0 - 0.004), R(mx * 0.78, my * 0.46, mzr * 0.84), "head", 0.005, "-")
         S.ball(P_(0, G["lip"] - 0.004, mz0 - 0.006), R(mx * 0.74, my * 0.42, mzr * 0.82), "jaw", 0.005, "-")
     arch = lambda a, back, wide: ((mx * wide) * math.sin(a), mz0 - 0.006 + (mzr - back) * math.cos(a))
-    for bone, sgn, back, wide, y0 in (("head", -1, 0.0125, 0.70, 0.0125), ("jaw", 1, 0.0175, 0.64, -0.0165)):
+    for bone, sgn, back, wide, y0 in (("head", -1, 0.0110, 0.72, 0.0080), ("jaw", 1, 0.0175, 0.64, -0.0165)):
         with S.tagged("gum"):
             ring = [arch(a, back, wide) for a in np.linspace(-1.35, 1.35, 9)]
             S.path([P_(x, G["lip"] + y0 + G["up"] * x * x * 0.6, z) for x, z in ring], [0.0072 * hs] * 9, bone, 0.006)
@@ -263,7 +263,7 @@ def monkey(stage):
                 a = (i - 5.5) * 0.205
                 x, z = arch(a, back, wide)
                 fang = i in (2, 9)
-                ln = (0.0105 if not fang else 0.0185 if not baby else 0.0125) * (1.12 if i in (5, 6) else 1)
+                ln = (0.0120 if not fang else 0.0185 if not baby else 0.0115) * (1.12 if i in (5, 6) else 1)
                 y = G["lip"] + y0 + G["up"] * x * x * 0.6
                 rt = 0.0046 if not fang else 0.0052
                 S.limb(P_(x, y, z), P_(x * (0.99 if not fang else 1.02), y + sgn * (0.004 + ln * 0.62), z + 0.0004), rt * hs, rt * (0.86 if not fang else 0.42) * hs, bone, 0.0008)
@@ -474,7 +474,7 @@ def monkey(stage):
         P.colour(tooth, "#f0e6cf")
         ta = np.arctan2(z[:, 0] / (mx * 0.67), (z[:, 2] - mz0 + 0.006) / (mzr - 0.015))
         upper = P.of("jaw") < 0.5
-        ty_ = (z[:, 1] - G["lip"] - G["up"] * z[:, 0] ** 2 * 0.6) * np.where(upper, -1, 1) + np.where(upper, 0.0125, 0.0165)
+        ty_ = (z[:, 1] - G["lip"] - G["up"] * z[:, 0] ** 2 * 0.6) * np.where(upper, -1, 1) + np.where(upper, 0.0080, 0.0165)
         P.lie(tooth > 0.5, np.stack([np.clip((ta / 0.205 + 6) / 6 - 1, -1, 1) * 0.65, np.clip(ty_ / 0.006 - 1, -1, 1) * 0.5, np.full(len(p), 12 / 16 * 0.65)], 1))  # (the shader parts them)
         P.made(wet > 0.5, "wet")
         P.made(tooth > 0.5, "tooth")

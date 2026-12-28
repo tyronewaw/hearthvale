@@ -238,13 +238,13 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
     if (crKind > 7.5) diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.80, 0.62, 0.40), diffuseColor.rgb, smoothstep(-0.45, 0.2, vVane.y)) * mix(vec3(1.0), vec3(0.34, 0.20, 0.16), crFold); // yellower at the root, dark between
     diffuseColor.rgb *= 0.94 + 0.12 * crNoise(vRest * 14.0);
   }`).replace('#include <roughnessmap_fragment>', `
-  float roughnessFactor = crKind < 0.5 ? 0.56 : crKind < 1.5 ? 0.78 : crKind < 2.5 ? 0.42 : crKind < 3.5 ? 0.5 : crKind < 4.5 ? 0.18 : crKind < 5.5 ? 0.9 : crKind < 6.5 ? 0.3 : crKind < 7.5 ? 0.5 : 0.22;
+  float roughnessFactor = crKind < 0.5 ? 0.56 : crKind < 1.5 ? 0.78 : crKind < 2.5 ? 0.42 : crKind < 3.5 ? 0.5 : crKind < 4.5 ? 0.18 : crKind < 5.5 ? 0.9 : crKind < 6.5 ? 0.3 : crKind < 7.5 ? 0.5 : 0.36;
   roughnessFactor = mix(roughnessFactor + (1.0 - crH) * 0.2 * crNear, 0.25, uWet * 0.7);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   {
     // bump from the relief (Mikkelsen's surface gradient)
     vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition), r1 = cross(dpy, normal), r2 = cross(normal, dpx);
-    float det = dot(dpx, r1), amp = (crScaly ? 0.0024 * min(1.0, 0.2 + uGrain) : crKind > 7.5 ? 0.0016 : crKind > 6.5 ? 0.0004 : crKind > 1.5 && crKind < 2.5 ? 0.0013 : 0.0026 * uGrain) * crNear * uCrScale;
+    float det = dot(dpx, r1), amp = (crScaly ? 0.0024 * min(1.0, 0.2 + uGrain) : crKind > 7.5 ? 0.0011 : crKind > 6.5 ? 0.0004 : crKind > 1.5 && crKind < 2.5 ? 0.0013 : 0.0026 * uGrain) * crNear * uCrScale;
     // (stepping to the next pixel along the skin itself: the screen's own differences come in blocks of two, and grooves turn into stairs)
     vec2 dH = vec2(dFdx(crH), dFdy(crH));
     if ((crKind < 3.5 || crKind > 7.5) && amp > 0.0) {
@@ -256,6 +256,7 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
   }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   // light glowing through thin skin at the edges
   if (crKind > 6.5 && crKind < 7.5) ${IRIS}
+  if (crKind > 7.5 || (crKind > 3.5 && crKind < 4.5)) totalEmissiveRadiance += diffuseColor.rgb * crLight * (crKind > 7.5 ? 0.22 : 0.07); // light finds its way into an open mouth
   if (crKind < 0.5) totalEmissiveRadiance += diffuseColor.rgb * vec3(0.55, 0.16, 0.10) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 2.5) * 0.4 * crLight;`)
       .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float uRings;\nuniform float uGrain;\nuniform float uWarm;\nuniform float crLight;').replace('#include <lights_fragment_end>', WARM);
     sh.uniforms.uCrScale = shared.uCrScale;

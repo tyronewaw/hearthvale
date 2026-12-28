@@ -68,9 +68,11 @@ def make(kind, stage, skin=28000, coat=9000):
         paint(P, p, n)
         P.comb /= np.maximum(1, np.linalg.norm(P.comb, axis=1, keepdims=True))
         fur = np.clip(P.fur / 2, 0, 1)
+        shade = 1 - (1 - ao) * P.soft
+        shade = np.where(P.kind == Paint.KIND["tooth"], np.maximum(shade, 0.85), np.where(P.kind == Paint.KIND["wet"], np.maximum(shade, 0.35), shade))  # an open mouth is lit, not a black hole
         if i == 0:
             info["lid"] = lids(P, info)
-        m = dict(p=p, n=n, f=f, bi=bi, bw=bw, rgb=np.clip(P.rgb, 0, 1), ao=1 - (1 - ao) * P.soft, fur=fur, comb=P.comb, kind=P.kind)
+        m = dict(p=p, n=n, f=f, bi=bi, bw=bw, rgb=np.clip(P.rgb, 0, 1), ao=shade, fur=fur, comb=P.comb, kind=P.kind)
         if meshes:  # the shell only covers what grows hair
             f = f[(fur[f] > 0.02).any(1)]
             idx, inv = np.unique(f, return_inverse=True)

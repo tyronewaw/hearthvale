@@ -201,7 +201,7 @@ def sheep(stage):
         S.ball(P_(0, lipy - 0.0090, zi + 0.002), R(0.0165 * wd, 0.0075, lz * 0.74), "jaw", 0.004, turn=(0.05, 0, 0))
         S.limb(P_(0, lipy - 0.0005, zi - lz * 0.4), P_(0, lipy - 0.0015, zi + lz * 0.6), 0.0015 * hs, 0.0011 * hs, "jaw", 0.006, "-")
     # eyes under a strong shelf of brow
-    bg = [0.0048, 0.0118, 0.0150][stage]
+    bg = [0.0036, 0.0118, 0.0150][stage]
     b0, b1, b2 = (1.62, 1.44, 0.62) if baby else (1.18, 1.32, 0.86)  # a lamb's brows are lifted in the middle: it wonders at everything
     S.path([P_(ex - 0.026, ey + er * b0, ez + 0.026), P_(ex + 0.002, ey + er * b1, ez + 0.017), P_(ex + 0.024, ey + er * b2, ez - 0.012)], [bg * hs, bg * 1.04 * hs, bg * 0.72 * hs], "brow", 0.030 if baby else 0.017, sym=True)
     S.ball(P_(ex + 0.006, ey, ez + 0.010), R(er * 1.10, er * 0.98, er * 1.08), "head", 0.009, "-", sym=True, turn=(0, 0.5, 0))
