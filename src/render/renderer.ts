@@ -144,7 +144,7 @@ export class GameRenderer {
     this.flora = new Flora(S, this.scene, q, this.maps);
     this.clouds = new Clouds(this.scene, q.clouds);
     this.particles = new Particles(this.scene);
-    this.buildings = new Buildings(this.scene, this.particles);
+    this.buildings = new Buildings(this.scene, this.particles, q.straw);
     this.villagers = new Villagers(this.scene, q);
     this.ready = Promise.all([this.buildings.ready, this.villagers.ready]);
 

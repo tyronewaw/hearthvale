@@ -35,8 +35,6 @@ function crystalMaterial(): MeshBasicMaterial {
   });
 }
 
-/** Buildings nearer the camera than MID get every straw; past FAR, only their shape and colours. */
-const MID = 11, FAR = 28;
 /** Seconds a new home takes to rise from its frame. */
 const RISE = 1.4;
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -114,7 +112,7 @@ export class Buildings {
   private emberT = 0;
   private smokeT = new Map<number, number>();
 
-  constructor(scene: Scene, private particles: Particles) {
+  constructor(scene: Scene, private particles: Particles, private straw: [number, number]) {
     // buildings: one draw call per model and distance, with paint, cloth and flags in the tribe's colour
     const tmat = snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true })), true), 0.9, true);
     const levels = (m: Model, cap: number) => m.geo.map((g) => im(scene, g, tmat, cap, true));
@@ -167,7 +165,7 @@ export class Buildings {
     /** How finely to draw something standing here. */
     const lodAt = (e: number[]) => {
       const d = Math.hypot(e[12]! - camX, e[14]! - camZ);
-      return d < MID ? 0 : d < FAR ? 1 : 2;
+      return d < this.straw[0] ? 0 : d < this.straw[1] ? 1 : 2;
     };
     const view = 70; // only emit smoke near the camera
     const smoke = (id: number, model: Model, base: Matrix4, x: number, y: number) => {

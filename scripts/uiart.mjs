@@ -43,7 +43,7 @@ try {
       if (it.pet) { R.pet.calm = true; for (let i = 0; i < 200 && !R.pet.ready(it.pet, it.stage); i++) { window.__settle(1); await new Promise((f) => setTimeout(f, 30)); } }
       window.__settle(it.home ? 70 : 40);
       const sc = it.pet ? [1, 1.9, 3][it.stage] : 1, g = it.pet ? R.pet.centre.y - R.pet.creature.rig.top * sc * 0.5 : r.fy, apply = r.apply;
-      const [d, up, look] = it.pet ? [2.2, 0.8, 0.5].map((v) => v * sc) : it.home ? [2.0, 0.85, 0.44] : [3.4, 2.5, 0.42];
+      const [d, up, look] = it.pet ? [2.2, 0.8, 0.5].map((v) => v * sc) : it.home ? [2.6, 1.05, 0.50] : [3.4, 2.5, 0.42];
       r.apply = r.update = () => { cam.position.set(x + (it.pet ? 0 : d * 0.55), g + up, y + d); cam.lookAt(x, g + look, y); cam.updateMatrixWorld(); };
       window.__step(16);
       r.apply = apply;

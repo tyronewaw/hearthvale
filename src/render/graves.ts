@@ -13,11 +13,11 @@ const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Ve
 const SHOWN = BALANCE.mostGraves, FRESH = 260;
 const PETALS = [['#e6dfca', '#9db6e6', '#eccb7c'], ['#f6e4d2', '#eaa27c', '#e8c469']].map((l) => l.map((c) => new Color(c)));
 
-/** A low mound ringed with field stones, and a standing stone at its head. */
-function cairn(): BufferGeometry {
+/** A low mound ringed with field stones, and a standing stone at its head (`far`: the same with far fewer facets). */
+function cairn(far = false): BufferGeometry {
   const R = new Rng(77), out: BufferGeometry[] = [];
   const stone = (seed: number, detail: number, sx: number, sy: number, sz: number, x: number, y: number, z: number, lean = 0) =>
-    out.push(worn(chiselled(seed, detail).scale(sx, sy, sz).rotateY((R.next() - 0.5) * 0.7).rotateX(lean).translate(x, y, z)));
+    out.push(worn(chiselled(seed, far ? Math.min(detail, 1) : detail).scale(sx, sy, sz).rotateY((R.next() - 0.5) * 0.7).rotateX(lean).translate(x, y, z)));
   stone(5, 4, 0.105, 0.19, 0.062, 0, 0.125, -0.2, -0.1);
   for (let i = 0; i < 11; i++) {
     const a = (i / 11) * 6.2832 + 0.28, k = 0.82 + R.next() * 0.45;
@@ -38,11 +38,12 @@ function cairn(): BufferGeometry {
 /** Where the old lie: a cairn for each, with flowers while the family still come. */
 export class Graves {
   private stones: InstancedMesh;
+  private shapes = [cairn(), cairn(true)] as const;
   private flowers: InstancedMesh;
 
   constructor(scene: Scene) {
     const M = foliageMaterials();
-    this.stones = new InstancedMesh(cairn(), M.rock, SHOWN);
+    this.stones = new InstancedMesh(this.shapes[0], M.rock, SHOWN);
     this.flowers = new InstancedMesh(flowerGeo(), M.flower, SHOWN * 6);
     this.flowers.setColorAt(0, PETALS[0]![0]!);
     castsShadow(this.stones);
@@ -56,6 +57,7 @@ export class Graves {
   }
 
   update(S: State, fx: number, fz: number, dist: number): void {
+    this.stones.geometry = this.shapes[dist > 14 ? 1 : 0];
     let n = 0, f = 0;
     const near = 16 + dist;
     for (const g of S.graves) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
-import { awe, believers, gainPower, might, powerCap, reach, stepBelief, wants } from './belief';
+import { WANTS, askFor, awe, believers, gainPower, might, powerCap, reach, stepBelief, wants } from './belief';
 import { Sim } from './sim';
 import { land, mkV, newHome, placeStruct } from './village';
 import { emptyState } from './worldgen';
@@ -143,5 +143,12 @@ describe('what the village wants', () => {
     settle(sim);
     expect(sim.drain().some((e) => e.k === 'toast' && /thank/i.test(e.msg))).toBe(true);
     expect(S.vills[0]!.bel).toBeGreaterThan(30);
+  });
+
+  it('and asks for another Nursery once the first is full', () => {
+    const sim = village(20);
+    expect(askFor(sim.S, 'play')).toBe(WANTS.play.ask);
+    sim.S.structs.push({ ...sim.S.structs.find((s) => s.k === 'hearth')!, id: 9999, k: 'nursery', tribe: 0, prog: 1 });
+    expect(askFor(sim.S, 'play')).toMatch(/another/);
   });
 });

@@ -494,7 +494,7 @@ def hearth(lod):
 
 
 def granary(m, x, z, r, h, seed, tilt=0.0, pattern=0, col="#c9834f"):
-    """A great clay jar of grain on stone feet, painted, with a thatched hat. `tilt` props the hat open."""
+    """A great clay jar of grain on stone feet, painted, with a thatched hat. `tilt` sets the hat askew."""
     fl, n = 0.15, seg(m, 30, 14, 8)
     with m.at((x, 0, z), ry=seed):
         for i in range(seg(m, 6, 5, 0)):
@@ -531,22 +531,19 @@ def granary(m, x, z, r, h, seed, tilt=0.0, pattern=0, col="#c9834f"):
             q = float(np.interp(y, [p[1] for p in prof], [p[0] for p in prof])) * r
             c = A([math.sin(0.72) * q, fl + y * h, math.cos(0.72) * q])
             m.tube([c * [0.94, 1, 0.94], c * [1.0, 1, 1.0] + A([math.sin(0.72), 0.15, math.cos(0.72)]) * 0.065], 0.012, BARK, 6, caps="rings", seed=i)
-        # its hat, sitting on the rim or propped to air
-        with m.at((0, fl + h * (0.955 if not tilt else 1.06), 0), rz=tilt):
+        # its hat, sitting on the rim, or pushed askew by someone in a hurry
+        with m.at((0, fl + h * (0.955 if not tilt else 0.93), 0), rz=tilt):
             roof(m, 0, r * 1.02, 0, r * 1.30, seg(m, 4, 4, 3), seed + 2, k=0.35, dye=(1,), th=0.045, soffit=r * 0.55, bundle=0.07)
             m.lathe([(0.06, r * 1.20), (0.045, r * 1.30), (0.030, r * 1.38), (0.045, r * 1.48), (0.02, r * 1.54), (0, r * 1.55)], HONEY, seg(m, 12, 7, 4), K_STRAW, lump=0.008, seed=seed)
             if m.lod < 2:
                 m.lathe([(0.036, r * 1.33), (0.033, r * 1.38), (0.036, r * 1.43)], WHITE, seg(m, 12, 7, 4), K_CLOTH, 1)
-        if tilt and m.lod < 2:
-            m.lathe([(r * 0.57, fl + h * 0.95), (r * 0.4, fl + h * 1.0), (0, fl + h * 1.03)], "#e2bd5c", n, K_STRAW, crease=70)
-            m.tube([(r * 0.50, fl + h * 0.98, 0.05), (r * 0.74, fl + h * 1.06 + r * 0.36, 0.05)], 0.012, ASH, 6, caps="round")
 
 
 def farm(lod):
     """Three painted clay jars of grain as tall as a house, a hay rick, a handcart and a scarecrow."""
     m = Model(lod)
     granary(m, -0.46, -0.44, 0.34, 0.86, 3, pattern=3)
-    granary(m, 0.17, -0.60, 0.27, 0.64, 5, pattern=0, col="#d39662", tilt=0.30)
+    granary(m, 0.17, -0.60, 0.27, 0.64, 5, pattern=0, col="#d39662", tilt=0.16)
     granary(m, -0.02, -0.02, 0.22, 0.50, 8, pattern=1, col="#bd7443")
     ladder(m, (-0.36, 0, 0.12), (-0.40, 0.86, -0.17), 0.15, 7)
     # the rick: hay heaped round a pole
@@ -568,9 +565,13 @@ def farm(lod):
                 m.tube([(s * 0.13, 0.205, -0.24), (s * 0.12, 0.19, 0.25), (s * 0.10, 0.12, 0.52)], 0.014, ASH, seg(m, 7, 4, 3), caps="round")
                 m.box((0.016, 0.12, 0.44), "#94693f", (s * 0.165, 0.275, 0), (0, 0, -s * 0.18), seed=4 + s)
             m.tube([(-0.25, 0.135, 0), (0.25, 0.135, 0)], 0.015, BARK, 6, caps="rings")
-            m.box((0.32, 0.018, 0.46), ASH, (0, 0.215, 0), seed=2)
+            m.box((0.32, 0.018, 0.50), ASH, (0, 0.215, 0), seed=2)
+            for z, h in ((-0.232, 0.17), (0.232, 0.115)):  # head and tail boards
+                for i in range(2):
+                    m.box((0.335 + i * 0.03, h / 2 - 0.004, 0.015), "#94693f" if i else "#a5784a", (0, 0.228 + h * (0.25 + i * 0.5), z * (1 + i * 0.02)), (0.10 if z > 0 else -0.10, 0, 0.012 * (i - 0.5)), seed=11 + i, bevel=0.2)
             for i in range(7 if lod == 0 else 4):
-                sheaf(m, ((i % 3 - 1) * 0.10, 0.25 + (i // 3) * 0.065, -0.19), ((i % 3 - 1) * 0.10, 0.27 + (i // 3) * 0.065, 0.17), 0.05, i)
+                q, up = i % 3 - 1, i // 3
+                sheaf(m, (q * 0.10 + up * 0.03, 0.262 + up * 0.082, -0.165 - up * 0.05), (q * 0.105 - up * 0.02, 0.272 + up * 0.082, 0.165 + up * 0.055), 0.054, i, ("#ead07c", "#dfc06a", "#f0da92")[i % 3])
         # the scarecrow, in somebody's old clothes
         with m.at((-0.74, 0, 0.62), ry=0.35):
             m.tube([(0, -0.03, 0), (0.01, 0.62, 0)], 0.017, BARK, 6, caps="round", seed=2)
@@ -632,12 +633,26 @@ def lumber(lod):
 
 
 def fishes(m, x, y, z, L=0.15, seed=0, ry=0.0):
-    """A split fish hung by its tail."""
-    with m.at((x, y, z), ry=ry):
-        k = seg(m, 8, 5, 3)
-        m.tube([(0, -L, 0), (0, -L * 0.72, 0), (0, -L * 0.4, 0), (0, -L * 0.14, 0), (0, -L * 0.04, 0)], [0.006, L * 0.17, L * 0.19, L * 0.07, L * 0.035], ("#cfdde2", "#dcc2a0", "#b9cdd6")[seed % 3], k, K_PLAIN, caps="round", flat=0.36)
+    """A fish hung by its tail to smoke: dark along the back, pale in the belly, forked tail up."""
+    with m.at((x, y, z), ry=ry + 0.35 * math.sin(seed * 2.3)):
+        t = A([0, 0.07, 0.18, 0.36, 0.56, 0.74, 0.88, 0.96, 1.0] if m.lod == 0 else [0, 0.18, 0.5, 0.88, 1.0])
+        r = np.interp(t, [0, 0.07, 0.18, 0.36, 0.56, 0.74, 0.88, 0.96, 1.0], [0.030, 0.038, 0.075, 0.135, 0.160, 0.145, 0.095, 0.050, 0.014]) * L * 1.12
+        bend = 0.05 * L * math.sin(seed * 1.7)
+        path = np.stack([bend * np.sin(t * math.pi), -t * L, 0 * t], -1)
+        back, side = rgb(("#6f7466", "#7c6a4c", "#5f6c72")[seed % 3]), rgb(("#d9c79a", "#d8ad6e", "#cfd0bf")[seed % 3])
+
+        def scales(P):
+            f = np.clip(P[..., :1] / (L * 0.15) * 0.5 + 0.5, 0, 1)
+            gill = 1 - 0.45 * np.exp(-((P[..., 1:2] + L * 0.80) / (L * 0.02)) ** 2)
+            return (side + (back - side) * f ** 1.6) * gill
+        m.tube(path, r, scales, seg(m, 10, 6, 4), K_PLAIN, caps="round", flat=0.42)
         for fl in (1, -1):
-            m.add([(0, -L * 0.08, 0), (-L * 0.13, L * 0.09, 0), (0, L * 0.03, 0), (L * 0.13, L * 0.09, 0)], [(0, 3, 2)[::fl], (0, 2, 1)[::fl]], np.zeros((4, 2)), "#9fb4bd")
+            turn = lambda q: q[::fl]
+            tail = [(-0.02, -0.05, 0), (-0.16, 0.17, 0), (0, 0.075, 0), (0.16, 0.17, 0), (0.02, -0.05, 0)]
+            m.add(A(tail) * L * 1.1, [turn((0, 2, 1)), turn((0, 4, 2)), turn((4, 3, 2))], np.zeros((5, 2)), back * 1.1)
+            if m.lod == 0:
+                fin = [(0.13, -0.42, 0), (0.24, -0.38, 0), (0.15, -0.66, 0)]
+                m.add(A(fin) * L, [turn((0, 1, 2))], np.zeros((3, 2)), back)
 
 
 def canoe(m, at, ry, seed=0):
@@ -778,7 +793,7 @@ def fish(lod):
         for yy, x in ((0.575, 0.0), (0.36, 0.085), (0.36, -0.085)):
             m.tube([(x, yy, -0.44), (x, yy - 0.012, 0), (x, yy, 0.44)], 0.012, ASH, seg(m, 6, 4, 3), caps="round", seed=4)
             for i in range(seg(m, 7, 4, 0)):
-                fishes(m, x, yy - 0.012, -0.29 + i * 0.58 / seg(m, 6, 3, 1), 0.155, i, 1.57)
+                fishes(m, x, yy - 0.030, -0.29 + i * 0.58 / seg(m, 6, 3, 1), 0.165, i + round(x * 40), 1.57)
     canoe(m, (-0.42, 0.0, 0.76), 0.22)
     if lod == 0:
         # a net drying between two poles, with cork floats

@@ -4,7 +4,7 @@ import { DAY, SEASONS, season, tod, type State } from '../sim/world';
 import { glyph, picture } from './icons';
 import { blueHomes, tribePop } from '../sim/village';
 import { QUESTS } from '../sim/quests';
-import { WANTS, dailyPower, might, powerCap, prayerPower, wants } from '../sim/belief';
+import { WANTS, askFor, dailyPower, might, powerCap, prayerPower, wants } from '../sim/belief';
 import { ADULT, ELDER, years } from '../sim/people';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -228,12 +228,13 @@ export class Ui {
       $('wantl').innerHTML = top.map((w) => `<button class="want" id="w-${w.id}">${glyph(w.id === 'play' ? 'games' : w.id)}<span>${WANTS[w.id].name}</span></button>`).join('');
       for (const w of top) {
         const el = $('w-' + w.id);
-        el.title = WANTS[w.id].ask;
-        el.onclick = () => this.toast(WANTS[w.id].ask);
+        el.onclick = () => this.toast(el.title);
       }
     }
     for (const w of top) {
       const el = $('w-' + w.id);
+      const ask = askFor(S, w.id);
+      if (el.title !== ask) el.title = ask;
       el.style.setProperty('--want', w.v.toFixed(2));
       el.classList.toggle('much', w.v > 0.75);
     }

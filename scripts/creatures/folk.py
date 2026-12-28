@@ -452,6 +452,8 @@ def add_cloth(W: Who, garment, part, paint, tris, kind=DYED, hang=True, thick=0.
     if part == WRAP:
         v = calm(v, f, 0.035 * k)
         v = v + C.normals(v, f) * 0.005 * k
+    else:  # no corner sticks up where a neckline or a cuff folded over itself
+        v = calm(v, f, 0.02 * k, 14)
     v2, f2, e = rolled(v, f, dict(cut=cut, w=w), thick * k)
     near_rim = cKDTree(v[rim]).query(v, workers=-1)[0]
     sheet = dict(n=len(v), f=f, keep=0.05 + 0.3 * smooth(0.02 * k - near_rim, 0, 0.012 * k), thick=thick * k, k=k)
@@ -468,7 +470,7 @@ def add_hair(W: Who, name, locks, part, rows=6, bones=None, fat=1.25, far=0.55, 
         cap = locks[0]
         c = K.simplify(dict(v=cap["v"], f=cap["f"], n=C.normals(cap["v"], cap["f"]), a={}), 190)
         lods = [dict(v=np.concatenate([c["v"], m["v"]]), f=np.concatenate([c["f"], m["f"] + len(c["v"])]), n=np.concatenate([c["n"], m["n"]]), uv=np.concatenate([np.zeros((len(c["v"]), 2)), m["uv"]]),
-                     own=np.concatenate([np.zeros(len(c["v"])), m["own"]]), tone=np.concatenate([np.full(len(c["v"]), 0.6), m["tone"]])) for m in lods]
+                     own=np.concatenate([np.zeros(len(c["v"])), m["own"]]), tone=np.concatenate([np.full(len(c["v"]), 0.84), m["tone"]])) for m in lods]
     if not moves:
         hv, hf = T.hull(locks)
         for tris in (200, 80):

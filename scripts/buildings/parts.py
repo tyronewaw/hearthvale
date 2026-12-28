@@ -57,7 +57,7 @@ def roof(m, L, R, y0, H, n, seed, *, k=0.5, lean=(0.0, 0.0), pal=FRESH, dye=(1,)
         cx, a, s = outline(L, R, nu)
         rows = [(soffit, y0 + 0.07 * H), (R * 0.985, y0 + 0.005)]
         P = A([np.stack([cx + np.sin(a) * r, a * 0 + y, np.cos(a) * r], -1) for r, y in rows])
-        m.grid(P, np.stack(np.broadcast_arrays(s * 12, A([[0], [0.6]])), -1), "#7d6238", K_STRAW, flip=True, warp=bend)
+        m.grid(P, np.stack(np.broadcast_arrays(s * 12, A([[0], [0.6]])), -1), "#7d6238", K_STRAW, warp=bend)
         if m.lod == 0:
             for i in range(round((4 * L + TAU * R) / 0.24)):  # rafter ends
                 c, b, _ = outline(L, R, A([(i + 0.5) / round((4 * L + TAU * R) / 0.24)]))
@@ -814,13 +814,28 @@ def rail(m, pts, h, seed=0, gap=0.42):
 
 
 def sheaf(m, a, b, r, seed=0, col="#ead07c"):
-    """A bound bundle of straw from a to b, splayed at the b end."""
+    """A bound bundle of straw from a to b, splayed at the b end, its cut ends a ragged hollow of stalks."""
     a, b = A(a, float), A(b, float)
-    m.tube([a, a + (b - a) * 0.45, a + (b - a) * 0.75, b], [r * 0.95, r * 0.62, r * 0.85, r * 1.15], col, seg(m, 9, 6, 4), K_STRAW, caps="flat", lump=0.35, seed=seed)
+    m.tube([a, a + (b - a) * 0.45, a + (b - a) * 0.75, b], [r * 0.95, r * 0.62, r * 0.85, r * 1.15], col, seg(m, 11, 6, 4), K_STRAW, caps=None if m.lod == 0 else "flat", lump=0.35, seed=seed)
     if m.lod == 0:
         c = a + (b - a) * 0.45
         d = (b - a) / np.linalg.norm(b - a)
         m.tube([c - d * 0.012, c + d * 0.012], r * 0.70, ROPE, 9, K_WOOD, caps=None)
+        x = np.cross(d, [0, 1.0, 0.1])
+        x /= np.linalg.norm(x)
+        y = np.cross(d, x)
+        q = np.linspace(0, TAU, 29)
+        rag = np.sin(np.arange(29) * 12.9898 + seed * 7.1) * 43758.5
+        rag = (rag - np.floor(rag) - 0.5)
+        rag[-1] = rag[0]
+        for end, s, wide in ((a, -1, 0.98), (b, 1, 1.20)):
+            rows, cols = [], []
+            for rad, deep, k, lit in ((0.90, -0.30, 0, 0.9), (1.0, 0.10, 0.5, 1.12), (0.72, -0.06, 0.4, 0.86), (0.40, -0.16, 0.3, 0.6), (0.02, -0.24, 0, 0.42)):
+                o = np.sin(q)[:, None] * x + np.cos(q)[:, None] * y
+                rows.append(end + o * r * wide * (rad + 0.10 * np.roll(rag, 0)[:, None] * k) + d * s * r * (deep + rag[:, None] * k))
+                cols.append(rgb(col) * (lit * (1 + 0.5 * rag[:, None] * (0.3 + k))))
+            uv = np.stack(np.broadcast_arrays(q / TAU * 0.8 + seed * 0.13, A([0, 0.05, 0.12, 0.18, 0.24])[:, None]), -1)
+            m.grid(A(rows), uv, np.clip(A(cols), 0, 1), K_STRAW, 0, 40, flip=s > 0)
 
 
 def spiral(m, cy, r, z, turns=2.1, flip=1, x=0.0, seed=0):

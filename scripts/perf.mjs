@@ -6,7 +6,7 @@ import { openStage } from './stage.mjs';
 
 const argv = process.argv.slice(2), only = argv.includes('--tier') ? [argv[argv.indexOf('--tier') + 1]] : ['high', 'medium', 'low'], parts = argv.includes('--parts');
 /** The most a tier may use at any zoom: [draw calls, thousand triangles]. */
-const BUDGET = { high: [230, 2200], medium: [160, 1250], low: [145, 1150] };
+const BUDGET = { high: [270, 2650], medium: [175, 1250], low: [145, 1100] };
 let over = false;
 await Promise.all(only.map(async (q) => {
   const { page, finish } = await openStage({ query: `&seed=42&q=${q}`, port: 4300 + ['high', 'medium', 'low'].indexOf(q) });

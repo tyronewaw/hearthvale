@@ -146,7 +146,7 @@ flat varying float vKind;
 varying vec4 vTone;
 varying vec3 vOwn;
 #if defined(STRANDS) || defined(NEAR)
-  varying vec2 vAt;
+  centroid varying vec2 vAt;
 #endif
 #ifdef NEAR
   uniform vec4 uEyes[2];
@@ -179,7 +179,7 @@ flat varying float vKind;
 varying vec4 vTone;
 varying vec3 vOwn;
 #if defined(STRANDS) || defined(NEAR)
-  varying vec2 vAt;
+  centroid varying vec2 vAt;
 #endif
 #ifdef STRANDS
   float hairHash(vec2 p) {

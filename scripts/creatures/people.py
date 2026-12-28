@@ -43,6 +43,22 @@ def shares() -> np.ndarray:
     return W / np.maximum(W.sum(1, keepdims=True), 1e-6)
 
 
+def eased(v, share, wide=0.045):
+    """The body with the front of it that `share` marks evened out into one plain, soft swell, for cloth to hang over."""
+    f = H.faces("body")
+    n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+    c, area = v[f].mean(1), np.linalg.norm(n, axis=1)
+    i = np.nonzero(share > 0.01)[0]
+    lo, hi = v[i].min(0) - 0.12, v[i].max(0) + 0.12
+    front = (n[:, 2] > 0.25 * area) & (c > lo).all(1) & (c < hi).all(1) & (np.abs(c[:, 0]) < 0.17)
+    c, area = c[front], area[front]
+    d = ((v[i][:, None, :2] - c[None, :, :2]) ** 2).sum(-1)
+    w = np.exp(-d / (2 * wide * wide)) * area
+    out, k = v.copy(), np.clip(share[i] * 2.5, 0, 1)
+    out[i, 2] += ((w * c[None, :, 2]).sum(1) / w.sum(1) - v[i, 2]) * k * k * (3 - 2 * k)
+    return out
+
+
 class Person:
     """One body: `v` every vertex of the base mesh in our proportions (one unit tall for a man), `at` where the bones are."""
 
@@ -50,6 +66,8 @@ class Person:
         self.kind = kind
         self.kid, self.old, self.fem = kind == "child", kind in ("elder", "granny"), kind in ("woman", "granny")
         v = H.human(**who, **face)
+        if self.fem:
+            v = eased(v, sum(w for n, w in H.weights().items() if n.startswith("breast")))
         v = v - [0, H.groups()["joint-ground"].size and v[H.groups()["joint-ground"]].mean(0)[1], 0]
         at = {b: self._joint(v, b) for b in BONES if b[:-1] in JOINT or b in JOINT}
         at["hips"] = H.joint(v, "pelvis")

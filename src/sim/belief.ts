@@ -72,6 +72,16 @@ export const WANTS: Record<WantId, { name: string; ask: string; thanks: string }
 };
 const WANT_IDS = Object.keys(WANTS) as WantId[];
 
+const built = (S: State, k: string): number => S.structs.reduce((n, s) => n + (s.k === k && s.tribe === 0 && s.prog >= 1 ? 1 : 0), 0);
+
+/** What would help with a want, said by people who can see what is already built. */
+export function askFor(S: State, id: WantId): string {
+  if (id === 'play' && built(S, 'nursery')) return 'The Nursery is full of children. Build another';
+  if (id === 'pray' && built(S, 'shrine')) return 'The Shrine is crowded. Build another';
+  if (id === 'children' && built(S, 'nursery')) return 'Couples need room at home. Put a couple down side by side, or shape land for more homes';
+  return WANTS[id].ask;
+}
+
 /** What they want now, 0 (content) to 1 (desperate), most urgent first. */
 export const wants = (S: State): { id: WantId; v: number }[] => WANT_IDS.map((id) => ({ id, v: S.wants[id] ?? 0 })).sort((a, b) => b.v - a.v);
 
@@ -85,15 +95,14 @@ function needs(c: Ctx, ours: Vill[]): Record<WantId, number> {
     if (y < ADULT) kids++;
     if (v.home === null) roofless++;
   }
-  const has = (k: string) => S.structs.reduce((n, s) => n + (s.k === k && s.tribe === 0 && s.prog >= 1 ? 1 : 0), 0);
   const site = S.structs.some((s) => s.tribe === 0 && s.prog < 1), tight = Math.max(0, pop - room * 0.92);
   return {
     food: clamp(1 - S.food / (18 + pop * 0.3), 0, 1),
     wood: clamp(1 - S.wood / 24, 0, 1) * (site ? 0.9 : 0.55),
     homes: clamp((roofless + tight) / Math.max(5, pop * 0.2), 0, 1),
     children: pop < 8 ? 0 : clamp(1 - kids / (pop * 0.2), 0, 1) * 0.8,
-    play: clamp((kids - has('nursery') * B.nurseryKids - 8) / 16, 0, 1) * 0.8,
-    pray: clamp((pop - 40 - has('shrine') * B.shrineFlock) / 60, 0, 1) * 0.85,
+    play: clamp((kids - built(S, 'nursery') * B.nurseryKids - 8) / 16, 0, 1) * 0.8,
+    pray: clamp((pop - 40 - built(S, 'shrine') * B.shrineFlock) / 60, 0, 1) * 0.85,
     mercy: clamp(S.scare, 0, 1),
   };
 }

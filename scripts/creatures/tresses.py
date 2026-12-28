@@ -294,34 +294,22 @@ def flowing(kind, n=92, length=2.1, width=0.17, part=0.1):
     return [under(S, lambda a, y: hairline(a, y)), L.done()]
 
 
-def gathered(S, L, knot, inside, n, width, part=None):
-    """Hair combed back over the head to a knot, close to the skull."""
-    rim = edge(S, 22, HAIRLINE)
+def gathered(S, L, knot, inside, n, width, sleek=False):
+    """Hair combed back over the head to a knot, close to the skull. `sleek`: the front lies over what is behind it, so no
+    roots show but those along the brow."""
+    rim = edge(S, 30 if sleek else 22, HAIRLINE, up=0.02 if sleek else 0.035)
     q = S.local(rim)
     rim = rim[inside(np.arctan2(q[:, 0], q[:, 2]), q[:, 1]) > 0]
     r = np.concatenate([S.seeds(n - len(rim), inside), rim])
-    if part is not None:
-        r = np.concatenate([r, parting(S, part, 12)])
     n = len(r)
-    q = S.local(r)
     k = np.asarray(knot, float)
 
     def flow(p, a, y):
-        x = S.local(p)
-        d = k - x
-        d = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 0.05)
-        if part is not None:  # over the ears from a parting
-            side = np.tanh((x[:, 0] - part) * 8)
-            front = np.clip(x[:, 2] - 0.1, 0, 1)
-            d = d + np.stack([side * 1.6 * front, -0.7 * front, 0 * front], 1)
-        return d
-    far = np.linalg.norm(k - q, axis=1)
-    order = np.argsort(-far)
-    if part is not None:  # under the parting, straight back from the brow
-        a = np.tile(np.linspace(-0.5, 0.5, 9), 4)
-        y = np.interp(np.abs(a), HAIRLINE[:, 0], HAIRLINE[:, 1]) + np.repeat([0.01, 0.07, 0.13, 0.2], 9)
-        L.grow(S.at(a, y), lambda p, a, y: k - S.local(p), 1.5, width, off=0.05, gravity=0.0, steps=18, keep=0.35, thick=0.3, back=0.0, tip=0.5, cling=0.9)
-    L.grow(r[order], flow, (far * np.interp(far, [0.3, 1.8], [1.0, 1.22]))[order], width * S.rand.uniform(0.85, 1.2, n), off=np.linspace(0.05, 0.1, n), gravity=0.0, steps=18, keep=0.35, thick=0.3, back=0.05, tip=0.5, cling=0.9)
+        d = k - S.local(p)
+        return d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 0.05)
+    far = np.linalg.norm(k - S.local(r), axis=1)
+    order = np.argsort(far if sleek else -far)
+    L.grow(r[order], flow, (far * np.interp(far, [0.3, 1.8], [1.0, 1.22]))[order], width * S.rand.uniform(0.85, 1.2, n), off=np.linspace(0.05, 0.1, n), gravity=0.0, steps=18, keep=0.35, thick=0.3, back=0.0 if sleek else 0.05, tip=0.5, cling=0.9)
 
 
 def coil(S, L, c, r, turns=2.3, width=0.12, lift=0.6, axis=(0, 0.35, -1), n=1):
@@ -340,11 +328,11 @@ def coil(S, L, c, r, turns=2.3, width=0.12, lift=0.6, axis=(0, 0.35, -1), n=1):
 
 
 def bun(kind, n=118, width=0.17):
-    """Swept back from a parting and wound into a knot at the back of the head."""
+    """Swept back from the brow and wound into a knot at the back of the head."""
     S = Scalp(kind)
     L = Locks(S)
     inside = lambda a, y: hairline(a, y, 0.01)
-    gathered(S, L, (0, 0.34, -1.0), inside, n, width, part=0.0)
+    gathered(S, L, (0, 0.34, -1.0), inside, n, width, sleek=True)
     coil(S, L, (0, 0.36, -1.02), 0.36)
     # a few loose hairs at the temples
     root = S.at([1.12, -1.12, 1.3, -1.3], [0.12, 0.12, 0.0, 0.0])
