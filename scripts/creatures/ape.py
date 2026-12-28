@@ -254,19 +254,17 @@ def monkey(stage):
         S.ball(P_(0, G["lip"] + 0.002, mz0 - 0.004), R(mx * 0.78, my * 0.46, mzr * 0.84), "head", 0.005, "-")
         S.ball(P_(0, G["lip"] - 0.004, mz0 - 0.006), R(mx * 0.74, my * 0.42, mzr * 0.82), "jaw", 0.005, "-")
     arch = lambda a, back, wide: ((mx * wide) * math.sin(a), mz0 - 0.006 + (mzr - back) * math.cos(a))
-    for bone, sgn, back, wide, y0 in (("head", -1, 0.0110, 0.72, 0.0080), ("jaw", 1, 0.0175, 0.64, -0.0165)):
+    for bone, sgn, back, wide, y0 in (("head", -1, 0.0165, 0.655, 0.0098), ("jaw", 1, 0.0215, 0.59, -0.0165)):
         with S.tagged("gum"):
             ring = [arch(a, back, wide) for a in np.linspace(-1.35, 1.35, 9)]
-            S.path([P_(x, G["lip"] + y0 + G["up"] * x * x * 0.6, z) for x, z in ring], [0.0072 * hs] * 9, bone, 0.006)
+            S.path([P_(x, G["lip"] + y0 + G["up"] * x * x * 0.6, z) for x, z in ring], [0.0062 * hs] * 9, bone, 0.006)
         with S.tagged("tooth"):
-            for i in range(12):
-                a = (i - 5.5) * 0.205
-                x, z = arch(a, back, wide)
-                fang = i in (2, 9)
-                ln = (0.0120 if not fang else 0.0185 if not baby else 0.0115) * (1.12 if i in (5, 6) else 1)
-                y = G["lip"] + y0 + G["up"] * x * x * 0.6
-                rt = 0.0046 if not fang else 0.0052
-                S.limb(P_(x, y, z), P_(x * (0.99 if not fang else 1.02), y + sgn * (0.004 + ln * 0.62), z + 0.0004), rt * hs, rt * (0.86 if not fang else 0.42) * hs, bone, 0.0008)
+            # one smooth wall round the gum, which the shader parts into teeth (a smile shows the upper ones), and four fangs
+            at = lambda a, down: (lambda x, z: P_(x, G["lip"] + y0 + G["up"] * x * x * 0.6 + sgn * down, z))(*arch(a, back, wide))
+            for down in (0.003, 0.007, 0.0105) if baby else (0.003, 0.008, 0.013, 0.0165)[:4 if sgn < 0 else 3]:
+                S.path([at(a, down * (1 - 0.35 * max(0, abs(a) - 0.6))) for a in np.linspace(-1.2, 1.2, 13)], [0.0036 * hs] * 13, bone, 0.0045)
+            for a in (-3.5 * 0.205, 3.5 * 0.205):
+                S.limb(at(a, 0.006), at(a, (0.0140 if baby else 0.0245) - (0 if sgn < 0 else 0.004)), 0.0046 * hs, (0.0030 if baby else 0.0018) * hs, bone, 0.002)
     with S.tagged("tongue"):
         S.ball(P_(0, G["lip"] - 0.0135, mz0 + 0.000), R(mx * 0.46, 0.0085, mzr * 0.66), "jaw", 0.004, turn=(0.06, 0, 0))
         S.limb(P_(0, G["lip"] - 0.0035, mz0 - 0.02), P_(0, G["lip"] - 0.0045, mz0 + mzr * 0.45), 0.0016 * hs, 0.0012 * hs, "jaw", 0.006, "-")
@@ -282,7 +280,7 @@ def monkey(stage):
     S.path(nostril, [0.0032 * nn_ * hs, 0.0042 * nn_ * hs, 0.002 * nn_ * hs], "head", 0.003, "-", sym=True)
     S.limb(P_(0, ny - 0.013, zf - 0.003), P_(0, G["lip"] + 0.010, zf + 0.004), 0.0028 * hs, 0.0034 * hs, "head", 0.006, "-")  # the furrow down the lip
     if not baby:  # folds from the wings of the nose round the muzzle
-        S.path([P_(0.030, ny + 0.004, nz_ - 0.010), P_(0.050, ny - 0.014, nz_ - 0.020), P_(0.068, G["lip"] + 0.022, mz0 + 0.002)], [0.0030 * hs, 0.0032 * hs, 0.0010 * hs], "head", 0.018, "-", sym=True)
+        S.path([P_(0.030, ny + 0.004, nz_ - 0.010), P_(0.050, ny - 0.014, nz_ - 0.020), P_(0.061, G["lip"] + 0.028, mz0 + 0.008)], [0.0030 * hs, 0.0026 * hs, 0.0004 * hs], "head", 0.018, "-", sym=True)
     # lips: a soft roll along each edge of the mouth
     q = 0.76 if baby else 1.0
     us = np.linspace(0, 1, 9)
@@ -292,9 +290,6 @@ def monkey(stage):
     S.limb(P_(-0.016, -0.0600, mz0 + mzr * 0.80), P_(0.016, -0.0600, mz0 + mzr * 0.80), 0.004 * hs, 0.004 * hs, "jaw", 0.016, "-")  # the dip between lip and chin
     for s in (1, -1):
         S.crisp.append((A3(lipline(0.5 * end)) * [s, 1, 1], 0.045 * hs, 0.009))
-    if not baby:  # the crease a smile has worn there
-        c = A3(lipline(end))
-        S.path([tuple(c + A3(R(0.004, 0.008, -0.006))), tuple(c + A3(R(0.006, 0.002, -0.011))), tuple(c + A3(R(0.004, -0.008, -0.012)))], [0.0016 * hs, 0.0030 * hs, 0.0014 * hs], "grin", 0.008, "-", sym=True)
     # ears: a cupped shell
     ea = P_(0.1, 0.03, -0.012) if baby else P_(0.096, 0.040, -0.014)
     esz = [1.28, 1.12, 0.98][stage]
@@ -439,6 +434,8 @@ def monkey(stage):
         edge_ = 0.03 if P.coat else 0.3
         P.fur[(face > edge_) | (hm > edge_) | (ft_ > edge_) | (cs > edge_)] = 0  # no stubble
         P.soft = np.where(face > 0.3, [0.55, 0.85, 0.95][stage], P.soft)
+        smile = np.maximum(P.ball(P_(*cor), R(0.026, 0.024, 0.032), 0.016, sym=True), P.ball(P_(0.060, G["lip"] + 0.024, mz0 - 0.006), R(0.026, 0.024, 0.034), 0.016, sym=True))
+        P.soft = P.soft * (1 - 0.6 * smile)  # the fold of a smile is no black hole
         P.made(P.fur < 0.05, "skin")
         # where the bare skin folds
         P.crease((P.fur < 0.05) & (P.long < 0.012), np.zeros(3))
@@ -451,7 +448,7 @@ def monkey(stage):
             r_ = np.linalg.norm(e, axis=1)
             ring = P.mask(np.abs(r_ - er * hs * 1.75) - er * hs * 0.55, 0.004) * np.clip(0.75 - e[:, 1] / (er * hs), 0, 1)
             P.crease(ring, (0, 0.75 * old, 0))
-        P.crease(P.ball(P_(0.058, 0.0, mz0 + 0.002), R(0.02, 0.026, 0.03), 0.012, sym=True), each((0.75 * 0.8 * old, 0.1, 0.4 * old)))
+        P.crease(P.ball(P_(0.058, 0.0, mz0 + 0.002), R(0.02, 0.026, 0.03), 0.012, sym=True), each((0.30 * old, 0.05, 0.15 * old)))
         P.crease(lips, np.stack([np.full(len(p), 0.35), np.zeros(len(p)), np.zeros(len(p))], 1))
         hu = each(H.u)
         P.crease(P.of("hand") * hm, hu * 0.10)
@@ -467,20 +464,23 @@ def monkey(stage):
         P.made(nl > 0.5, "horn")
         with P.lay():
             inner = P.on(S, "mouth", soft=0.003, off=0.0012)
-            gum, tooth, tong = P.on(S, "gum", soft=0.002, off=0.001), P.on(S, "tooth", soft=0.0009, off=0.0004), P.on(S, "tongue", soft=0.002, off=0.001)
+            gum, tooth, tong = P.on(S, "gum", soft=0.002, off=0.001), P.on(S, "tooth", soft=0.0009, off=0.0016), P.on(S, "tongue", soft=0.002, off=0.001)
         wet = np.maximum.reduce([inner, gum, tong])
         P.hair(np.maximum(wet, tooth), 0)
         P.locks(np.maximum(wet, tooth), 0)
+        hollow = P.within(S, "mouth", 0.0045 * hs)  # nothing grows in there
+        P.hair(hollow, 0)
+        P.locks(hollow > 0.05, 0)
+        P.colour(hollow * 0.75, "#8a4a44")
         P.colour(inner, "#6d2c2c")
         P.colour(gum, "#b05a58")
         P.colour(tong, "#c4625e")
-        P.colour(tooth, "#f0e6cf")
-        ta = np.arctan2(z[:, 0] / (mx * 0.67), (z[:, 2] - mz0 + 0.006) / (mzr - 0.015))
+        P.colour(tooth, "#f6e6c4")
         upper = P.of("jaw") < 0.5
-        ty_ = (z[:, 1] - G["lip"] - G["up"] * z[:, 0] ** 2 * 0.6) * np.where(upper, -1, 1) + np.where(upper, 0.0080, 0.0165)
-        P.lie(tooth > 0.5, np.stack([np.clip((ta / 0.205 + 6) / 6 - 1, -1, 1) * 0.65, np.clip(ty_ / 0.006 - 1, -1, 1) * 0.5, np.full(len(p), 12 / 16 * 0.65)], 1))  # (the shader parts them)
+        ty_ = (z[:, 1] - G["lip"] - G["up"] * z[:, 0] ** 2 * 0.6) * np.where(upper, -1, 1) + np.where(upper, 0.0098, 0.0165)
+        P.lie(tooth > 0.5, np.stack([np.zeros(len(p)), np.clip(ty_ / 0.006 - 1, -1, 1) * 0.5, np.zeros(len(p))], 1))  # (the shader parts them)
         P.made(wet > 0.5, "wet")
         P.made(tooth > 0.5, "tooth")
     v = H.v * (1 if H.v[2] > 0 else -1)
-    return S, paint, dict(eyes=eyes, lid=("#8ea3b3", "#64798c", "#4d6274")[stage], coat=[0.05, 0.05, 0.055][stage], strand=1.0, gape=0.5, head=round(hs, 3), grip=[round(float(x), 3) for x in v],
+    return S, paint, dict(eyes=eyes, lid=("#8ea3b3", "#64798c", "#4d6274")[stage], coat=[0.05, 0.05, 0.055][stage], teeth=[round(float(q), 4) for q in (mx * 0.67 * hs, (mzr - 0.015) * hs, hd[2] + (mz0 - 0.006) * hs, 0.205)], strand=1.0, gape=0.5, head=round(hs, 3), grip=[round(float(x), 3) for x in v],
                           skin=48000, shell=7000, grain=[0.35, 1.0, 1.15][stage], tress=dict(gap=0.135, wide=0.125, least=0.0065, wild=0.10, weight=[1.0, 1.25, 1.8][stage], curl=[0.15, 0.25, 0.5][stage]))

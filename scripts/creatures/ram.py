@@ -12,13 +12,14 @@ from sculpt import Paint, Sculpt, d_ball, d_limb
 
 
 def skin_at(S, o, way, far=0.4):
-    """How far from `o` (inside the clay) the skin lies, going `way`."""
-    o, way, t = np.array(o, float), unit(way), 0.0
-    for _ in range(60):
+    """How far from `o` the skin lies, going `way` out through the clay (which may only begin a little way off)."""
+    o, way, t, within = np.array(o, float), unit(way), 0.0, False
+    for _ in range(120):
         d = float(S.field((o + way * t)[None])[0])
-        if d > -0.0002 or t > far:
+        if t > far or (within and d > -0.0002):
             break
-        t += max(-d * 0.8, 0.0004)
+        within = within or d < -0.0002
+        t += max(abs(d) * 0.8, 0.0004)
     return t
 
 
@@ -332,7 +333,7 @@ def sheep(stage):
             bd = P.path([P_(0, -0.064, zn - 0.030), P_(0, -0.064, zn - 0.060), P_(0, -0.058, zn - 0.090)], [0, 0.0160, 0.024][stage] * hs, 0.008)
             P.colour(bd, wool)
             P.hair(bd, 0.4)
-            P.locks(bd > 0.3, [0, 0.040, 0.120][stage] * hs, tips, 0.05)
+            P.locks((bd > 0.3) & (n[:, 1] < 0.2), [0, 0.040, 0.120][stage] * hs, tips, 0.05)
             P.fine = np.where(bd > 0.2, 0.5, P.fine)
             P.lie(bd, (0, -1, 0.15))
         P.colour(P.path(nost, 0.0036 * hs, 0.0014) * 0.95, "#170d0d")
@@ -346,7 +347,7 @@ def sheep(stage):
         P.hair(pad, 0)
         P.made(pad > 0.5, "wet")
         P.colour(P.path(nost, 0.0034 * hs, 0.0014) * 0.95, "#120a0a")
-        lips = np.maximum(P.path(up_, 0.0088 * hs * lw, 0.003), P.path(lo_, 0.0092 * hs * lw, 0.003))
+        lips = np.maximum(P.path(up_, 0.0088 * hs * lw, 0.003), P.path(lo_, 0.0145 * hs * lw, 0.004))
         P.colour(lips * [0.55, 0.85, 0.85][stage], ("#b98078", "#5a3a36", "#4a3532")[stage])
         P.hair(lips, 0)
         P.made(lips > 0.6, "skin")
@@ -390,17 +391,23 @@ def sheep(stage):
         # ---- the mouth
         with P.lay():
             inner = P.on(S, "mouth", soft=0.003, off=0.0012)
-            gum, tooth, tong = P.on(S, "gum", soft=0.002, off=0.001), P.on(S, "tooth", soft=0.0009, off=0.0004), P.on(S, "tongue", soft=0.002, off=0.001)
+            gum, tooth, tong = P.on(S, "gum", soft=0.002, off=0.001), P.on(S, "tooth", soft=0.0009, off=0.0016), P.on(S, "tongue", soft=0.002, off=0.001)
         wet = np.maximum.reduce([inner, gum, tong])
         P.hair(np.maximum(wet, tooth), 0)
         P.locks(np.maximum(wet, tooth), 0)
+        edge = A3(up_)[np.argsort(A3(up_)[:, 2])]
+        line = [np.interp(p[:, 2], edge[:, 2], edge[:, i]) for i in (0, 1)]  # the edge of the upper lip, as far forward as each point
+        cheek = np.clip((line[0] - np.abs(p[:, 0])) / (0.004 * hs) - 0.5, 0, 1) * P.mask(np.abs(p[:, 1] - line[1] + 0.008 * hs) - 0.020 * hs, 0.004) * P.mask(cor[2] - 0.010 * hs - p[:, 2], 0.003)  # whatever lies inside the lips
+        hollow = np.maximum(P.within(S, "mouth", 0.0045 * hs), cheek)  # nothing grows in there
+        P.hair(hollow, 0)
+        P.locks(hollow > 0.05, 0)
+        P.colour(hollow * 0.8, "#80504a")
         P.lie(np.maximum(wet, tooth), (0, 0, 0))
         P.colour(inner, "#6a2e2e")
         P.colour(gum, "#b0625e")
         P.colour(tong, "#c4696a")
         P.colour(tooth, "#f2e8cf")
-        ta = np.arctan2(z[:, 0] / wd, z[:, 2] - (zn - 0.0345))
-        P.lie(tooth > 0.5, np.stack([np.clip(ta / 0.27 / 4, -1, 1) * 0.65, np.clip((z[:, 1] - lipy + 0.006) / 0.006, -1, 1) * 0.5, np.full(len(p), 8 / 16 * 0.65)], 1))  # (the shader parts them)
+        P.lie(tooth > 0.5, np.stack([np.zeros(len(p)), np.clip((z[:, 1] - lipy + 0.006) / 0.006, -1, 1) * 0.5, np.zeros(len(p))], 1))  # (the shader parts them)
         P.made(wet > 0.5, "wet")
         P.made(tooth > 0.5, "tooth")
         bare = P.kind == 0
@@ -410,5 +417,5 @@ def sheep(stage):
         P.crease(lips * bare, (0.35, 0, 0.2))
         P.soft = np.where(face > 0.3, [0.6, 0.9, 1.0][stage], P.soft)
     v = H.v * (1 if H.v[2] > 0 else -1)
-    return S, paint, dict(eyes=eyes, lid=("#e9cfb4", "#5d4335", "#4a3b34")[stage], coat=[0.040, 0.042, 0.046][stage], strand=1.15, head=round(hs, 3), rings=[1, 1.0, 1.3][stage], gape=0.42, grip=[round(float(a), 3) for a in v],
+    return S, paint, dict(eyes=eyes, lid=("#e9cfb4", "#5d4335", "#4a3b34")[stage], coat=[0.040, 0.042, 0.046][stage], teeth=[round(float(q), 4) for q in (wd * hs, hs, hd[2] + (zn - 0.0345) * hs, 0.27)], strand=1.15, head=round(hs, 3), rings=[1, 1.0, 1.3][stage], gape=0.42, grip=[round(float(a), 3) for a in v],
                           skin=48000, shell=9000, grain=[0.4, 0.9, 1.1][stage], tress=dict(gap=0.135, wide=0.16, least=0.0075, wild=0.14, weight=[0.9, 1.3, 1.6][stage], curl=[1.0, 0.8, 0.85][stage], off=[(see, er * 1.15 * hs), ((-see[0], see[1], see[2]), er * 1.15 * hs)]))

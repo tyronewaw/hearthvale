@@ -457,6 +457,10 @@ class Paint:
                 d = np.minimum(d, np.abs(q)) if sh.op == "-" else smin(d, q, sh.k)
         return self.mask(d - off, soft)
 
+    def within(self, S, tag, pad=0.0, soft=0.002):
+        """What lies inside a hollow tagged so (or up to `pad` outside it), on the skin or its coat."""
+        return self.mask(np.min([sh.d(self.laid) for sh in S.whole if sh.tag == tag], axis=0) - pad, soft)
+
     def mask(self, d, soft=0.015):
         """1 inside a distance, easing to 0 over `soft`."""
         t = np.clip(0.5 - d / (2 * soft), 0, 1)

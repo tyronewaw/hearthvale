@@ -331,12 +331,12 @@ export class Animator {
         // the corners hang half way between skull and jaw, and a smile draws them up and back
         const r = rest['grin' + s]!, J = rest.jaw!;
         v1.copy(r).sub(J).applyAxisAngle(XAX, drop * 0.5).add(J).sub(H);
-        b.position.set(v1.x + g * (0.004 * up + 0.002 * full) * hs, v1.y + (k > 0 ? 0.0135 : 0.026) * k * hs, v1.z - 0.007 * up * hs);
+        b.position.set(v1.x + g * (0.006 * up + 0.002 * full) * hs, v1.y + (k > 0 ? 0.0125 : 0.026) * k * hs, v1.z - 0.007 * up * hs);
         b.quaternion.setFromAxisAngle(XAX, drop * 0.5).premultiply(q1.setFromAxisAngle(ZAX, g * k * 0.35));
       }
       if (c) {
         const r = rest['cheek' + s]!, lift = up + squint * 0.3;
-        c.position.set(r.x - H.x + g * (0.002 * lift + 0.004 * full) * hs, r.y - H.y + (0.0065 * lift + 0.001 * full) * hs, r.z - H.z + 0.002 * lift * hs);
+        c.position.set(r.x - H.x + g * (0.004 * lift + 0.004 * full) * hs, r.y - H.y + (0.0115 * lift + 0.001 * full) * hs, r.z - H.z + 0.002 * lift * hs);
         c.scale.setScalar(1 + 0.10 * lift + 0.34 * full);
       }
     }
@@ -441,12 +441,17 @@ export class Animator {
       e.rotation.set(-lp, base + ly, 0, 'YXZ');
       const up = this.c.lids[i * 2]!, low = this.c.lids[i * 2 + 1]!, H = rest.head!;
       // a shut eye sinks back a little under its lids
-      for (const o of [e, up, low]) o.position.z = E.at[2]! - H.z - E.r * 0.40 * smooth(0.45, 1, shut);
+      const sunk = E.r * (this.kind === 'chicken' || this.stage === 0 ? 0.68 : 0.40) * smooth(0.45, 1, shut);
+      for (const o of [e, up, low]) {
+        o.position.x = s * E.at[0]! - H.x - sin(base) * sunk;
+        o.position.z = E.at[2]! - H.z - cos(base) * sunk;
+      }
       // half-spheres: at 0 they cover the top and bottom halves of the ball, so they swing back out of the way
       // a cheek pushes the lower one up past the middle of the eye, and then they meet in an arch: a smile, not a doze
       const under = mix(mix(0.95, 0.35, shut * 0.8), -0.24, this.squint);
-      low.rotation.set(under, base, 0);
-      up.rotation.set(min(mix(-1.08, mix(0.5, -0.2, this.squint), shut) - lp * 0.6, under + 0.1), base, s * E.tilt * (1 - this.squint * 0.7));
+      const tilt = s * E.tilt * (1 - this.squint * 0.7), closed = smooth(0.55, 1, shut);
+      low.rotation.set(under - closed * 0.06, base, tilt * closed);
+      up.rotation.set(min(mix(-1.08, mix(0.5, -0.2, this.squint), shut) - lp * 0.6 * (1 - closed), under + 0.1), base, tilt);
     });
     eyeState.uPupil.value += ((m.joy > 0.1 ? 0.6 : m.hurt > 0.1 ? 0.3 : 0.47) - eyeState.uPupil.value) * min(1, m.dt * 5);
   }

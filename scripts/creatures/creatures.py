@@ -68,7 +68,7 @@ def make(kind, stage, skin=28000, coat=9000):
     tress, skin, coat = info.pop("tress", None), info.pop("skin", skin), info.pop("shell", coat)
     plume = "plume" in info
     meshes, locks = [], None
-    body = S.shapes
+    body = S.whole = S.shapes
     for i, tris in enumerate((skin, coat)):
         S.shapes = body if i == 0 else [s for s in body if not s.tag]
         p, f, n = S.surface(tris)[0]

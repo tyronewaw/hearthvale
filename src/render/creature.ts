@@ -6,7 +6,7 @@ import type { PetKind } from '../sim/pet';
 import rigFile from '../assets/creatures/rig.json';
 import { bent } from './bend';
 import { groundUniforms } from './ground';
-import { IRIS, lockMaterial, lockUniforms, unpackLocks } from './locks';
+import { IRIS, lockDetail, lockMaterial, lockUniforms, unpackLocks } from './locks';
 import { extendShader, worldMat } from './materials';
 
 /** A creature's skeleton and features, written by scripts/creatures/creatures.py. */
@@ -33,6 +33,8 @@ export interface Rig {
   warm?: number;
   /** How closely its horns are ringed (1 if not said). */
   rings?: number;
+  /** Its row of teeth (see `uTeeth`). */
+  teeth?: number[];
   /** The axis its left hand's fingers close about, if they have joints of their own. */
   grip?: number[];
   /** How big its head is: 1 for a young ape. */
@@ -191,8 +193,8 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
     h += (1.0 - g * g) * 0.8 * k - fold * 1.3; // deep, rounded ridges
   }
   else if (kind > 7.5) {
-    // teeth, side by side along the gum (way.x: how far along, way.z: how many), each rounded into the gap to the next
-    float g = abs(fract((way.x / 0.65 * 0.5 + 0.5) * floor(way.z / 0.65 * 16.0 + 0.5)) - 0.5) * 2.0;
+    // teeth, side by side round the gum, each rounded into the gap to the next
+    float g = abs(fract(atan(p.x / uTeeth[0], (p.z - uTeeth[2]) / uTeeth[1]) / uTeeth[3]) - 0.5) * 2.0;
     fold = smoothstep(0.72, 1.0, g);
     h = sqrt(max(0.0, 1.0 - g * g * g * g)) * 1.6;
   }
@@ -258,11 +260,12 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
   if (crKind > 6.5 && crKind < 7.5) ${IRIS}
   if (crKind > 7.5 || (crKind > 3.5 && crKind < 4.5)) totalEmissiveRadiance += diffuseColor.rgb * crLight * (crKind > 7.5 ? 0.22 : 0.07); // light finds its way into an open mouth
   if (crKind < 0.5) totalEmissiveRadiance += diffuseColor.rgb * vec3(0.55, 0.16, 0.10) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 2.5) * 0.4 * crLight;`)
-      .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float uRings;\nuniform float uGrain;\nuniform float uWarm;\nuniform float crLight;').replace('#include <lights_fragment_end>', WARM);
+      .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float uRings;\nuniform float uTeeth[4];\nuniform float uGrain;\nuniform float uWarm;\nuniform float crLight;').replace('#include <lights_fragment_end>', WARM);
     sh.uniforms.uCrScale = shared.uCrScale;
     sh.uniforms.uGrain = shared.uGrain;
     sh.uniforms.uWarm = shared.uWarm;
     sh.uniforms.uRings = shared.uRings;
+    sh.uniforms.uTeeth = shared.uTeeth;
     sh.uniforms.crLight = shared.crLight;
   });
 }
@@ -275,6 +278,8 @@ const shared = {
   uWarm: { value: 0 },
   /** How closely a horn is ringed. */
   uRings: { value: 1 },
+  /** The row of teeth: how wide and how deep its arch is, where its middle lies, and the angle from one to the next. */
+  uTeeth: { value: [1, 1, 0, 1] },
   /** Daylight, 0..1, for the light that glows through skin and fuzz. */
   crLight: { value: 1 },
   /** Coat length in model units, and strand density. */
@@ -603,6 +608,7 @@ export class Creature {
     shared.uGrain.value = this.rig.grain ?? 1;
     shared.uWarm.value = this.rig.warm ?? 0;
     shared.uRings.value = this.rig.rings ?? 1;
+    if (this.rig.teeth) shared.uTeeth.value = this.rig.teeth;
     shared.crLight.value = 0.12 + 0.88 * day;
     shared.uCoat.value = this.rig.coat;
     shared.uStrand.value = 190 * this.rig.strand;
@@ -612,6 +618,7 @@ export class Creature {
     if (this.locks) {
       const g = this.locks.geometry as InstancedBufferGeometry, all = g.userData.locks as number, k = Math.max(0.22, Math.min(1, (scale * 11) / Math.max(1, camDist)));
       g.instanceCount = Math.round(all * k);
+      lockDetail(g, camDist < scale * 5 ? 0 : camDist < scale * 16 ? 1 : 2);
       lockUniforms.uFat.value = 1 / Math.sqrt(k);
       this.root.worldToLocal(lockUniforms.uEye.value.copy(eye));
     }

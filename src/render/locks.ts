@@ -32,10 +32,13 @@ export function unpackLocks(buf: ArrayBuffer, at: number, feather = false): Inst
     const s = bw[i * 4]! + bw[i * 4 + 1]! + bw[i * 4 + 2]! + bw[i * 4 + 3]! || 1;
     for (let k = 0; k < 4; k++) W[i * 4 + k] = bw[i * 4 + k]! / s;
   }
-  const ROWS = !feather && L[1]! > 0.5 ? 12 : 7; // points along each ribbon: curls need more
+  let curl = 0;
+  for (let i = 0; i < n; i++) curl = Math.max(curl, L[i * 2 + 1]!);
+  const ROWS = !feather && curl > 0.45 ? 33 : 17; // points along each ribbon: curls need more
   const strip = new Float32Array(ROWS * 6), idx: number[] = [];
   for (let r = 0; r < ROWS; r++) for (let v = 0; v < 2; v++) strip.set([v * 2 - 1, r / (ROWS - 1), 0], (r * 2 + v) * 3);
-  for (let r = 0; r < ROWS - 1; r++) idx.push(r * 2, r * 2 + 1, r * 2 + 2, r * 2 + 1, r * 2 + 3, r * 2 + 2);
+  // every row for a close look, then every second, then every fourth (`lockDetail`)
+  for (const k of [1, 2, 4]) for (let r = 0; r < ROWS - 1; r += k) idx.push(r * 2, r * 2 + 1, (r + k) * 2, r * 2 + 1, (r + k) * 2 + 1, (r + k) * 2);
   g.setAttribute('position', new BufferAttribute(strip, 3));
   g.setIndex(idx);
   pt.forEach((p, j) => g.setAttribute('lk' + j, new InstancedBufferAttribute(p, 3)));
@@ -48,7 +51,14 @@ export function unpackLocks(buf: ArrayBuffer, at: number, feather = false): Inst
   g.setAttribute('skinWeight', new InstancedBufferAttribute(W, 4));
   g.instanceCount = n;
   g.userData.locks = n;
+  g.userData.rows = ROWS - 1;
   return g;
+}
+
+/** How finely each ribbon bends: 0 smooth, for a close look, to 2. */
+export function lockDetail(g: InstancedBufferGeometry, level: number): void {
+  const all = (g.userData.rows as number) * 6;
+  g.setDrawRange([0, all, all * 1.5][level]!, all >> level);
 }
 
 export const lockUniforms = {
@@ -73,7 +83,7 @@ const FEATHER = /* glsl */ `
     float bar = (lkAt + av * 0.22) * mix(26.0, 44.0, slim), fine = bar * 2.6, fb = 1.0 - smoothstep(0.25, 0.8, fwidth(fine)), cell = floor(bar * 0.34 + own * 0.37);
     // here and there the barbs have parted
     float part_ = lkHash(vec2(cell, own + side_)), gapAt = fract(bar * 0.34 + own * 0.37), split_ = step(0.72, part_) * (1.0 - smoothstep(0.0, 0.22, abs(gapAt - 0.5))) * smoothstep(0.35, 1.0, av) * 0.5;
-    shape = min(shape, 1.0) - split_ - 0.05 * lkHash(vec2(floor(fine), own)) * fb;
+    shape = min(shape, 1.0) * smoothstep(-0.06, 0.16, lkAt) - split_ - 0.05 * lkHash(vec2(floor(fine), own)) * fb;
     float a = clamp((shape - av) / max(fwidth(av - shape), 0.002) + 0.5, 0.0, 1.0);
     #ifdef ALPHA_TO_COVERAGE
       if (a < 0.06) discard;
@@ -169,16 +179,18 @@ float lkHash(vec2 p) {
 }
 ${feather ? '' : `float lkTone = 0.5;
 /** A lock cut into n strands, each ending at its own length and thinning to a point: how solid it is here, its two numbers, and how much of one a pixel covers. */
-vec4 lkStrands(float n, float at, float own, float edge) {
+vec4 lkStrands(float n, float at, float own, float edge, float point) {
   float x = (vLk.x * 0.5 + 0.5) * n + (sin(at * 5.0 + own) * 0.55 + sin(at * 13.0 + own * 1.7) * 0.16) * at * n / 5.0, i = floor(x), fw = fwidth(x);
   float h2 = lkHash(vec2(i + 31.0, own + n)), u = at / (mix(0.58, 1.0, h2) * edge);
-  return vec4(clamp((0.56 * sqrt(max(0.0, 1.0 - pow(u, 2.4))) - abs(x - i - 0.5)) / max(fw, 0.04) + 0.5, 0.0, 1.0), lkHash(vec2(i + 3.0, own + n)), h2, fw);
+  // (what a pixel sees of this one and of its neighbour, or a crack too thin to draw would show as a row of dots)
+  float w = 0.56 * sqrt(max(0.0, 1.0 - pow(u, point))) * smoothstep(-0.03, 0.05 + 0.10 * h2, at), d = abs(x - i - 0.5), e = max(fw, 0.04);
+  return vec4(min(1.0, clamp((w - d) / e + 0.5, 0.0, 1.0) + clamp((w - 1.0 + d) / e + 0.5, 0.0, 1.0)), lkHash(vec2(i + 3.0, own + n)), h2, fw);
 }`}`).replace('#include <color_fragment>', `#include <color_fragment>
   float lkAt = clamp(vLk.y, 0.0, 1.0);
   {${feather ? FEATHER.replace('__NATURE__', nature) : `
     // a few broad strands, and from close by each of those is many fine ones
     float own = floor(vLk.z * 255.0 + 0.5), edge = 1.0 - pow(abs(vLk.x), 3.0) * 0.35;
-    vec4 broad = lkStrands(5.0, lkAt, own, edge), fine = lkStrands(16.0, lkAt, own, edge);
+    vec4 broad = lkStrands(5.0, lkAt, own, edge, 2.4), fine = lkStrands(16.0, lkAt, own, edge, 6.0);
     float near = 1.0 - smoothstep(0.10, 0.24, broad.w), far = smoothstep(0.45, 1.1, broad.w), h2 = mix(broad.z, fine.z, near * 0.6);
     float h = mix(broad.y, broad.y * 0.45 + fine.y * 0.55, 1.0 - smoothstep(0.5, 1.2, fine.w)), a = mix(broad.x, max(fine.x, broad.x * 0.35), near);
     lkTone = h;
