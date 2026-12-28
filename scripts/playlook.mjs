@@ -207,6 +207,33 @@ const SCENES = {
     await shot('burst');
     await page.evaluate(() => window.__hv.setTool('hand'));
   },
+  // blessings drawn on the land with the middle button: part-way, whole, folding into the palm; then a scribble falling to embers
+  async draw() {
+    await look(sx + Number(opts.dx ?? 3), sy + Number(opts.dy ?? 9), Number(opts.zoom ?? 0.12), 0.7);
+    const spiral = Array.from({ length: 60 }, (_, i) => { const u = i / 59, a = u * 2.25 * Math.PI * 2; return [0.5 + Math.cos(a) * u * 0.5, 0.5 + Math.sin(a) * u * 0.5]; });
+    const star = Array.from({ length: 6 }, (_, i) => { const a = -Math.PI / 2 + (i * 4 * Math.PI) / 5; return [0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5]; });
+    const shapes = { bloom: spiral, flat: [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]], rain: [[0, 0], [1, 0.22], [0, 0.5], [1, 0.76], [0.06, 1]], isle: [[0, 1], [0.5, 0], [1, 1]], fest: star, scrawl: [[0, 0.4], [1, 0.5], [0.3, 0.3], [0.5, 0.9], [0.1, 0.7], [0.9, 0.1]] };
+    const size = h * Number(opts.big ?? 0.42), names = (opts.only ?? 'bloom,flat,rain,isle,fest,scrawl').split(',');
+    for (const id of names) {
+      const P = shapes[id].map(([x, y], i) => ({ x: w * 0.5 + (x - 0.5) * size + Math.sin(i * 2.3) * 4, y: h * 0.52 + (y - 0.5) * size + Math.cos(i * 1.7) * 4 }));
+      await page.evaluate(() => window.__hv.setTool('hand'));
+      await move(P[0]);
+      await settle(24);
+      await page.mouse.down({ button: 'middle' });
+      const steps = Math.max(1, Math.round(60 / P.length));
+      for (let i = 1; i < P.length; i++) {
+        for (let k = 1; k <= steps; k++) { const u = k / steps; await move({ x: P[i - 1].x + (P[i].x - P[i - 1].x) * u, y: P[i - 1].y + (P[i].y - P[i - 1].y) * u }); await settle(1, 25); }
+        if (i === Math.floor(P.length * 0.45)) await shot(`draw-${id}-a`);
+      }
+      await shot(`draw-${id}-b`);
+      await page.mouse.up({ button: 'middle' });
+      for (const f of ['c', 'd', 'e']) { await settle(3); await shot(`draw-${id}-${f}`); }
+      await settle(24);
+      await shot(`draw-${id}-f`);
+      console.log(id, '->', await page.evaluate(() => window.__hv.tool()));
+    }
+    await page.evaluate(() => window.__hv.setTool('hand'));
+  },
   // everyone lined up doing one thing each: --clips walk,chop,… --zoom 0 --yaw 0
   async folk() {
     const clips = (opts.clips ?? 'idle,hips,talk,wave,cheer,sit,warm,awe,cower,bow,danceA,danceB,dazed').split(','), roles = (opts.roles ?? '').split(',').filter(Boolean);

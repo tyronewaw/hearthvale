@@ -126,6 +126,15 @@ export class Audio {
     this.slide(120, 48, t + 0.25, 0.2, 'sine', 0.2);
   }
 
+  /** The finger drawing on the land: soft glassy notes climbing as the line grows. */
+  scribe(step: number): void {
+    const ac = this.ready();
+    if (!ac) return;
+    const f = 523 * Math.pow(2, [0, 2, 4, 7, 9][step % 5]! / 12 + Math.min(2, Math.floor(step / 5)));
+    this.note(f, ac.currentTime, 0.5, 'sine', 0.035);
+    this.note(f * 2.01, ac.currentTime, 0.25, 'sine', 0.012);
+  }
+
   sfx(k: string): void {
     const ac = this.ready();
     if (!ac) return;
@@ -144,7 +153,10 @@ export class Audio {
     else if (k === 'magic') [659, 784, 988, 1319].forEach((f, i) => this.note(f, t + i * 0.06, 0.7, 'sine', 0.07));
     else if (k === 'settle') this.note(660, t, 0.3, 'sine', 0.06);
     else if (k === 'no') this.note(160, t, 0.18, 'square', 0.03);
-    else if (k === 'uproot') this.uproot(t);
+    else if (k === 'fizzle') {
+      this.noise(t, 0.4, 2600, 0.06);
+      this.slide(520, 240, t, 0.35, 'sine', 0.04);
+    } else if (k === 'uproot') this.uproot(t);
     else if (k === 'charm') [392, 523, 784].forEach((f, i) => this.slide(f, f * 1.5, t + i * 0.05, 0.5, 'sine', 0.035));
     else if (k === 'grab') this.note(880, t, 0.08, 'triangle', 0.08);
     else if (k === 'throw') this.slide(300, 900, t, 0.25, 'triangle', 0.08);

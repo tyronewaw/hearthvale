@@ -1,6 +1,7 @@
 import { BALANCE } from '../sim/balance';
 import { STRUCTS, STRUCT_KINDS, TOOLS, type StructKind, type ToolId } from '../sim/defs';
 import { DAY, SEASONS, season, tod, type State } from '../sim/world';
+import { SHAPES, isDrawn, shapeSvg, type Drawn } from '../input/gesture';
 import { glyph, picture } from './icons';
 import { blueHomes, tribePop } from '../sim/village';
 import { QUESTS } from '../sim/quests';
@@ -43,6 +44,7 @@ export class Ui {
 
   constructor(private h: UiHandlers) {
     for (const e of document.querySelectorAll<HTMLElement>('[data-g]')) e.insertAdjacentHTML('afterbegin', glyph(e.dataset.g!));
+    $('shapes').innerHTML = (Object.keys(SHAPES) as Drawn[]).map((k) => `<div>${shapeSvg(k)}<b>${TOOLS.find((t) => t.id === k)!.name}</b></div>`).join('');
     face('bMenu', 'menu', 'Menu');
     face('bHelp', 'help', 'Help');
     face('bNew', 'globe', 'New world');
@@ -133,7 +135,7 @@ export class Ui {
       ? [STRUCTS[k].name, wood(STRUCTS[k].wood), STRUCTS[k].desc]
       : [T.name, best < T.need ? `unlocks at ${T.need} villagers` : T.cost ? `${T.cost} prayer power` : '', T.desc];
     const el = $('desc');
-    el.innerHTML = `<b>${name}</b>${cost ? `<i>${cost}</i>` : ''}<span>${text}</span>`;
+    el.innerHTML = `${isDrawn(id) ? shapeSvg(id) : ''}<b>${name}</b>${cost ? `<i>${cost}</i>` : ''}<span>${text}${isDrawn(id) ? ' Or draw its shape on the land.' : ''}</span>`;
     el.classList.add('peek');
     clearTimeout(this.descT);
     if (!stay) this.descT = window.setTimeout(() => el.classList.remove('peek'), id === 'build' ? 12000 : 7000);
