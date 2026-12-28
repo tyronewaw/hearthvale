@@ -3,9 +3,6 @@ import { extendShader, worldMat } from './materials';
 
 /** Colour painted by the sculptor (sRGB bytes) to linear floats. */
 const LINEAR = Float32Array.from({ length: 256 }, (_, i) => new Color().setRGB(i / 255, 0, 0, SRGBColorSpace).r);
-/** Points along each ribbon. */
-const ROWS = 7;
-
 /**
  * Loose locks of hair, one instance each: a curve worked out by scripts/creatures/hair.py, drawn as a ribbon that the
  * shader cuts into strands. They come in no particular order, so drawing only the first part thins them evenly.
@@ -35,6 +32,7 @@ export function unpackLocks(buf: ArrayBuffer, at: number): InstancedBufferGeomet
     const s = bw[i * 4]! + bw[i * 4 + 1]! + bw[i * 4 + 2]! + bw[i * 4 + 3]! || 1;
     for (let k = 0; k < 4; k++) W[i * 4 + k] = bw[i * 4 + k]! / s;
   }
+  const ROWS = L[1]! > 0.5 ? 12 : 7; // points along each ribbon: curls need more
   const strip = new Float32Array(ROWS * 6), idx: number[] = [];
   for (let r = 0; r < ROWS; r++) for (let v = 0; v < 2; v++) strip.set([v * 2 - 1, r / (ROWS - 1), 0], (r * 2 + v) * 3);
   for (let r = 0; r < ROWS - 1; r++) idx.push(r * 2, r * 2 + 1, r * 2 + 2, r * 2 + 1, r * 2 + 3, r * 2 + 2);
@@ -109,7 +107,10 @@ varying vec3 vTan;`).replace('#include <begin_vertex>', `
     see *= sign(dot(see, own) + 0.0001) / max(length(see), 0.05);
     vec3 S = mix(own, see, 0.6);
     S = normalize(S - T * dot(S, T));
-    transformed += S * sin(t * 8.0 + lkOwn.x * 40.0) * lkOwn.y * lkLen * 0.07 * t;
+    // waves, winding round like a ringlet where the hair is curly
+    float wave = t * mix(8.0, 14.0, lkOwn.y) + lkOwn.x * 40.0;
+    transformed += (S * sin(wave) + N * cos(wave) * smoothstep(0.5, 1.0, lkOwn.y) * 0.8) * lkOwn.y * lkLen * 0.07 * t;
+    T = normalize(T + S * cos(wave) * lkOwn.y * lkOwn.y * 0.7 * smoothstep(0.0, 0.3, t));
     float wide = lkSide.w * uFat * mix(0.7, 1.0, smoothstep(0.0, 0.25, t)) * (1.0 - 0.8 * pow(t, 1.6)) * (1.0 - 0.35 * uWet);
     transformed += S * position.x * wide * 0.5;
     vNormal = normalize(normalMatrix * normalize(N + S * position.x * 0.5 + eye * 0.12));

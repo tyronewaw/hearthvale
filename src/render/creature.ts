@@ -28,6 +28,8 @@ export interface Rig {
   spread?: number;
   /** How rough and creased its bare skin is (1 if not said). */
   grain?: number;
+  /** How closely its horns are ringed (1 if not said). */
+  rings?: number;
   /** The axis its left hand's fingers close about, if they have joints of their own. */
   grip?: number[];
   /** 1 for a body of real feathers. */
@@ -163,6 +165,14 @@ float crRelief(vec3 p, float kind) {
       crH -= crFold * 0.9;
     }
   }
+  if (crKind > 1.5 && crKind < 2.5) {
+    // rings of growth round a horn (vVane.x: how far along it), close at the root, wide in the long middle
+    float on = smoothstep(0.2, 0.36, vVane.z), u = clamp((vVane.x + 0.9) / 1.8, 0.0, 1.0), at = (u * 24.0 - 5.0 * u * u + 1.6 * sin(u * 13.0)) * uRings;
+    at += (crNoise(vRest * 38.0) - 0.5) * 0.35 + (crNoise(vRest * 120.0) - 0.5) * 0.12;
+    float g = abs(fract(at) - 0.5) * 2.0, fw = clamp(fwidth(at), 0.0, 1.0), k = on * (1.0 - smoothstep(0.12, 0.4, fw)) * (1.0 - smoothstep(0.86, 1.0, u)) * (0.55 + 0.45 * crHash(vec3(floor(at + 0.5), 2.0, 5.0)).x);
+    crFold = smoothstep(0.62, 0.98, g) * k;
+    crH += (1.0 - g * g) * 0.6 * k - crFold * 1.1;
+  }
   if (crKind > 6.5 && crKind < 7.5) {
     // the outline: a round-ended blade, or a long point for a hackle, its edge a little parted
     float av = abs(vVane.y), t = clamp(vVane.x, 0.0, 1.0), bar = (t + av * 0.2) * 46.0 + crNoise(vRest * 40.0), fb = 1.0 - smoothstep(0.06, 0.2, fwidth(bar));
@@ -209,9 +219,10 @@ float crRelief(vec3 p, float kind) {
     totalEmissiveRadiance += mix(vec3(0.16, 0.05, 0.30), vec3(0.02, 0.24, 0.17), smoothstep(0.25, 0.75, nv)) * pow(nv, 1.5) * dark * (0.03 + 0.13 * smoothstep(0.35, 0.95, vVane.x)) * crLight;
   }
   if (crKind < 0.5) totalEmissiveRadiance += diffuseColor.rgb * vec3(0.55, 0.16, 0.10) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 2.5) * 0.4 * crLight;`)
-      .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float uGrain;\nuniform float crLight;');
+      .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float uRings;\nuniform float uGrain;\nuniform float crLight;');
     sh.uniforms.uCrScale = shared.uCrScale;
     sh.uniforms.uGrain = shared.uGrain;
+    sh.uniforms.uRings = shared.uRings;
     sh.uniforms.crLight = shared.crLight;
   });
 }
@@ -220,6 +231,8 @@ const shared = {
   /** World units per model unit, so relief keeps its depth as the pet grows. */
   uCrScale: { value: 1 },
   uGrain: { value: 1 },
+  /** How closely a horn is ringed. */
+  uRings: { value: 1 },
   /** Daylight, 0..1, for the light that glows through skin and fuzz. */
   crLight: { value: 1 },
   /** Coat length in model units, and strand density. */
@@ -370,7 +383,7 @@ function eyeMaterial(E: Rig['eyes']): MeshStandardMaterial {
     vec3 iris = mix(uIris2, uIris, smoothstep(0.35, 0.95, r + fib * 0.22));
     iris *= 0.75 + 0.6 * smoothstep(0.1, -0.7, e.y / uSize); // light pools at the bottom of the iris
     iris = mix(iris, vec3(0.02, 0.012, 0.008), smoothstep(0.80, 1.0, r));
-    float pr = uBar > 0.5 ? length(vec2(e.x * 0.62, e.y * 1.9)) / uSize : r;
+    float pr = length(vec2(e.x * mix(1.0, 0.68, uBar), e.y * mix(1.0, 1.75, uBar))) / uSize; // a sheep's pupil is a soft bar
     iris = mix(iris, vec3(0.008, 0.006, 0.006), 1.0 - smoothstep(uPupil - w, uPupil + w, pr));
     diffuseColor.rgb = mix(iris, diffuseColor.rgb * mix(vec3(0.75, 0.55, 0.45), vec3(1.0), smoothstep(2.4, 1.1, r)), smoothstep(1.0 - w, 1.0 + w, r));
     diffuseColor.rgb *= 0.55 + 0.45 * smoothstep(0.75, -0.15, e.y); // the upper lid's shadow
@@ -517,6 +530,7 @@ export class Creature {
   dress(scale: number, day: number, camDist: number, drag: Vector3, eye: Vector3): void {
     shared.uCrScale.value = scale;
     shared.uGrain.value = this.rig.grain ?? 1;
+    shared.uRings.value = this.rig.rings ?? 1;
     shared.crLight.value = 0.12 + 0.88 * day;
     shared.uCoat.value = this.rig.coat;
     shared.uStrand.value = 190 * this.rig.strand;

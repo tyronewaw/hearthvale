@@ -423,7 +423,7 @@ class Paint:
         for sh in S.shapes:
             if sh.tag in tags:
                 q = sh.d(self.laid)
-                d = np.minimum(d, np.abs(q) if sh.op == "-" else q)
+                d = np.minimum(d, np.abs(q)) if sh.op == "-" else smin(d, q, sh.k)
         return self.mask(d - off, soft)
 
     def mask(self, d, soft=0.015):
