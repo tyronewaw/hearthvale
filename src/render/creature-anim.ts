@@ -301,8 +301,14 @@ export class Animator {
     }
     // fingers close
     for (const s of ['L', 'R'] as const) {
-      const g = s === 'L' ? 1 : -1;
-      bone['fing' + s]!.quaternion.multiply(q1.setFromEuler(e1.set(0, 0, -g * fist * 1.25)));
+      const g = s === 'L' ? 1 : -1, A = this.c.rig.grip;
+      if (A) {
+        // knuckles, then the middle joints, and the thumb across
+        v1.set(A[0]!, A[1]! * g, A[2]! * g).normalize();
+        bone['fing' + s]!.quaternion.multiply(q1.setFromAxisAngle(v1, -(fist * 1.3 - 0.35)));
+        bone['tips' + s]!.quaternion.multiply(q1.setFromAxisAngle(v1, -(fist * 1.75 - 0.3)));
+        bone['thumb' + s]!.quaternion.multiply(q1.setFromAxisAngle(v1, -(fist * 0.5 - 0.1)));
+      } else bone['fing' + s]!.quaternion.multiply(q1.setFromEuler(e1.set(0, 0, -g * fist * 1.25)));
     }
 
     // ---- hands and feet find their places ----
@@ -339,7 +345,7 @@ export class Animator {
     // ---- eyes and lids ----
     if ((this.blink -= m.dt) < -0.16) this.blink = 1.6 + hash(Math.floor(m.time * 3)) * 4;
     const blinkShut = this.blink < 0 ? sin((-this.blink / 0.16) * PI) : 0;
-    const shut = max(blinkShut, min(1, lid - (this.stage === 0 ? 0.12 : 0) + m.sleepy * 0.3)), E = this.c.rig.eyes;
+    const shut = max(blinkShut, min(1, lid + (this.stage === 0 ? -0.12 : this.kind === 'monkey' ? 0.1 : 0) + m.sleepy * 0.3)), E = this.c.rig.eyes;
     const dart = (hash(Math.floor(m.time * 0.7)) - 0.5) * 0.3 * (1 - this.lookW);
     this.c.eyes.forEach((e, i) => {
       const s = i ? -1 : 1, base = s * E.turn;
@@ -420,14 +426,14 @@ function stance(m: Mood, a: Animator): Pose {
     p.foot.R = [-0.022, 0, -0.004];
     p.fist = 0.55;
   } else if (kind === 'monkey' && stage === 1) {
-    // slouched like an ape: knees bent, back rounded, arms hanging in front, weight on one hip
-    p.hip = [0.07 + sway * 0.05, -0.13 - tired * 0.05, -0.1];
-    p.hipR = [0.2, 0.08 + sway * 0.05, -0.05 + sway * -0.03];
-    p.set('spine', 0.18 + tired * 0.1, 0, 0.05 + sway * 0.03).set('chest', 0.12 - br * 0.02, -0.06, 0.03).set('neck', -0.16).set('head', -0.24 + tired * 0.2, 0, sway * -0.04);
-    p.set('armL', -0.42 + sway * 0.05, 0, -0.2).set('armR', -0.3 - sway * 0.05, 0, 0.24).set('foreL', -0.22 - br * 0.02).set('foreR', -0.42 + br * 0.02).both('hand', 0.18, 0, -0.1);
-    p.foot.L = [0.02, 0, 0.045];
-    p.foot.R = [-0.016, 0, -0.03];
-    p.fist = 0.6;
+    // a young giant sure of his strength: chest out, knees a little bent, great arms hanging clear of his sides, weight on one hip
+    p.hip = [0.07 + sway * 0.05, -0.085 - tired * 0.05, -0.03];
+    p.hipR = [0.07, 0.1 + sway * 0.05, -0.05 + sway * -0.03];
+    p.set('spine', 0.05 + tired * 0.16, -0.02, 0.05 + sway * 0.03).set('chest', -0.02 - br * 0.026, -0.07, 0.03).set('neck', 0.02).set('head', -0.05 + tired * 0.2, 0, sway * -0.04);
+    p.set('armL', -0.1 + sway * 0.05, 0, 0.0).set('armR', 0.0 - sway * 0.05, 0, 0.02).set('foreL', -0.32 - br * 0.02).set('foreR', -0.24 + br * 0.02).both('hand', 0.1, 0, -0.06);
+    p.foot.L = [0.03, 0, 0.05];
+    p.foot.R = [-0.026, 0, -0.03];
+    p.fist = 0.3;
   } else if (kind === 'monkey') {
     // a silverback: leaning on its knuckles, great shoulders over them, looking out from under its brow
     p.hip = [sway * 0.03, -0.16 - tired * 0.04, -0.3];

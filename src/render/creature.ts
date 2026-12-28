@@ -6,6 +6,7 @@ import type { PetKind } from '../sim/pet';
 import rigFile from '../assets/creatures/rig.json';
 import { bent } from './bend';
 import { groundUniforms } from './ground';
+import { lockMaterial, lockUniforms, unpackLocks } from './locks';
 import { extendShader, worldMat } from './materials';
 
 /** A creature's skeleton and features, written by scripts/creatures/creatures.py. */
@@ -25,6 +26,8 @@ export interface Rig {
   lock?: number;
   /** How far the arms were held out while the skin was laid (radians); its fleece is laid out in that pose too. */
   spread?: number;
+  /** The axis its left hand's fingers close about, if they have joints of their own. */
+  grip?: number[];
   /** 1 for a body of real feathers. */
   plume?: number;
 }
@@ -383,6 +386,7 @@ export class Creature {
   /** The skin itself, for measuring. */
   readonly skin: SkinnedMesh;
   private fur: SkinnedMesh | null = null;
+  private locks: SkinnedMesh | null = null;
   private layers: number;
   private mats: Material[] = [];
 
@@ -429,6 +433,10 @@ export class Creature {
       g.instanceCount = layers;
       this.fur = add(g, furMaterial());
     }
+    const locks = unpackLocks(buf, unpack(buf, at, cv, ci)[1]);
+    if (locks) {
+      this.locks = add(locks, lockMaterial({ ...creatureUniforms, ...shared }, NATURE));
+    }
     // eyes and lids
     const E = rig.eyes, H = this.rest.head!, em = eyeMaterial(E), lm = worldMat(new MeshStandardMaterial({ color: rig.lid, roughness: 0.6 }));
     this.mats.push(em, lm);
@@ -462,7 +470,7 @@ export class Creature {
   }
 
   /** Before drawing: how big it is, how lit the day is, and fewer layers of hair when it's small on screen. */
-  dress(scale: number, day: number, camDist: number, drag: Vector3): void {
+  dress(scale: number, day: number, camDist: number, drag: Vector3, eye: Vector3): void {
     shared.uCrScale.value = scale;
     shared.crLight.value = 0.12 + 0.88 * day;
     shared.uCoat.value = this.rig.coat;
@@ -470,6 +478,12 @@ export class Creature {
     shared.uCurl.value = this.rig.curl ?? 0;
     shared.uLock.value = this.rig.lock ?? 0;
     shared.uDrag.value.copy(drag);
+    if (this.locks) {
+      const g = this.locks.geometry as InstancedBufferGeometry, all = g.userData.locks as number, k = Math.max(0.22, Math.min(1, (scale * 11) / Math.max(1, camDist)));
+      g.instanceCount = Math.round(all * k);
+      lockUniforms.uFat.value = 1 / Math.sqrt(k);
+      this.root.worldToLocal(lockUniforms.uEye.value.copy(eye));
+    }
     if (this.fur) (this.fur.geometry as InstancedBufferGeometry).instanceCount = Math.max(4, Math.min(this.layers, Math.round((this.layers * scale * 9) / Math.max(1, camDist))));
   }
 

@@ -14,304 +14,15 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hair  # noqa: E402
 import plumage as PL  # noqa: E402
+from ape import monkey  # noqa: E402
+from body import A3, Body, add, curve, fingers, lerp, whip  # noqa: E402
 from sculpt import Paint, Sculpt, d_ball, d_limb, pack, rot  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 OUT = os.path.join(ROOT, "src", "assets", "creatures")
 
-
-def lerp(a, b, t):
-    return tuple(x + (y - x) * t for x, y in zip(a, b))
-
-
-def add(a, b):
-    return tuple(x + y for x, y in zip(a, b))
-
-
-class Body:
-    """Proportions shared by all three: a skeleton to hang the clay on."""
-
-    def __init__(self, S: Sculpt, *, hip, knee, ankle, toe, spine, chest, neck, head, shoulder, elbow, wrist, hand, tail, pelvis=None, jaw=(0, -0.02, 0.02)):
-        S.joint("hips", pelvis or (0, hip[1] + 0.02, 0))
-        S.joint("spine", spine, "hips")
-        S.joint("chest", chest, "spine")
-        S.joint("neck", neck, "chest")
-        S.joint("head", head, "neck")
-        S.joint("jaw", add(head, jaw), "head")
-        S.joint("clav", (shoulder[0] * 0.35, shoulder[1], shoulder[2]), "chest", sym=True)
-        S.joint("arm", shoulder, "clav", sym=True)
-        S.joint("fore", elbow, "arm", sym=True)
-        S.joint("hand", wrist, "fore", sym=True)
-        S.joint("fing", hand, "hand", sym=True)
-        S.joint("thigh", hip, "hips", sym=True)
-        S.joint("shin", knee, "thigh", sym=True)
-        S.joint("foot", ankle, "shin", sym=True)
-        S.joint("toes", toe, "foot", sym=True)
-        par = "hips"
-        for i, t in enumerate(tail):
-            S.joint(f"tail{i}", t, par)
-            par = f"tail{i}"
-        S.joint("ear", add(head, (0.05, 0.05, 0)), "head", sym=True)
-
-
-def fingers(S, wrist, hand, tip, r, n, spread, thumb, k=0.012):
-    """n fingers fanning from the hand joint towards `tip`, and a thumb."""
-    w, h, t = map(np.array, (wrist, hand, tip))
-    d = t - h
-    fwd = np.array([0.12, 0, 1.0])  # across the knuckles: front to back of the hand
-    fwd /= np.linalg.norm(fwd)
-    out = np.cross(fwd, d / np.linalg.norm(d))
-    for i in range(n):
-        u = (i - (n - 1) / 2)
-        ln = 1 - 0.10 * abs(u - 0.2)
-        a = h + fwd * u * spread
-        m = a + d * 0.52 * ln + fwd * u * spread * 0.18 + out * 0.004
-        b = a + d * 1.0 * ln + fwd * u * spread * 0.2 - out * 0.35 * np.linalg.norm(d) * 0.35
-        S.limb(a, m, r, r * 0.94, "fing", k, sym=True)
-        S.limb(m, b, r * 0.96, r * 0.78, "fing", 0.006, sym=True)
-    a = w * 0.55 + h * 0.45 + fwd * spread * 1.0
-    m = a + np.array(thumb) * 0.55
-    b = a + np.array(thumb)
-    S.limb(a, m, r * 1.15, r * 1.05, "hand", k, sym=True)
-    S.limb(m, b, r * 1.05, r * 0.82, "hand", 0.006, sym=True)
-
-
-def curve(pts, t):
-    """A smooth (Catmull-Rom) curve through pts, t from 0 to len(pts) - 1."""
-    q = [np.array(p, float) for p in pts]
-    q = [2 * q[0] - q[1]] + q + [2 * q[-1] - q[-2]]
-    i = min(int(t), len(pts) - 2)
-    u = t - i
-    a, b, c, d = q[i:i + 4]
-    return 0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u ** 3)
-
-
-def whip(S, pts, radii, bones, k=0.03, step=0.25):
-    """A smooth tail through pts."""
-    for j in range(int((len(pts) - 1) / step)):
-        a, b = j * step, (j + 1) * step
-        S.limb(curve(pts, a), curve(pts, b), np.interp(a, range(len(radii)), radii), np.interp(b, range(len(radii)), radii), bones[int(a)], k if j == 0 else 0.006)
-
-
-# ------------------------------------------------------------------ the ape
-
-def monkey(stage):
-    S = Sculpt()
-    baby, grand = stage == 0, stage == 2
-    hs = [1.42, 1.0, 0.98][stage]      # head
-    m = [0.86, 1.0, 1.17][stage]       # muscle
-    w = [0.86, 1.0, 1.14][stage]       # breadth of the shoulders
-    if baby:
-        J = dict(hip=(0.062, 0.285, 0), knee=(0.088, 0.165, 0.032), ankle=(0.092, 0.05, -0.008), toe=(0.1, 0.02, 0.075),
-                 spine=(0, 0.375, -0.004), chest=(0, 0.46, -0.008), neck=(0, 0.565, 0.0), head=(0, 0.63, 0.02),
-                 shoulder=(0.105, 0.525, -0.005), elbow=(0.185, 0.4, -0.015), wrist=(0.245, 0.29, 0.012), hand=(0.262, 0.245, 0.024))
-        tip = (0.274, 0.192, 0.04)
-    elif not grand:  # short legs, long arms, the head slung forward
-        J = dict(hip=(0.08, 0.35, -0.016), knee=(0.12, 0.202, 0.046), ankle=(0.114, 0.055, -0.014), toe=(0.126, 0.022, 0.083),
-                 spine=(0, 0.455, -0.002), chest=(0, 0.565, 0.002), neck=(0, 0.688, 0.038), head=(0, 0.752, 0.08),
-                 shoulder=(0.146, 0.645, 0.014), elbow=(0.254, 0.468, -0.016), wrist=(0.326, 0.302, 0.032), hand=(0.344, 0.243, 0.05))
-        tip = (0.354, 0.164, 0.076)
-    else:
-        J = dict(hip=(0.094, 0.34, -0.03), knee=(0.142, 0.196, 0.044), ankle=(0.134, 0.055, -0.016), toe=(0.148, 0.022, 0.084),
-                 spine=(0, 0.45, -0.008), chest=(0, 0.572, 0.006), neck=(0, 0.69, 0.066), head=(0, 0.748, 0.122),
-                 shoulder=(0.186, 0.664, 0.024), elbow=(0.308, 0.476, -0.004), wrist=(0.382, 0.294, 0.056), hand=(0.4, 0.23, 0.076))
-        tip = (0.409, 0.142, 0.104)
-    tl = [0.8, 1.0, 1.1][stage]
-    ty, tz = J["hip"][1], J["hip"][2] - 0.085 * m
-    tail = [(0, ty, tz), (0, ty + 0.02 * tl, tz - 0.09 * tl), (0, ty + 0.09 * tl, tz - 0.16 * tl), (0, ty + 0.19 * tl, tz - 0.18 * tl), (0, ty + 0.28 * tl, tz - 0.14 * tl)]
-    Body(S, tail=tail, jaw=(0, -0.012 * hs, 0.03 * hs), pelvis=(0, J["hip"][1] + 0.02, J["hip"][2]), **J)
-    hp, sp, ch, nk, hd = J["hip"], J["spine"], J["chest"], J["neck"], J["head"]
-    sh, el, wr, ha = J["shoulder"], J["elbow"], J["wrist"], J["hand"]
-    kn, an, to = J["knee"], J["ankle"], J["toe"]
-    H = lambda x, y, z: (hd[0] + x * hs, hd[1] + y * hs, hd[2] + z * hs)
-    R = lambda *r: tuple(x * hs for x in r)
-
-    # trunk: pelvis, a round belly, a deep barrel chest with the back sloping up to the shoulders
-    S.ball((0, hp[1] + 0.02, hp[2] - 0.002), (0.108 * m, 0.08 * m, 0.092 * m), "hips", 0.05)
-    S.ball((0, sp[1] - 0.012, sp[2] + (0.024 if baby else 0.034)), ((0.118 if baby else 0.122) * m, 0.105, (0.105 if baby else 0.118) * m), "spine", 0.06)
-    S.ball((0, ch[1] + 0.005, ch[2] + 0.006), (0.138 * m * (0.93 if baby else 1), 0.125 * (0.8 if baby else 1), 0.114 * m), "chest", 0.06)
-    S.ball((0, ch[1] + 0.05, ch[2] - 0.038), (0.12 * w, 0.085, 0.072 * m), "chest", 0.05)  # the hump of the shoulders
-    if not baby:
-        S.ball((0.062 * m, ch[1] + 0.036, ch[2] + 0.088 * m), tuple(q * m for q in (0.076, 0.056, 0.03)), "chest", 0.045, sym=True, turn=(0.1, 0.32, -0.25))  # chest slabs
-        S.ball((0.1 * m, ch[1] - 0.03, ch[2] - 0.016), (0.05 * m, 0.1, 0.058 * m), "chest", 0.035, sym=True, turn=(0, 0, 0.22))  # flanks
-    # hardly any neck: the shoulders slope straight up to the skull
-    S.limb((0, ch[1] + 0.07, ch[2] - 0.006), (0, hd[1] - 0.004, hd[2] - 0.02 * hs), 0.075 * m * (0.8 if baby else 1.1), 0.062 * hs * (0.85 if baby else 1.05), "neck", 0.045)
-    S.limb((0.025, nk[1] + 0.012, nk[2] - 0.045), (sh[0] * 0.92, sh[1] + 0.022, sh[2] - 0.008), (0.045 if baby else 0.052) * m, 0.036 * m, "clav", 0.05, sym=True)
-    # arms: round shoulders, upper arm, a heavy forearm tapering to the wrist
-    ua = 0.047 * m * (0.92 if baby else 1)
-    S.ball(add(sh, (0.012, -0.012, 0)), (0.06 * m * (0.86 if baby else 1), 0.066 * m * (0.86 if baby else 1), 0.06 * m * (0.86 if baby else 1)), "arm", 0.035, sym=True, turn=(0, 0, 0.5))
-    S.limb(sh, el, ua * 0.98, ua * 0.8, "arm", 0.03, sym=True)
-    if not baby:
-        S.ball(lerp(sh, el, 0.52), (ua * 0.72, 0.066, ua * 0.8), "arm", 0.018, sym=True, turn=(0.15, 0, 0.54))
-        S.ball(add(lerp(sh, el, 0.5), (0.002, 0.004, -0.02 * m)), (ua * 0.62, 0.07, ua * 0.7), "arm", 0.018, sym=True, turn=(0, 0, 0.54))
-    S.ball(lerp(el, wr, 0.3), (0.047 * m, 0.082 * (0.72 if baby else 1), 0.05 * m), "fore", 0.028, sym=True, turn=(-0.2, 0, 0.42))
-    S.limb(el, wr, 0.038 * m, 0.029 * m, "fore", 0.025, sym=True)
-    # hands
-    r = 0.0148 * (0.95 if baby else 1.06 if not grand else 1.2)
-    S.ball(lerp(wr, ha, 0.62), (0.021 * m, 0.038 * (0.85 if baby else 1), 0.036 * m), "hand", 0.022, sym=True, turn=(-0.2, 0.1, 0.3))
-    fingers(S, wr, ha, tip, r, 4, r * 1.72, (-0.012, -0.046, 0.034) if not baby else (-0.01, -0.034, 0.026))
-    # legs: a big thigh, a bent knee, a calf
-    S.ball(add(hp, (0.012, -0.02, -0.018)), (0.072 * m, 0.082 * m, 0.082 * m), "thigh", 0.045, sym=True)
-    S.limb(add(hp, (0.01, -0.01, 0.005)), kn, 0.066 * m, 0.046 * m, "thigh", 0.035, sym=True)
-    S.limb(kn, an, 0.043 * m, 0.03 * m, "shin", 0.025, sym=True)
-    S.ball(add(lerp(kn, an, 0.3), (0.004, 0, -0.016)), (0.036 * m, 0.058 * (0.72 if baby else 1), 0.036 * m), "shin", 0.025, sym=True)
-    # feet, with a grasping big toe
-    S.ball((an[0] + 0.004, 0.026, 0.018), (0.036 * m, 0.028, 0.062), "foot", 0.022, sym=True, turn=(0, 0.1, 0))
-    S.ball((an[0], 0.027, -0.03), (0.027 * m, 0.026, 0.028), "foot", 0.02, sym=True)
-    for i in range(4):
-        x = to[0] - 0.013 + i * 0.0165 * m
-        z = to[2] + 0.018 - abs(i - 0.7) * 0.007
-        S.limb((x, 0.022, to[2] - 0.02), (x + 0.003, 0.0155, z), 0.0135 * m, 0.0112 * m, "toes", 0.008, sym=True)
-    S.limb((an[0] - 0.024 * m, 0.022, 0.03), (an[0] - 0.05 * m, 0.0165, 0.066), 0.0165 * m, 0.0135 * m, "foot", 0.014, sym=True)
-    # tail
-    rr = [0.026, 0.023, 0.0205, 0.0185, 0.017, 0.0165]
-    end = add(tail[-1], (0, 0.055 * tl, 0.055 * tl))
-    pts = [(0, ty, tz + 0.04)] + tail[1:] + [end]
-    whip(S, pts, rr, [f"tail{min(i, 4)}" for i in range(5)])
-
-    # ---- the head: a domed skull, a heavy brow, a flat nose high on a long upper lip ----
-    if baby:
-        S.ball(H(0, 0.062, -0.012), R(0.092, 0.088, 0.098), "head", 0.03)
-        S.ball(H(0, 0.02, 0.0), R(0.086, 0.07, 0.086), "head", 0.03)
-        S.ball(H(0, -0.012, 0.08), R(0.046, 0.034, 0.042), "head", 0.032)
-        S.ball(H(0, -0.036, 0.072), R(0.041, 0.025, 0.041), "jaw", 0.012)
-        S.ball(H(0, -0.026, 0.03), R(0.07, 0.036, 0.06), "jaw", 0.03)
-        S.ball(H(0.05, 0.004, 0.052), R(0.034, 0.03, 0.034), "head", 0.03, sym=True)  # cheeks
-        S.path([H(0.012, 0.074, 0.08), H(0.036, 0.074, 0.076), H(0.064, 0.058, 0.05)], [0.009 * hs, 0.0095 * hs, 0.007 * hs], "head", 0.028, sym=True)
-        ex, ey, ez, er = 0.0355, 0.034, 0.0775, 0.021
-        nose, mz = (0.0125, 0.114, 0.78), (0.0445, 0.034, 0.042, -0.012, 0.08)
-        mouth = [H(0, -0.0315, 0.13), H(0.018, -0.031, 0.121), H(0.034, -0.024, 0.099), H(0.043, -0.0125, 0.08)]
-    else:
-        S.ball(H(0, 0.064, -0.014), R(0.086, 0.078, 0.096), "head", 0.03)
-        S.ball(H(0, 0.024, 0.0), R(0.082, 0.066, 0.084), "head", 0.03)
-        S.ball(H(0, 0.03, 0.05), R(0.064, 0.05, 0.044), "head", 0.03)  # the plate of the face
-        S.ball(H(0, -0.016, 0.086), R(0.0585, 0.042, 0.054), "head", 0.03)  # muzzle
-        S.ball(H(0, -0.044, 0.074), R(0.051, 0.029, 0.05), "jaw", 0.012)
-        S.ball(H(0, -0.034, 0.028), R(0.072, 0.04, 0.062), "jaw", 0.03)
-        S.ball(H(0.054, 0.012, 0.046), R(0.03, 0.03, 0.034), "head", 0.03, sym=True)  # cheekbones
-        br = 0.0165 if not grand else 0.0215
-        S.path([H(0.0, 0.074, 0.088), H(0.034, 0.08, 0.082), H(0.066, 0.066, 0.05)], [br * 0.86 * hs, br * hs, br * 0.7 * hs], "head", 0.022, sym=True)
-        S.limb(H(0, 0.062, 0.08), H(0, 0.024, 0.104), 0.0115 * hs, 0.011 * hs, "head", 0.022)  # a low bridge
-        ex, ey, ez, er = (0.0335, 0.0425, 0.0785, 0.0195) if not grand else (0.034, 0.0405, 0.0795, 0.0188)
-        nose, mz = (0.0125, 0.1255, 1.0 if not grand else 1.3), (0.0585, 0.042, 0.054, -0.016, 0.086)
-        mouth = [H(0, -0.0345, 0.152), H(0.028, -0.0355, 0.138), H(0.051, -0.027, 0.104), H(0.064, -0.014, 0.078)]
-    # eye sockets and lower lids
-    S.ball(H(ex + 0.001, ey, ez + 0.012), R(er * 1.12, er * (1.0 if baby else 0.94), er * 1.0), "head", 0.009, "-", sym=True)
-    S.ball(H(ex + 0.002, ey - er * 1.16, ez - 0.002), R(er * 1.02, er * 0.34, er * 0.6), "head", 0.008, sym=True, turn=(0.25, 0.42, 0))
-    if grand:  # bags under old eyes
-        S.ball(H(ex + 0.004, ey - er * 1.75, ez + 0.004), R(er * 0.95, er * 0.3, er * 0.5), "head", 0.007, sym=True, turn=(0.25, 0.42, 0))
-    # nose: flat, with spreading wings, the nostrils commas
-    ny, nz_, nn_ = nose
-    S.ball(H(0, ny + 0.002, nz_), R(0.0095 * nn_, 0.0085 * nn_, 0.0085), "head", 0.009)
-    S.ball(H(0.0132 * nn_, ny - 0.0005, nz_ - 0.0045), R(0.0112 * nn_, 0.0082 * nn_, 0.0092), "head", 0.007, sym=True)
-    nostril = [H(0.0052 * nn_, ny - 0.0052 * nn_, nz_ + 0.007), H(0.0105 * nn_, ny - 0.002, nz_ + 0.0062), H(0.0158 * nn_, ny - 0.0034 * nn_, nz_ + 0.0015)]
-    S.path(nostril, [0.0028 * nn_ * hs, 0.0036 * nn_ * hs, 0.0018 * nn_ * hs], "head", 0.003, "-", sym=True)
-    S.limb(H(0, ny - 0.013, nz_ + 0.017), H(0, -0.024, mz[4] + mz[2] + 0.009), 0.0036 * hs, 0.0036 * hs, "head", 0.007, "-")  # the furrow down the lip
-    # lips either side of the line of the mouth, which turns up a little at the corners
-    on = lambda x, y: mz[4] + mz[2] * math.sqrt(max(0.02, 1 - (x / mz[0]) ** 2 - ((y - mz[3]) / mz[1]) ** 2))
-    q = 1 if not baby else 0.74
-    for i in range(3):  # the line of the mouth lies in the valley between the lips
-        x, y = mouth[i][0] / hs, (mouth[i][1] - hd[1]) / hs
-        mouth[i] = H(x, y, on(x, y) + 0.0025 - i * 0.0008)
-    up = [(0, mouth[0][1]), (0.026 * q, mouth[1][1]), (0.049 * q, mouth[2][1])]
-    yy = [(y - hd[1]) / hs for _, y in up]
-    S.path([H(x, y + 0.0078 * q, on(x, y + 0.008) - 0.003) for (x, _), y in zip(up, yy)], [0.0072 * q * hs, 0.007 * q * hs, 0.0042 * q * hs], "head", 0.009, sym=True)
-    S.path([H(x * 0.94, y - 0.0082 * q, on(x, y + 0.006) - 0.006) for (x, _), y in zip(up, yy)], [0.0088 * q * hs, 0.008 * q * hs, 0.004 * q * hs], "jaw", 0.012, sym=True)
-    S.path(mouth, [0.0042 * hs, 0.0042 * hs, 0.0036 * hs, 0.001 * hs], "head", 0.004, "-", sym=True)
-    # ears: a cupped shell
-    ea = H(0.1, 0.03, -0.012) if baby else H(0.093, 0.04, -0.014)
-    esz = [1.28, 1.16, 0.95][stage]
-    S.ball(ea, R(0.014 * esz, 0.034 * esz, 0.026 * esz), "ear", 0.012, sym=True, turn=(0.15, -0.35, 0.12))
-    S.ball(add(ea, R(0.011, 0.0, 0.007)), R(0.009 * esz, 0.023 * esz, 0.0165 * esz), "ear", 0.007, "-", sym=True, turn=(0.15, -0.35, 0.12))
-    if grand:  # the crested crown and cheek pads of an old silverback
-        S.ball(H(0, 0.112, -0.034), R(0.05, 0.05, 0.08), "head", 0.05, turn=(-0.2, 0, 0))
-        S.path([H(0, -0.06, 0.078), H(0, -0.09, 0.072), H(0, -0.122, 0.052)], [0.028 * hs, 0.022 * hs, 0.007 * hs], "jaw", 0.022)  # the beard's own shape, for the hair to lie on
-        S.path([H(0.055, -0.026, 0.05), H(0.049, -0.068, 0.054), H(0.026, -0.096, 0.055)], [0.018 * hs, 0.018 * hs, 0.01 * hs], "jaw", 0.02, sym=True)
-    S.focus = [(A3(H(0, 0.012, 0.09)), 0.085 * hs, 2.2)]
-
-    eyes = dict(at=H(ex, ey, ez), r=er * hs, turn=0.2, tilt=[0.0, 0.0, 0.08][stage], iris="#8a4f1c" if not grand else "#9a6a24", iris2="#d79a48", scale=[0.94, 0.88, 0.82][stage], white="#e8d8be")
-
-    def paint(P: Paint, p, n):
-        F, F2, SK, SK2 = (("#b9713a", "#8a4c26", "#f0c09a", "#dc9c7c"), ("#9c5a2c", "#673618", "#dca888", "#bd8268"), ("#75584a", "#523a30", "#b98a76", "#93695a"))[stage]
-        SK3, SK4 = (("#c07a68", "#f6cfb4"), ("#94594c", "#ecc4a4"), ("#4c322c", "#cba48e"))[stage]
-        P.colour(1, F)
-        P.hair(1, [0.5, 0.42, 0.5][stage])
-        P.gloss[:] = 0.16
-        P.colour(P.noise(9, 1) * 0.55, F2)
-        P.lie(1, (0, -0.85, -0.18))
-        limbs = np.abs(p[:, 0]) > J["shoulder"][0] * 1.05
-        P.lie(limbs * 1.0, np.stack([np.sign(p[:, 0]) * 0.4, np.full(len(p), -0.75), np.full(len(p), -0.35)], 1))
-        # a darker back, crown and forearms
-        P.colour(P.mask(p[:, 2] + 0.03, 0.05) * 0.55, F2)
-        P.colour(P.limb(el, wr, 0.075, 0.05, 0.03, sym=True) * 0.45, F2)
-        P.hair(P.limb(lerp(el, wr, 0.1), wr, 0.08, 0.05, 0.03, sym=True), [0.6, 0.72, 0.95][stage])
-        P.hair(P.ball((0, sh[1] + 0.02, -0.05), (0.21 * w, 0.075, 0.075), 0.03), [0.6, 0.85, 1.25][stage])
-        if grand:  # the silver saddle
-            silver = P.ball((0, sp[1] + 0.03, sp[2] - 0.11), (0.17, 0.15, 0.09), 0.05)
-            P.colour(silver, "#b9b2a6")
-            P.colour(P.limb((0, ch[1], ch[2] - 0.12), (0, nk[1], nk[2] - 0.11), 0.1, 0.06, 0.05) * 0.5, "#a39a8d")
-        # bare skin: the chest, belly line, face, ears, hands and feet
-        front = P.mask(-n[:, 2] + 0.25, 0.25)
-        cs = np.maximum(P.ball((0, ch[1] + 0.03, ch[2] + 0.125 * m), (0.112 * m, 0.07, 0.075), 0.022), P.ball((0, sp[1] + 0.01, sp[2] + 0.145 * m), (0.075 * m, 0.1, 0.066), 0.03)) * front if not baby else P.ball((0, sp[1] + 0.02, 0.11), (0.09, 0.13, 0.06), 0.03) * front
-        P.colour(cs * 0.95, SK)
-        P.hair(cs, 0.0)
-        z = (p - A3(hd)) / hs
-        fz = np.array([0, 0.004, 0.112]) if not baby else np.array([0, 0.012, 0.115])
-        ragged = (P.noise(70 / hs, 8) - 0.5) * 0.012 + (P.noise(150 / hs, 9) - 0.5) * 0.006  # the hairline is uneven
-        face = P.mask(d_ball(z, fz, np.array([0.072, 0.066, 0.08]) if not baby else np.array([0.068, 0.068, 0.075])) + ragged, 0.007)
-        face = np.maximum(face, P.mask(d_ball(np.abs(z) * [1, 0, 0] + z * [0, 1, 1], np.array([0.034, 0.05, 0.085]), np.array([0.041, 0.031, 0.045])) + ragged, 0.007))
-        P.colour(face, SK)
-        P.hair(face, 0.0)
-        P.lie(P.ball(H(0, 0.05, 0), R(0.16, 0.16, 0.13), 0.02) * (1 - face), np.stack([np.sign(z[:, 0]) * np.minimum(1, np.abs(z[:, 0]) * 14) * 0.6, 0.35 - np.clip(-z[:, 1] * 12, 0, 1), np.full(len(p), -0.75)], 1))
-        P.hair(P.ball(H(0, 0.13, -0.03), R(0.07, 0.06, 0.09), 0.02), [1.3, 0.75, 1.0][stage])
-        P.hair(P.ball(H(0.08, -0.025, 0.015), R(0.03, 0.045, 0.04), 0.015, sym=True) * (1 - face), [0.6, 0.95, 1.4][stage])
-        P.colour(P.ball(H(0, mz[3] + 0.002, mz[4] + 0.03), R(0.056, 0.036, 0.05), 0.016) * 0.35, SK4)  # a paler muzzle
-        P.colour(P.ball(H(ex, ey, ez + 0.004), R(er * 1.7, er * 1.35, 0.03), 0.008, sym=True) * 0.7, SK2)
-        P.colour(P.noise(26, 5) * 0.28 * face, SK2)
-        P.colour(P.noise(90, 6) ** 3 * 0.5 * face, SK2)
-        P.colour(P.ball(H(0, ny + 0.0005, nz_ + 0.001), R(0.026 * nn_, 0.0115 * nn_, 0.016), 0.006) * 0.7, SK3)  # nose
-        P.colour(P.path(mouth[:3], 0.0115 * hs * (1 if not baby else 0.8), 0.006) * 0.42, SK3)  # lips
-        P.colour(P.path(mouth, 0.0036 * hs, 0.0032) * 0.8, "#3a1c18")
-        P.colour(P.path(nostril, 0.0034 * nn_ * hs, 0.0014) * 0.95, "#24110d")
-        P.sheen(face, 0.42)
-        er_ = P.ball(ea, R(0.02 * esz, 0.036 * esz, 0.028 * esz), 0.006, sym=True)
-        P.colour(er_, SK2)
-        P.hair(er_, 0.06)
-        for a, b, r1, r2 in ((lerp(wr, ha, 0.45), tip, 0.034 * m, 0.06),):
-            hm = P.limb(a, b, r1, r2, 0.012, sym=True)
-            P.colour(hm, SK2)
-            P.hair(hm, 0.0)
-            P.sheen(hm, 0.35)
-        ft = P.mask(p[:, 1] - 0.038, 0.012)
-        P.colour(ft, SK2)
-        P.hair(ft, 0.0)
-        if grand:
-            beard = np.maximum.reduce([P.path([H(0, -0.052, 0.08), H(0, -0.085, 0.07), H(0, -0.125, 0.05)], 0.036 * hs, 0.012), P.path([H(0.056, -0.012, 0.052), H(0.05, -0.062, 0.055), H(0.025, -0.095, 0.055)], 0.026 * hs, 0.012)]) * P.mask(p[:, 1] - H(0, -0.047, 0)[1] - np.abs(z[:, 0]) * 0.55 * hs, 0.007)
-            P.colour(beard, "#d8d0c2")
-            P.colour(beard * P.noise(18, 6) * 0.5, "#a59b8d")
-            P.hair(beard, 0.85)
-            P.lie(beard, (0, -1, 0.05))
-            brow = P.path([H(0.012, 0.082, 0.104), H(0.036, 0.089, 0.096), H(0.066, 0.074, 0.062)], 0.01 * hs, 0.006)
-            P.colour(brow * 0.8, "#b9b0a2")
-            P.hair(brow, 0.4)
-        P.made(P.fur < 0.05, "skin")
-    return S, paint, dict(eyes=eyes, lid=("#c98c6c", "#a87058", "#6e4a3e")[stage], coat=[0.062, 0.068, 0.076][stage], strand=1.0)
-
-
-def A3(t):
-    return np.array(t, float)
-
-
-# a stroke along a line, both sides of the face
-def _path(self, pts, r, soft):
-    w = 0
-    for i in range(len(pts) - 1):
-        w = np.maximum(w, self.limb(pts[i], pts[i + 1], r, r, soft, sym=True))
-    return w
-
-
-Paint.path = _path
 
 # ------------------------------------------------------------------ the ram
 
@@ -339,7 +50,7 @@ def billows(S, inside, r, gap, k, seed=1, sink=0.45, spread=0.0):
             taken.append(i)
     names, (bi, bw) = list(S.joints), S.weights(v[taken])
     v[taken], n[taken] = S.rest(v[taken], n[taken], bi, bw)
-    S.shapes = at_rest
+    S.shapes, S.still = at_rest, None
     for i, b in zip(taken, bi[:, 0]):
         rr = r * rng.uniform(0.78, 1.22)
         c, bone = v[i] - n[i] * rr * sink, names[b]
@@ -939,22 +650,29 @@ KINDS = {"sheep": sheep, "monkey": monkey, "chicken": chicken}
 def make(kind, stage, skin=28000, coat=9000):
     S, paint, info, *more = KINDS[kind](stage)
     ease = info.pop("ease", 0)
+    for s in S.bare:
+        s.tag = s.tag or "bare"
     if "spread" in info:
         S.lift(info["spread"])
+    if "gape" in info:
+        S.drop_jaw(info.pop("gape"))
+    tress, skin, coat = info.pop("tress", None), info.pop("skin", skin), info.pop("shell", coat)
     plume = "plume" in info
-    meshes = []
+    meshes, locks = [], None
     body = S.shapes
     for i, tris in enumerate((22000 if plume else skin, coat)):
-        S.shapes = body if i == 0 else [s for s in body if not any(s is b for b in S.bare)]
+        S.shapes = body if i == 0 else [s for s in body if not s.tag]
         p, f, n = S.surface(tris)[0]
         bi, bw = S.weights(p, f=f if ease else None, ease=ease)
         ao = S.occlusion(p, n)
         arm = p
+        laid = p
         if S.angle:
             arm = S.as_arm(p)
+        if S.angle or S.gape:
             p, n = S.rest(p, n, bi, bw)
         P = Paint(p, n)
-        P.arm = arm
+        P.arm, P.laid, P.bones, P.bi, P.bw = arm, laid, list(S.joints), bi, bw
         P.coat = i == 1
         paint(P, p, n)
         P.comb /= np.maximum(1, np.linalg.norm(P.comb, axis=1, keepdims=True))
@@ -971,6 +689,10 @@ def make(kind, stage, skin=28000, coat=9000):
             m["rgb"] = np.where((P.quill > 0.012)[:, None], m["rgb"] * 0.55, tone)
             m = PL.join(m, down, *more[0](S, None))
             print(f"  {len(down['f']) // 16} body feathers")
+        if i == 0 and tress is not None:
+            S.shapes = S.still or body
+            locks = hair.grow(S, m, P, **tress)
+            print(f"  {len(locks['curve'])} locks")
         meshes.append(m)
     S.shapes = body
     mesh = meshes[0]
@@ -979,12 +701,12 @@ def make(kind, stage, skin=28000, coat=9000):
     rig = dict(bones=[[b, names.index(par) if par else -1, *[round(float(x), 4) for x in at]] for b, (at, par) in S.joints.items()],
                top=round(float(p[:, 1].max() if not plume else S.joints['head'][0][1] + 0.12), 3), **{k: v for k, v in info.items()})
     rig["eyes"]["at"] = [round(float(x), 4) for x in rig["eyes"]["at"]]
-    return meshes, rig
+    return meshes, locks, rig
 
 
 def build(name):
-    (mesh, coat), rig = make(name[:-1], int(name[-1]))
-    data = pack(mesh, coat)
+    (mesh, coat), locks, rig = make(name[:-1], int(name[-1]))
+    data = pack(mesh, coat, locks)
     open(os.path.join(OUT, name + ".bin"), "wb").write(data)
     print(f"{name}: {len(mesh['p'])} points, {len(mesh['f'])} triangles, {len(data) // 1024} KB", flush=True)
     if "--preview" in sys.argv:

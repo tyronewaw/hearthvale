@@ -1,0 +1,152 @@
+import { BufferAttribute, Color, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, MeshStandardMaterial, SRGBColorSpace, Vector3 } from 'three';
+import { extendShader, worldMat } from './materials';
+
+/** Colour painted by the sculptor (sRGB bytes) to linear floats. */
+const LINEAR = Float32Array.from({ length: 256 }, (_, i) => new Color().setRGB(i / 255, 0, 0, SRGBColorSpace).r);
+/** Points along each ribbon. */
+const ROWS = 6;
+
+/**
+ * Loose locks of hair, one instance each: a curve worked out by scripts/creatures/hair.py, drawn as a ribbon that the
+ * shader cuts into strands. They come in no particular order, so drawing only the first part thins them evenly.
+ */
+export function unpackLocks(buf: ArrayBuffer, at: number): InstancedBufferGeometry | null {
+  if (at + 4 > buf.byteLength) return null;
+  const n = new Uint32Array(buf, at, 1)[0]!;
+  if (!n) return null;
+  at += 4;
+  const g = new InstancedBufferGeometry(), curve = new Int16Array(buf, at, n * 12);
+  at += n * 24;
+  const four = () => new Uint8Array(buf, (at += n * 4) - n * 4, n * 4), s8 = (a: Uint8Array) => new Int8Array(a.buffer, a.byteOffset, a.length);
+  const side = s8(four()), face = s8(four()), root = four(), tip = four(), bi = four(), bw = four();
+  const pt = [0, 1, 2, 3].map(() => new Float32Array(n * 3)), S = new Float32Array(n * 4), N = new Float32Array(n * 3), C = new Float32Array(n * 3), T = new Float32Array(n * 4), L = new Float32Array(n * 2), W = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 3; k++) {
+      for (let j = 0; j < 4; j++) pt[j]![i * 3 + k] = curve[i * 12 + j * 3 + k]! / 16384;
+      S[i * 4 + k] = side[i * 4 + k]! / 127;
+      N[i * 3 + k] = face[i * 4 + k]! / 127;
+      C[i * 3 + k] = LINEAR[root[i * 4 + k]!]!;
+      T[i * 4 + k] = LINEAR[tip[i * 4 + k]!]!;
+    }
+    S[i * 4 + 3] = side[i * 4 + 3]! / 3000; // how wide
+    T[i * 4 + 3] = face[i * 4 + 3]! / 127; // shade
+    L[i * 2] = root[i * 4 + 3]! / 255; // its own number
+    L[i * 2 + 1] = tip[i * 4 + 3]! / 255; // how curly
+    const s = bw[i * 4]! + bw[i * 4 + 1]! + bw[i * 4 + 2]! + bw[i * 4 + 3]! || 1;
+    for (let k = 0; k < 4; k++) W[i * 4 + k] = bw[i * 4 + k]! / s;
+  }
+  const strip = new Float32Array(ROWS * 6), idx: number[] = [];
+  for (let r = 0; r < ROWS; r++) for (let v = 0; v < 2; v++) strip.set([v * 2 - 1, r / (ROWS - 1), 0], (r * 2 + v) * 3);
+  for (let r = 0; r < ROWS - 1; r++) idx.push(r * 2, r * 2 + 1, r * 2 + 2, r * 2 + 1, r * 2 + 3, r * 2 + 2);
+  g.setAttribute('position', new BufferAttribute(strip, 3));
+  g.setIndex(idx);
+  pt.forEach((p, j) => g.setAttribute('lk' + j, new InstancedBufferAttribute(p, 3)));
+  g.setAttribute('lkSide', new InstancedBufferAttribute(S, 4));
+  g.setAttribute('normal', new InstancedBufferAttribute(N, 3));
+  g.setAttribute('color', new InstancedBufferAttribute(C, 3));
+  g.setAttribute('lkTip', new InstancedBufferAttribute(T, 4));
+  g.setAttribute('lkOwn', new InstancedBufferAttribute(L, 2));
+  g.setAttribute('skinIndex', new InstancedBufferAttribute(bi.slice(), 4));
+  g.setAttribute('skinWeight', new InstancedBufferAttribute(W, 4));
+  g.instanceCount = n;
+  g.userData.locks = n;
+  return g;
+}
+
+export const lockUniforms = {
+  /** Fewer locks are drawn from afar, each a little broader. */
+  uFat: { value: 1 },
+  /** Where the eye is, in the creature's own space. */
+  uEye: { value: new Vector3() },
+};
+
+/** Ribbons that hang from the skin they grow on, swing with it, and fall the way down really is. */
+export function lockMaterial(shared: Record<string, { value: unknown }>, nature: string): MeshStandardMaterial {
+  return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0, side: DoubleSide, alphaToCoverage: true })), 'creature-locks', (sh) => {
+    Object.assign(sh.uniforms, shared, lockUniforms);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+attribute vec3 lk0;
+attribute vec3 lk1;
+attribute vec3 lk2;
+attribute vec3 lk3;
+attribute vec4 lkSide;
+attribute vec4 lkTip;
+attribute vec2 lkOwn;
+uniform float uTime;
+uniform float uFat;
+uniform float uWet;
+uniform vec3 uDrag;
+uniform vec3 uEye;
+varying vec3 vLk; // across, along, its own number
+varying vec4 vTip;
+varying vec3 vTan;`).replace('#include <begin_vertex>', `
+  float t = position.y, o = 1.0 - t;
+  vec3 transformed = lk0 * (o * o * o) + lk1 * (3.0 * o * o * t) + lk2 * (3.0 * o * t * t) + lk3 * (t * t * t);
+  vec3 lkT = (lk1 - lk0) * (o * o) + (lk2 - lk1) * (2.0 * o * t) + (lk3 - lk2) * (t * t);
+  float lkLen = distance(lk0, lk1) + distance(lk1, lk2) + distance(lk2, lk3);
+  vLk = vec3(position.x, t, lkOwn.x);
+  vTip = lkTip;`).replace('#include <skinning_vertex>', `#include <skinning_vertex>
+  {
+    mat3 M = mat3(skinWeight.x * boneMatX + skinWeight.y * boneMatY + skinWeight.z * boneMatZ + skinWeight.w * boneMatW);
+    vec3 N = normalize(M * normal), T = M * lkT, down = vec3(0.0, -1.0, 0.0);
+    // it hung straight down when it was combed; wherever down is now, it falls that way, but never into the body
+    vec3 fall = (down - M * down) * 0.8 + uDrag * 0.9 + vec3(sin(uTime * 1.9 + lk0.y * 11.0 + lkOwn.x * 3.0), 0.0, cos(uTime * 1.4 + lk0.x * 13.0 + lkOwn.x * 2.0)) * 0.07;
+    fall += N * max(0.0, -dot(fall, N)) * 1.15;
+    transformed += fall * lkLen * t * t * 0.8;
+    T = normalize(T + fall * lkLen * t * 1.0);
+    // a ribbon lies on the coat, half turned to the eye so it never vanishes edge on
+    vec3 own = normalize(M * lkSide.xyz), eye = normalize(uEye - transformed), see = cross(T, eye);
+    see *= sign(dot(see, own) + 0.0001) / max(length(see), 0.05);
+    vec3 S = mix(own, see, 0.6);
+    S = normalize(S - T * dot(S, T));
+    float wide = lkSide.w * uFat * mix(0.7, 1.0, smoothstep(0.0, 0.25, t)) * (1.0 - 0.8 * pow(t, 1.6)) * (1.0 - 0.35 * uWet);
+    transformed += S * position.x * wide * 0.5;
+    vNormal = normalize(normalMatrix * normalize(N + S * position.x * 0.5 + eye * 0.12));
+    vTan = normalize(normalMatrix * T);
+  }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vLk;
+varying vec4 vTip;
+varying vec3 vTan;
+uniform float uNature;
+uniform float uWet;
+uniform float crLight;
+float lkHash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}`).replace('#include <color_fragment>', `#include <color_fragment>
+  float lkAt = clamp(vLk.y, 0.0, 1.0);
+  {
+    float own = floor(vLk.z * 255.0 + 0.5), n = 5.0;
+    float x = (vLk.x * 0.5 + 0.5) * n + sin(lkAt * 5.0 + own) * 0.55 * lkAt + sin(lkAt * 13.0 + own * 1.7) * 0.16 * lkAt, i = floor(x), f = abs(x - i - 0.5), fw = fwidth(x);
+    float h = lkHash(vec2(i + 3.0, own)), h2 = lkHash(vec2(i + 31.0, own + 7.0)), far = smoothstep(0.45, 1.1, fw);
+    // every strand ends at its own length and thins to a point
+    float edge = 1.0 - pow(abs(vLk.x), 3.0) * 0.35, end = mix(0.58, 1.0, h2) * edge, u = lkAt / end, half_ = 0.56 * sqrt(max(0.0, 1.0 - pow(u, 2.4)));
+    float a = clamp((half_ - f) / max(fw, 0.04) + 0.5, 0.0, 1.0);
+    a = mix(a, clamp(1.25 - pow(lkAt / edge, 1.5) * 1.1, 0.0, 1.0), far);
+    #ifdef ALPHA_TO_COVERAGE
+      if (a < 0.06) discard;
+    #else
+      if (a < 0.5) discard;
+    #endif
+    diffuseColor.a = a;
+    float tone = mix(0.72 + 0.56 * h, 1.0, far * 0.7);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vTip.rgb, smoothstep(0.3, 1.1, lkAt + (h2 - 0.5) * 0.4) * 0.85) * tone;
+    ${nature}
+    // dark at the roots, where one lock lies under the next
+    diffuseColor.rgb *= mix(0.62, 1.04, smoothstep(0.0, 0.6, lkAt)) * mix(0.5, 1.0, vTip.a);
+  }`).replace('#include <normal_fragment_maps>', `
+  normal = normalize(vNormal);`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+#if NUM_DIR_LIGHTS > 0
+  {
+    // hair shines in a band across its length
+    vec3 H = normalize(directionalLights[0].direction + normalize(vViewPosition));
+    float th = dot(normalize(vTan), H), band = pow(max(0.0, 1.0 - th * th), 24.0);
+    reflectedLight.directDiffuse *= 1.0 + band * vec3(0.85, 0.75, 0.6) * smoothstep(0.1, 0.6, lkAt);
+  }
+#endif`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  // light through the tips, round the outline
+  totalEmissiveRadiance += (diffuseColor.rgb * 0.7 + 0.03) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 3.0) * lkAt * 0.6 * crLight;`);
+  });
+}

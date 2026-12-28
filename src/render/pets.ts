@@ -304,7 +304,7 @@ export class PetView {
     return this.have === kind + stage;
   }
 
-  update(S: State, fx: number, fz: number, time: number, alpha: number, camDist = 10, day = 1): void {
+  update(S: State, fx: number, fz: number, time: number, alpha: number, camDist = 10, day = 1, eye = this.headAt): void {
     const P: Pet | null = S.pet, dt = Math.min(0.1, Math.max(0, time - this.lastTime));
     this.lastTime = time;
     this.group.visible = this.bubble.visible = this.centre.visible = !!P;
@@ -360,7 +360,7 @@ export class PetView {
       const al = alignment(P);
       creatureUniforms.uNature.value += (Math.max(-1, Math.min(1, al / 1.6)) - creatureUniforms.uNature.value) * Math.min(1, dt * 0.5);
       creatureUniforms.uWet.value += ((wet ? 1 : S.rains.some((r) => Math.hypot(wd(r.x, x), wd(r.y, z)) < 3.5) ? 0.8 : 0) - creatureUniforms.uWet.value) * Math.min(1, dt * (wet ? 3 : 0.4));
-      c.dress(sc, day, camDist, this.drag);
+      c.dress(sc, day, camDist, this.drag, eye);
       c.bone.head!.getWorldPosition(this.headAt);
       c.bone.handR!.getWorldPosition(this.handAt);
       c.bone.neck!.localToWorld(this.neckAt.set(0, 0.02, 0.06));
