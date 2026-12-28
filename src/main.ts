@@ -2,22 +2,27 @@ import '@fontsource/alegreya-sans/latin-400.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
-import { Vector3 } from 'three';
+import { Vector2, Vector3 } from 'three';
 import { BMAX, BN, BTH, ROLE_NAME, STRUCTS, type StructKind, type ToolId } from './sim/defs';
 import { BALANCE } from './sim/balance';
 import { SAVE_KEY, deserialize, serialize } from './sim/save';
 import { V2_KEY, migrateV2 } from './sim/migrate';
+import { Ambient, type Place } from './audio/ambient';
 import { Audio } from './audio/audio';
 import { Voices, type Listener } from './audio/voices';
 import { TOOL } from './sim/defs';
 import { Sim } from './sim/sim';
 import { beliefRate, rivalMood } from './sim/rival';
-import { NEW_SIZE, fields, inInfluence, rivalHearth, validSite, workersAt } from './sim/village';
-import { DAY, TICK, idx, tdist, wd, wrap } from './sim/world';
+import { NEW_SIZE, centreX, centreY, fields, inInfluence, rivalHearth, sizeOf, startle, storeSpots, validSite, workersAt } from './sim/village';
+import { isWater } from './sim/terrain';
+import { DAY, TICK, idx, season, tdist, wd, wrap } from './sim/world';
 import { bendDrop } from './render/bend';
 import { CameraRig } from './render/camera-rig';
+import { treeKind } from './render/flora';
 import { detectQuality } from './render/quality';
-import { GameRenderer } from './render/renderer';
+import { uGod } from './render/hand';
+import { isMiracle } from './render/miracle';
+import { GameRenderer, handSize } from './render/renderer';
 import { standY, surfaceY } from './render/scale';
 import { Controls } from './input/controls';
 import { ballisticLanding } from './physics/ballistic';
@@ -26,8 +31,9 @@ import { throwVelocity, trimTrail, type TrailPoint } from './physics/throw';
 import type { HandPose } from './render/hand';
 import type { GroundHit } from './input/picking';
 import { Ui } from './ui/hud';
+import { Conscience } from './ui/conscience';
 import { PetCard } from './ui/petcard';
-import { HNAME, PET_STAGE_SCALE, petStage } from './sim/pet';
+import { HNAME, PET_STAGE_SCALE, keen, lesson, petStage, taught, type Habit } from './sim/pet';
 import type { Held } from './sim/world';
 
 /** Debug and test hook used by scripts/smoke.mjs. */
@@ -45,6 +51,10 @@ export interface HvDebug {
   info(): { calls: number; triangles: number; fps: number; tier: string };
   physicsReady(): boolean;
   lastThrow(): unknown;
+  /** For scripts that point at things: ground height, how far the planet's curve drops a point, and the store's piles. */
+  groundAt(x: number, z: number): number;
+  bendDrop(x: number, z: number): number;
+  stores(): { k: string; x: number; y: number }[];
   /** Throw whatever the hand holds with a given ground velocity (deterministic, for tests). */
   /** Throw whatever the hand holds with this velocity; returns where it left the hand (tiles). */
   throwHeld(vx: number, vz: number): { x: number; z: number } | null;
@@ -104,6 +114,7 @@ addEventListener('visibilitychange', () => {
 
 const canvas = document.getElementById('cv') as HTMLCanvasElement;
 const rig = new CameraRig(sim.S.start[0] + 0.5, sim.S.start[1] + 0.5, innerWidth / innerHeight);
+rig.ground = (x, z) => standY(sim.S, wrap(x), wrap(z)) - bendDrop(x, z);
 const R = new GameRenderer(canvas, sim.S, rig, detectQuality());
 /** Rapier loads after the first frame; until then throws use a simple arc. */
 let physics: Physics | null = null;
@@ -111,19 +122,22 @@ let physics: Physics | null = null;
 const trail: TrailPoint[] = [];
 let trailPrev: { x: number; z: number } | null = null, trailU = { x: 0, z: 0 };
 let overGrab = false;
-/** Stroke / slap animation on the hand. */
+/** Slap (or pat) animation on the hand, and where on the pet it lands. */
 let handAnim = { k: '' as '' | 'stroke' | 'slap', t: 0 };
+/** The stroke going on: how much the pet has been rubbed (0..1), and when it was last touched. */
+const rub = { m: 0, at: 0 };
+/** What the last lesson taught, to show for a moment. */
+let learned: { title: string; now: number; next: number; text: string; t: number } | null = null;
 /** Send mode: the next click on the land sends the pet there. */
 let sendMode = false;
 /** Villagers the monkey flung (their landing doesn't count as the player's throw). */
 const petFlung = new WeakSet<Held>();
 /** Last hand grip position, for nudging the pet with a sweep of the open hand. */
-let lastGrip: Vector3 | null = null;
 /** The last release, for debugging throw feel (window.__hv.lastThrow()). */
 let lastThrow: unknown = null, carryFrames = 0, noTarget = 0;
 
 const audio = new Audio();
-const voices = new Voices(audio);
+const voices = new Voices(audio), ambient = new Ambient(audio), conscience = new Conscience();
 for (const ev of ['pointerdown', 'keydown'] as const)
   addEventListener(ev, () => {
     audio.unlock();
@@ -151,10 +165,7 @@ const ui = new Ui({
   findRival: () => {
     const RH = rivalHearth(sim.S);
     if (!RH) return;
-    rig.fx = RH.x + 0.5;
-    rig.fz = RH.y + 0.5;
-    rig.zoom = Math.min(rig.zoom, 0.45);
-    rig.apply();
+    rig.flyTo(RH.x + 0.5, RH.y + 0.5, Math.min(rig.zoom, 0.35));
     sim.metRival();
   },
   helpClosed: () => {
@@ -198,9 +209,7 @@ const petCard = new PetCard({
   find: () => {
     const P = sim.S.pet;
     if (!P) return;
-    rig.fx = P.x;
-    rig.fz = P.y;
-    rig.apply();
+    rig.flyTo(P.x, P.y, Math.min(rig.zoom, 0.12 + P.stage * 0.05));
   },
 });
 
@@ -242,17 +251,56 @@ const controls = new Controls(canvas, rig, {
     const p = ndc(cx, cy);
     const v = R.villagers.pick(rig.camera, p.x, p.y, p.w, p.h, 20);
     if (v) return sim.grab(v.id);
+    const s = pickStore(cx, cy);
+    if (s) return sim.scoop(s);
     const f = pickFlora(cx, cy, controls.hover);
-    if (f) return f.k === 'tree' ? sim.grabTree(f.x, f.y) : sim.grabRock(f.x, f.y);
-    return false;
+    if (!f || !(f.k === 'tree' ? sim.grabTree(f.x, f.y, treeKind(sim.S, f.x, f.y)) : sim.grabRock(f.x, f.y))) return false;
+    R.uproot(f.x + 0.5, f.y + 0.5, f.k === 'tree');
+    return true;
   },
   drop: () => release(),
   overPet: (cx, cy) => overPet(cx, cy),
-  petTouch: (good) => {
+  petSlap: () => {
     if (!sim.S.pet) return;
-    if (good) sim.stroke();
-    else sim.scold();
-    handAnim = { k: good ? 'stroke' : 'slap', t: good ? 0.8 : 0.4 };
+    if (!lesson(sim.S)) conscience.note('unfair', true);
+    sim.petting = 0.9;
+    sim.scold();
+    rub.m = 0;
+    R.pet.touch.hurt = 1;
+    R.pet.touch.joy = 0;
+    rig.shake(0.3);
+    audio.thud('v', 7);
+    handAnim = { k: 'slap', t: 0.45 };
+  },
+  petRub: (px) => {
+    if (!sim.S.pet) return;
+    rub.m = Math.min(1, rub.m + px / 620);
+    rub.at = performance.now();
+  },
+  petLet: () => {
+    // a pat teaches a little; a good long rub teaches much more
+    if (!sim.S.pet) return;
+    const h = lesson(sim.S);
+    if (h === 'mischief') conscience.note('praisebad', true);
+    else if (h) conscience.note('teach');
+    sim.stroke(0.6 + rub.m * 0.9);
+    R.pet.touch.joy = Math.max(R.pet.touch.joy, 0.8);
+    sim.petting = 0.8;
+    handAnim = { k: 'stroke', t: 0.5 };
+    rub.m = 0;
+  },
+  castable: (id) => isMiracle(id) && (sandbox || sim.S.best >= TOOL[id]!.need),
+  cast: (id, hit) => {
+    const v = throwVelocity(trail, performance.now()), g = R.hand.palm;
+    trail.length = 0;
+    if (v.thrown && (sandbox || sim.S.faith >= TOOL[id]!.cost)) {
+      R.miracles.throw(id, g, v.vx, v.vy, v.vz);
+      sim.emit({ k: 'sfx', id: 'throw' });
+    } else if (sim.useTool(id, hit.vx, hit.vz)) {
+      R.miracles.pour(id, g, new Vector3(rig.fx + wd(rig.fx, hit.vx), standY(sim.S, hit.vx, hit.vz), rig.fz + wd(rig.fz, hit.vz)));
+      conscience.note('bless');
+      controls.updateHover();
+    }
   },
   click: (hit) => {
     if (!sendMode || !sim.S.pet) return false;
@@ -274,16 +322,44 @@ const controls = new Controls(canvas, rig, {
   },
 });
 try {
+  R.pet.onStep = (x, y, z, stage, wet) => {
+    R.step(x, y, z, stage, wet);
+    if (stage && !wet) audio.thud('step', stage === 2 ? 5 : 2, nearness(x, z) * 0.8);
+  };
   R.border.visible = localStorage.getItem('hearthvale-border') !== 'off';
 } catch {
   /* storage blocked */
 }
 
-const pp = new Vector3(), pr = new Vector3();
+/** The store's pile of food or wood under a screen point. */
+function pickStore(cx: number, cy: number): 'food' | 'wood' | null {
+  const p = ndc(cx, cy), { fx, fz } = rig;
+  let best: 'food' | 'wood' | null = null, bd = 40;
+  for (const s of storeSpots(sim.S)) {
+    if (sim.S[s.k] < 1) continue;
+    const wx = fx + wd(fx, s.x), wz = fz + wd(fz, s.y);
+    pv.set(wx, surfaceY(sim.S, s.x, s.y) + 0.15 - bendDrop(wx, wz), wz).project(rig.camera);
+    const d = Math.hypot(((pv.x - p.x) * p.w) / 2, ((pv.y - p.y) * p.h) / 2);
+    if (d < bd && d < 900 / rig.dist) {
+      bd = d;
+      best = s.k;
+    }
+  }
+  return best;
+}
+
+const pn = new Vector2(), pp = new Vector3(), pr = new Vector3();
+/** Where a screen point touches the pet, and which way it faces there. */
+function petAt(cx: number, cy: number, pad = 0): ReturnType<typeof R.pet.hit> {
+  if (!sim.S.pet) return null;
+  const p = ndc(cx, cy);
+  return R.pet.hit(rig.rayFrom(pn.set(p.x, p.y)).ray, pad);
+}
 /** Is the pet drawn under this screen point? */
 function overPet(cx: number, cy: number): boolean {
   const c = R.pet.centre;
   if (!c.visible || !sim.S.pet) return false;
+  if (R.pet.creature) return !!petAt(cx, cy, 0.02 * rig.dist * 0.4);
   const p = ndc(cx, cy);
   pp.set(c.x, c.y, c.z).project(rig.camera);
   pr.set(c.x, c.y, c.z).addScaledVector(new Vector3().setFromMatrixColumn(rig.camera.matrixWorld, 0), c.r).project(rig.camera);
@@ -302,6 +378,15 @@ function launchFromSim(obj: Held, x: number, z: number, vx: number, vz: number):
   }
 }
 
+/** Homes and buildings a throw from here could bounce off. */
+function walls(x: number, z: number) {
+  const S = sim.S, out: { x: number; y: number; z: number; r: number; h: number }[] = [];
+  for (const b of S.homes) if (tdist(b.x + 0.5, b.y + 0.5, x, z) < 22) out.push({ x: b.x + 0.5, y: surfaceY(S, b.x + 0.5, b.y + 0.5), z: b.y + 0.5, r: 0.36 + b.lv * 0.09, h: 0.8 + b.lv * 0.2 });
+  for (const s of S.structs) if (s.prog >= 1 && s.k !== 'hearth' && s.k !== 'pen' && tdist(centreX(s), centreY(s), x, z) < 22)
+    out.push({ x: centreX(s), y: surfaceY(S, centreX(s), centreY(s)), z: centreY(s), r: sizeOf(s) * 0.42, h: 0.6 + sizeOf(s) * 0.4 });
+  return out;
+}
+
 /** Let go of what the hand holds: a throw if the hand was moving fast, a drop otherwise. */
 function release(): void {
   const held = sim.S.held;
@@ -310,18 +395,78 @@ function release(): void {
   lastThrow = { trail: trail.map((p) => ({ ...p, t: p.t - now })), ...v, carryFrames, noTarget };
   carryFrames = noTarget = 0;
   trail.length = 0;
-  const g = R.hand.grip, x = wrap(g.x), z = wrap(g.z);
-  const y = held.k === 'v' ? g.y - 0.52 + VILL_CENTRE : held.k === 'tree' ? g.y - 0.95 : g.y - 0.22;
+  // it leaves from exactly where it was hanging
+  const { p, q } = R.heldAt, x = wrap(p.x), y = p.y, z = wrap(p.z);
   const obj = sim.release()!;
-  if (physics) physics.launch(obj, x, y, z, v.vx, v.vy, v.vz, v.thrown, 1);
+  if (physics) {
+    physics.launch(obj, x, y, z, v.vx, v.vy, v.vz, v.thrown, 1, { x: q.x, y: q.y, z: q.z, w: q.w });
+    if (v.thrown) physics.setWalls(walls(x, z));
+  }
   else {
     const l = ballisticLanding(sim.S, x, y, z, v.vx, v.vy, v.vz, v.thrown);
     sim.landed(obj, l.x, l.z, v.thrown);
   }
   if (v.thrown) {
     sim.emit({ k: 'sfx', id: 'throw' });
-    if (held.k === 'v') voices.say('throw', x, z, held.v.id, listener());
+    if (held.k === 'v') {
+      voices.say('throw', x, z, held.v.id, listener());
+      conscience.note('throw', true);
+    }
   }
+}
+
+/** How loud something at torus (x, z) is from here, 0..1. */
+const nearness = (x: number, z: number) => Math.max(0, 1 - Math.hypot(wd(rig.fx, x), wd(rig.fz, z)) / 30) * Math.max(0.15, 1 - (rig.dist - 7) / 60);
+
+/** The lesson floating over the pet: what a rub would teach while you rub, then what it learned. */
+function showLesson(rdt: number): void {
+  const P = sim.S.pet;
+  if (learned && (learned.t -= rdt) <= 0) learned = null;
+  if (!P || !R.pet.centre.visible || (!controls.touching && !learned)) return ui.lesson(null);
+  const h = R.pet.headAt, sc = PET_STAGE_SCALE[petStage(P)]!, r = canvas.getBoundingClientRect();
+  pp.set(h.x, h.y + 0.3 * sc - bendDrop(h.x, h.z), h.z).project(rig.camera);
+  if (pp.z > 1) return ui.lesson(null);
+  const at = { x: r.left + ((pp.x + 1) / 2) * r.width, y: r.top + ((1 - pp.y) / 2) * r.height };
+  if (!controls.touching && learned) return ui.lesson({ ...at, ...learned });
+  const k: Habit | null = lesson(sim.S), now = k ? keen(P.w[k]) : 0;
+  ui.lesson({
+    ...at, title: k ? HNAME[k] : 'Enjoying it', now, next: k ? keen(taught(P, k, true, 0.6 + rub.m * 0.9)) : 0,
+    text: k ? (rub.m > 0.95 ? 'Lesson learned. Let go' : `Rub to praise ${P.name} for this`) : 'It has done nothing to praise just now',
+  });
+}
+
+/** Things the two voices notice by themselves: your nature showing on the hand, a hungry pet, nightfall. */
+let wasNight = R.sky.night > 0.5;
+function observe(): void {
+  if (frameNo % 30 || paused) return;
+  const S = sim.S, night = R.sky.night > 0.5;
+  if (S.nature > 0.45) conscience.note('kindly');
+  else if (S.nature < -0.4) conscience.note('cheekily');
+  if (night && !wasNight) conscience.note('night');
+  wasNight = night;
+  if (S.pet && S.pet.need.food < 22) conscience.note('hungry');
+}
+
+/** What's near the camera, a few times a second, for the sound of the place. */
+const place: Place = { dist: 20, sea: 0, trees: 0, fire: 0, rain: 0, night: 0, season: 0 };
+let placeT = 0;
+function soundscape(rdt: number): void {
+  if ((placeT -= rdt) <= 0) {
+    placeT = 0.4;
+    const S = sim.S, R1 = Math.min(16, 5 + rig.dist * 0.25);
+    let sea = 0, trees = 0;
+    for (let i = 0; i < 48; i++) {
+      const a = i * 2.39996, d = Math.sqrt((i + 0.5) / 48) * R1, x = Math.floor(wrap(rig.fx + Math.cos(a) * d)), y = Math.floor(wrap(rig.fz + Math.sin(a) * d));
+      if (isWater(S, x, y)) sea++;
+      else if (S.tree[idx(x, y)]) trees++;
+    }
+    const H = S.structs.find((s) => s.k === 'hearth' && s.tribe === 0);
+    Object.assign(place, {
+      dist: rig.dist, sea: Math.min(1, (sea / 48) * 1.8), trees: Math.min(1, (trees / 48) * 4), season: season(S.t), night: R.sky.night,
+      fire: H ? Math.max(0, 1 - tdist(H.x + 0.5, H.y + 0.5, rig.fx, rig.fz) / 9) : 0, rain: S.rains.reduce((m, r) => Math.max(m, 1 - tdist(r.x, r.y, rig.fx, rig.fz) / 14), 0),
+    });
+  }
+  ambient.update(rdt, place, paused);
 }
 
 /** Now and then someone near the camera chats quietly (only close up, and only with voices recorded). */
@@ -336,32 +481,61 @@ function chatter(rdt: number): void {
 }
 
 /** Where the hand hovers and how it's posed, from what the player is doing. */
-function handState(): { target: Vector3 | null; pose: HandPose } {
+function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3; scale?: number; touch?: boolean } {
   const hit = controls.hover;
   if (!hit || !controls.pointer) return { target: null, pose: 'open' };
   let h = 1.45, pose: HandPose = 'open';
   const P = sim.S.pet;
   if (handAnim.t > 0 && P) {
     // stroke along the pet's back, or a quick swat
-    const c = R.pet.centre, sc = PET_STAGE_SCALE[petStage(P)]!;
-    const k = handAnim.k === 'slap' ? Math.max(0, handAnim.t / 0.4) : 0;
+    const c = R.pet.centre, sc = PET_STAGE_SCALE[petStage(P)]!, size = Math.min(handSize(rig.dist), 0.5 + sc * 0.27);
+    const k = handAnim.k === 'slap' ? Math.max(0, handAnim.t / 0.45) : 0, right = rig.axes().right;
     // the pet's centre is stored with the bend applied; undo it, since the hand is bent in its shader
-    return { target: new Vector3(c.x, c.y + bendDrop(c.x, c.z) + 0.45 * sc + k * 0.5, c.z), pose: handAnim.k === 'slap' ? 'slap' : 'stroke' };
+    const at = petAt(controls.pointer.x, controls.pointer.y, 0.1)?.p ?? new Vector3(c.x, c.y + bendDrop(c.x, c.z) + 0.45 * sc, c.z);
+    // a slap swings right through from one side to the other
+    const w = handAnim.k === 'slap' ? Math.cos((1 - k) * Math.PI) * 0.9 * size : 0;
+    return { target: at.add(new Vector3(right[0] * w, 0.12 + Math.abs(w) * 0.25, right[1] * w)), pose: handAnim.k === 'slap' ? 'slap' : 'stroke', scale: size };
+  }
+  if (P && tool === 'hand' && !controls.carrying && !controls.dragging && !sendMode) {
+    // over the pet the hand lies along its body, and strokes where you rub
+    const on = petAt(controls.pointer.x, controls.pointer.y, 0.05);
+    if (on) {
+      const size = Math.min(handSize(rig.dist), 0.5 + PET_STAGE_SCALE[petStage(P)]! * 0.27), n = on.n.clone();
+      // a hand never flattens itself against a flank like a wall: it reaches over, fingers trailing down the side
+      n.y = Math.max(n.y, 0.12) + (on.head ? 2.4 : 0.75);
+      n.normalize();
+      // on the head it goes to the crown, so the face stays in sight
+      if (on.head) on.p.copy(on.head.at).addScaledVector(n, on.head.r * 1.12);
+      return { touch: true, target: on.p.addScaledVector(n, (controls.touching ? 0.05 : 0.3) * size), pose: controls.touching ? 'stroke' : 'open', normal: n, scale: size };
+    }
   }
   if (controls.carrying) {
-    h = 1.3;
-    pose = 'hold';
+    const k = sim.S.held?.k;
+    h = k === 'v' ? 1.2 : 1.3;
+    pose = k === 'v' ? 'pinch' : k === 'tree' ? 'club' : 'hold';
   } else if (controls.dragging) {
     h = 0.35;
     pose = 'grip';
+  } else if (isMiracle(tool) && !sendMode) {
+    h = controls.casting ? 1.7 : 1.35;
+    pose = 'cup';
   } else if (tool !== 'hand' || sendMode) {
     h = 1.0;
     pose = 'point';
   } else if (overGrab) {
     h = 0.85;
     pose = 'reach';
+  } else if (P?.mode === 'follow') {
+    // the leash is in it, held at the pet's side rather than over its face
+    pose = 'hold';
+    h = 1.05;
   }
-  return { target: new Vector3(hit.x, standY(sim.S, wrap(hit.x), wrap(hit.z)) + h, hit.z), pose };
+  // tip a little with the slope below
+  const S = sim.S, e = 0.6, ht = (x: number, z: number) => standY(S, wrap(x), wrap(z));
+  const normal = new Vector3((ht(hit.x - e, hit.z) - ht(hit.x + e, hit.z)) / (2 * e) * 0.5, 1, (ht(hit.x, hit.z - e) - ht(hit.x, hit.z + e)) / (2 * e) * 0.5).normalize();
+  // reaching off towards the horizon it grows a little, so it never shrinks to a speck
+  const c = rig.camera.position, scale = handSize(Math.min(Math.max(Math.hypot(c.x - hit.x, c.y - ht(hit.x, hit.z), c.z - hit.z), rig.dist), rig.dist * 1.6 + 6));
+  return { target: new Vector3(hit.x, ht(hit.x, hit.z) + h * Math.max(0.72, scale / 1.35), hit.z), pose, normal, scale };
 }
 
 function redrawBar(): void {
@@ -389,6 +563,10 @@ if (booted.migrated) setTimeout(() => ui.toast('Your island from the 2D Hearthva
 if (!params.has('nohelp') && !booted.loaded) ui.toggleHelp(true);
 else if (!sim.S.pet && !params.has('nopet')) setTimeout(() => petCard.openChoose(), 200);
 
+/** When the pointer last moved. */
+let restedAt = 0;
+addEventListener('pointermove', () => (restedAt = performance.now()), { passive: true });
+
 /** Tooltip for whatever is under the pointer (the prototype's hover()). */
 function tooltip(): string | null {
   const ptr = controls.pointer, hit = controls.hover, S = sim.S;
@@ -397,7 +575,9 @@ function tooltip(): string | null {
   if (sendMode) return `<b>Send ${S.pet?.name ?? ''}</b><br>Click the land where it should go and stay`;
   if (S.pet && overPet(ptr.x, ptr.y)) {
     overGrab = true;
-    return `<b>${S.pet.name}</b><br>${HNAME[S.pet.act ? S.pet.act.id : 'wander']}<br>Click to stroke, right-click to scold`;
+    // the pet's face matters more than words: the note waits until the hand has rested a moment
+    if (controls.touching || learned || performance.now() - restedAt < 900) return null;
+    return `<b>${S.pet.name}</b><br>${HNAME[S.pet.act ? S.pet.act.id : 'wander']}<br>Hold and rub to praise it, swipe hard across it to scold`;
   }
   if (tool === 'hand') {
     const p = ndc(ptr.x, ptr.y), v = R.villagers.pick(rig.camera, p.x, p.y, p.w, p.h, 16);
@@ -409,8 +589,13 @@ function tooltip(): string | null {
       const what = v.role === 'settler' ? (v.type === 'resident' ? 'Villager at home' : 'Wanderer') : ROLE_NAME[v.role][0]!.toUpperCase() + ROLE_NAME[v.role].slice(1);
       return `<b>${what}</b><br>Grab to carry. Drop on a building to give a job.`;
     }
+    const s = pickStore(ptr.x, ptr.y);
+    if (s) {
+      overGrab = true;
+      return s === 'food' ? `<b>The food store</b><br>${Math.floor(S.food)} food<br>Scoop some up: feed your pet, or give a family a feast` : `<b>The wood pile</b><br>${Math.floor(S.wood)} wood<br>Scoop some up and drop it on a building site`;
+    }
     const f = pickFlora(ptr.x, ptr.y, hit);
-    if (f?.k === 'tree') return '<b>Tree</b><br>Grab it. Drop on the Hearth or a Lumber camp for wood, or replant it';
+    if (f?.k === 'tree') return '<b>Tree</b><br>Pull it up. Drop it on a building site, the Hearth or a Lumber camp, or replant it';
     if (f?.k === 'rock') return '<b>Rock</b><br>Grab it and put it somewhere new';
   }
   if (!hit) return null;
@@ -477,11 +662,25 @@ function frame(now: number): void {
       sim.emit({ k: 'sfx', id: 'splash' });
     }
     physics.splashes.length = 0;
+    for (const h of physics.impacts) {
+      R.impact(h.k, h.x, h.y, h.z, h.force);
+      audio.thud(h.k, h.force, nearness(h.x, h.z));
+      if (h.thrown && h.k !== 'v' && h.force > 4) {
+        startle(sim, h.x, h.z, 1.7);
+        if (h.k === 'rock') conscience.note('rock');
+      }
+    }
+    physics.impacts.length = 0;
   }
   for (const e of sim.drain()) {
     if (e.k === 'terrain') physics?.terrainChanged(e.tiles);
     else if (e.k === 'launch') launchFromSim(e.obj, e.x, e.z, e.vx, e.vz);
     R.onEvent(e);
+    if (e.k === 'lesson') {
+      const P = sim.S.pet!, now = keen(P.w[e.habit]), next = keen(taught(P, e.habit, e.good));
+      learned = { title: HNAME[e.habit], now, next, text: `${P.name} will do this ${e.good ? 'more' : 'less'}`, t: 2.4 };
+    }
+    if (e.k === 'gift' && e.to !== 'pet') conscience.note(e.to === 'red' ? 'redgift' : e.to === 'site' ? 'build' : 'gift');
     if (e.k === 'toast') ui.toast(e.msg);
     else if (e.k === 'sfx') audio.sfx(e.id);
     else if (e.k === 'voice') {
@@ -496,15 +695,16 @@ function frame(now: number): void {
 
   controls.frame(rdt, now);
   if (handAnim.t > 0) handAnim.t -= rdt;
+  // The hand on the pet: it stands still for a rub and leans into it.
+  const T = R.pet.touch, touching = controls.touching && !!sim.S.pet;
+  if (touching) sim.petting = Math.max(sim.petting, 0.35);
+  T.joy += ((touching && now - rub.at < 350 ? 1 : 0) - T.joy) * (1 - Math.exp(-rdt * (touching ? 5 : 1.6)));
+  T.hurt = T.hurt > 0.02 ? T.hurt * Math.exp(-rdt * 1.5) : 0;
+  T.hand = controls.hover ? R.hand.grip : null;
+  uGod.value += (sim.S.nature - uGod.value) * Math.min(1, rdt * 0.8);
   // The pet's Follow leash follows the hand's spot on the ground.
   sim.handGround = controls.hover ? [wrap(controls.hover.x), wrap(controls.hover.z)] : null;
-  // Sweeping the open hand through the pet nudges it along (it can't be picked up).
-  const P = sim.S.pet, g = R.hand.grip;
-  if (P && lastGrip && !controls.carrying && !controls.dragging && R.pet.centre.visible) {
-    const c = R.pet.centre, d = Math.hypot(g.x - c.x, g.z - c.z), vx = (g.x - lastGrip.x) / Math.max(rdt, 1e-3), vz = (g.z - lastGrip.z) / Math.max(rdt, 1e-3);
-    if (d < c.r * 1.3 && g.y - c.y < 1.2 * c.r + 0.6 && Math.hypot(vx, vz) > 3) sim.nudgePet(vx * rdt * 0.6, vz * rdt * 0.6);
-  }
-  lastGrip = g.clone();
+  const P = sim.S.pet;
   rig.update(rdt, standY(sim.S, rig.fx, rig.fz));
   const hs = handState();
   canvas.className = hs.target ? 'nocursor' : tool === 'hand' ? 'grab' : 'aim';
@@ -512,7 +712,7 @@ function frame(now: number): void {
     carryFrames++;
     if (!hs.target) noTarget++;
   }
-  if (controls.carrying && hs.target) {
+  if ((controls.carrying || controls.casting) && hs.target) {
     const g = R.hand.grip, cur = { x: wrap(g.x), z: wrap(g.z) };
     if (trailPrev) {
       trailU.x += wd(trailPrev.x, cur.x);
@@ -532,9 +732,19 @@ function frame(now: number): void {
     : null;
   R.render(now / 1000, {
     dt: rdt, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost, bless,
-    handTarget: hs.target, handPose: hs.pose, flyers: physics?.poses() ?? [],
+    handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
+    miracle: isMiracle(tool) && !sendMode ? { id: tool, ready: sandbox || (sim.S.best >= TOOL[tool]!.need && sim.S.faith >= TOOL[tool]!.cost) } : null,
+    leash: P?.mode === 'follow' ? 'hand' : P?.mode === 'stay' && P.post ? [P.post[0], P.post[1]] : null, flyers: physics?.poses() ?? [],
   });
+  for (const l of R.landed.splice(0)) {
+    if (sim.useTool(l.id, wrap(Math.round(l.x)), wrap(Math.round(l.z)))) conscience.note('bless');
+    rig.shake(0.35);
+  }
   ui.hud(sim.S, rdt);
+  showLesson(rdt);
+  conscience.update(rdt);
+  observe();
+  soundscape(rdt);
   // looking at the Red village counts as meeting them
   if (!sim.S.hinted.metRival && frameNo % 30 === 0) {
     const RH = rivalHearth(sim.S);
@@ -582,6 +792,9 @@ window.__hv = {
   save,
   physicsReady: () => !!physics,
   lastThrow: () => lastThrow,
+  groundAt: (x, z) => standY(sim.S, wrap(x), wrap(z)),
+  bendDrop,
+  stores: () => storeSpots(sim.S),
   throwHeld: (vx, vz) => {
     const held = sim.S.held;
     if (!held) return null;
@@ -597,8 +810,11 @@ window.__hv = {
 requestAnimationFrame((t) => {
   last = t;
   frame(t);
-  ui.loaded();
-  window.__hv.ready = true;
+  // the world opens once its houses and people are there
+  R.ready.catch((e) => console.warn('Some models did not load', e)).then(() => {
+    ui.loaded();
+    window.__hv.ready = true;
+  });
   // Rapier's WASM is about 2 MB, so load it after the world is on screen.
   Physics.load(sim.S).then((p) => {
     physics = p;

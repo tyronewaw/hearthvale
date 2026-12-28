@@ -8,7 +8,7 @@ import { BALANCE } from './balance';
 import { bloom, festival, rain } from './blessings';
 import { BMAX, STRUCTS } from './defs';
 import { isWater, setVertices, tileFlat } from './terrain';
-import { builtPen, centreX, centreY, findTile, finish, hearth, homeById, impress, mkV, sizeOf, spark, structById, structOk, voice, type Ctx } from './village';
+import { builtPen, centreX, centreY, findTile, finish, girthOf, hearth, homeById, impress, mkV, sizeOf, spark, structById, structOk, nudgeNature, voice, type Ctx } from './village';
 import { clamp, idx, nightF, tdist, wd, wrap, type Held, type State, type Vill } from './world';
 
 export type PetKind = 'sheep' | 'monkey' | 'chicken';
@@ -106,6 +106,8 @@ export function alignment(P: Pet): number {
 export interface PetCtx extends Ctx {
   /** Where the hand points on the ground (torus), for Follow. */
   handGround: [number, number] | null;
+  /** Seconds the hand has it still: it stands and enjoys (or minds) being touched. */
+  petting: number;
   /** Throw a villager (monkey mischief): physics or a simple arc takes over. */
   fling(v: Vill, vx: number, vz: number): void;
   /** Tiles whose land just changed: clear their flora, tell the renderer, recheck buildings. */
@@ -540,6 +542,12 @@ export function stepPet(c: PetCtx, dt: number): void {
   P.age += dt;
   P.xp += dt * 0.01;
   if (P.trickCD > 0) P.trickCD -= dt;
+  if (c.petting > 0) {
+    // under the hand: it stands still for it
+    c.petting -= dt;
+    P.mv = false;
+    if (P.act?.id !== 'sleep') return;
+  }
   const st = petStage(P);
   if (st !== P.stage) {
     P.stage = st;
@@ -559,7 +567,7 @@ export function stepPet(c: PetCtx, dt: number): void {
   if (inPen) P.love = Math.min(100, P.love + BALANCE.penLove * dt);
   if (P.poop > 0 && (P.poop -= dt) <= 0 && (!a0 || a0.id === 'wander')) startAct(c, 'poop');
   const hg = c.handGround;
-  if (P.mode === 'follow' && hg && (!P.act || P.act.id === 'wander' || P.act.id === 'follow') && tdist(P.x, P.y, hg[0], hg[1]) > 2.5)
+  if (P.mode === 'follow' && hg && (!P.act || P.act.id === 'wander' || P.act.id === 'follow') && tdist(P.x, P.y, hg[0], hg[1]) > arm(P, 'follow') + 1.4)
     P.act = { id: 'follow', ph: 'go', tx: hg[0], ty: hg[1], t: 0.1, tile: [Math.floor(hg[0]), Math.floor(hg[1])], go: 0 };
   if (!P.act) {
     if (n.food < 30) startAct(c, 'eat');
@@ -595,7 +603,7 @@ export function stepPet(c: PetCtx, dt: number): void {
     A.go += dt;
     const dx = wd(P.x, A.tx), dy = wd(P.y, A.ty), d = Math.hypot(dx, dy);
     P.mv = d > 0.1;
-    if (d < 0.35 || A.go > 30) {
+    if (d < arm(P, A.id) || A.go > 30) {
       if (A.id === 'follow') {
         P.act = null;
         P.mv = false;
@@ -606,9 +614,18 @@ export function stepPet(c: PetCtx, dt: number): void {
       if (A.id === 'mischief' || A.id === 'help') petVoice(c, 'call', P.kind);
       else if (A.id === 'sleep') petVoice(c, 'sleep');
     } else {
-      P.face = Math.atan2(dy, dx);
       const sp = PETS[P.kind].speed * [0.8, 1, 1.15][petStage(P)]! * (A.id === 'follow' ? 1.4 : 1), k = Math.min(1, (sp * dt) / d);
-      const nx = P.x + dx * k, ny = P.y + dy * k;
+      const to = roundabout(c, P, A, P.x + dx * k, P.y + dy * k, sp * dt);
+      if (!to) {
+        // as near as it can get without walking through a wall
+        P.face = Math.atan2(dy, dx);
+        P.mv = false;
+        if (A.id === 'follow') P.act = null;
+        else A.ph = 'do';
+        return;
+      }
+      const [nx, ny] = to;
+      P.face = Math.atan2(wd(P.y, ny), wd(P.x, nx));
       if (isWater(S, Math.floor(nx), Math.floor(ny)) && !isWater(S, Math.floor(P.x), Math.floor(P.y))) {
         P.act = null;
         P.mv = false;
@@ -635,30 +652,45 @@ export function stepPet(c: PetCtx, dt: number): void {
     }
 }
 
+/** The habit a stroke or scold right now would teach: what it's doing, or did in the last 20 s. */
+export function lesson(S: State): Habit | null {
+  const P = S.pet;
+  if (!P) return null;
+  if (P.act && (HABITS as readonly string[]).includes(P.act.id) && P.act.ph === 'do') return P.act.id as Habit;
+  return P.last && S.t - P.last.t < BALANCE.teachWindow ? P.last.id : null;
+}
+
+/** How strong a habit would be after a stroke or scold: L = species learn rate, ×1.3 for babies, `how` much of a stroke. */
+export function taught(P: Pet, h: Habit, good: boolean, how = 1): number {
+  const L = PETS[P.kind].learn * (petStage(P) === 0 ? 1.3 : 1) * how;
+  return good ? Math.min(5, P.w[h] * (1 + 0.4 * L)) : Math.max(0.1, P.w[h] * Math.max(0.2, 1 - 0.35 * L));
+}
+
+/** How keen it is on a habit, −1 (never) to 1 (all the time), 0 as it was born. */
+export const keen = (w: number) => (w >= 1 ? Math.min(1, Math.log(w) / Math.log(5)) : Math.max(-1, Math.log(w) / Math.log(10)));
+
 /**
  * Stroke (good) or scold (bad). Within 20 s of a habit, it strengthens or weakens that
  * habit (the prototype's teach): ×(1 + 0.4·L) or ×(1 − 0.35·L), L = species learn rate,
- * ×1.3 for babies. Returns the habit taught, if any.
+ * ×1.3 for babies. `how` is how much of a stroke it was (a long rub teaches up to 1.5×).
+ * Returns the habit taught, if any.
  */
-export function teach(c: PetCtx, good: boolean): Habit | null {
+export function teach(c: PetCtx, good: boolean, how = 1): Habit | null {
   const S = c.S, P = S.pet;
   if (!P) return null;
-  const A = P.act, L = PETS[P.kind].learn;
-  const recent: Habit | null = A && (HABITS as readonly string[]).includes(A.id) && A.ph === 'do'
-    ? (A.id as Habit)
-    : P.last && S.t - P.last.t < BALANCE.teachWindow ? P.last.id : null;
-  const LB = L * (petStage(P) === 0 ? 1.3 : 1);
+  const recent = lesson(S);
+  nudgeNature(S, good ? BALANCE.natureKind * 0.5 * how : recent === 'mischief' ? BALANCE.natureKind * 0.3 : -BALANCE.natureCheeky);
+  if (recent) c.emit({ k: 'lesson', habit: recent, good });
   if (good) {
-    P.xp += 3;
-    P.love = Math.min(100, P.love + 8);
+    P.xp += 3 * how;
+    P.love = Math.min(100, P.love + 8 * how);
     P.need.fun = Math.min(100, P.need.fun + 6);
     S.stat.strokes++;
     spark(c, P.x, P.y, 'heart', 4);
     sfx(c, 'pet');
     petVoice(c, 'happy');
     if (recent) {
-      P.w[recent] = Math.min(5, P.w[recent] * (1 + 0.4 * LB));
-      toast(c, `${P.name} will do more ${HNAME[recent].toLowerCase()}`);
+      P.w[recent] = taught(P, recent, true, how);
       if (recent !== 'mischief') S.stat.taught++;
       P.last = null;
     }
@@ -668,8 +700,7 @@ export function teach(c: PetCtx, good: boolean): Habit | null {
     sfx(c, 'scold');
     petVoice(c, 'sad');
     if (recent) {
-      P.w[recent] = Math.max(0.1, P.w[recent] * (1 - 0.35 * LB));
-      toast(c, `${P.name} will do less ${HNAME[recent].toLowerCase()}`);
+      P.w[recent] = taught(P, recent, false, how);
       P.last = null;
     } else toast(c, `${P.name} looks hurt. It wasn't doing anything wrong`);
   }
@@ -735,7 +766,45 @@ export function stepPoos(c: Ctx, dt: number): void {
 
 
 /** Pet size by stage, for catching things dropped on it (render uses the same scales). */
-export const PET_STAGE_SCALE = [0.6, 1.15, 1.75] as const;
+export const PET_STAGE_SCALE = [1, 1.9, 3] as const;
+/** How near it has to come: a giant stands back from your hand, and from the villagers it plays with. */
+const arm = (P: Pet, id: PetActId): number => 0.35 + (id === 'follow' ? 0.9 : id === 'play' || id === 'mischief' ? 0.25 : 0) * (PET_STAGE_SCALE[petStage(P)]! - (id === 'follow' ? 0 : 1));
+
+/** How much room its body takes, by stage. */
+const BULK = [0.24, 0.42, 0.62] as const;
+
+/**
+ * Its next step from here towards (nx, ny), going round any building in the way. Null when what it wants
+ * is in that building: it has arrived at the wall. (It does go into its pen, to sleep.)
+ */
+export function roundabout(c: PetCtx, P: Pet, A: PetAct, nx: number, ny: number, step: number): [number, number] | null {
+  const X = Math.floor(nx), Y = Math.floor(ny);
+  // shoulders through a gap that's too tight for it, rather than get stuck
+  for (const room of [BULK[petStage(P)]!, BULK[petStage(P)]! * 0.3]) {
+    let hit: [number, number, number] | null = null, n = 0;
+    const seen = new Set<unknown>();
+    for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
+      const b = c.bmap[idx(X + i, Y + j)];
+      if (!b || seen.has(b) || (b.kind === 'struct' && b.k === 'pen')) continue;
+      seen.add(b);
+      const [bx, by, g] = girthOf(b), R = g + room;
+      if (tdist(nx, ny, bx, by) >= R) continue;
+      if (tdist(A.tx, A.ty, bx, by) < R) {
+        if (tdist(P.x, P.y, bx, by) > R - 0.3) return null;
+        continue;
+      }
+      hit = [bx, by, R];
+      n++;
+    }
+    if (!hit) return [nx, ny];
+    if (n > 1) continue;
+    const [cx, cy, R] = hit, d = tdist(P.x, P.y, cx, cy), a = Math.atan2(wd(cy, P.y), wd(cx, P.x)), to = Math.atan2(wd(cy, A.ty), wd(cx, A.tx));
+    const side = Math.sin(to - a) < 0 ? -1 : 1, rr = Math.min(R, Math.max(d, 0.1) + step), a2 = a + (side * step) / rr;
+    const x = cx + Math.cos(a2) * rr, y = cy + Math.sin(a2) * rr;
+    return isWater(c.S, Math.floor(x), Math.floor(y)) ? [nx, ny] : [x, y];
+  }
+  return [nx, ny];
+}
 
 /**
  * Something landed on the pet: a tree is a snack, a villager gently dropped is a playmate
@@ -751,6 +820,17 @@ export function petCatch(c: Ctx, obj: Held, x: number, y: number, thrown: boolea
     spark(c, P.x, P.y, 'heart', 3);
     petVoice(c, 'eat', P.kind);
     toast(c, `${P.name} munches the tree`);
+    return true;
+  }
+  if (obj.k === 'food') {
+    P.need.food = Math.min(100, P.need.food + obj.n * 3);
+    P.xp += 5;
+    P.love = Math.min(100, P.love + 4);
+    c.emit({ k: 'gift', to: 'pet' });
+    nudgeNature(S, BALANCE.natureKind);
+    spark(c, P.x, P.y, 'heart', 4);
+    petVoice(c, 'eat', P.kind);
+    toast(c, `${P.name} eats out of your hand`);
     return true;
   }
   if (obj.k === 'v' && !thrown) {

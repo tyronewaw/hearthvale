@@ -104,6 +104,7 @@ describe('winning them over', () => {
     S.best = 999;
     sim.useTool('bloom', 70, 62);
     expect(red.bel).toBeCloseTo(BALANCE.impressBless);
+    S.nature = 0; // (a kind god impresses them more: feel.test.ts)
     sim.choosePet('monkey', 'Pip', 70.5, 61.5);
     const P = S.pet!, act = (id: PetAct['id']): PetAct => ({ id, ph: 'do', tx: P.x, ty: P.y, t: 0, go: 0, tile: [70, 61] });
     finishAct(sim, act('dance'));

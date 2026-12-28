@@ -1,0 +1,481 @@
+import {
+  Bone, DoubleSide, FrontSide, BufferAttribute, BufferGeometry, Color, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, MeshDepthMaterial,
+  MeshStandardMaterial, SRGBColorSpace, Skeleton, SkinnedMesh, SphereGeometry, Vector3, type Material,
+} from 'three';
+import type { PetKind } from '../sim/pet';
+import rigFile from '../assets/creatures/rig.json';
+import { bent } from './bend';
+import { groundUniforms } from './ground';
+import { extendShader, worldMat } from './materials';
+
+/** A creature's skeleton and features, written by scripts/creatures/creatures.py. */
+export interface Rig {
+  /** name, parent index, rest position. Every bone rests unrotated, so poses are plain turns about the creature's own axes. */
+  bones: [string, number, number, number, number][];
+  /** Height of the crown. */
+  top: number;
+  eyes: { at: number[]; r: number; turn: number; tilt: number; iris: string; iris2: string; scale: number; white: string; bar?: number };
+  lid: string;
+  /** Fur length (model units) where the painted length is 1, and how fine the strands are. */
+  coat: number;
+  strand: number;
+  /** 1 for a curly fleece, 0 for hair. */
+  curl?: number;
+  /** How far a grown fleece hangs in wavy locks instead of round curls, 0..1. */
+  lock?: number;
+  /** How far the arms were held out while the skin was laid (radians); its fleece is laid out in that pose too. */
+  spread?: number;
+  /** 1 for a body of real feathers. */
+  plume?: number;
+}
+const RIGS = rigFile as unknown as Record<string, Rig>;
+const FILES = import.meta.glob<string>('../assets/creatures/*.bin', { query: '?url', import: 'default', eager: true });
+
+/** Colour painted by the sculptor (sRGB bytes) to linear floats. */
+const LINEAR = Float32Array.from({ length: 256 }, (_, i) => new Color().setRGB(i / 255, 0, 0, SRGBColorSpace).r);
+
+/** One mesh out of the file: see `pack` in scripts/creatures/sculpt.py. */
+export function unpack(buf: ArrayBuffer, at: number, nv: number, ni: number): [BufferGeometry, number] {
+  const g = new BufferGeometry(), pos = new Int16Array(buf, at, nv * 3), P = new Float32Array(nv * 3);
+  at += nv * 6 + (nv % 2) * 2;
+  const four = () => new Uint8Array(buf, (at += nv * 4) - nv * 4, nv * 4);
+  const s8 = (a: Uint8Array) => new Int8Array(a.buffer, a.byteOffset, a.length);
+  const N4 = s8(four()), C4 = four(), F4 = s8(four()), bi = four(), bw = four();
+  const N = new Float32Array(nv * 3), C = new Float32Array(nv * 3), comb = new Float32Array(nv * 3), made = new Float32Array(nv * 3), W = new Float32Array(nv * 4);
+  for (let i = 0; i < nv; i++) {
+    for (let k = 0; k < 3; k++) {
+      P[i * 3 + k] = pos[i * 3 + k]! / 16384;
+      N[i * 3 + k] = N4[i * 4 + k]! / 127;
+      C[i * 3 + k] = LINEAR[C4[i * 4 + k]!]!;
+      comb[i * 3 + k] = F4[i * 4 + k]! / 127;
+    }
+    made[i * 3] = C4[i * 4 + 3]! / 255; // shade
+    made[i * 3 + 1] = (F4[i * 4 + 3]! / 127) * 2; // fur
+    made[i * 3 + 2] = N4[i * 4 + 3]!; // kind
+    const s = bw[i * 4]! + bw[i * 4 + 1]! + bw[i * 4 + 2]! + bw[i * 4 + 3]! || 1;
+    for (let k = 0; k < 4; k++) W[i * 4 + k] = bw[i * 4 + k]! / s;
+  }
+  for (const [k, a, n] of [['position', P, 3], ['normal', N, 3], ['color', C, 3], ['comb', comb, 3], ['made', made, 3], ['skinWeight', W, 4]] as const) g.setAttribute(k, new BufferAttribute(a, n));
+  g.setAttribute('skinIndex', new BufferAttribute(bi.slice(), 4));
+  g.setIndex(new BufferAttribute(new Uint16Array(buf, at, ni), 1));
+  return [g, at + (ni + (ni % 2)) * 2];
+}
+
+/** Where each point lay while the skin was laid, arms held out by `spread`, and how far it has turned since: curls
+ *  worked out there keep their shape under a raised arm, where the resting skin is folded away. */
+function laid(g: BufferGeometry, rig: Rig): BufferAttribute {
+  const P = g.getAttribute('position'), I = g.getAttribute('skinIndex'), W = g.getAttribute('skinWeight'), out = new Float32Array(P.count * 4), a = rig.spread ?? 0;
+  const side = rig.bones.map(([n]) => (/^(arm|fore|hand|fing)[LR]$/.test(n) ? (n.endsWith('L') ? 1 : -1) : 0)), at = (s: number) => rig.bones.find(([n]) => n === (s > 0 ? 'armL' : 'armR'))!;
+  for (let i = 0; i < P.count; i++) {
+    let w = 0, s = 0;
+    for (let k = 0; k < 4; k++) {
+      const b = side[I.getComponent(i, k)]!, x = W.getComponent(i, k);
+      if (b && x) { w += x; s = b; }
+    }
+    const [, , cx, cy] = at(s || 1), c = 1 - w + w * Math.cos(a), t = w * Math.sin(a) * s, x = P.getX(i) - cx, y = P.getY(i) - cy;
+    out.set(w ? [cx + c * x - t * y, cy + t * x + c * y, P.getZ(i), Math.atan2(t, c)] : [P.getX(i), P.getY(i), P.getZ(i), 0], i * 4);
+  }
+  return new BufferAttribute(out, 4);
+}
+
+/** The pet's own look on top of its painted skin: how kind or cheeky it is, how wet, how well fed. */
+export const creatureUniforms = {
+  /** −1 (cheeky: dark and ruddy) to 1 (kind: pale and bright). */
+  uNature: { value: 0 },
+  uWet: { value: 0 },
+  uTime: groundUniforms.uTime,
+};
+
+const HASH = /* glsl */ `
+vec4 crHash(vec3 p) {
+  vec4 q = fract(p.xyzx * vec4(0.1031, 0.1030, 0.0973, 0.1099));
+  q += dot(q, q.wzxy + 33.33);
+  return fract((q.xxyz + q.yzzw) * q.zywx);
+}
+float crNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  vec4 a = vec4(crHash(i).x, crHash(i + vec3(1, 0, 0)).x, crHash(i + vec3(0, 1, 0)).x, crHash(i + vec3(1, 1, 0)).x);
+  vec4 b = vec4(crHash(i + vec3(0, 0, 1)).x, crHash(i + vec3(1, 0, 1)).x, crHash(i + vec3(0, 1, 1)).x, crHash(i + vec3(1, 1, 1)).x);
+  vec4 c = mix(a, b, f.z);
+  vec2 d = mix(c.xy, c.zw, f.y);
+  return mix(d.x, d.y, f.x);
+}
+/** Distance to the nearest of a scatter of cells and to the crease between them. */
+vec2 crCells(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  float a = 9.0, b = 9.0;
+  for (int k = 0; k < 27; k++) {
+    vec3 o = vec3(k % 3, (k / 3) % 3, k / 9) - 1.0;
+    float d = length(o + crHash(i + o).xyz * 0.85 - f);
+    if (d < a) { b = a; a = d; } else b = min(b, d);
+  }
+  return vec2(a, b - a);
+}`;
+
+const NATURE = /* glsl */ `
+  // kindness brightens the coat, mischief darkens and reddens it
+  diffuseColor.rgb = mix(diffuseColor.rgb, pow(diffuseColor.rgb, vec3(0.80, 0.83, 0.88)) * 1.06, max(uNature, 0.0) * 0.8);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.44, 0.42), max(-uNature, 0.0) * 0.8);
+  diffuseColor.rgb *= 1.0 - uWet * 0.4;`;
+
+const VERT = '#include <common>\nattribute vec3 made;\nattribute vec3 comb;\nvarying vec3 vRest;\nvarying vec3 vMade;';
+
+/** Living skin, hide, horn and scale, with creases worked out in the shader so they stay sharp up close. */
+function skinMaterial(plume: boolean): MeshStandardMaterial {
+  return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, side: plume ? DoubleSide : FrontSide, alphaToCoverage: plume })), 'creature', (sh) => {
+    Object.assign(sh.uniforms, creatureUniforms);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', VERT).replace('#include <common>', '#include <common>\nvarying vec3 vVane;\nflat varying float vKind;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRest = position;\n  vMade = made;\n  vVane = comb;\n  vKind = made.z;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vVane;
+flat varying float vKind; // whole triangles: a blend between two kinds would pass through a third
+varying vec3 vRest;
+varying vec3 vMade;
+uniform float uNature;
+uniform float uWet;
+${HASH}
+/** Height of the fine relief at rest position p, by what the surface is made of. */
+float crRelief(vec3 p, float kind) {
+  float n = crNoise(p * 60.0);
+  if (kind < 1.5) // skin and hide: a fine pebbled grain
+    return n * 0.45 + crNoise(p * vec3(90.0, 150.0, 90.0)) * 0.08 + smoothstep(0.0, 0.6, crCells(p * 210.0).y) * 0.028;
+  if (kind < 2.5) return n * 0.4 + crNoise(p * vec3(190.0, 40.0, 190.0)) * 0.6; // horn: long grain
+  if (kind < 3.5) return smoothstep(0.02, 0.2, crCells(p * vec3(52.0, 74.0, 52.0)).y); // scales
+  if (kind < 5.5) return crNoise(p * 30.0);
+  return 0.0;
+}`).replace('#include <color_fragment>', `#include <color_fragment>
+  float crKind = floor(vKind + 0.5);
+  float crNear = 1.0 - smoothstep(0.0025, 0.009, length(fwidth(vRest))); // the relief fades out with distance
+  float crH = crRelief(vRest, crKind);
+  if (crKind > 6.5) {
+    // the outline: a round-ended blade, or a long point for a hackle, its edge a little parted
+    float av = abs(vVane.y), t = clamp(vVane.x, 0.0, 1.0), bar = (t + av * 0.2) * 46.0 + crNoise(vRest * 40.0), fb = 1.0 - smoothstep(0.06, 0.2, fwidth(bar));
+    float outline = mix(sqrt(max(0.0, 1.0 - pow(t, 4.5))) * mix(0.55, 1.0, smoothstep(0.0, 0.35, t)), pow(max(0.0, 1.0 - t), 0.62) * mix(0.75, 1.5, smoothstep(0.0, 0.4, t)), clamp(vVane.z, 0.0, 1.0));
+    outline = min(outline, 1.0) - 0.09 * crNoise(vec3(bar * 0.45, vVane.y * 2.0, vRest.x * 30.0)) * step(0.25, t);
+    diffuseColor.a = clamp((outline - av) / max(fwidth(av - outline), 0.001) + 0.5, 0.0, 1.0);
+    if (diffuseColor.a < 0.06) discard;
+    float barb = mix(0.5, 0.5 + 0.5 * sin(bar * 6.2832), smoothstep(0.03, 0.12, av));
+    crH = mix(0.5, barb, fb);
+    diffuseColor.rgb *= mix(1.0, 0.92 + 0.14 * barb, fb) * mix(0.8, 1.14, smoothstep(0.1, 0.85, av / max(outline, 0.1)));
+    // a dark flame down the middle of each hackle, and a pale shaft
+    diffuseColor.rgb *= 1.0 - vVane.z * 0.42 * (1.0 - smoothstep(0.12, 0.5, av / max(outline, 0.1))) * smoothstep(0.2, 0.55, t);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.04, (1.0 - smoothstep(0.025, 0.07, av)) * (1.0 - smoothstep(0.5, 0.95, t)) * 0.6 * fb);
+  }
+  if (crKind > 4.5 && crKind < 5.5) {
+    // a woven collar: gold braid along both edges, and a row of little suns between them
+    float across = vVane.x * 2.0, round = atan(vVane.z, vVane.y) / 6.2832 * 16.0, fw = max(fwidth(across), 0.02);
+    vec2 sun = vec2((fract(round) - 0.5) * 2.4, across * 1.15);
+    float r = length(sun), a = atan(sun.y, sun.x), braid = smoothstep(0.62 - fw, 0.62 + fw, abs(across));
+    float gold = max(braid, smoothstep(0.27 + fw, 0.27 - fw, r)) , ray = smoothstep(0.3, 0.3 + fw, r) * smoothstep(0.62 + fw, 0.62 - fw, r + 0.2 * step(0.0, sin(a * 8.0)));
+    vec3 thread = mix(vec3(0.78, 0.47, 0.09), vec3(0.95, 0.72, 0.28), 0.5 + 0.5 * sin(round * 60.0 + across * 14.0));
+    diffuseColor.rgb = mix(diffuseColor.rgb, thread, max(gold, ray * 0.85));
+  }
+  {
+    ${NATURE}
+    float shade = vMade.x;
+    diffuseColor.rgb *= mix(vec3(0.42, 0.33, 0.33), vec3(1.0), shade); // creases stay warm, not grey
+    diffuseColor.rgb *= mix(1.0, 0.88 + 0.16 * crH, crNear);
+    diffuseColor.rgb *= 0.94 + 0.12 * crNoise(vRest * 14.0);
+  }`).replace('#include <roughnessmap_fragment>', `
+  float roughnessFactor = crKind < 0.5 ? 0.56 : crKind < 1.5 ? 0.78 : crKind < 2.5 ? 0.42 : crKind < 3.5 ? 0.5 : crKind < 4.5 ? 0.18 : crKind < 5.5 ? 0.9 : crKind < 6.5 ? 0.3 : 0.5;
+  roughnessFactor = mix(roughnessFactor + (1.0 - crH) * 0.2 * crNear, 0.25, uWet * 0.7);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  {
+    // bump from the relief (Mikkelsen's surface gradient)
+    vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition), r1 = cross(dpy, normal), r2 = cross(normal, dpx);
+    float det = dot(dpx, r1), amp = (crKind > 2.5 && crKind < 3.5 ? 0.0045 : crKind > 6.5 ? 0.0004 : 0.0022) * crNear * uCrScale;
+    vec3 g = sign(det) * (dFdx(crH) * r1 + dFdy(crH) * r2) * amp;
+    normal = normalize(abs(det) * normal - g);
+  }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  // light glowing through thin skin at the edges
+  if (crKind > 6.5) { // dark feathers turn green and violet with the light, as a cockerel's do
+    float nv = abs(dot(normal, normalize(vViewPosition))), dark = (1.0 - smoothstep(0.03, 0.14, dot(diffuseColor.rgb, vec3(0.33)))) * smoothstep(0.7, 1.1, (diffuseColor.g + diffuseColor.b) / max(diffuseColor.r, 0.001));
+    totalEmissiveRadiance += mix(vec3(0.16, 0.05, 0.30), vec3(0.02, 0.24, 0.17), smoothstep(0.25, 0.75, nv)) * pow(nv, 1.5) * dark * (0.03 + 0.13 * smoothstep(0.35, 0.95, vVane.x)) * crLight;
+  }
+  if (crKind < 0.5) totalEmissiveRadiance += diffuseColor.rgb * vec3(0.55, 0.16, 0.10) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 2.5) * 0.4 * crLight;`)
+      .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float crLight;');
+    sh.uniforms.uCrScale = shared.uCrScale;
+    sh.uniforms.crLight = shared.crLight;
+  });
+}
+
+const shared = {
+  /** World units per model unit, so relief keeps its depth as the pet grows. */
+  uCrScale: { value: 1 },
+  /** Daylight, 0..1, for the light that glows through skin and fuzz. */
+  crLight: { value: 1 },
+  /** Coat length in model units, and strand density. */
+  uCoat: { value: 0.03 },
+  uStrand: { value: 150 },
+  uCurl: { value: 0 },
+  uLock: { value: 0 },
+  /** The way the pet leans into its movement: hair trails behind. */
+  uDrag: { value: new Vector3() },
+};
+
+/** Shells of hair: each layer keeps only the strands long enough to reach it. */
+function furMaterial(): MeshStandardMaterial {
+  return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, alphaToCoverage: true })), 'creature-fur', (sh) => {
+    Object.assign(sh.uniforms, creatureUniforms, shared);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `${VERT}
+attribute float shell;
+attribute vec4 laid;
+varying float vShell;
+varying vec3 vComb;
+varying vec3 vFlow;
+varying vec3 vOut;
+uniform float uCoat;
+uniform float uCurl;
+uniform float uTime;
+uniform vec3 uDrag;`).replace('#include <begin_vertex>', `#include <begin_vertex>
+  vRest = laid.xyz;
+  vMade = made;
+  vShell = shell;
+  float hair = uCoat * made.y;
+  // stand up from the root, then lie over the way it is combed (wool stands in curls); tips sway a little
+  float lie = length(comb);
+  vec3 sway = vec3(sin(uTime * 1.7 + position.y * 9.0), 0.0, cos(uTime * 1.3 + position.x * 11.0)) * 0.10 + uDrag;
+  vec3 tip = normalize(normal * mix(1.0, 0.62, lie) * (0.35 + 0.65 * smoothstep(0.0, 0.4, made.y)) + (comb - normal * dot(comb, normal)) * (0.35 + shell) * 1.1 * (1.0 - 0.7 * uCurl * smoothstep(0.2, 0.4, made.y)) + sway * shell * shell);
+  transformed += tip * hair * shell;
+  float lc = cos(laid.w), ls = sin(laid.w);
+  vOut = laid.xyz + vec3(lc * tip.x - ls * tip.y, ls * tip.x + lc * tip.y, tip.z) * hair * shell;
+  vFlow = comb;
+  vComb = normalize(normalMatrix * tip);`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vRest;
+varying vec3 vMade;
+varying float vShell;
+varying vec3 vComb;
+varying vec3 vFlow;
+varying vec3 vOut;
+uniform float uLock;
+uniform float uStrand;
+uniform float uCurl;
+uniform float uNature;
+uniform float uWet;
+uniform float crLight;
+${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
+  float crTip = vShell;
+  vec3 crLean = vec3(0.0);
+  float dens = smoothstep(0.02, 0.15, vMade.y);
+  {
+    // where fur gives way to skin it thins out hair by hair, instead of ending at an edge
+    float crShort = 1.0 - smoothstep(0.14, 0.42, vMade.y);
+    if (dens < 0.02) discard;
+    // locks: hair gathers into tufts, each with its own length, tone and pointed tip
+    float wool = uCurl * step(0.24, vMade.y);
+    // (a lamb's fleece is all round curls; a grown sheep's hangs in wavy locks)
+    vec3 wv = vOut;
+    float wave = wv.y * 300.0 + crNoise(vRest * 22.0) * 9.0;
+    wv.xz += vec2(sin(wave), cos(wave * 0.83 + 1.0)) * 0.0016 * uLock;
+    vec3 lp = mix(vRest, wv, wool) * mix(vec3(1.0, 0.42, 0.8), vec3(1.0, 1.0 - 0.6 * uLock, 1.0), wool) * uStrand * mix(0.2, 0.25, uCurl), li = floor(lp - 0.5);
+    float ld = 9.0;
+    vec4 lh = vec4(0.5);
+    for (int i = 0; i < 8; i++) {
+      vec3 c = li + vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+      vec4 h = crHash(c + 7.0);
+      vec3 o = c + 0.15 + h.xyz * 0.7 - lp;
+      float d = dot(o, o);
+      if (d < ld) { ld = d; lh = h; crLean = -o; }
+    }
+    ld = sqrt(ld);
+    float full = mix((0.72 + 0.28 * lh.w) * (1.0 - 0.38 * smoothstep(0.2, 0.95, ld)), (0.72 + 0.28 * lh.w) * (1.0 - 0.42 * smoothstep(0.3, 1.0, ld)), wool);
+    full = mix(full, 0.9 + 0.1 * lh.w, crShort);
+    float px = length(fwidth(vRest)), crFar = smoothstep(0.004, 0.011, px);
+    float crCalm = smoothstep(0.0022, 0.006, px) * (1.0 - wool); // from further off the locks close up into one coat
+    full = mix(full, 0.86 + 0.06 * lh.w, crCalm * 0.85);
+    crLean *= 1.0 - 0.8 * crCalm;
+    // strands (seen from the side they broaden, or the gaps between layers would show): fine ones, finer still where the coat is short
+    float fine = uStrand * mix(mix(1.7, 2.4, crShort), 0.62, wool), fw = px * fine, graze = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
+    vec3 q = vRest * fine, fc = floor(q - 0.5);
+    float blur = max(smoothstep(0.7, 1.7, fw), wool), id = 0.5 + (crNoise(vRest * vec3(260.0, 60.0, 260.0)) - 0.5) * 0.5 * (1.0 - crFar), cov = 0.0;
+    // each hair is a thin blade lying the way it is combed, not a round dot: narrow across, long along
+    vec3 flow = vFlow / max(length(vFlow), 0.001);
+    float slim = (1.0 - wool) * smoothstep(0.1, 0.4, length(vFlow)) * mix(1.0, 1.7, crShort) * (1.0 - smoothstep(0.25, 0.75, graze));
+    if (blur < 0.99) for (int i = 0; i < 8; i++) {
+      vec3 c = fc + vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+      vec4 h = crHash(c);
+      for (int j = 0; j < 2; j++) {
+        if (fract(h.y * 7.31 + h.z) < dens) {
+          vec3 d = q - c - 0.2 - h.xyz * 0.6, across = d - flow * dot(d, flow);
+          float len = full * (0.58 + 0.42 * h.w), rad = 0.66 * mix(0.45, 1.0, dens) * (1.0 + 0.7 * graze * graze) * sqrt(max(0.0, 1.0 - vShell / len));
+          float k = clamp((rad - length(d + across * slim)) / max(fw * 0.8 * (1.0 + slim), 0.04) + 0.5, 0.0, 1.0);
+          if (k > cov) { cov = k; id = mix(id, h.x, 1.0 - blur); }
+        }
+        h = fract(h.yzwx * 13.7 + 0.31);
+      }
+    }
+    // a curl wound into the face of every lock, spun from fine fibres
+    float fibre = sin(ld * 34.0 + atan(crLean.y, crLean.x + crLean.z) * 3.0 + (crNoise(vOut * 170.0) - 0.5) * 9.0 + lh.x * 6.28) * (1.0 - smoothstep(0.7, 2.0, fwidth(ld) * 34.0));
+    if (wool > 0.0) id = mix(id, 0.5 + 0.17 * fibre + (mix((0.08 + 0.2 * lh.z) * sin(ld * 19.0 + lh.x * 6.28 + atan(crLean.y, crLean.x + crLean.z) + (crNoise(vOut * 120.0) - 0.5) * 3.0), 0.16 * sin(wave * 2.0 + lh.x * 6.28 + (crLean.x + crLean.z) * 4.0), uLock) + 0.5 * (crNoise(vOut * 170.0) - 0.5) + 0.45 * (crNoise(vOut * 480.0) - 0.5)) * (1.0 - crFar), wool);
+    float mass = clamp((full * 0.86 * dens - vShell) / max(fwidth(full) * 0.7, 0.03) + 0.5, 0.0, 1.0);
+    // fleece is a crowd of round tufts, packed solid beneath and standing clear of each other at the top
+    float tuft = mix(1.25, 0.34 + 0.24 * lh.w, smoothstep(0.25, 1.0, vShell)) * smoothstep(0.0, 0.5, dens) + 0.3 * graze * graze + ((crNoise(vOut * 420.0) - 0.5) * 0.3 + (crNoise(vOut * 900.0) - 0.5) * 0.42 * vShell + fibre * 0.1 * vShell) * (1.0 - crFar) - ld;
+    mass = mix(mass, clamp(tuft / max(fwidth(ld) * 0.8, 0.05) + 0.5, 0.0, 1.0), wool);
+    cov = mix(cov, mass, blur);
+    if (cov < 0.06) discard;
+    diffuseColor.a = cov;
+    ${NATURE}
+    float shade = mix(0.55, 1.0, vMade.x), deep = clamp(vShell / max(0.2, full), 0.0, 1.0);
+    // dark at the roots, light at the tips, each strand and lock its own tone
+    float tone = mix(mix(0.58, 0.74, wool), mix(1.38, 1.15, wool), mix(mix(deep * deep, 0.62, crShort), 1.0 - smoothstep(0.15, 0.95, ld), wool)) * mix(0.72 + 0.56 * id, 0.66 + 0.68 * id, wool) * mix(0.88 + 0.24 * lh.y, 0.93 + 0.14 * lh.y, wool);
+    diffuseColor.rgb *= shade * mix(1.0, tone, 0.25 + 0.75 * dens);
+  }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  // light catches the round of each lock
+  normal = normalize(mix(normal, vComb, 0.3) + (viewMatrix * vec4(crLean, 0.0)).xyz * (0.2 + 0.35 * uCurl * step(0.24, vMade.y)) * dens);`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+#if NUM_DIR_LIGHTS > 0
+  {
+    // hair shines in bands across its length
+    vec3 H = normalize(directionalLights[0].direction + normalize(vViewPosition));
+    float th = dot(vComb, H), band = pow(max(0.0, 1.0 - th * th), 18.0);
+    reflectedLight.directDiffuse *= 1.0 + band * vec3(0.75, 0.68, 0.58) * vShell;
+  }
+#endif`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  // the soft halo of lit hair round the outline
+  totalEmissiveRadiance += (diffuseColor.rgb * 0.8 + 0.06) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 3.0) * crTip * mix(0.75, 0.1, smoothstep(0.12, 0.5, dot(diffuseColor.rgb, vec3(0.33)))) * crLight;`);
+  });
+}
+
+/** Eyes with depth: a wet ball, an iris with fibres and a dark rim, a pupil, and a glint that follows the sun. */
+function eyeMaterial(E: Rig['eyes']): MeshStandardMaterial {
+  const m = worldMat(new MeshStandardMaterial({ color: E.white, roughness: 0.12, metalness: 0 }));
+  const u = { uIris: { value: new Color(E.iris) }, uIris2: { value: new Color(E.iris2) }, uSize: { value: E.scale }, uBar: { value: E.bar ?? 0 }, uPupil: eyeState.uPupil };
+  return extendShader(m, 'creature-eye', (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vEye;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vEye = normalize(position);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vEye;\nuniform vec3 uIris;\nuniform vec3 uIris2;\nuniform float uSize;\nuniform float uBar;\nuniform float uPupil;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    vec3 e = normalize(vEye);
+    float r = acos(clamp(e.z, -1.0, 1.0)) / uSize, a = atan(e.y, e.x), w = fwidth(r) + 0.01;
+    float fib = 0.5 + 0.5 * sin(a * 23.0 + sin(a * 7.0) * 2.0);
+    vec3 iris = mix(uIris2, uIris, smoothstep(0.35, 0.95, r + fib * 0.22));
+    iris *= 0.75 + 0.6 * smoothstep(0.1, -0.7, e.y / uSize); // light pools at the bottom of the iris
+    iris = mix(iris, vec3(0.02, 0.012, 0.008), smoothstep(0.80, 1.0, r));
+    float pr = uBar > 0.5 ? length(vec2(e.x * 0.62, e.y * 1.9)) / uSize : r;
+    iris = mix(iris, vec3(0.008, 0.006, 0.006), 1.0 - smoothstep(uPupil - w, uPupil + w, pr));
+    diffuseColor.rgb = mix(iris, diffuseColor.rgb * mix(vec3(0.75, 0.55, 0.45), vec3(1.0), smoothstep(2.4, 1.1, r)), smoothstep(1.0 - w, 1.0 + w, r));
+    diffuseColor.rgb *= 0.55 + 0.45 * smoothstep(0.75, -0.15, e.y); // the upper lid's shadow
+  }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  {
+    vec3 e = normalize(vEye);
+    float g = smoothstep(0.17, 0.10, distance(e.xy, vec2(-0.20, 0.26) * (0.6 + uSize * 0.7))) * step(0.0, e.z);
+    totalEmissiveRadiance += vec3(1.0, 0.97, 0.9) * g * 0.95;
+  }`);
+  });
+}
+
+export const eyeState = { uPupil: { value: 0.46 } };
+
+/**
+ * One creature: a skinned, sculpted body with a coat of hair, living eyes and lids, on a
+ * skeleton the animator (creature-anim.ts) poses.
+ */
+export class Creature {
+  readonly root = new Group();
+  readonly bone: Record<string, Bone> = {};
+  readonly rest: Record<string, Vector3> = {};
+  readonly rig: Rig;
+  readonly eyes: Mesh[] = [];
+  /** Upper and lower lids: [left upper, left lower, right upper, right lower]. */
+  readonly lids: Mesh[] = [];
+  /** The skin itself, for measuring. */
+  readonly skin: SkinnedMesh;
+  private fur: SkinnedMesh | null = null;
+  private layers: number;
+  private mats: Material[] = [];
+
+  private constructor(name: string, buf: ArrayBuffer, layers: number) {
+    const rig = (this.rig = RIGS[name]!);
+    this.layers = layers;
+    const [nv, ni, cv, ci] = new Uint32Array(buf, 0, 4) as unknown as [number, number, number, number];
+    const [skin, at] = unpack(buf, 16, nv, ni), bones: Bone[] = [];
+    rig.bones.forEach(([n, p, x, y, z], i) => {
+      const b = new Bone();
+      this.bone[n] = b;
+      this.rest[n] = new Vector3(x, y, z);
+      bones.push(b);
+      if (p >= 0) {
+        const q = rig.bones[p]!;
+        b.position.set(x - q[2], y - q[3], z - q[4]);
+        bones[p]!.add(b);
+      } else {
+        b.position.set(x, y, z);
+        this.root.add(b);
+      }
+      void i;
+    });
+    this.root.updateMatrixWorld(true);
+    const sk = new Skeleton(bones), depth = bent(new MeshDepthMaterial());
+    const add = (g: BufferGeometry, m: MeshStandardMaterial) => {
+      const o = new SkinnedMesh(g, m);
+      o.bind(sk, new Matrix4());
+      o.frustumCulled = false;
+      o.receiveShadow = true;
+      this.mats.push(m);
+      this.root.add(o);
+      return o;
+    };
+    const body = this.skin = add(skin, skinMaterial(!!rig.plume));
+    body.castShadow = true;
+    body.customDepthMaterial = depth;
+    if (layers && ci) {
+      const [coat] = unpack(buf, at, cv, ci), g = new InstancedBufferGeometry();
+      for (const k of Object.keys(coat.attributes)) g.setAttribute(k, coat.getAttribute(k));
+      g.setAttribute('laid', laid(coat, rig));
+      g.setIndex(coat.index);
+      g.setAttribute('shell', new InstancedBufferAttribute(Float32Array.from({ length: layers }, (_, i) => (i + 1) / layers), 1));
+      g.instanceCount = layers;
+      this.fur = add(g, furMaterial());
+    }
+    // eyes and lids
+    const E = rig.eyes, H = this.rest.head!, em = eyeMaterial(E), lm = worldMat(new MeshStandardMaterial({ color: rig.lid, roughness: 0.6 }));
+    this.mats.push(em, lm);
+    const ball = new SphereGeometry(E.r, 28, 20), up = new SphereGeometry(E.r * 1.07, 24, 9, 0, Math.PI * 2, 0, Math.PI * 0.5), low = new SphereGeometry(E.r * 1.055, 24, 9, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
+    for (const s of [1, -1]) {
+      const at3 = new Vector3(E.at[0]! * s, E.at[1]!, E.at[2]!).sub(H);
+      const e = new Mesh(ball, em);
+      e.position.copy(at3);
+      this.eyes.push(e);
+      const pair = [new Mesh(up, lm), new Mesh(low, lm)];
+      for (const l of pair) {
+        l.position.copy(at3);
+        l.rotation.order = 'YXZ';
+      }
+      this.lids.push(...pair);
+      for (const o of [e, ...pair]) {
+        o.frustumCulled = false;
+        o.receiveShadow = true;
+        this.bone.head!.add(o);
+      }
+    }
+  }
+
+  /** Load a creature's file and build it. */
+  static async load(kind: PetKind, stage: number, layers: number): Promise<Creature | null> {
+    const name = `${kind}${stage}`, url = FILES[`../assets/creatures/${name}.bin`];
+    if (!url || !RIGS[name]) return null;
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${name}: ${r.status}`);
+    return new Creature(name, await r.arrayBuffer(), layers);
+  }
+
+  /** Before drawing: how big it is, how lit the day is, and fewer layers of hair when it's small on screen. */
+  dress(scale: number, day: number, camDist: number, drag: Vector3): void {
+    shared.uCrScale.value = scale;
+    shared.crLight.value = 0.12 + 0.88 * day;
+    shared.uCoat.value = this.rig.coat;
+    shared.uStrand.value = 190 * this.rig.strand;
+    shared.uCurl.value = this.rig.curl ?? 0;
+    shared.uLock.value = this.rig.lock ?? 0;
+    shared.uDrag.value.copy(drag);
+    if (this.fur) (this.fur.geometry as InstancedBufferGeometry).instanceCount = Math.max(4, Math.min(this.layers, Math.round((this.layers * scale * 9) / Math.max(1, camDist))));
+  }
+
+  dispose(): void {
+    this.root.removeFromParent();
+    this.root.traverse((o) => (o as Mesh).geometry?.dispose());
+    for (const m of this.mats) m.dispose();
+  }
+}

@@ -16,8 +16,16 @@ export interface ControlsHost {
   drop(hit: GroundHit | null): void;
   /** Is the pet under this screen point? */
   overPet(clientX: number, clientY: number): boolean;
-  /** Stroke (true) or scold (false) the pet. */
-  petTouch(good: boolean): void;
+  /** Slap the pet. */
+  petSlap(): void;
+  /** The hand is on the pet and has rubbed it this many pixels further. */
+  petRub(px: number): void;
+  /** The hand has left the pet after stroking it. */
+  petLet(): void;
+  /** Is this a blessing that's held in the hand, to be poured or thrown? */
+  castable(id: ToolId): boolean;
+  /** Let the held blessing go here: thrown if the hand was moving, poured out if not. */
+  cast(id: ToolId, hit: GroundHit): void;
   /** A plain left click on the ground; return true to consume it (e.g. Send mode). */
   click(hit: GroundHit): boolean;
   togglePause(): void;
@@ -37,7 +45,10 @@ interface Drag {
   rep: boolean;
   /** Wrapped world point held under the pointer while panning. */
   grab: { x: number; z: number } | null;
-  mode: 'pan' | 'orbit' | 'carry' | 'pet' | null;
+  mode: 'pan' | 'orbit' | 'carry' | 'pet' | 'cast' | null;
+  /** Recent pointer speed (pixels a millisecond) and when it was measured. */
+  v: number;
+  vt: number;
 }
 
 interface Pinch {
@@ -67,6 +78,9 @@ export class Controls {
   private pinch: Pinch | null = null;
   private keys = new Set<string>();
   private ndc = new Vector2();
+  /** How fast the land is being pulled along (units a second), for the glide when it's let go. */
+  private panV = { x: 0, z: 0 };
+  private panT = 0;
 
   constructor(
     private el: HTMLElement,
@@ -84,11 +98,14 @@ export class Controls {
         this.hover = null;
       }
     });
+    el.addEventListener('dblclick', (e) => {
+      // fly down to what was double-clicked
+      if (e.button || this.host.tool() !== 'hand' || !this.hover || this.host.overPet(e.clientX, e.clientY)) return;
+      this.rig.flyTo(wrap(this.hover.x), wrap(this.hover.z), Math.min(this.rig.zoom, this.rig.zoom > 0.3 ? 0.2 : 0.06));
+    });
     el.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.rig.zoom += Math.sign(e.deltaY) * Math.min(0.12, Math.abs(e.deltaY) * 0.0011);
-      this.rig.apply();
-      this.updateHover();
+      this.rig.zoomBy(Math.sign(e.deltaY) * Math.min(0.14, Math.abs(e.deltaY) * 0.0011), this.toNdc(e.clientX, e.clientY));
     }, { passive: false });
     addEventListener('keydown', (e) => this.keydown(e));
     addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
@@ -97,7 +114,17 @@ export class Controls {
 
   /** Panning or turning the camera (not carrying or stroking). */
   get dragging(): boolean {
-    return !!((this.drag?.moved && this.drag.mode !== 'carry' && this.drag.mode !== 'pet') || this.pinch);
+    return !!((this.drag?.moved && this.drag.mode !== 'carry' && this.drag.mode !== 'pet' && this.drag.mode !== 'cast') || this.pinch);
+  }
+
+  /** A hand on the pet: rubbing or about to. */
+  get touching(): boolean {
+    return this.drag?.mode === 'pet' && !this.drag.rep;
+  }
+
+  /** Holding a blessing with the button down, ready to pour or throw. */
+  get casting(): boolean {
+    return this.drag?.mode === 'cast';
   }
 
   get carrying(): boolean {
@@ -139,9 +166,13 @@ export class Controls {
     this.updateHover();
     this.drag = {
       x: e.clientX, y: e.clientY, btn: e.button, pt: e.pointerType, moved: false,
-      t0: performance.now(), last: 0, rep: false, grab: null, mode: null,
+      t0: performance.now(), last: 0, rep: false, grab: null, mode: null, v: 0, vt: performance.now(),
     };
-    if (e.button === 0 && this.host.tool() === 'hand') {
+    this.rig.still();
+    if (e.button === 0 && this.host.castable(this.host.tool())) {
+      this.drag.mode = 'cast';
+      this.drag.moved = true;
+    } else if (e.button === 0 && this.host.tool() === 'hand') {
       if (this.host.overPet(e.clientX, e.clientY)) {
         // the pet can be stroked, never picked up
         this.drag.mode = 'pet';
@@ -163,6 +194,9 @@ export class Controls {
     this.pointer = { x: e.clientX, y: e.clientY };
     const d = this.drag;
     if (d) {
+      const nowT = performance.now(), px = Math.hypot(e.movementX || 0, e.movementY || 0);
+      d.v += (px / Math.max(4, nowT - d.vt) - d.v) * 0.45;
+      d.vt = nowT;
       const dx = e.clientX - d.x, dy = e.clientY - d.y;
       if (!d.moved && Math.hypot(dx, dy) > (d.pt === 'mouse' ? 6 : 12)) {
         d.moved = true;
@@ -172,12 +206,18 @@ export class Controls {
           d.grab = p ? { x: wrap(p.x), z: wrap(p.z) } : null;
         } else d.mode = 'orbit';
       }
-      if (d.mode === 'carry' || d.mode === 'pet') {
+      if (d.mode === 'pet') {
+        // rubbing praises; a hard swipe across it is a slap
+        if (d.v > 2.6 && Math.hypot(dx, dy) > 90 && !d.rep) {
+          d.rep = true;
+          this.host.petSlap();
+        } else if (!d.rep) this.host.petRub(px);
+      } else if (d.mode === 'carry' || d.mode === 'cast') {
         /* the held thing follows the hover point */
       } else if (d.moved && d.mode === 'pan' && d.grab) this.panTo(d.grab, e.clientX, e.clientY);
       else if (d.moved && d.mode === 'orbit') {
-        this.rig.yaw -= (e.movementX || 0) * 0.008;
-        this.rig.zoom += (e.movementY || 0) * 0.003;
+        this.rig.yaw -= (e.movementX || 0) * 0.007;
+        this.rig.tilt = Math.max(-0.45, Math.min(0.6, this.rig.tilt + (e.movementY || 0) * 0.004));
         this.rig.apply();
       }
     }
@@ -188,7 +228,13 @@ export class Controls {
   private panTo(grab: { x: number; z: number }, x: number, y: number): void {
     const p = this.planePoint(x, y);
     if (!p) return;
-    this.rig.pan(wd(wrap(p.x), grab.x), wd(wrap(p.z), grab.z));
+    const mx = wd(wrap(p.x), grab.x), mz = wd(wrap(p.z), grab.z), now = performance.now(), dt = Math.max(0.004, (now - this.panT) / 1000);
+    this.panT = now;
+    if (dt < 0.2) {
+      this.panV.x += (mx / dt - this.panV.x) * 0.35;
+      this.panV.z += (mz / dt - this.panV.z) * 0.35;
+    } else this.panV.x = this.panV.z = 0;
+    this.rig.pan(mx, mz);
     this.rig.apply();
   }
 
@@ -207,8 +253,19 @@ export class Controls {
       this.host.drop(this.hover);
       return;
     }
+    if (d?.mode === 'cast') {
+      this.pointer = { x: e.clientX, y: e.clientY };
+      this.updateHover();
+      if (!cancel && this.hover) this.host.cast(this.host.tool(), this.hover);
+      return;
+    }
+    if (d?.mode === 'pan' && !cancel) {
+      if (performance.now() - this.panT < 60) this.rig.glide(this.panV.x, this.panV.z);
+      this.panV.x = this.panV.z = 0;
+      return;
+    }
     if (d?.mode === 'pet') {
-      if (!cancel && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 14) this.host.petTouch(true);
+      if (!d.rep) this.host.petLet();
       return;
     }
     if (!d || cancel || d.moved || d.rep) return;
@@ -218,7 +275,7 @@ export class Controls {
     if (!h) return;
     const tool = this.host.tool();
     if (d.btn === 2) {
-      if (this.host.overPet(e.clientX, e.clientY)) this.host.petTouch(false);
+      if (this.host.overPet(e.clientX, e.clientY)) this.host.petSlap();
       else this.host.act('lower', h);
     } else if (d.btn === 0 && !this.host.click(h) && tool !== 'hand') this.host.act(tool, h);
     if (e.pointerType !== 'mouse') {
@@ -265,8 +322,8 @@ export class Controls {
       this.host.togglePause();
     } else if (k === 'h') this.host.toggleHelp();
     else if (k === 'b') this.host.toggleBorder();
-    else if (k === '+' || k === '=') this.rig.zoom -= 0.08;
-    else if (k === '-') this.rig.zoom += 0.08;
+    else if (k === '+' || k === '=') this.rig.zoomBy(-0.1, null);
+    else if (k === '-') this.rig.zoomBy(0.1, null);
     else this.keys.add(k);
   }
 
@@ -280,6 +337,7 @@ export class Controls {
     if (K.has('d') || K.has('arrowright')) { mx += right[0]; mz += right[1]; }
     if (K.has('a') || K.has('arrowleft')) { mx -= right[0]; mz -= right[1]; }
     if (mx || mz) {
+      rig.still();
       const sp = rig.dist * 0.9 * rdt;
       rig.pan(mx * sp, mz * sp);
     }

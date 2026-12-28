@@ -104,4 +104,24 @@ export const BALANCE = {
    * 500 around day 9 and 1000 around day 14 on the 128² planet with a diligent player.
    */
   goal: 1000,
+  // --- the hand's gifts, and what kind of god you are (new in phase 20)
+  /** Most food or wood the hand scoops from the store at once. */
+  scoop: 20,
+  /** Progress a handful of wood or a dropped tree gives a building site, per wood. */
+  woodBuild: 0.025,
+  /** Villagers a home gains per food dropped on it. */
+  foodGrow: 0.1,
+  /** Belief a Red home gains per food given. */
+  foodBelief: 0.7,
+  /** How far one act moves your nature: gifts and blessings, or throws and scolding. */
+  natureKind: 0.03,
+  natureCheeky: 0.035,
+  /** At its fullest, kindness impresses the Red tribe this much more, and mischief hurries builders this much. */
+  kindImpress: 0.3,
+  cheekyBuild: 0.4,
+  // --- village life (new in phase 20): people off work visit the Hearth from this far, for so long; festivals draw them from further
+  visitRange: 16,
+  visitChance: 0.16,
+  visitSeconds: 16,
+  festRange: 26,
 } as const;

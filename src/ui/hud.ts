@@ -231,6 +231,27 @@ export class Ui {
     }, 2600);
   }
 
+  /**
+   * The pet's lesson, floating by its head (client pixels): what it's about, how keen it is on it now
+   * (−1..1) and will be, and a line of words. Null hides it.
+   */
+  lesson(o: { x: number; y: number; title: string; now: number; next: number; text: string } | null): void {
+    const el = $('lesson');
+    el.classList.toggle('show', !!o);
+    if (!o) return;
+    el.style.transform = `translate(${Math.max(110, Math.min(innerWidth - 110, o.x)).toFixed(1)}px,${Math.max(150, o.y).toFixed(1)}px)`;
+    el.querySelector('b')!.textContent = o.title;
+    el.querySelector('span')!.textContent = o.text;
+    const bar = (q: string, from: number, to: number) => {
+      const b = el.querySelector<HTMLElement>(q)!, lo = Math.min(from, to), hi = Math.max(from, to);
+      b.style.left = `${50 + lo * 50}%`;
+      b.style.width = `${(hi - lo) * 50}%`;
+      b.classList.toggle('neg', to < from);
+    };
+    bar('i', 0, o.now);
+    bar('s', o.now, o.next);
+  }
+
   stats(text: string | null): void {
     const el = $('stats');
     el.classList.toggle('show', text !== null);

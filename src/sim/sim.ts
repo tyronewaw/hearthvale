@@ -9,9 +9,9 @@ import {
 } from './pet';
 import { Rng } from './rng';
 import { festivalImpress, fixTribes, spawnRival, stepRival } from './rival';
-import { bump, isWater, level, rise } from './terrain';
+import { bump, level, rise } from './terrain';
 import {
-  blueHomes, builtPen, calcCrops, centreX, centreY, sizeOf, voice, destroyHome, grabFlora, grabVillager, impress, land, mkV, placeStruct, popCount, rebuildMap, recheck,
+  blueHomes, builtPen, calcCrops, centreX, centreY, sizeOf, voice, destroyHome, grabFlora, grabVillager, impress, land, marvel, nudgeNature, scoop, mkV, placeStruct, popCount, rebuildMap, recheck,
   roleCount, spark, stepV, syncResidents, tribePop, validSite, finish, type Ctx,
 } from './village';
 import { generateWorld } from './worldgen';
@@ -21,7 +21,7 @@ import {
 
 export type { SimEvent } from './events';
 
-const B_IMPRESS = BALANCE.impressBless;
+const B_IMPRESS = BALANCE.impressBless, B_KIND = BALANCE.natureKind;
 export { TOOLS, type ToolId } from './defs';
 
 /**
@@ -38,6 +38,7 @@ export class Sim implements Ctx, PetCtx {
   sandbox = false;
   /** Where the hand points on the ground (torus), set by the game each frame; the pet's Follow uses it. */
   handGround: [number, number] | null = null;
+  petting = 0;
   private lastSeason: number;
   /** Countdown timers (not saved, as in the prototype's `tm`). */
   private tm = { spread: 0, re: 0, res: 0, q: 0, rival: 0 };
@@ -245,9 +246,11 @@ export class Sim implements Ctx, PetCtx {
         const H = this.S.structs.find((s) => s.k === 'hearth' && s.tribe === 0);
         if (H) voice(this, 'festival', centreX(H), centreY(H));
       }
+      marvel(this, vx, vy, def.r + 5);
       // blessings near the Red tribe impress them
       if (id === 'fest') festivalImpress(this);
       else impress(this, vx, vy, def.r + 4, B_IMPRESS);
+      nudgeNature(S, B_KIND);
       this.emit({ k: 'sfx', id: 'magic' });
       // the pet watches and learns
       if (S.pet) watchLearn(this, id, id === 'fest' ? S.pet.x : vx, id === 'fest' ? S.pet.y : vy);
@@ -312,8 +315,14 @@ export class Sim implements Ctx, PetCtx {
     return !!v && grabVillager(this, v);
   }
 
-  grabTree(x: number, y: number): boolean {
-    return grabFlora(this, wrap(x), wrap(y), 'tree');
+  /** Pull up a tree. `kind` is the kind it was seen as, where the land made it grow differently (see `treeKind`). */
+  grabTree(x: number, y: number, kind = 0): boolean {
+    return grabFlora(this, wrap(x), wrap(y), 'tree', kind);
+  }
+
+  /** The hand scoops food or wood out of the store. */
+  scoop(k: 'food' | 'wood'): boolean {
+    return scoop(this, k);
   }
 
   grabRock(x: number, y: number): boolean {
@@ -392,26 +401,16 @@ export class Sim implements Ctx, PetCtx {
     return true;
   }
 
-  stroke(): Habit | null {
-    return teach(this, true);
+  stroke(how = 1): Habit | null {
+    return teach(this, true, how);
   }
 
-  scold(): Habit | null {
-    return teach(this, false);
+  scold(how = 1): Habit | null {
+    return teach(this, false, how);
   }
 
   feed(): boolean {
     return feedPet(this);
-  }
-
-  /** The open hand swept through the pet: nudge it along a little. */
-  nudgePet(dx: number, dy: number): void {
-    const P = this.S.pet;
-    if (!P) return;
-    const nx = wrap(P.x + dx), ny = wrap(P.y + dy);
-    if (isWater(this.S, Math.floor(nx), Math.floor(ny))) return;
-    P.x = nx;
-    P.y = ny;
   }
 
   /** Throw a villager (monkey mischief). The game flies it with physics, then calls landed(). */

@@ -1,5 +1,6 @@
 import { InstancedBufferAttribute, InstancedBufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
+import { CURSOR_GLSL, markUniforms } from './border';
 import { GROUND_GLSL, groundUniforms } from './ground';
 import { extendShader, worldMat } from './materials';
 import type { Quality } from './quality';
@@ -14,9 +15,9 @@ function tuft(blades: number, simple: boolean): { pos: Float32Array; blade: Floa
   const pos: number[] = [], bl: number[] = [];
   for (let b = 0; b < blades; b++) {
     const h = hash2(b, 77), a = (b / blades) * Math.PI * 2 + (h % 100) / 90, lean = 0.25 + ((h >>> 8) % 100) / 180, r = 0.03 + ((h >>> 16) % 100) / 1400;
-    const w = 0.013, tall = 0.62 + ((h >>> 12) % 100) / 260, cx = Math.cos(a), cz = Math.sin(a);
+    const w = 0.0115, tall = 0.62 + ((h >>> 12) % 100) / 260, cx = Math.cos(a), cz = Math.sin(a);
     const at = (side: number, t: number) => {
-      const width = w * (1 - t * t) * side, out = r + lean * t * t * 0.17 * tall;
+      const width = w * (1 - t) * (1 + t * 0.9) * side, out = r + lean * t * t * 0.17 * tall;
       return [cx * out - cz * width, t * tall, cz * out + cx * width];
     };
     const rows = [0, 0.5, 1];
@@ -68,6 +69,8 @@ export class Grass {
     };
     const mat = extendShader(worldMat(new MeshLambertMaterial()), 'grass', (sh) => {
       Object.assign(sh.uniforms, groundUniforms, this.u);
+      sh.uniforms.uCursor = markUniforms.uCursor;
+      sh.uniforms.uCursorCol = markUniforms.uCursorCol;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', /* glsl */ `#include <common>
 attribute vec4 blade;
@@ -75,7 +78,10 @@ attribute vec2 cell;
 uniform vec2 uBase, uCam;
 uniform float uReach;
 varying vec3 vGrass;
+varying vec4 vLit;
 ${GROUND_GLSL}
+#define CURSOR_BLUR(r) 0.0
+${CURSOR_GLSL}
 vec2 cellHash(vec2 c) {
   vec3 q = fract(vec3(c.xyx) * vec3(0.1031, 0.1030, 0.0973));
   q += dot(q, q.yzx + 33.33);
@@ -94,11 +100,13 @@ vec2 cellHash(vec2 c) {
   vec3 gCol = groundColour(gAt, gHF.r, gN.y, gHF.g, gBig, gMid, gFine, gMask);
   float gFar = distance(gAt, uCam) / uReach;
   // thin out with distance: each tuft shrinks away at its own radius, so nothing pops
-  float gGrow = smoothstep(0.0, 0.18, 1.0 - gFar - gRnd2.x * 0.45) * step(gRnd2.y * 0.75 + 0.12, gMask.x);
+  // and at the edge of sand and paths it gets shorter and finer before it stops
+  float gEdge = smoothstep(0.0, 0.3, gMask.x - gRnd2.y * 0.6 - 0.08);
+  float gGrow = smoothstep(0.0, 0.18, 1.0 - gFar - gRnd2.x * 0.45) * gEdge;
   float gTall = (0.10 + 0.13 * gMid.r * gMid.r + 0.07 * gBig.g) * (0.75 + 0.5 * gRnd.y) * gGrow;
   float gA = gRnd.x * 6.2832, gS = sin(gA), gC = cos(gA);
   mat2 gRot = mat2(gC, gS, -gS, gC);
-  vec3 transformed = vec3(gRot * position.xz * (0.8 + 0.5 * gRnd2.x) * step(0.001, gTall), 0.0).xzy;
+  vec3 transformed = vec3(gRot * position.xz * (0.8 + 0.5 * gRnd2.x) * (0.35 + 0.65 * gEdge) * step(0.012, gTall), 0.0).xzy;
   transformed.y = position.y * gTall;
   transformed.xz += gRot * blade.xy * blade.z * blade.z * gTall * 0.6;
   // gusts roll across the land, with a little flutter of its own on each blade
@@ -107,13 +115,16 @@ vec2 cellHash(vec2 c) {
   transformed.xz += vec2(0.84, 0.54) * sway * blade.z * blade.z * gTall * 0.8;
   transformed.xz += gAt;
   transformed.y += gHF.r - 0.012;
-  vGrass = gCol * mix(vec3(0.72, 0.78, 0.7), vec3(1.22, 1.3, 1.05), blade.z) * (0.9 + 0.2 * blade.w);
-  vGrass *= 1.0 + (gust - 0.5) * 0.35 * blade.z;`);
+  vGrass = gCol * mix(vec3(0.84, 0.9, 0.82), vec3(1.2, 1.28, 1.04), blade.z) * (0.9 + 0.2 * blade.w);
+  vGrass *= 1.0 + (gust - 0.5) * 0.35 * blade.z;
+  // a blessing's ring lights the blades as it lights the ground
+  vLit = vec4(uCursorCol, cursorMark(transformed.xz, 0.05));`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;\nvarying vec4 vLit;')
         // blades are lit like the ground under them, from both sides
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vGrass;');
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vGrass;')
+        .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, vLit.rgb, vLit.a);\n#include <opaque_fragment>');
     });
     mat.side = 2;
     this.near = make(false, 0, this.nearN);

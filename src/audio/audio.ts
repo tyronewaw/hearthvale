@@ -107,6 +107,25 @@ export class Audio {
     src.start(t0);
   }
 
+  /** Something heavy lands: a low thump, with the clatter of stone or the swish of leaves on top. */
+  thud(kind: string, force: number, vol = 1): void {
+    const ac = this.ready();
+    if (!ac) return;
+    const t = ac.currentTime, a = Math.min(1, force / 9) * vol;
+    if (a < 0.03) return;
+    const low = kind === 'rock' ? 88 : kind === 'step' ? 62 : kind === 'v' ? 190 : 120;
+    this.slide(low * 1.5, low * 0.55, t, kind === 'step' ? 0.16 : 0.26, 'sine', 0.34 * a);
+    this.noise(t, kind === 'tree' ? 0.4 : 0.12, kind === 'rock' ? 420 : kind === 'tree' ? 2100 : 260, (kind === 'v' ? 0.1 : 0.34) * a);
+  }
+
+  /** Roots tearing: a creak that catches and gives. */
+  private uproot(t: number): void {
+    for (let i = 0; i < 9; i++) this.noise(t + i * 0.026 + Math.random() * 0.012, 0.03, 380 + i * 90, 0.12 + i * 0.02);
+    this.slide(130, 210, t, 0.26, 'sawtooth', 0.025);
+    this.noise(t + 0.25, 0.3, 900, 0.28);
+    this.slide(120, 48, t + 0.25, 0.2, 'sine', 0.2);
+  }
+
   sfx(k: string): void {
     const ac = this.ready();
     if (!ac) return;
@@ -125,6 +144,8 @@ export class Audio {
     else if (k === 'magic') [659, 784, 988, 1319].forEach((f, i) => this.note(f, t + i * 0.06, 0.7, 'sine', 0.07));
     else if (k === 'settle') this.note(660, t, 0.3, 'sine', 0.06);
     else if (k === 'no') this.note(160, t, 0.18, 'square', 0.03);
+    else if (k === 'uproot') this.uproot(t);
+    else if (k === 'charm') [392, 523, 784].forEach((f, i) => this.slide(f, f * 1.5, t + i * 0.05, 0.5, 'sine', 0.035));
     else if (k === 'grab') this.note(880, t, 0.08, 'triangle', 0.08);
     else if (k === 'throw') this.slide(300, 900, t, 0.25, 'triangle', 0.08);
     else if (k === 'land') this.note(150, t, 0.15, 'sine', 0.12);

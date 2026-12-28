@@ -1,9 +1,10 @@
 import { Color, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
 import { CHUNK, CHUNKS, N, idx, wd, type State } from '../sim/world';
-import { boulderGeo, castsLeafShadow, flowerGeo, foliageMaterials, setBare, treeShapes } from './foliage';
+import { barkDepth, boulderGeo, castsLeafShadow, flowerGeo, foliageMaterials, setBare, treeShapes } from './foliage';
 import { castsShadow } from './materials';
 import type { Quality } from './quality';
+import type { GroundMaps } from './ground';
 import { WATER_Y, surfaceY } from './scale';
 
 /** Crown colours per season (spring, summer, autumn, winter); the leaf textures carry the light and dark. */
@@ -32,14 +33,20 @@ interface Shape {
 }
 
 /** How far a tree's trunk keeps from the middle of a home, by the home's level, so no crown grows through a roof. */
-const CLEAR = [0.6, 0.8, 0.95, 1.15, 1.3, 1.6];
+const CLEAR = [0.75, 0.85, 1.0, 1.25, 1.5, 2.2];
 /** From here up it's mountain: only (snow-dusted) pines, and no flowers. */
 const ALPINE = 3.15;
 
 /** Flowers further than this aren't drawn: they'd be specks. */
 const FLOWER_DIST = 34;
 
-const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
+const m4 = new Matrix4(), q4 = new Quaternion(), lean = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
+
+/** The kind of tree (as in `S.tree`) that stands on a tile: pines high up, and by the sea small trees instead of bushes, which would hang over the bank. */
+export function treeKind(S: State, x: number, y: number): number {
+  const kind = S.tree[idx(x, y)]!, h = surfaceY(S, x + 0.5, y + 0.5);
+  return kind && h > ALPINE ? 2 : kind === 3 && h < 0.5 ? 1 : kind;
+}
 
 /**
  * Trees, flowers and rocks as instanced meshes. Instances are laid out at their chunk's
@@ -50,6 +57,7 @@ export class Flora {
   /** Two or three shapes for each of the sim's three kinds of tree. */
   private shapes: Shape[][];
   private flowers: InstancedMesh;
+  /** Three shapes of boulder up close, and one light one for the distance. */
   private rocks: InstancedMesh[];
   private layoutKey = '';
   private dirty = true;
@@ -58,7 +66,7 @@ export class Flora {
   /** The homes standing on or next to each tile, for keeping trees off their roofs. */
   private homesAt = new Map<number, { x: number; z: number; r: number }[]>();
 
-  constructor(private S: State, scene: Scene, private q: Quality) {
+  constructor(private S: State, scene: Scene, private q: Quality, private maps: GroundMaps) {
     const cap = (N * N) / 6, M = foliageMaterials();
     const add = (m: InstancedMesh) => {
       m.frustumCulled = false;
@@ -84,11 +92,12 @@ export class Flora {
       castsLeafShadow(shade, t.pine);
       castsLeafShadow(far, t.pine);
       castsShadow(trunk);
+      trunk.customDepthMaterial = barkDepth();
       return { crown, far, trunk, shade };
     }));
     this.flowers = add(new InstancedMesh(flowerGeo(), M.flower, N * N));
-    this.rocks = [3, 8, 21].map((seed) => {
-      const m = add(new InstancedMesh(boulderGeo(seed), M.rock, N * N / 8));
+    this.rocks = [3, 8, 21, 8].map((seed, i) => {
+      const m = add(new InstancedMesh(boulderGeo(seed, i === 3), M.rock, N * N / 8));
       castsShadow(m);
       return m;
     });
@@ -148,7 +157,7 @@ export class Flora {
 
   private rebuild(fx: number, fz: number, vis: Uint8Array, camX: number, camZ: number): void {
     const S = this.S, se = Math.max(0, this.season);
-    const near = [[0, 0, 0], [0, 0], [0, 0]], farN = [[0, 0, 0], [0, 0], [0, 0]], nr = [0, 0, 0];
+    const near = [[0, 0, 0], [0, 0], [0, 0]], farN = [[0, 0, 0], [0, 0], [0, 0]], nr = [0, 0, 0, 0];
     let nf = 0;
     const half = CHUNK / 2;
     for (let y = 0; y < N; y++)
@@ -163,8 +172,8 @@ export class Flora {
         if (tree) {
           let px = x + 0.5 + ((h % 37) / 37 - 0.5) * 0.36, pz = y + 0.5 + (((h >>> 6) % 37) / 37 - 0.5) * 0.36, gy = surfaceY(S, px, pz);
           // a tree whose tile runs down into the sea stands on the driest part of it
-          if (gy < WATER_Y + 0.12)
-            for (const [ax, az] of [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]] as const) {
+          if (gy < WATER_Y + 0.3)
+            for (const [ax, az] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]] as const) {
               const e = surfaceY(S, x + ax, y + az);
               if (e > gy) {
                 gy = e;
@@ -185,11 +194,14 @@ export class Flora {
             }
             tight = Math.min(tight, 0.62 + 0.38 * (e / b.r));
           }
-          const alpine = gy > ALPINE, k = alpine ? 1 : tree - 1, of = this.shapes[k]!, pick = (h >>> 21) % of.length, T = of[pick]!;
+          const alpine = gy > ALPINE, k = treeKind(S, x, y) - 1, of = this.shapes[k]!, pick = (h >>> 21) % of.length, T = of[pick]!;
           // a few old giants, many of middling size, and saplings; stunted near the tops
           const age = ((h >>> 12) % 97) / 97, sc = (k === 1 ? 0.72 + age * 0.62 : k === 2 ? 0.8 + age * 0.75 : 0.82 + age * age * 0.72) * tight * (alpine ? 0.8 : 1);
           q4.setFromAxisAngle(up, ((h >>> 3) % 628) / 100);
-          m4.compose(v3.set(ox + px, gy - 0.03, oz + pz), q4, s3.set(sc, sc * (0.9 + ((h >>> 17) % 17) / 70), sc));
+          // on a slope a bush leans out with the ground, and a trunk goes in deep enough for its downhill side
+          const gx = (surfaceY(S, px + 0.2, pz) - surfaceY(S, px - 0.2, pz)) * 2.5, gz = (surfaceY(S, px, pz + 0.2) - surfaceY(S, px, pz - 0.2)) * 2.5;
+          if (k === 2) q4.premultiply(lean.setFromUnitVectors(up, v3.set(-gx, 1, -gz).normalize()));
+          m4.compose(v3.set(ox + px, gy - 0.03 - (k === 2 ? 0.075 * sc : Math.min(0.12, Math.hypot(gx, gz) * 0.09)), oz + pz), q4, s3.set(sc, sc * (0.9 + ((h >>> 17) % 17) / 70), sc));
           const pal = k === 1 ? PINE[se]! : LEAF[se]!;
           // blossom (index 3 of spring) is rare
           const ci = k !== 1 && se === 0 ? ((h >>> 9) % 23 === 0 ? 3 : (h >>> 9) % 3) : (h >>> 9) % pal.length;
@@ -207,11 +219,11 @@ export class Flora {
         }
         if (flower && se !== 3 && (se !== 2 || h % 4 === 0) && surfaceY(S, x + 0.5, y + 0.5) < ALPINE && ((h >>> 20) % 100) / 100 < this.q.flowers && Math.hypot(ox + x - camX, oz + y - camZ) < FLOWER_DIST) {
           // a drift of one or two colours, thicker in the middle
-          const n = 5 + ((h >>> 5) % 4), cx = x + 0.35 + ((h >>> 8) % 31) / 100, cz = y + 0.35 + ((h >>> 13) % 31) / 100;
+          const n = 7 + ((h >>> 5) % 6), cx = x + 0.35 + ((h >>> 8) % 31) / 100, cz = y + 0.35 + ((h >>> 13) % 31) / 100;
           for (let j = 0; j < n && nf < this.flowers.instanceMatrix.count; j++) {
             const hj = hash2(x * 7 + j, y * 13 + j * 3), a = ((hj % 628) / 100), r = 0.42 * Math.sqrt(((hj >>> 10) % 100) / 100);
-            const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, gy = surfaceY(S, px, pz), sc = 0.75 + ((hj >>> 17) % 50) / 80;
-            if (gy < WATER_Y + 0.2) continue;
+            const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, gy = surfaceY(S, px, pz), sc = 0.46 + ((hj >>> 17) % 50) / 160;
+            if (this.maps.sandy(px, pz, gy)) continue;
             q4.setFromAxisAngle(v3.set(Math.cos(a), 6, Math.sin(a)).normalize(), a * 3);
             m4.compose(v3.set(ox + px, gy - 0.01, oz + pz), q4, s3.setScalar(sc));
             this.flowers.setMatrixAt(nf, m4);
@@ -220,8 +232,8 @@ export class Flora {
           }
         }
         if (rock) {
-          const sc = 0.6 + rock * 0.3, k = h % 3, m = this.rocks[k]!;
-          const px = x + 0.5 + ((h % 29) / 29 - 0.5) * 0.3, pz = y + 0.5 + (((h >>> 5) % 29) / 29 - 0.5) * 0.3;
+          const sc = 0.6 + rock * 0.3, px = x + 0.5 + ((h % 29) / 29 - 0.5) * 0.3, pz = y + 0.5 + (((h >>> 5) % 29) / 29 - 0.5) * 0.3;
+          const k = Math.hypot(ox + px - camX, oz + pz - camZ) > this.q.trees ? 3 : h % 3, m = this.rocks[k]!;
           q4.setFromAxisAngle(up, ((h >>> 8) % 628) / 100);
           m4.compose(v3.set(ox + px, surfaceY(S, px, pz) + 0.05 * sc, oz + pz), q4, s3.set(sc * 1.15, sc * (0.8 + ((h >>> 14) % 30) / 80), sc));
           m.setMatrixAt(nr[k]!, m4);

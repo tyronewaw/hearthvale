@@ -8,13 +8,13 @@ Every third-party asset shipped with the game is listed here. Only add CC0 asset
 | Alegreya Sans (font, Regular and Bold) | [@fontsource/alegreya-sans](https://www.npmjs.com/package/@fontsource/alegreya-sans); by Juan Pablo del Peral, Huerta Tipográfica ([github.com/huertatipografica/Alegreya-Sans](https://github.com/huertatipografica/Alegreya-Sans)) | SIL Open Font License 1.1 (`node_modules/@fontsource/alegreya-sans/LICENSE`) | All other text. Self-hosted. |
 
 ## Made for this game (no third-party licence)
-- All 3D models are original, made for this game: built in code (terrain, water, trees, grass, rocks, clouds, props) or made in
-  Blender by Claude from scripts in `scripts/blender/` (huts, villagers up close, the god hand, pets), exported to
-  `src/assets/models/*.json`. Blender (GPL) is only the tool: its licence does not cover what it makes.
+- All 3D models are original, designed for this game by Claude: the land, water, trees, grass and clouds are built in code; the pets,
+  villagers, god hand and buildings are sculpted by the Python scripts in `scripts/creatures/` and `scripts/buildings/`, which also
+  paint the surfaces (`src/assets/surfaces.webp`) and the hand's creases (`src/assets/hand/hand.webp`). No outside meshes or textures.
 - Tool icons: drawn for this game as SVG (`src/ui/icons.ts`).
 - Building pictures and pet portraits (`src/assets/ui/*.webp`): rendered from the game's own models by `scripts/uiart.mjs`.
 - App icons (`public/icons/*.png`): the game's own round hut, by `scripts/icons.mjs`.
-- Surface textures (thatch, stone, wood, water, clouds, grass): generated in code when the game starts.
+- Other textures (water, clouds, grass, bark, leaves): generated in code when the game starts.
 - Sound effects and music: synthesised at runtime with WebAudio (`src/audio/audio.ts`).
 
 ## Villager voices (`src/assets/voices/*.ogg`)

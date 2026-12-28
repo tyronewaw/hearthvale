@@ -1,175 +1,272 @@
 import {
-  Bone, BufferAttribute, Group, Matrix4, Mesh, MeshDepthMaterial, MeshLambertMaterial, Skeleton, SkinnedMesh, Vector3, type BufferGeometry, type Scene,
+  BackSide, Bone, BufferAttribute, Group, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshBasicMaterial, MeshDepthMaterial, MeshStandardMaterial, Quaternion, Skeleton,
+  SkinnedMesh, TextureLoader, Vector3, type BufferGeometry, type Scene, type Texture,
 } from 'three';
+import handBin from '../assets/hand/hand.bin?url';
+import handMap from '../assets/hand/hand.webp?url';
+import rig from '../assets/hand/hand.json';
 import { bent } from './bend';
-import { blendGeo } from './blendmodels';
-import handFile from '../assets/models/hand.json';
+import { unpack } from './creature';
 import { groundUniforms } from './ground';
 import { extendShader, worldMat } from './materials';
 
-export type HandPose = 'open' | 'reach' | 'point' | 'grip' | 'hold' | 'stroke' | 'slap';
+export type HandPose = 'open' | 'reach' | 'point' | 'grip' | 'hold' | 'pinch' | 'club' | 'stroke' | 'slap' | 'cup';
 
-/** Joint angles: four fingers × 3 curls, thumb × 2 curls, spread, thumb swing, palm pitch. */
+/** Joint angles in radians. */
 interface Pose {
+  /** Four fingers, index first, each curling at its three joints. */
   f: [number, number, number][];
-  t: [number, number];
+  /** The thumb: its root (down into the palm), then its two joints. */
+  t: [number, number, number];
+  /** How far the fingers fan: 1 as sculpted, 0 side by side. */
   spread: number;
+  /** The thumb swung out (−) or in along the hand (+), and turned to face the fingers. */
   swing: number;
+  opp: number;
+  /** The whole hand: nodding, tilting over, and turning. */
   pitch: number;
   roll: number;
+  yaw: number;
 }
 
 const POSES: Record<HandPose, Pose> = {
-  open: { f: [[0.25, 0.2, 0.12], [0.22, 0.18, 0.1], [0.26, 0.2, 0.12], [0.3, 0.24, 0.14]], t: [0.25, 0.15], spread: 0.11, swing: 0.75, pitch: 0.28, roll: 0 },
-  reach: { f: [[0.5, 0.4, 0.25], [0.45, 0.38, 0.22], [0.5, 0.4, 0.25], [0.55, 0.45, 0.3]], t: [0.5, 0.35], spread: 0.15, swing: 0.6, pitch: 0.55, roll: 0 },
-  point: { f: [[0.02, 0, 0], [1.5, 1.6, 1.1], [1.5, 1.6, 1.1], [1.45, 1.6, 1.1]], t: [0.9, 0.8], spread: 0.02, swing: 0.25, pitch: 0.65, roll: 0 },
-  grip: { f: [[1.45, 1.6, 1.15], [1.45, 1.6, 1.15], [1.45, 1.6, 1.15], [1.4, 1.55, 1.1]], t: [1.0, 1.0], spread: 0, swing: 0.2, pitch: 0.4, roll: 0 },
-  hold: { f: [[0.95, 0.95, 0.6], [0.9, 0.95, 0.6], [0.95, 0.95, 0.6], [1, 1, 0.65]], t: [0.75, 0.6], spread: 0.05, swing: 0.4, pitch: 0.35, roll: 0 },
-  stroke: { f: [[0.06, 0.04, 0.02], [0.05, 0.04, 0.02], [0.06, 0.04, 0.02], [0.08, 0.05, 0.03]], t: [0.1, 0.05], spread: 0.03, swing: 0.5, pitch: 0.12, roll: 0 },
-  slap: { f: [[0.05, 0.02, 0], [0.05, 0.02, 0], [0.05, 0.02, 0], [0.06, 0.03, 0]], t: [0.1, 0.05], spread: 0.02, swing: 0.45, pitch: 0.05, roll: 1.2 },
+  open: { f: [[0.16, 0.26, 0.16], [0.22, 0.32, 0.2], [0.3, 0.38, 0.24], [0.38, 0.4, 0.26]], t: [0.12, 0.12, 0.2], spread: 1.15, swing: 0, opp: 0.1, pitch: 0.3, roll: -0.12, yaw: 0.16 },
+  reach: { f: [[0.34, 0.52, 0.36], [0.42, 0.6, 0.4], [0.5, 0.62, 0.42], [0.56, 0.62, 0.42]], t: [0.3, 0.3, 0.35], spread: 1.7, swing: 0.05, opp: 0.55, pitch: 0.6, roll: -0.08, yaw: 0.12 },
+  point: { f: [[0.02, 0.1, 0.06], [1.28, 1.62, 0.9], [1.36, 1.66, 0.95], [1.4, 1.62, 0.95]], t: [0.5, 0.65, 0.75], spread: 0.6, swing: 0.32, opp: 0.75, pitch: 0.62, roll: 0.1, yaw: 0.12 },
+  grip: { f: [[1.36, 1.66, 0.92], [1.42, 1.7, 0.95], [1.44, 1.7, 0.95], [1.42, 1.62, 0.95]], t: [0.62, 0.72, 0.85], spread: 0.2, swing: 0.32, opp: 0.85, pitch: 0.42, roll: 0, yaw: 0.1 },
+  hold: { f: [[0.72, 0.98, 0.52], [0.84, 1.04, 0.56], [0.92, 1.04, 0.56], [0.98, 0.98, 0.56]], t: [0.45, 0.4, 0.5], spread: 0.85, swing: 0.12, opp: 0.85, pitch: 0.38, roll: -0.06, yaw: 0.1 },
+  // thumb and two fingers meet; what they hold hangs in plain sight below the tips
+  pinch: { f: [[0.92, 0.72, 0.34], [1.0, 0.78, 0.36], [0.72, 0.66, 0.4], [0.58, 0.6, 0.4]], t: [0.5, 0.42, 0.3], spread: 0.55, swing: 0.3, opp: 0.95, pitch: 0.12, roll: -0.25, yaw: 0.5 },
+  // a fist round a trunk, thumb side up, like someone holding a torch
+  club: { f: [[1.0, 1.25, 0.7], [1.06, 1.3, 0.72], [1.1, 1.3, 0.72], [1.12, 1.24, 0.7]], t: [0.55, 0.55, 0.6], spread: 0.35, swing: 0.25, opp: 0.8, pitch: -0.35, roll: -1.15, yaw: 0.35 },
+  stroke: { f: [[0.2, 0.24, 0.14], [0.26, 0.28, 0.16], [0.32, 0.32, 0.18], [0.4, 0.36, 0.2]], t: [0.2, 0.15, 0.2], spread: 0.95, swing: -0.02, opp: 0.2, pitch: 0.16, roll: -0.1, yaw: 0.95 },
+  cup: { f: [[0.36, 0.5, 0.34], [0.3, 0.46, 0.32], [0.34, 0.48, 0.34], [0.46, 0.54, 0.38]], t: [0.1, 0.25, 0.3], spread: 1.7, swing: -0.05, opp: 0.25, pitch: -0.12, roll: 2.85, yaw: -0.1 },
+  slap: { f: [[0.06, 0.1, 0.06], [0.05, 0.08, 0.05], [0.07, 0.1, 0.06], [0.1, 0.12, 0.08]], t: [0.1, 0.1, 0.1], spread: 0.35, swing: 0.12, opp: 0.05, pitch: 0.05, roll: 1.2, yaw: 0 },
 };
 
-/** Each finger's knuckle, fan angle and segment lengths, then the thumb's, as in scripts/blender/hand.py. */
-const CHAINS: { at: [number, number, number]; yaw: number; lens: number[] }[] = [
-  { at: [-0.15, 0.012, -0.2], yaw: 0.15, lens: [0.2, 0.13, 0.1] },
-  { at: [-0.05, 0.022, -0.232], yaw: 0.045, lens: [0.22, 0.15, 0.105] },
-  { at: [0.05, 0.016, -0.218], yaw: -0.065, lens: [0.205, 0.138, 0.1] },
-  { at: [0.142, 0, -0.17], yaw: -0.2, lens: [0.155, 0.105, 0.085] },
-  { at: [-0.135, -0.03, 0.095], yaw: 0.78, lens: [0.2, 0.155] },
-];
+/** Each digit's root, rest direction and bone lengths, as sculpted by scripts/creatures/hand.py. */
+const CHAINS = rig.chains.map((c) => ({ at: new Vector3(...(c.at as [number, number, number])), rest: new Quaternion(...(c.rest as [number, number, number, number])), lens: c.lens }));
 const THUMB = 4;
-/** First bone of each chain (bone 0 is the wrist). */
-const FIRST = [1, 4, 7, 10, 13];
+/** Each finger's rest fan angle. */
+const FAN = CHAINS.map((c) => 2 * Math.atan2(c.rest.y, c.rest.w));
+const UP = new Vector3(0, 1, 0), FWD = new Vector3(0, 0, 1), SIDE = new Vector3(1, 0, 0), tv = new Vector3(), tq = new Quaternion(), tq2 = new Quaternion(), tq3 = new Quaternion();
 
-/**
- * Skin weights for a piece of the hand in its rest pose: each vertex follows the finger it lies
- * on, blending smoothly from one bone to the next across every joint, and into the palm.
- */
-function weigh(g: BufferGeometry): BufferGeometry {
-  const pos = g.getAttribute('position'), n = pos.count, idx = new Uint16Array(n * 4), w = new Float32Array(n * 4);
-  const ease = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
-  for (let i = 0; i < n; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    let best = 0, bt = 0, bd = Infinity;
-    CHAINS.forEach((c, f) => {
-      const dx = x - c.at[0], dz = z - c.at[2], L = c.lens.reduce((a, b) => a + b, 0);
-      const t = -Math.sin(c.yaw) * dx - Math.cos(c.yaw) * dz, k = Math.min(L, Math.max(0, t));
-      const d = Math.hypot(dx + Math.sin(c.yaw) * k, y - c.at[1], dz + Math.cos(c.yaw) * k);
-      if (d < bd) { bd = d; best = f; bt = t; }
-    });
-    const c = CHAINS[best]!, first = FIRST[best]!, thumb = best === THUMB;
-    // how far each bone has taken over by here
-    let from = 0, over = ease((bt + (thumb ? 0.1 : 0.05)) / (thumb ? 0.16 : 0.09)), at = 0;
-    let bone = first;
-    if (over >= 1)
-      for (let s = 0; s < c.lens.length - 1; s++) {
-        at += c.lens[s]!;
-        const o = ease((bt - at + 0.032) / 0.064);
-        if (o <= 0) break;
-        from = first + s;
-        bone = first + s + 1;
-        over = o;
-      }
-    idx.set([from, bone, 0, 0], i * 4);
-    w.set([1 - over, over, 0, 0], i * 4);
-  }
-  g.setAttribute('skinIndex', new BufferAttribute(idx, 4));
-  g.setAttribute('skinWeight', new BufferAttribute(w, 4));
-  return g;
-}
+/** What kind of god the hand belongs to, −1 (mischievous: ruddy, dark-nailed) to 1 (kind: pale gold and glowing). */
+export const uGod = { value: 0 };
+/** A blessing in the hand lights the sun painted on it, 0..1. */
+const uPower = { value: 0 };
 
-/** Living skin: rosy at the fingertips and knuckles, a sun painted on the back of the hand in
- * the tribe's blue, and an arm that melts into golden light where it leaves the world. */
-function skinMaterial(): MeshLambertMaterial {
-  return extendShader(worldMat(new MeshLambertMaterial({ vertexColors: true, transparent: true })), 'godhand', (sh) => {
-    sh.uniforms.uTime = groundUniforms.uTime;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying float vUp;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRest = position;\n  vUp = normal.y;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying float vUp;\nuniform float uTime;')
+const VERT = /* glsl */ `#include <common>
+attribute vec3 made;
+varying vec3 vRest, vAxisX, vAxisZ;
+varying float vUp, vShade;
+flat varying float vKind;`;
+
+/** Living skin: creases, veins and prints from the relief map, a sun painted on the back of the hand
+ * in the tribe's blue, and an arm that melts into golden light where it leaves the world. */
+function skinMaterial(map: Texture, end: boolean): MeshStandardMaterial {
+  // The last, fading stretch is drawn on its own without depth, or the soft shading would darken the sky behind it.
+  return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.55, depthWrite: !end })), end ? 'godhand-end' : 'godhand', (sh) => {
+    Object.assign(sh.uniforms, { uTime: groundUniforms.uTime, uGod, uPower, uRelief: { value: map } });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', VERT)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRest = position;\n  vUp = normal.y;\n  vShade = made.x;')
+      // the hand's own x and z, as posed, so the relief leans the right way on a bent finger
+      .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\n  vAxisX = normalMatrix * (skinMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz;\n  vAxisZ = normalMatrix * (skinMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vRest, vAxisX, vAxisZ;
+varying float vUp, vShade;
+uniform float uTime, uGod, uPower;
+uniform sampler2D uRelief;
+float gInk, gCrease;
+vec3 gRelief;
+/** The painted sun: a ring round an eye, eight long rays with a dot between each. */
+float sunInk(vec2 s) {
+  float r = length(s), a = atan(s.y, s.x), aa = fwidth(r) + 0.0012;
+  float ink = 1.0 - smoothstep(0.0, aa, abs(r - 0.047) - 0.0052);
+  ink = max(ink, 1.0 - smoothstep(0.0, aa, r - 0.0185));
+  float w = (abs(fract(a / 0.7853982 + 0.5) - 0.5)) * 0.7853982 * r; // distance across from the nearest ray
+  float t = clamp((r - 0.062) / 0.056, 0.0, 1.0), wide = 0.0125 * sqrt(max(0.0, sin(3.0 * pow(t, 0.55) + 0.12))) * (1.0 - t * 0.75);
+  ink = max(ink, (1.0 - smoothstep(0.0, aa, w - wide)) * step(0.062, r) * step(r, 0.118));
+  float b = (abs(fract(a / 0.7853982) - 0.5)) * 0.7853982 * r;
+  return max(ink, 1.0 - smoothstep(0.0, aa, length(vec2(b, r - 0.077)) - 0.0062));
+}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   {
     vec3 p = vRest;
-    float tips = smoothstep(-0.36, -0.66, p.z + p.x * p.x * 3.0) + smoothstep(0.2, 0.34, -p.x) * smoothstep(0.1, -0.1, p.z);
-    float knuckle = smoothstep(0.07, 0.0, abs(p.z + 0.21 - p.x * p.x * 2.2)) * smoothstep(0.2, 0.8, vUp);
-    float palm = smoothstep(0.1, -0.6, vUp);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.30, 0.20), clamp(tips * 0.3 + knuckle * 0.16 + palm * 0.12, 0.0, 0.4));
-    // the painted sun
-    vec2 s = p.xz - vec2(0.0, -0.01);
-    float r = length(s), a = atan(s.y, s.x), aa = fwidth(r) + 0.0015;
-    float ray = 0.0125 * (1.0 - smoothstep(0.075, 0.118, r));
-    float side = abs(sin(a * 4.0)) * r / 4.0;
-    float ink = 1.0 - smoothstep(0.0, aa, abs(r - 0.052) - 0.0065);
-    ink = max(ink, 1.0 - smoothstep(0.0, aa, r - 0.02));
-    ink = max(ink, (1.0 - smoothstep(0.0, aa, side - ray)) * step(0.074, r) * step(r, 0.118));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.13, 0.42), ink * smoothstep(0.1, 0.4, vUp) * 0.85);
+    vec2 uv = vec2((p.x - ${rig.map[0]!.toFixed(3)}) / ${(rig.map[1]! - rig.map[0]!).toFixed(3)}, (p.z - ${rig.map[2]!.toFixed(3)}) / ${(rig.map[3]! - rig.map[2]!).toFixed(3)});
+    vec2 cl = vec2(clamp(uv.x, 0.003, 0.997) * 0.5, clamp(uv.y, 0.001, 0.999));
+    vec3 back = texture2D(uRelief, cl).xyz, front = texture2D(uRelief, cl + vec2(0.5, 0.0)).xyz;
+    gRelief = mix(front, back, smoothstep(-0.22, 0.22, vUp));
+    gRelief.xy = (gRelief.xy - 0.5) * 2.0;
+    gCrease = gRelief.z;
+    diffuseColor.rgb *= mix(vec3(0.40, 0.24, 0.21), vec3(1.0), vShade); // blood, not soot, in the folds
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.66, 0.40, 0.34), gCrease * 0.75);
+    // kindness lightens the skin to warm gold; mischief darkens it, with scorched fingertips and glowing cracks
+    float bad = max(-uGod, 0.0), good = max(uGod, 0.0);
+    float tips = smoothstep(-0.36, -0.66, p.z + p.x * p.x * 3.0) + smoothstep(0.24, 0.38, -p.x) * smoothstep(0.1, -0.1, p.z);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.72, 0.50), good * 0.36);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.30, 0.25), bad * 0.85);
+    diffuseColor.rgb *= 1.0 - bad * 0.72 * smoothstep(0.2, 1.0, tips);
+    // the painted sun, a little worn along the creases of the skin
+    gInk = sunInk(p.xz - vec2(0.004, 0.022)) * smoothstep(0.1, 0.4, vUp);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.115, 0.40), gInk * (0.9 - 0.35 * gCrease));
     // the arm breaks up into rising streaks of light
     float wisp = 0.5 + 0.28 * sin(p.x * 34.0 + p.z * 9.0 - uTime * 2.2) + 0.22 * sin(p.x * 61.0 + p.y * 40.0 + uTime * 3.1);
-    diffuseColor.a = 1.0 - smoothstep(0.44, 0.74, p.z + (wisp - 0.5) * 0.16);
+    diffuseColor.a = pow(1.0 - smoothstep(0.62, 1.24, p.z + (wisp - 0.5) * 0.07), 1.5);
+    if (${end ? 'diffuseColor.a < 0.004 || diffuseColor.a >= 0.2' : 'diffuseColor.a < 0.2'}) discard;
   }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.52 + gCrease * 0.25 - gInk * 0.08;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  normal = normalize(normal - (normalize(vAxisX) * gRelief.x + normalize(vAxisZ) * gRelief.y) * 1.0);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  totalEmissiveRadiance += vec3(1.0, 0.72, 0.32) * pow(smoothstep(0.40, 0.68, vRest.z), 1.5) * 1.9;
-  // light through skin at the edges
-  totalEmissiveRadiance += vec3(0.42, 0.12, 0.06) * pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0) * 0.35;`);
+  float rim = max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition))));
+  totalEmissiveRadiance += vec3(1.0, 0.72, 0.32) * pow(smoothstep(0.55, 1.2, vRest.z), 1.2) * 1.1;
+  totalEmissiveRadiance += vec3(1.0, 0.78, 0.42) * max(uGod, 0.0) * pow(rim, 2.2) * 0.55;
+  totalEmissiveRadiance += vec3(0.25, 0.55, 1.0) * gInk * uPower * (1.1 + 0.35 * sin(uTime * 3.0 - length(vRest.xz - vec2(0.004, 0.022)) * 40.0));
+  {
+    vec3 k = vRest * 17.0;
+    k += sin(k.yzx * 1.3) * 0.7;
+    float crack = smoothstep(0.10, 0.0, abs(sin(k.x) * sin(k.z) + 0.25 * sin(k.y * 2.0)));
+    totalEmissiveRadiance += vec3(1.0, 0.22, 0.04) * crack * max(-uGod - 0.35, 0.0) * (0.9 + 0.3 * sin(uTime * 2.0));
+  }
+  // light through flesh at the edges
+  totalEmissiveRadiance += diffuseColor.rgb * vec3(0.62, 0.17, 0.09) * pow(rim, 2.4) * 0.55;`);
+  });
+}
+
+/** Looking up the arm from its far end you see into light, not into an empty sleeve. */
+function innerMaterial(): MeshBasicMaterial {
+  return extendShader(worldMat(new MeshBasicMaterial({ color: 0xffffff, transparent: true, side: BackSide, fog: false, depthWrite: false })), 'godhand-inner', (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vAlong;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vAlong = position.z;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAlong;').replace('#include <color_fragment>', `#include <color_fragment>
+  diffuseColor.rgb = mix(vec3(0.62, 0.30, 0.16), vec3(1.0, 0.74, 0.42), smoothstep(0.3, 0.95, vAlong));
+  diffuseColor.a = pow(1.0 - smoothstep(0.62, 1.24, vAlong), 1.5);`);
+  });
+}
+
+/** Nails, gold and stones. */
+function dressMaterial(): MeshStandardMaterial {
+  return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, roughness: 0.4 })), 'godhand-dress', (sh) => {
+    Object.assign(sh.uniforms, { uGod, uPower });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', VERT).replace('#include <begin_vertex>', '#include <begin_vertex>\n  vShade = made.x;\n  vKind = made.z;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShade;\nflat varying float vKind;\nuniform float uGod, uPower;\nfloat gMetal;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  gMetal = step(5.5, vKind);
+  diffuseColor.rgb *= mix(mix(vec3(0.5), vec3(0.42, 0.20, 0.06), gMetal), vec3(1.0), vShade);
+  diffuseColor.rgb *= 1.0 - max(-uGod, 0.0) * 0.8 * (1.0 - gMetal) * step(diffuseColor.b, diffuseColor.r); // a wicked god's nails turn black`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gMetal > 0.5 ? 0.3 : 0.24;')
+      // polished gold has no room to reflect here, so it gets a sky and a horizon painted in
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  {
+    vec3 v = normalize(vViewPosition), rf = reflect(-v, normal);
+    float up = rf.y;
+    totalEmissiveRadiance += gMetal * diffuseColor.rgb * (smoothstep(-0.1, 0.05, up) * (1.0 - smoothstep(0.05, 0.75, up)) * vec3(1.1, 0.95, 0.7) + 0.25 * smoothstep(0.4, 1.0, up)) * 0.8;
+    totalEmissiveRadiance += (1.0 - gMetal) * step(diffuseColor.r, diffuseColor.b) * vec3(0.2, 0.5, 1.0) * (pow(1.0 - abs(dot(v, normal)), 2.0) * 0.35 + uPower * 0.9);
+  }`);
   });
 }
 
 /**
- * The god hand, Black & White style: a big friendly right hand, one smooth skin over a skeleton,
- * hovering over the world under the pointer. It blends between poses (open, reach, point,
- * grip while you pan the world, hold, stroke, slap), leans as it moves and casts a shadow.
+ * The god hand, Black & White style: a strong right hand with knuckles, tendons and a painted sun,
+ * hovering over the world under the pointer. It blends between poses (open, reach, point, grip while
+ * you pan the world, hold, stroke, slap, cup), leans as it moves and casts a shadow.
+ *
+ * Each joint has two bones: one that turns the whole way, and one that turns half as far and swells
+ * a little, which the skin over the knuckle follows, so a bent finger keeps its bulk.
  */
 export class Hand {
   readonly root = new Group();
   /** World position of the palm's grip point, where held things hang. */
   readonly grip = new Vector3();
   private wrist = new Bone();
-  private joints: Bone[][] = [];
+  private joints: { half: Bone; whole: Bone }[][] = [];
   private cur: Pose = structuredClone(POSES.open);
   private pos = new Vector3();
   private vel = new Vector3();
   private ready = false;
   private gripLocal = new Vector3(0, -0.34, -0.14);
+  /** Which way a trunk held in the fist points: out past the thumb. */
+  readonly trunk = new Quaternion();
+  /** How far the fingertips are from the middle of the hand, so that what they hold is at the pointer, not the palm. */
+  private reachOut = new Vector3();
+  /** Where a ball of light floats over the upturned palm. */
+  readonly palm = new Vector3();
+  /** Inside the curled fingers, where a rope is held. */
+  readonly fist = new Vector3();
+  private lean = new Quaternion();
 
   constructor(scene: Scene) {
     const bones: Bone[] = [this.wrist];
     for (const c of CHAINS) {
       let parent = this.wrist;
       this.joints.push(c.lens.map((_, i) => {
-        const j = new Bone();
-        if (i === 0) {
-          j.position.set(...c.at);
-          j.rotation.set(0, c.yaw, 0);
-        } else j.position.set(0, 0, -c.lens[i - 1]!);
-        parent.add(j);
-        bones.push(j);
-        return (parent = j);
+        const half = new Bone(), whole = new Bone();
+        for (const b of [half, whole]) {
+          if (i === 0) {
+            b.position.copy(c.at);
+            b.quaternion.copy(c.rest);
+          } else b.position.set(0, 0, -c.lens[i - 1]!);
+          parent.add(b);
+          bones.push(b);
+        }
+        parent = whole;
+        return { half, whole };
       }));
     }
     this.root.add(this.wrist);
     this.root.updateMatrixWorld(true);
-    const skeleton = new Skeleton(bones), depth = bent(new MeshDepthMaterial());
-    const plain = worldMat(new MeshLambertMaterial({ vertexColors: true })), skin = skinMaterial();
-    for (const name of ['band', 'nails', 'skin'] as const) {
-      const g = blendGeo(handFile, name);
-      if (!g) continue;
-      const m = new SkinnedMesh(weigh(g), name === 'skin' ? skin : plain);
-      m.bind(skeleton, new Matrix4());
-      m.castShadow = true;
-      m.customDepthMaterial = depth;
-      m.frustumCulled = false;
-      if (name === 'skin') m.renderOrder = 3; // after the water, as the arm fades away
-      this.root.add(m as Mesh);
-    }
+    void this.load(new Skeleton(bones));
     this.root.scale.setScalar(1.35);
     this.root.visible = false;
     scene.add(this.root);
   }
 
+  private async load(skeleton: Skeleton): Promise<void> {
+    const [buf, map] = await Promise.all([fetch(handBin).then((r) => r.arrayBuffer()), new TextureLoader().loadAsync(handMap)]);
+    map.flipY = false;
+    map.anisotropy = 8;
+    map.minFilter = LinearMipmapLinearFilter;
+    map.magFilter = LinearFilter;
+    const head = (at: number) => new Uint32Array(buf, at, 4);
+    const [nv, ni, dv, di] = head(0) as unknown as [number, number, number, number];
+    const [skin, a] = unpack(buf, 16, nv, ni), [dress, b] = unpack(buf, a, dv, di), [sv, si] = head(b) as unknown as [number, number], [shade] = unpack(buf, b + 16, sv, si);
+    const add = (g: BufferGeometry, m: MeshStandardMaterial | MeshBasicMaterial): SkinnedMesh => {
+      const o = new SkinnedMesh(g, m);
+      o.bind(skeleton, new Matrix4());
+      o.frustumCulled = false;
+      this.root.add(o);
+      return o;
+    };
+    skin.setAttribute('color', skin.getAttribute('color') as BufferAttribute);
+    // after the water, as the arm fades away: its far end first, seen from inside and out
+    const end = skin.clone(), at = skin.getAttribute('position'), ix = Array.from(skin.getIndex()!.array), far: number[] = [];
+    for (let i = 0; i < ix.length; i += 3) if (Math.max(at.getZ(ix[i]!), at.getZ(ix[i + 1]!), at.getZ(ix[i + 2]!)) > 0.55) far.push(ix[i]!, ix[i + 1]!, ix[i + 2]!);
+    end.setIndex(far);
+    add(end, innerMaterial()).renderOrder = 2.8;
+    add(end, skinMaterial(map, true)).renderOrder = 2.9;
+    add(skin, skinMaterial(map, false)).renderOrder = 3;
+    add(dress, dressMaterial()).receiveShadow = true;
+    // a light copy that only casts the shadow
+    const caster = add(shade, worldMat(new MeshBasicMaterial({ colorWrite: false, depthWrite: false })));
+    caster.castShadow = true;
+    caster.customDepthMaterial = bent(new MeshDepthMaterial());
+  }
+
+  /** Where the pad of a digit's last joint is, in the world. */
+  private tip(f: number, out: Vector3): Vector3 {
+    return out.set(0, -0.022, -CHAINS[f]!.lens[2]! * 0.82).applyMatrix4(this.joints[f]![2]!.whole.matrixWorld);
+  }
+
+  /** A blessing held in the hand lights its painted sun. */
+  set power(v: number) {
+    uPower.value += (v - uPower.value) * 0.15;
+  }
+
   /**
    * Move toward `target` (world position, already placed near the camera focus) facing
-   * along `yaw`, blending into `pose`. `scale` keeps it a steady size on screen.
+   * along `yaw`, blending into `pose`. `scale` keeps it a steady size on screen; with `touch`, `target` is where the palm goes.
    */
-  update(dt: number, time: number, target: Vector3 | null, yaw: number, pose: HandPose, scale = 1.35): void {
+  update(dt: number, time: number, target: Vector3 | null, yaw: number, pose: HandPose, scale = 1.35, normal: Vector3 | null = null, touch = false): void {
     this.root.scale.setScalar(scale);
     this.root.visible = !!target;
     if (!target) {
@@ -186,27 +283,58 @@ export class Hand {
     this.pos.lerp(target, k);
     this.vel.lerp(prev.sub(this.pos).multiplyScalar(-1 / Math.max(dt, 1e-3)), 1 - Math.exp(-dt * 8));
 
-    // blend joint angles toward the pose
-    const P = POSES[pose], b = 1 - Math.exp(-dt * 14), C = this.cur;
-    for (let f = 0; f < 4; f++) for (let s = 0; s < 3; s++) C.f[f]![s]! += (P.f[f]![s]! - C.f[f]![s]!) * b;
-    for (let s = 0; s < 2; s++) C.t[s]! += (P.t[s]! - C.t[s]!) * b;
-    for (const key of ['spread', 'swing', 'pitch', 'roll'] as const) C[key] += (P[key] - C[key]) * b;
+    // blend joint angles toward the pose; the outer fingers follow a moment after the index
+    const P = POSES[pose], C = this.cur, rate = (r: number) => 1 - Math.exp(-dt * r), b = rate(14);
+    for (let f = 0; f < 4; f++) for (let s = 0; s < 3; s++) C.f[f]![s]! += (P.f[f]![s]! - C.f[f]![s]!) * rate(17 - f * 2.2);
+    for (let s = 0; s < 3; s++) C.t[s]! += (P.t[s]! - C.t[s]!) * b;
+    for (const key of ['spread', 'swing', 'opp', 'pitch', 'roll', 'yaw'] as const) C[key] += (P[key] - C[key]) * b;
 
-    for (let f = 0; f < 4; f++)
-      this.joints[f]!.forEach((j, s) => j.rotation.set(-C.f[f]![s]!, s === 0 ? CHAINS[f]!.yaw * (C.spread / 0.11) : 0, 0, 'YXZ'));
-    const [t0, t1] = this.joints[THUMB]!;
-    t0!.rotation.set(-C.t[0]! * 0.6, C.swing, -C.t[0]! * 0.9, 'YXZ');
-    t1!.rotation.set(-C.t[1]!, 0, 0);
+    // no living hand is ever quite still: the fingers breathe, and trail as it moves
+    const speed = Math.min(1, this.vel.length() / 14), idle = pose === 'open' || pose === 'reach' || pose === 'cup' ? 1 : 0.25;
+    const set = (j: { half: Bone; whole: Bone }, rest: Quaternion | null, extra: number, opp: number, curl: number) => {
+      for (const [bone, u] of [[j.half, 0.5], [j.whole, 1]] as const) {
+        const q = bone.quaternion.setFromAxisAngle(SIDE, -curl * u);
+        if (opp) q.premultiply(tq2.setFromAxisAngle(FWD, opp * u));
+        if (rest) q.premultiply(rest).premultiply(tq3.setFromAxisAngle(UP, extra * u));
+      }
+      const s = 1 + Math.min(0.14, Math.abs(curl) * 0.085);
+      j.half.scale.set(1 + (s - 1) * 0.4, s, s);
+    };
+    for (let f = 0; f < 4; f++) {
+      const w = Math.sin(time * 1.7 + f * 0.9) * 0.035 * idle + Math.sin(time * 0.61 + f * 2.1) * 0.03 * idle + speed * 0.12 * idle;
+      const J = this.joints[f]!, A = C.f[f]!;
+      set(J[0]!, CHAINS[f]!.rest, FAN[f]! * (C.spread - 1), 0, A[0]! + w);
+      set(J[1]!, null, 0, 0, A[1]! + w * 1.3);
+      set(J[2]!, null, 0, 0, A[2]! + w * 0.8);
+    }
+    const T = this.joints[THUMB]!, tw = Math.sin(time * 1.3 + 4) * 0.03 * idle;
+    set(T[0]!, CHAINS[THUMB]!.rest, -C.swing, C.opp, C.t[0]! + tw);
+    set(T[1]!, null, 0, 0, C.t[1]!);
+    set(T[2]!, null, 0, 0, C.t[2]! + tw);
 
     // place and lean into the motion
     const wob = pose === 'stroke' ? Math.sin(time * 16) * 0.12 : 0;
-    this.root.position.copy(this.pos);
+    this.root.position.copy(this.pos).sub(this.reachOut);
     const s = Math.sin(yaw), c = Math.cos(yaw);
     const fwdV = -(this.vel.x * -s + this.vel.z * -c), sideV = this.vel.x * c - this.vel.z * s;
-    this.root.rotation.set(0, yaw, 0, 'YXZ');
-    this.wrist.rotation.set(C.pitch + Math.max(-0.4, Math.min(0.4, fwdV * 0.03)), 0, C.roll - Math.max(-0.5, Math.min(0.5, sideV * 0.04)) + wob, 'XYZ');
+    // lie along whatever it's over: the slope of a hill, or the curve of a pet's back
+    this.lean.slerp(tq.setFromUnitVectors(UP, normal ?? UP), 1 - Math.exp(-dt * 12));
+    this.root.quaternion.setFromAxisAngle(UP, yaw).premultiply(this.lean);
+    this.wrist.rotation.set(C.pitch + Math.max(-0.4, Math.min(0.4, fwdV * 0.03)) + Math.sin(time * 1.1) * 0.015 * idle, C.yaw, C.roll - Math.max(-0.5, Math.min(0.5, sideV * 0.04)) + wob, 'YXZ');
     this.wrist.position.x = wob * 0.6;
     this.root.updateMatrixWorld(true);
-    this.grip.copy(this.gripLocal).applyMatrix4(this.wrist.matrixWorld);
+    if (pose === 'pinch') {
+      // between the tips of the thumb and the first finger
+      this.tip(0, this.grip);
+      this.grip.add(this.tip(THUMB, tv)).multiplyScalar(0.5);
+    } else if (pose === 'club') this.grip.set(0.0, -0.125, -0.2).applyMatrix4(this.wrist.matrixWorld);
+    else this.grip.copy(this.gripLocal).applyMatrix4(this.wrist.matrixWorld);
+    this.wrist.getWorldQuaternion(this.trunk).multiply(tq.setFromAxisAngle(FWD, Math.PI / 2));
+    if (pose === 'stroke' || touch) tv.set(0, -0.085, -0.2).applyMatrix4(this.wrist.matrixWorld).sub(this.root.position); // the hollow of the palm
+    else if (pose === 'pinch' || pose === 'club') tv.copy(this.grip).sub(this.root.position).setY(0);
+    else tv.set(0, 0, 0);
+    this.reachOut.lerp(tv, rate(pose === 'stroke' ? 20 : 10));
+    this.palm.set(0, -0.27, -0.14).applyMatrix4(this.wrist.matrixWorld);
+    this.fist.set(0.02, -0.1, -0.24).applyMatrix4(this.wrist.matrixWorld);
   }
 }

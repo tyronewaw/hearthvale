@@ -15,6 +15,28 @@ export interface Flyer {
   t: number;
   still: number;
   wet: boolean;
+  /** Seconds since it last struck something hard. */
+  hit: number;
+}
+
+/** Something struck the ground (or a building) hard. */
+export interface Impact {
+  k: Held['k'];
+  x: number;
+  y: number;
+  z: number;
+  /** Change of speed (units a second). */
+  force: number;
+  thrown: boolean;
+}
+
+/** A building that thrown things bounce off: middle, radius and height. */
+export interface Obstacle {
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  h: number;
 }
 
 export interface Landing {
@@ -53,6 +75,10 @@ export class Physics {
   flyers: Flyer[] = [];
   /** Splashes since the last step (torus x/z), for the renderer. */
   splashes: { x: number; z: number }[] = [];
+  /** Hard knocks since they were last read. */
+  impacts: Impact[] = [];
+  /** Buildings near the last throw. */
+  private walls: Collider[] = [];
   /** The pet: a kinematic ball that thrown things bounce off (it can be nudged, never picked up). */
   private petBody: RigidBody | null = null;
   private petR = 0;
@@ -117,13 +143,14 @@ export class Physics {
   }
 
   /** Throw (or drop) an object from torus position (x, y, z) with a velocity. */
-  launch(obj: Held, x: number, y: number, z: number, vx: number, vy: number, vz: number, thrown: boolean, spin = 0): void {
+  launch(obj: Held, x: number, y: number, z: number, vx: number, vy: number, vz: number, thrown: boolean, spin = 0, q?: { x: number; y: number; z: number; w: number }): void {
     const R = this.R;
     const px = this.ax + wd(this.ax, x), pz = this.az + wd(this.az, z);
     const body = this.world.createRigidBody(
       R.RigidBodyDesc.dynamic().setTranslation(px, y, pz).setLinvel(vx, vy, vz).setCcdEnabled(true)
         .setAngularDamping(0.6).setLinearDamping(0.05),
     );
+    if (q) body.setRotation(q, true);
     if (obj.k === 'v') {
       this.world.createCollider(R.ColliderDesc.capsule(0.14, 0.11).setDensity(1).setFriction(0.8).setRestitution(0.35), body);
       if (thrown) body.setAngvel({ x: vz * 0.6 * spin, y: spin * 2, z: -vx * 0.6 * spin }, true);
@@ -131,10 +158,24 @@ export class Physics {
       this.world.createCollider(R.ColliderDesc.cylinder(0.25, 0.07).setTranslation(0, 0.25, 0).setDensity(2), body);
       this.world.createCollider(R.ColliderDesc.ball(0.36).setTranslation(0, 0.78, 0).setDensity(0.4).setFriction(0.9), body);
     } else {
-      const s = 0.18 + obj.rock * 0.06;
-      this.world.createCollider(R.ColliderDesc.ball(s).setDensity(2.5).setFriction(0.7).setRestitution(0.25), body);
+      const s = obj.k === 'rock' ? 0.18 + obj.rock * 0.06 : 0.17;
+      this.world.createCollider(R.ColliderDesc.ball(s).setDensity(2.5).setFriction(0.7).setRestitution(obj.k === 'rock' ? 0.38 : 0.1), body);
+      if (obj.k === 'rock' && thrown) body.setAngvel({ x: vz * 3, y: 0, z: -vx * 3 }, true);
     }
-    this.flyers.push({ obj, body, thrown, t: 0, still: 0, wet: false });
+    this.flyers.push({ obj, body, thrown, t: 0, still: 0, wet: false, hit: 1 });
+  }
+
+  /** Buildings round a throw, for it to bounce off. A gentle drop lands where it's put, so it gets none. */
+  setWalls(list: Obstacle[]): void {
+    for (const w of this.walls) this.world.removeCollider(w, false);
+    const D = this.R.ColliderDesc;
+    this.walls = list.flatMap((o) => {
+      const x = this.ax + wd(this.ax, o.x), z = this.az + wd(this.az, o.z);
+      return [
+        D.cylinder(o.h * 0.25, o.r * 0.8).setTranslation(x, o.y + o.h * 0.25, z),
+        D.cone(o.h * 0.25, o.r).setTranslation(x, o.y + o.h * 0.75, z),
+      ].map((d) => this.world.createCollider(d.setFriction(0.5).setRestitution(0.45)));
+    });
   }
 
   /** Keep the pet's collider where the pet is (torus x/z, world y of its middle), or remove it. */
@@ -161,6 +202,7 @@ export class Physics {
     const out: Landing[] = [];
     if (!this.flyers.length) {
       this.acc = 0;
+      if (this.walls.length) this.setWalls([]);
       return out;
     }
     this.acc = Math.min(this.acc + dt, STEP * 6);
@@ -182,10 +224,17 @@ export class Physics {
           b.addForce({ x: 0, y: b.mass() * GRAVITY * (0.6 + depth * 1.4), z: 0 }, true);
         }
       }
+      const was = this.flyers.map((f) => f.body.linvel());
       this.world.step();
-      for (const f of this.flyers) {
+      for (const [i, f] of this.flyers.entries()) {
         f.t += STEP;
-        const v = f.body.linvel(), w = f.body.angvel();
+        f.hit += STEP;
+        const v = f.body.linvel(), w = f.body.angvel(), o = was[i]!, force = Math.hypot(v.x - o.x, v.y - o.y + GRAVITY * STEP, v.z - o.z);
+        if (force > 1.6 && f.hit > 0.12 && !f.wet) {
+          const p = f.body.translation();
+          f.hit = 0;
+          this.impacts.push({ k: f.obj.k, x: wrap(p.x), y: p.y, z: wrap(p.z), force, thrown: f.thrown });
+        }
         const slow = Math.hypot(v.x, v.y, v.z) < 0.3 && Math.hypot(w.x, w.y, w.z) < 1.5;
         f.still = slow ? f.still + STEP : 0;
       }

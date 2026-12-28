@@ -86,9 +86,9 @@ const sections = {
     // Drag to pan: the focus must move.
     const f0 = await desk.evaluate(() => [window.__hv.rig.fx, window.__hv.rig.fz]);
     await desk.evaluate(() => window.__hv.setTool('hand'));
-    await desk.mouse.move(700, 450);
+    await desk.mouse.move(860, 520); // open grass: the Hand would scoop from the stores or lift a tree
     await desk.mouse.down();
-    for (let i = 1; i <= 10; i++) await desk.mouse.move(700 - i * 25, 450 - i * 12);
+    for (let i = 1; i <= 10; i++) await desk.mouse.move(860 - i * 25, 520 - i * 12);
     await desk.mouse.up();
     const f1 = await desk.evaluate(() => [window.__hv.rig.fx, window.__hv.rig.fz]);
     if (Math.hypot(f1[0] - f0[0], f1[1] - f0[1]) < 1) errors.push(`desktop: drag did not pan (${f0} -> ${f1})`);

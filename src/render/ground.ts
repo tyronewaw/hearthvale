@@ -222,6 +222,13 @@ export class GroundMaps {
     this.shoreAt ||= 1;
   }
 
+  /** Whether the ground here is painted as beach (much as `groundColour` decides it), so nothing green should grow. */
+  sandy(x: number, z: number, y: number): boolean {
+    if (y < 0.4) return true;
+    const i = ((Math.round(x * 2) % SH) + SH) % SH, j = ((Math.round(z * 2) % SH) + SH) % SH;
+    return y < 0.9 && DataUtils.fromHalfFloat(this.sf[j * SH + i]!) > -1.6;
+  }
+
   /** Signed distance to the shoreline in tiles: positive out at sea, negative inland. */
   private bakeShore(): void {
     const wet = (x: number, z: number) => this.Y[z * SUB / 2 * G + x * SUB / 2]! < WATER_Y;
@@ -292,7 +299,7 @@ export class GroundMaps {
         if (s.k === 'hearth') nodes.unshift(n);
         else nodes.push(n);
       }
-      for (const b of S.homes) if (b.tribe === tribe) nodes.push({ x: b.x + 0.5, z: b.y + 0.5, r: [0.3, 0.45, 0.55, 0.72, 0.95, 1.7][b.lv]!, id: b.id });
+      for (const b of S.homes) if (b.tribe === tribe) nodes.push({ x: b.x + 0.5, z: b.y + 0.5, r: [0.45, 0.5, 0.6, 0.82, 1.05, 1.8][b.lv]!, id: b.id });
       for (const n of nodes) {
         stamp(n.x, n.z, n.r * 0.75, 0.6, 0, 1);
         stamp(n.x, n.z, n.r * 0.8, 0.1, 1, 1);

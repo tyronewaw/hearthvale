@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import { HABITS, alignment, mkPet, petStage, teach, watchLearn, type Habit } from './pet';
 import { Sim } from './sim';
+import { centreX, centreY } from './village';
 import { emptyState } from './worldgen';
-import { N, TICK } from './world';
+import { N, TICK, tdist } from './world';
 
 function petSim(kind: 'sheep' | 'monkey' | 'chicken' = 'sheep', x = 20, y = 20): Sim {
   const S = emptyState(9);
@@ -132,5 +133,43 @@ describe('leash', () => {
     expect(P.mode).toBe('stay');
     run(sim, 8);
     expect(Math.hypot(P.x - 16, P.y - 12)).toBeLessThan(6);
+  });
+});
+
+describe('walking round buildings', () => {
+  const shed = (sim: Sim, x: number, y: number) => {
+    expect(sim.build('hearth', x, y)).toBe(true);
+    const s = sim.S.structs.at(-1)!;
+    return [centreX(s), centreY(s)] as const;
+  };
+
+  it('goes round a building in its way, at every size, and still gets there', () => {
+    for (const [stage, xp] of [[0, 0], [1, 60], [2, 200]] as const) {
+      const sim = petSim('sheep', 20, 24), P = sim.S.pet!, [cx, cy] = shed(sim, 25, 23);
+      P.xp = xp;
+      P.stage = stage;
+      sim.sendPet(32, 24);
+      let near = 99;
+      for (let i = 0; i < 400 && tdist(P.x, P.y, 32.5, 24.5) > 1; i++) {
+        sim.tick();
+        near = Math.min(near, tdist(P.x, P.y, cx, cy));
+      }
+      expect(near).toBeGreaterThan(1.1);
+      expect(tdist(P.x, P.y, 32.5, 24.5)).toBeLessThan(1.1);
+    }
+  });
+
+  it('stops at the wall when what it wants is inside', () => {
+    const sim = petSim('sheep', 20, 24), P = sim.S.pet!, [cx, cy] = shed(sim, 25, 23);
+    P.xp = 200;
+    P.stage = 2;
+    P.act = { id: 'eat', ph: 'go', tx: cx, ty: cy, t: 5, go: 0, tile: [25, 23], store: true };
+    let near = 99;
+    for (let i = 0; i < 100 && P.act?.ph === 'go'; i++) {
+      sim.tick();
+      near = Math.min(near, tdist(P.x, P.y, cx, cy));
+    }
+    expect(near).toBeGreaterThan(1.3);
+    expect(P.act?.ph).toBe('do');
   });
 });
