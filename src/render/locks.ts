@@ -62,7 +62,7 @@ export const lockUniforms = {
 export const IRIS = /* glsl */ `
   {
     float nv = abs(dot(normal, normalize(vViewPosition))), dark = (1.0 - smoothstep(0.05, 0.20, dot(diffuseColor.rgb, vec3(0.33)))) * smoothstep(0.9, 1.5, (diffuseColor.g + diffuseColor.b) / max(diffuseColor.r, 0.001));
-    totalEmissiveRadiance += mix(vec3(0.17, 0.05, 0.30), mix(vec3(0.02, 0.12, 0.26), vec3(0.03, 0.25, 0.15), smoothstep(0.6, 0.95, nv)), smoothstep(0.3, 0.7, nv)) * dark * 0.16 * crLight;
+    totalEmissiveRadiance += mix(vec3(0.10, 0.05, 0.24), mix(vec3(0.02, 0.12, 0.24), vec3(0.03, 0.25, 0.15), smoothstep(0.6, 0.95, nv)), smoothstep(0.3, 0.7, nv)) * dark * 0.16 * crLight;
   }`;
 
 /** What a feather looks like at t along it and x across it: cut to its outline, with a shaft, barbs and a coloured edge. */
@@ -94,7 +94,7 @@ const FEATHER = /* glsl */ `
 
 /** Ribbons that hang from the skin they grow on, swing with it, and fall the way down really is: locks of hair, or a bird's feathers. */
 export function lockMaterial(shared: Record<string, { value: unknown }>, nature: string, feather = false): MeshStandardMaterial {
-  return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0, side: DoubleSide, alphaToCoverage: true })), feather ? 'creature-feathers' : 'creature-locks', (sh) => {
+  return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, roughness: feather ? 0.62 : 0.78, metalness: 0, side: DoubleSide, alphaToCoverage: true })), feather ? 'creature-feathers' : 'creature-locks', (sh) => {
     Object.assign(sh.uniforms, shared, lockUniforms);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
 attribute vec3 lk0;
@@ -193,10 +193,10 @@ float lkHash(vec2 p) {
     // hair shines in a band across its length
     vec3 H = normalize(directionalLights[0].direction + normalize(vViewPosition));
     float th = dot(normalize(vTan), H), band = pow(max(0.0, 1.0 - th * th), 24.0);
-    reflectedLight.directDiffuse *= 1.0 + band * vec3(0.85, 0.75, 0.6) * smoothstep(0.1, 0.6, lkAt);
+    reflectedLight.directDiffuse *= 1.0 + band * vec3(0.85, 0.75, 0.6)${feather ? ' * 0.3' : ''} * smoothstep(0.1, 0.6, lkAt);
   }
 #endif`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   // light through the tips, round the outline
-  totalEmissiveRadiance += (diffuseColor.rgb * 0.7 + 0.03) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 3.0) * lkAt * 0.6 * crLight;${feather ? IRIS : ''}`);
+  totalEmissiveRadiance += (diffuseColor.rgb * 0.7 + 0.03) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 3.0) * lkAt * ${feather ? '0.3' : '0.6'} * crLight;${feather ? IRIS : ''}`);
   });
 }

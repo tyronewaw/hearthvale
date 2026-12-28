@@ -150,8 +150,8 @@ float crRelief(vec3 p, float kind, vec3 way) {
   if (kind < 3.5) { // scales: broad plates that overlap down the front of a limb, pebbles everywhere else
     float w = length(way);
     if (w > 0.6) {
-      float at = dot(p, way / w) * 62.0 + (crNoise(p * 26.0) - 0.5) * 0.5, u = fract(at);
-      return smoothstep(0.0, 0.16, u) * mix(0.62, 1.0, u) * (1.0 - smoothstep(0.93, 1.0, u) * 0.5);
+      float at = dot(p, way / w) * 62.0 + (crNoise(p * 26.0) - 0.5) * 0.5, u = fract(at), e = clamp(fwidth(dot(p, way / w)) * 62.0 * 1.5, 0.10, 0.4);
+      return mix(0.5, smoothstep(0.0, e, u) * mix(0.60, 1.0, u) * smoothstep(0.0, e * 0.8, 1.0 - u), 1.0 - smoothstep(0.25, 0.4, e));
     }
     vec2 c = crCells(p * 88.0);
     return smoothstep(0.0, 0.30, c.y) * (1.0 - c.x * 0.35);
@@ -190,7 +190,9 @@ float crRelief(vec3 p, float kind, vec3 way) {
     if (diffuseColor.a < 0.06) discard;
     float barb = mix(0.5, 0.5 + 0.5 * sin(bar * 6.2832), smoothstep(0.03, 0.12, av));
     crH = mix(0.5, barb, fb);
-    diffuseColor.rgb *= mix(1.0, 0.92 + 0.14 * barb, fb) * mix(0.8, 1.14, smoothstep(0.1, 0.85, av / max(outline, 0.1)));
+    diffuseColor.rgb *= mix(1.0, 0.92 + 0.14 * barb, fb) * mix(0.9, 1.08, smoothstep(0.1, 0.85, av / max(outline, 0.1)));
+    // the next feather lies over one side of it
+    diffuseColor.rgb *= mix(1.0, 0.45, smoothstep(-0.1, 0.9, vVane.y * (gl_FrontFacing ? 1.0 : -1.0)));
     // a dark flame down the middle of each hackle, and a pale shaft
     diffuseColor.rgb *= 1.0 - vVane.z * 0.42 * (1.0 - smoothstep(0.12, 0.5, av / max(outline, 0.1))) * smoothstep(0.2, 0.55, t);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.04, (1.0 - smoothstep(0.025, 0.07, av)) * (1.0 - smoothstep(0.5, 0.95, t)) * 0.6 * fb);
