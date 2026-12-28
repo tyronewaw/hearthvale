@@ -255,7 +255,7 @@ export function passAway(c: Ctx, v: Vill): void {
   moveOut(c, v);
   c.gone.push(v);
   S.graves.push({ id: v.id, x: at[0], y: at[1], t: S.t, sex: v.sex, age, kids, tribe: v.tribe });
-  if (S.graves.length > B.mostGraves) S.graves.shift();
+  while (S.graves.length > B.mostGraves) S.graves.shift();
   if (v.tribe !== 0) return;
   S.stat.died++;
   spark(c, v.x, v.y, 'faith', 8);

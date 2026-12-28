@@ -1,6 +1,7 @@
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type Material, type Scene } from 'three';
 import { Rng, hash2 } from '../sim/rng';
 import { N, wd, type State } from '../sim/world';
+import { sent, sight } from './casters';
 import { snowy } from './foliage';
 import { groundUniforms } from './ground';
 import { castsShadow, extendShader, worldMat } from './materials';
@@ -67,20 +68,20 @@ export function wheatGeo(stalks: number, fine: boolean): BufferGeometry {
   return g;
 }
 
-/** One tile of tilled soil: ridges and furrows, crumbling into the ground at the edges. */
-function soilGeo(): BufferGeometry {
-  const n = 26, R = new Rng(5), pos: number[] = [], shade: number[] = [], surf: number[] = [], ix: number[] = [];
+/** One tile of tilled soil: ridges and furrows, crumbling into the ground at the edges, in w strips across and n along. */
+function soilGeo(w: number, n: number): BufferGeometry {
+  const R = new Rng(5), rough = n / 26, pos: number[] = [], shade: number[] = [], surf: number[] = [], ix: number[] = [];
   for (let j = 0; j <= n; j++)
-    for (let i = 0; i <= n; i++) {
-      const x = i / n - 0.5, z = j / n - 0.5, edge = Math.min(0.5 - Math.abs(x), 0.5 - Math.abs(z)) + (R.next() - 0.5) * 0.035;
+    for (let i = 0; i <= w; i++) {
+      const x = w > 4 ? i / w - 0.5 : [-0.5, -0.42, 0, 0.42, 0.5][i]!, z = j / n - 0.5, edge = Math.min(0.5 - Math.abs(x), 0.5 - Math.abs(z)) + (R.next() - 0.5) * 0.035 * rough;
       const ridge = 0.5 + 0.5 * Math.cos((z / 0.25) * Math.PI * 2), k = Math.min(1, Math.max(0, (edge - 0.012) / 0.075));
-      pos.push(x + (R.next() - 0.5) * 0.016, -0.03 + k * (0.034 + ridge * 0.036 + (R.next() - 0.5) * 0.014), z + (R.next() - 0.5) * 0.016);
+      pos.push(x + (R.next() - 0.5) * 0.016, -0.03 + k * (0.034 + ridge * 0.036 + (R.next() - 0.5) * 0.014 * rough), z + (R.next() - 0.5) * 0.016);
       const s = 0.66 + ridge * 0.36 + (R.next() - 0.5) * 0.16;
       shade.push(s, s * 0.98, s * 0.96);
       surf.push(x * 1.5, z * 1.5, Surf.daub);
-      if (i < n && j < n) {
-        const a = j * (n + 1) + i;
-        ix.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2);
+      if (i < w && j < n) {
+        const a = j * (w + 1) + i;
+        ix.push(a, a + w + 1, a + 1, a + 1, a + w + 1, a + w + 2);
       }
     }
   const g = new BufferGeometry();
@@ -122,7 +123,8 @@ const uEar = { value: 1 };
 
 /** The fields round a working farm: tilled soil and wheat, through the year. */
 export class Crops {
-  private soil: InstancedMesh;
+  private soil: InstancedMesh[];
+  private laid = { key: '', at: 0 };
   private wheat: InstancedMesh[];
 
   constructor(scene: Scene) {
@@ -134,21 +136,27 @@ export class Crops {
       scene.add(im);
       return im;
     };
-    this.soil = mesh(soilGeo(), snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.8), (N * N) / 2);
+    const earth = snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.8);
+    this.soil = [mesh(soilGeo(26, 26), earth, 400), mesh(soilGeo(4, 16), earth, (N * N) / 2)];
     const mat = windswept(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })));
     this.wheat = [mesh(wheatGeo(9, true), mat, 24 * 400), mesh(wheatGeo(5, false), mat, N * N * 3)];
     castsShadow(this.wheat[1]!);
   }
 
   update(S: State, tiles: Set<number>, fx: number, fz: number, season: number, camX: number, camZ: number): void {
-    const now = STAND[season]!, n = [0, 0];
-    let ns = 0;
+    // the fields lie still: they are only laid out afresh when they change or the view moves on (and twice a second, for the land beneath)
+    const at = performance.now(), key = [tiles.size, season, Math.round(camX / 1.5), Math.round(camZ / 1.5), Math.round(sight.eye.y / 3), ...[sight.ahead.x, sight.ahead.y, sight.ahead.z].map((v) => Math.round(v * 16))].join();
+    if (key === this.laid.key && at - this.laid.at < 500) return;
+    this.laid = { key, at };
+    const now = STAND[season]!, n = [0, 0], ns = [0, 0];
     uEar.value = now.ear;
     for (const t of tiles) {
       const x = t % N, y = (t / N) | 0, cx = x + 0.5, cz = y + 0.5, wx = fx + wd(fx, cx), wz = fz + wd(fz, cz), gy = surfaceY(S, cx, cz);
-      this.soil.setMatrixAt(ns, m4.compose(v3.set(wx, gy + 0.012, wz), q4.identity(), s3.set(1.04, 1, 1.04)));
-      this.soil.setColorAt(ns++, col.set(SOIL[season]!));
-      const d = Math.hypot(wx - camX, wz - camZ), lod = d < NEAR && n[0]! < this.wheat[0]!.instanceMatrix.count - 24 ? 0 : 1, M = this.wheat[lod]!;
+      if (!sight.sees(wx, gy, wz, 4.5)) continue;
+      const d = Math.hypot(wx - camX, wz - camZ), e = d < NEAR * 0.6 && ns[0]! < 400 ? 0 : 1;
+      this.soil[e]!.setMatrixAt(ns[e]!, m4.compose(v3.set(wx, gy + 0.012, wz), q4.identity(), s3.set(1.04, 1, 1.04)));
+      this.soil[e]!.setColorAt(ns[e]!++, col.set(SOIL[season]!));
+      const lod = d < NEAR && n[0]! < this.wheat[0]!.instanceMatrix.count - 24 ? 0 : 1, M = this.wheat[lod]!;
       if (d > 60 || (lod === 1 && n[1]! > M.instanceMatrix.count - 24)) continue;
       for (let r = 0; r < 4; r++)
         for (let k = 0; k < 6; k++) {
@@ -158,11 +166,10 @@ export class Crops {
           M.setColorAt(n[lod]!++, col.set(now.col).multiplyScalar(0.92 + ((h >>> 14) % 9) / 50));
         }
     }
-    for (const [m, c] of [[this.soil, ns], [this.wheat[0]!, n[0]!], [this.wheat[1]!, n[1]!]] as const) {
+    for (const [m, c] of [[this.soil[0]!, ns[0]!], [this.soil[1]!, ns[1]!], [this.wheat[0]!, n[0]!], [this.wheat[1]!, n[1]!]] as const) {
       m.count = c;
       m.visible = c > 0;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      if (c) sent(m, c);
     }
   }
 }

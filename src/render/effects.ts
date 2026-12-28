@@ -7,6 +7,7 @@ import { hash2, Rng } from '../sim/rng';
 import { isWater } from '../sim/terrain';
 import { season, tdist, wd, wrap, type State, type Struct } from '../sim/world';
 import { bent } from './bend';
+import { sight } from './casters';
 import { worldMat } from './materials';
 import { TRIBE_BLUE, TRIBE_RED } from './models';
 import { CELL, Sprites } from './sprites';
@@ -87,7 +88,9 @@ export class Effects {
 
   /** One stretch of bunting from a to b, sagging in the middle, with pennants that flutter and a lantern now and then. */
   private bunting(a: Vector3, b: Vector3, sag: number, cols: Color[], seed: number, fade: number, time: number, step = 0.17): void {
-    const len = a.distanceTo(b), n = Math.max(1, Math.round(len / step)), along = Math.atan2(-(b.z - a.z), b.x - a.x);
+    const len = a.distanceTo(b);
+    if (!sight.sees((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, len / 2 + 0.4)) return;
+    const n = Math.max(1, Math.round(len / step)), along = Math.atan2(-(b.z - a.z), b.x - a.x);
     const at = (f: number, o: Vector3) => o.lerpVectors(a, b, f).setY(a.y + (b.y - a.y) * f - sag * 4 * f * (1 - f));
     const p = new Vector3(), q = new Vector3();
     for (let i = 0; i < n; i++) {

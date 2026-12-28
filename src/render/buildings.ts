@@ -7,6 +7,7 @@ import { hash2 } from '../sim/rng';
 import { NEW_SIZE, sizeOf } from '../sim/village';
 import { N, tdist, wd, wrap, type State } from '../sim/world';
 import { bent } from './bend';
+import { ballOf, Casters, sent, sight } from './casters';
 import { Crops } from './crops';
 import { groundUniforms } from './ground';
 import { CLAY_HOMES, CLAY_STRUCTS, HOMES, SCAFFOLD, SITE, STRUCT_MODELS, TOTEM, loadHouses, type Model } from './housemodels';
@@ -62,6 +63,42 @@ function im(scene: Scene, geo: BufferGeometry, mat: MeshLambertMaterial | MeshBa
   return m;
 }
 
+/**
+ * All the buildings of one kind: three levels of detail, and the shadow they share, which comes from
+ * a simpler model. Only those in view are drawn, and only shadows that fall in view.
+ */
+class Kind {
+  private m: InstancedMesh[];
+  private n = [0, 0, 0];
+  private cast: Casters;
+  private ball = { y: 0, r: 0 };
+
+  constructor(scene: Scene, private model: Model, mat: MeshLambertMaterial, private cap: number) {
+    this.m = model.geo.map((g) => im(scene, g, mat, cap, false));
+    this.cast = new Casters(scene, model.geo[1], model.geo[2], cap, builtDepth);
+  }
+
+  draw(at: Matrix4, lod: number, c: Color): void {
+    if (!this.ball.r) this.ball = ballOf(this.model.geo[0]);
+    const e = at.elements, x = e[12]!, y = e[13]! + this.ball.y * e[5]!, z = e[14]!, r = this.ball.r * at.getMaxScaleOnAxis();
+    if (sight.sees(x, y, z, r) && this.n[lod]! < this.cap) {
+      this.m[lod]!.setColorAt(this.n[lod]!, c);
+      this.m[lod]!.setMatrixAt(this.n[lod]!++, at);
+    }
+    this.cast.add(at, sight.shades(x, y, z, r), c);
+  }
+
+  flush(): void {
+    this.m.forEach((m, i) => {
+      m.count = this.n[i]!;
+      m.visible = m.count > 0; // an empty instanced mesh still costs a draw call
+      if (m.count) sent(m, m.count);
+      this.n[i] = 0;
+    });
+    this.cast.flush();
+  }
+}
+
 /** Mark a building's colour as built only up to `h` (in its own units), for the shader to cut it off there. */
 const builtTo = (c: Color, h: number) => {
   c.r += 2 * (1 + Math.round(Math.max(0, h) * 64));
@@ -86,16 +123,17 @@ function place(S: State, x: number, y: number, fx: number, fz: number, yaw: numb
  * calls for any size of village), with night glows, fires, crops, smoke and the build ghost.
  */
 export class Buildings {
-  /** One set of meshes for every kind of building, three levels of detail each: our homes, the Red tribe's clay ones, and the rest by name. */
-  private homes: InstancedMesh[][];
-  private clayHomes: InstancedMesh[][];
-  private structs: Record<StructKind, InstancedMesh[]>;
-  private clayStructs: Partial<Record<StructKind, InstancedMesh[]>>;
+  /** Our homes, the Red tribe's clay ones, and the rest by name. */
+  private homes: Kind[];
+  private clayHomes: Kind[];
+  private structs: Record<StructKind, Kind>;
+  private clayStructs: Partial<Record<StructKind, Kind>>;
   /** Resolves once the models and their materials have arrived. */
   readonly ready: Promise<void>;
   /** Building sites: stakes and a wood pile, then a timber frame while the walls go up. */
-  private sites: InstancedMesh;
-  private frames: InstancedMesh;
+  private sites: Kind;
+  private frames: Kind;
+  private kinds: Kind[] = [];
   /** When each home was first seen (for rising), its size (for level-up puffs) and when that was finished. */
   private seen = new Map<number, { t: number; lv: number; done: number }>();
   private started = false;
@@ -115,14 +153,18 @@ export class Buildings {
   constructor(scene: Scene, private particles: Particles, private straw: [number, number]) {
     // buildings: one draw call per model and distance, with paint, cloth and flags in the tribe's colour
     const tmat = snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true })), true), 0.9, true);
-    const levels = (m: Model, cap: number) => m.geo.map((g) => im(scene, g, tmat, cap, true));
-    this.homes = HOMES.map((m) => levels(m, N * N / 8));
-    this.clayHomes = CLAY_HOMES.map((m) => levels(m, N * N / 16));
-    this.clayStructs = Object.fromEntries(Object.entries(CLAY_STRUCTS).map(([k, m]) => [k, levels(m, 8)]));
-    this.structs = Object.fromEntries(STRUCT_KINDS.map((k) => [k, levels(STRUCT_MODELS[k], 256)])) as Record<StructKind, InstancedMesh[]>;
+    const kind = (m: Model, cap: number) => {
+      const k = new Kind(scene, m, tmat, cap);
+      this.kinds.push(k);
+      return k;
+    };
+    this.homes = HOMES.map((m) => kind(m, 700));
+    this.clayHomes = CLAY_HOMES.map((m) => kind(m, 300));
+    this.clayStructs = Object.fromEntries(Object.entries(CLAY_STRUCTS).map(([k, m]) => [k, kind(m, 8)]));
+    this.structs = Object.fromEntries(STRUCT_KINDS.map((k) => [k, kind(STRUCT_MODELS[k], 256)])) as Record<StructKind, Kind>;
     this.ready = Promise.all([loadHouses(), loadSurfaces()]).then(() => {});
-    this.sites = im(scene, SITE.geo[0], tmat, 256, true);
-    this.frames = im(scene, SCAFFOLD.geo[0], tmat, 512, true);
+    this.sites = kind(SITE, 400);
+    this.frames = kind(SCAFFOLD, 400);
 
     const pg = new PlaneGeometry(1, 1);
     pg.rotateX(-Math.PI / 2);
@@ -157,9 +199,7 @@ export class Buildings {
   }
 
   update(S: State, crops: Set<number>, fx: number, fz: number, time: number, dt: number, night: number, season: number, camX = fx, camZ = fz): void {
-    const all = [...this.homes, ...this.clayHomes, ...Object.values(this.structs), ...Object.values(this.clayStructs)].flat();
-    for (const m of all) m.count = 0;
-    let np = 0, nf = 0, nc = 0, nsite = 0, nfr = 0;
+    let np = 0, nf = 0, nc = 0;
     const now = time, first = !this.started; // real seconds (dt is capped per frame, so slow frames would stall it)
     this.started = true;
     /** How finely to draw something standing here. */
@@ -184,7 +224,7 @@ export class Buildings {
     const alive = new Set<number>();
     for (const b of S.homes) {
       alive.add(b.id);
-      const set = b.clay ? CLAY_HOMES : HOMES, meshes = b.clay ? this.clayHomes : this.homes, model = set[b.lv]!;
+      const set = b.clay ? CLAY_HOMES : HOMES, kinds = b.clay ? this.clayHomes : this.homes, model = set[b.lv]!;
       const yaw = ((hash2(b.id, 3) % 4) * Math.PI) / 2 + ((hash2(b.id, 5) % 40) - 20) / 100;
       let rec = this.seen.get(b.id);
       if (!rec) this.seen.set(b.id, (rec = { t: first ? -99 : now, lv: b.lv, done: -99 }));
@@ -200,25 +240,14 @@ export class Buildings {
       tmpC.copy(b.tribe === 1 ? RED_C : BLUE_C);
       if (b.tribe === 1) tmpC.lerp(BLUE_C, b.bel / 100);
       own.copy(tmpC);
-      const draw = (lv: number, at: Matrix4, upTo?: number) => {
-        const M = meshes[lv]![lod]!, n = M.count++;
-        M.setMatrixAt(n, at);
-        M.setColorAt(n, upTo === undefined ? own : builtTo(tmpC.copy(own), upTo));
-      };
+      const draw = (lv: number, at: Matrix4, upTo?: number) => kinds[lv]!.draw(at, lod, upTo === undefined ? own : builtTo(tmpC.copy(own), upTo));
       /** The timber frame round a house `m`, standing `h` (0..1) of its height. */
-      const frame = (m: Model, h: number) => {
-        if (nfr >= this.frames.instanceMatrix.count) return;
-        this.frames.setMatrixAt(nfr, l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(m.r, m.h * 0.8, m.r)));
-        this.frames.setColorAt(nfr++, builtTo(tmpC.copy(BLUE_C), h));
-      };
+      const frame = (m: Model, h: number) => this.frames.draw(l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(m.r, m.h * 0.8, m.r)), lod, builtTo(tmpC.copy(BLUE_C), h));
       const next = b.up > 0 && near ? set[b.lv + 1] : undefined;
       if (next) {
         const u = b.up, old = 1 - smooth((u - 0.42) / 0.3), fresh = (u - 0.38) / 0.6;
         // materials first, then poles, then the walls
-        if (u < 0.85 && nsite < this.sites.instanceMatrix.count) {
-          this.sites.setMatrixAt(nsite, l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(next.r, 1, next.r)));
-          this.sites.setColorAt(nsite++, builtTo(tmpC.copy(own), 0.4 * smooth(u * 16) * (1 - smooth((u - 0.4) / 0.42))));
-        }
+        if (u < 0.85) this.sites.draw(l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(next.r, 1, next.r)), lod, builtTo(tmpC.copy(own), 0.4 * smooth(u * 16) * (1 - smooth((u - 0.4) / 0.42))));
         if (u > 0.12 && b.lv) frame(next, smooth((u - 0.12) / 0.22) * 1.1);
         if (old > 0) draw(b.lv, base, old < 1 ? old * model.h : undefined);
         if (fresh > 0) draw(b.lv + 1, base, Math.min(1, fresh) * next.h);
@@ -255,21 +284,17 @@ export class Buildings {
         l4.compose(v3.setFromMatrixPosition(at), q4.setFromAxisAngle(up, yaw), s3.set(model.r * k, 1, model.r * k));
         if (s.prog < 0.8) {
           // the piles go down as the walls go up
-          this.sites.setMatrixAt(nsite, l4);
-          this.sites.setColorAt(nsite++, builtTo(tmpC.copy(s.tribe === 1 ? RED_C : BLUE_C), 0.4 * (1 - smooth((s.prog - 0.3) / 0.5))));
+          this.sites.draw(l4, lodAt(at.elements), builtTo(tmpC.copy(s.tribe === 1 ? RED_C : BLUE_C), 0.4 * (1 - smooth((s.prog - 0.3) / 0.5))));
         }
         if (s.prog >= 0.15) {
           l4.compose(v3.setFromMatrixPosition(at), q4.setFromAxisAngle(up, yaw), s3.set(model.r * k, model.h * 0.8 * k, model.r * k));
-          this.frames.setMatrixAt(nfr, l4);
-          this.frames.setColorAt(nfr++, builtTo(tmpC.copy(BLUE_C), smooth((s.prog - 0.15) / 0.2) * 1.1));
+          this.frames.draw(l4, lodAt(at.elements), builtTo(tmpC.copy(BLUE_C), smooth((s.prog - 0.15) / 0.2) * 1.1));
         }
         if (up01 <= 0) continue;
       }
       const base = place(S, s.x, s.y, fx, fz, yaw, m4, sz, k).clone();
-      const M = ((s.clay && this.clayStructs[s.k]) || this.structs[s.k])[lodAt(base.elements)]!, i = M.count++;
-      M.setMatrixAt(i, base);
       tmpC.copy(s.tribe === 1 ? RED_C : BLUE_C);
-      M.setColorAt(i, building ? builtTo(tmpC, up01 * model.h) : tmpC);
+      ((s.clay && this.clayStructs[s.k]) || this.structs[s.k]).draw(base, lodAt(base.elements), building ? builtTo(tmpC, up01 * model.h) : tmpC);
       if (building) continue;
       if (night > 0.05 && !model.fire && np < this.pools.instanceMatrix.count) {
         l4.compose(v3.set(base.elements[12]!, base.elements[13]! + 0.03, base.elements[14]!), q4.setFromAxisAngle(up, s.id * 2.4), s3.set(model.r * 2.7 * k, 1, model.r * 2.5 * k));
@@ -308,8 +333,8 @@ export class Buildings {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     };
-    for (const m of all) flush(m, m.count);
-    for (const [m, n] of [[this.sites, nsite], [this.frames, nfr], [this.pools, np], [this.flames, nf], [this.crystals, nc]] as const) flush(m, n);
+    for (const k of this.kinds) k.flush();
+    for (const [m, n] of [[this.pools, np], [this.flames, nf], [this.crystals, nc]] as const) flush(m, n);
     if (this.crystals.instanceColor) this.crystals.instanceColor.needsUpdate = true;
     uLit.value = Math.min(1, night * 1.2);
     this.poolMat.opacity = night * 0.55;

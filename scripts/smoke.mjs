@@ -461,6 +461,8 @@ const sections = {
     await pg.click('#hrr');
     await pg.evaluate(() => { const hv = window.__hv, S = hv.sim().S; window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.42 * 150); hv.rig.zoom = 0.32; hv.rig.apply(); });
     await pg.mouse.move(80, 700);
+    // once the camera has flown there
+    await pg.waitForFunction(() => { const { fx, fz } = window.__hv.rig, was = window.__was; window.__was = [fx, fz]; return was && Math.hypot(fx - was[0], fz - was[1]) < 0.01; }, null, { timeout: 60000, polling: 400 });
     await frames(pg, 10);
     await snap(pg, 'rival-village');
     const info = await pg.evaluate(() => { const S = window.__hv.sim().S;

@@ -6,6 +6,7 @@ import { CSM } from 'three/addons/csm/CSM.js';
 import { Rng } from '../sim/rng';
 import { nightF, tod } from '../sim/world';
 import type { CameraRig } from './camera-rig';
+import { sight } from './casters';
 import { useCSM } from './materials';
 import type { Quality } from './quality';
 import { SKY_GLSL, skyNoise, skyUniforms } from './skycolour';
@@ -125,6 +126,8 @@ export class Sky {
       this.key = k;
     }
     useCSM(this.csm);
+    const maps = q.shadows === 'none' ? [] : this.csm ? this.csm.lights : [this.key!];
+    sight.slices.splice(0, 9, ...maps.map((l) => ({ camera: l.shadow.camera, lo: 0, hi: 0 })));
 
     // Stars: points on a dome that travels with the camera, faded in at night.
     const R = new Rng(7), n = q.stars, pos = new Float32Array(n * 3);
@@ -199,6 +202,12 @@ export class Sky {
         this.csm.updateFrustums();
       }
       this.csm.update();
+      // how deep into the view each cascade is used, with the margins it fades over (as in three's CSMShader)
+      this.csm.breaks.forEach((b, i, all) => {
+        const a = all[i - 1] ?? 0, s = sight.slices[i]!, F = this.csm!.maxFar;
+        s.lo = (a - 0.125 * a * a) * F;
+        s.hi = (b + 0.125 * b * b) * F;
+      });
     } else if (this.key) {
       const k = this.key, half = this.rig.dist * 1.0 + 14;
       const cam = k.shadow.camera;
@@ -214,7 +223,9 @@ export class Sky {
       k.position.set(sx + this.dir.x * 120, fy + this.dir.y * 120, sz + this.dir.z * 120);
       k.intensity = intensity;
       k.color.copy(col);
+      if (sight.slices[0]) sight.slices[0].hi = this.rig.dist + half * 1.5;
     }
+    sight.look(this.rig.camera, this.dir);
   }
 
   /** Call when the camera's projection changes size. */

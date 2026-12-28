@@ -9,6 +9,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bent } from './bend';
+import { shadowOnly } from './casters';
 import { bakeAll, rowWidth, type Baked, type BakedId } from './folk-bake';
 import type { Mover } from './folk-clips';
 import { Rig, type FolkBone, type HandShape } from './folk-rig';
@@ -380,6 +381,9 @@ export class Crowd {
   private look: InstancedBufferAttribute;
   private n = 0;
   private live = 0;
+  /** Which shadow maps their shadows fall in, as bits (casters.ts). */
+  private slices = 0;
+  private falls = 0;
 
   constructor(scene: Scene, base: BufferGeometry, mat: MeshLambertMaterial, readonly cap: number, depth?: MeshDepthMaterial) {
     const geo = new BufferGeometry(); // the model's own arrays, shared between crowds
@@ -396,8 +400,7 @@ export class Crowd {
     if (depth) {
       m.castShadow = true;
       m.customDepthMaterial = depth;
-      m.onBeforeRender = () => void (m.count = 0);
-      m.onBeforeShadow = () => void (m.count = this.live);
+      shadowOnly(m, (s) => ((this.falls >> s) & 1) * this.live);
     }
     scene.add(m);
   }
@@ -406,8 +409,9 @@ export class Crowd {
     return this.n >= this.cap;
   }
 
-  add(at: Matrix4, f: Look, x: number, y: number): void {
+  add(at: Matrix4, f: Look, x: number, y: number, slices = 0): void {
     if (this.full) return;
+    this.slices |= slices;
     const i = this.n++;
     at.toArray(this.mesh.instanceMatrix.array, i * 16);
     this.anim.setXYZW(i, f.rowA, f.rowB, f.mix, f.seed);
@@ -419,6 +423,8 @@ export class Crowd {
     const m = this.mesh;
     m.visible = this.n > 0; // an empty instanced mesh still costs a draw call
     m.count = this.live = this.n;
+    this.falls = this.slices;
+    this.slices = 0;
     if (this.n) for (const a of [m.instanceMatrix, m.instanceColor!, this.anim, this.look]) {
       a.clearUpdateRanges();
       a.addUpdateRange(0, this.n * a.itemSize);
@@ -461,8 +467,8 @@ export const LIVE = 64;
 export class Folk {
   private body: Crowd[][];
   private cast: Crowd[];
-  /** Close up every piece of gear is its own model; further off they share one. */
-  private gearNear: Crowd[] = [];
+  /** Close up every piece of gear is its own model, in two levels of detail; further off they share one. */
+  private gearNear: Crowd[][] = [];
   private gearFar: Crowd | null = null;
   private gearCast: Crowd | null = null;
   readonly rigs: Rig[];
@@ -504,9 +510,10 @@ export class Folk {
     const near = caps[0]! + caps[1]!;
     this.cast = shadows ? BODIES.map((_, i) => new Crowd(scene, bodies[i]!.levels[2]!, folkMaterial(S, i, 'far'), near, folkDepth(S, i))) : [];
     if (!gear.length) return;
-    const mat = folkMaterial(S, 0, 'near', true), far = mergeGeometries(gear.map((g) => g.levels[1]!));
-    this.gearNear = caps[0] ? gear.map((g) => new Crowd(scene, g.levels[0]!, mat, caps[0]! + 24)) : [];
-    this.gearFar = new Crowd(scene, far, mat, 500);
+    const mat = folkMaterial(S, 0, 'near', true), far = mergeGeometries(gear.map((g) => g.levels[2]!));
+    const own = (l: number, cap: number) => gear.map((g) => new Crowd(scene, g.levels[l]!, mat, cap + 24));
+    this.gearNear = caps[0] ? [own(0, caps[0]!), own(1, caps[1]!)] : [[], [], own(1, caps[2]!)]; // the low tier starts at the third body
+    this.gearFar = new Crowd(scene, far, mat, 600);
     this.gearCast = shadows ? new Crowd(scene, far, mat, near * 2, folkDepth(S, 0, true)) : null;
   }
 
@@ -519,23 +526,23 @@ export class Folk {
     return this.rows.subarray(i * this.width * 4, (i + 1) * this.width * 4);
   }
 
-  /** Draw one villager. Level 0 is the finest; if that crowd is full the next one takes them. */
-  add(at: Matrix4, f: Look, level: number): void {
+  /** Draw one villager, if they are in view, and their shadow in the shadow maps it falls in. Level 0 is the finest; if that crowd is full the next one takes them. */
+  add(at: Matrix4, f: Look, level: number, seen = true, slices = 7): void {
     const last = this.body.length - 1;
     while (level < last && (!this.body[level]!.length || this.body[level]![f.body]!.full)) level++;
-    this.body[level]![f.body]!.add(at, f, f.parts, f.skin);
-    if (level < 2) this.cast[f.body]?.add(at, f, f.parts, f.skin);
+    if (seen) this.body[level]![f.body]!.add(at, f, f.parts, f.skin);
+    const casts = level < 2 && slices > 0;
+    if (casts) this.cast[f.body]?.add(at, f, f.parts, f.skin, slices);
     const who = f.body + 8 * f.skin;
     for (const g of f.gear) {
-      if (level === 0) this.gearNear[g % SLUNG]?.add(at, f, g, who);
-      else this.gearFar?.add(at, f, g, who);
-      if (level < 2) this.gearCast?.add(at, f, g, who);
+      if (seen) (this.gearNear[level]?.[g % SLUNG] ?? this.gearFar)?.add(at, f, g, who);
+      if (casts) this.gearCast?.add(at, f, g, who, slices);
     }
   }
 
   flush(): void {
     this.live.needsUpdate = true;
-    for (const c of [...this.body.flat(), ...this.cast, ...this.gearNear]) c.flush();
+    for (const c of [...this.body.flat(), ...this.cast, ...this.gearNear.flat()]) c.flush();
     this.gearFar?.flush();
     this.gearCast?.flush();
   }

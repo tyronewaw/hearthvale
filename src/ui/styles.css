@@ -71,7 +71,7 @@ b{font-weight:700}
 #folk p b{font-size:19px;font-variant-numeric:lining-nums tabular-nums}
 #folk span{color:var(--mist)}
 #folk .meter{margin:5px 0 6px}
-#folk .opt{font-size:14px;color:var(--mist)}
+#folk .opt{font-size:14px;color:var(--mist);white-space:normal;text-wrap:balance}
 #hrr{display:flex;justify-content:space-between;align-items:center;width:100%;margin-top:11px;padding:5px 10px;border-radius:6px;font-size:15px;background:rgba(217,100,74,.2);box-shadow:inset 3px 0 0 var(--madder)}
 #hrr:hover{background:rgba(217,100,74,.36)}
 #quest{padding:14px 17px 15px;cursor:pointer}

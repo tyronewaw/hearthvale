@@ -9,6 +9,7 @@ import { ADULT, ELDER as OLD, related, years } from '../sim/people';
 import { centreX, centreY, hearth, rivalHearth } from '../sim/village';
 import { season, wd, type Home, type State, type Struct, type Vill } from '../sim/world';
 import { bendDrop, bent } from './bend';
+import { sight } from './casters';
 import { CHILD, ELDER, Folk, GEAR, gearId, GRANNY, GREYS, HAIRS, LIVE, MAN, MOVERS, PART, SKINS, SLUNG, WOMAN, type Look } from './folk';
 import type { BakedId } from './folk-bake';
 import { clipLen, GAITS, strideAt, type ClipId } from './folk-clips';
@@ -97,7 +98,7 @@ const ROOM = 0.32, CLOSE = 0.15;
 /** How near the middle of a home of each level counts as indoors. */
 const INDOORS = [0.12, 0.18, 0.32, 0.52, 0.56, 0.66, 0.8];
 /** Distance from the camera within which villagers get each model but the last, and are worked out frame by frame. */
-const LOD = [7, 15, 30], LIVELY = 17;
+const LOD = [7, 15, 30], LIVELY = 17, SHADED = 17;
 /** Beyond this far from the camera nobody makes room for anybody, or stops to talk. */
 const CROWDED = 42;
 
@@ -137,6 +138,8 @@ export class Villagers {
   private acts = new Map<number, Act>();
   private then = 0;
   private cap: number;
+  /** How many people may be drawn at each level of detail: the nearest come first. */
+  private caps: number[];
   /** Quality tiers bring the finest models in sooner or later, and work more or fewer people out afresh. */
   private fine: number;
   private lively: number;
@@ -150,7 +153,8 @@ export class Villagers {
   cast: ((v: Vill) => Partial<Look> | undefined) | null = null;
 
   constructor(scene: Scene, q: Quality) {
-    const caps = q.tier === 'high' ? [12, 40, 110, 900] : q.tier === 'medium' ? [6, 24, 90, 800] : [0, 0, 40, 500];
+    const caps = q.tier === 'high' ? [28, 110, 300, 900] : q.tier === 'medium' ? [14, 60, 200, 800] : [0, 0, 110, 500];
+    this.caps = caps;
     this.cap = caps[3]!;
     this.fine = q.tier === 'high' ? 1 : q.tier === 'medium' ? 0.8 : 0.6;
     this.lively = q.tier === 'high' ? 56 : q.tier === 'medium' ? 32 : 14;
@@ -329,8 +333,11 @@ export class Villagers {
     const near: Seen[] = [];
 
     let n = 0, slot = 0;
+    const drawn = [0, 0, 0, 0];
     this.drawn = [];
     for (const f of figs) {
+      const at = f.y ?? surfaceY(S, f.x, f.z), seen = sight.sees(f.wx, at + 0.3, f.wz, 0.9), slices = f.d < SHADED ? sight.shades(f.wx, at + 0.3, f.wz, 0.9) : 0;
+      if (!seen && !slices && !this.cast) continue; // out of sight, out of mind
       const v = f.v, wet = f.y === undefined && isWater(S, Math.floor(f.x), Math.floor(f.z));
       const ground = surfaceY(S, f.x, f.z), as = this.cast?.(v), own = this.bodyOf(S, v), body = as?.body ?? own.body, size = SIZE * (as?.body === undefined ? own.tall : 1);
       near.length = 0;
@@ -359,7 +366,8 @@ export class Villagers {
         a.clip = clip;
         a.since = time;
       }
-      const moved = Math.min(1, Math.hypot(wd(a.x, f.x), wd(a.z, f.z))), rig = this.folk?.rigs[body], unit = size * ((rig?.hip ?? 0.509) / 0.509), mover = MOVERS[body]!;
+      const back = time - a.seen > 0.25; // just come into view
+      const moved = back ? 0 : Math.min(1, Math.hypot(wd(a.x, f.x), wd(a.z, f.z))), rig = this.folk?.rigs[body], unit = size * ((rig?.hip ?? 0.509) / 0.509), mover = MOVERS[body]!;
       if (dt > 0) a.pace += (moved / dt / speed / unit - a.pace) * (1 - Math.exp(-dt * 9));
       a.x = f.x;
       a.z = f.z;
@@ -367,7 +375,7 @@ export class Villagers {
       let y = f.y ?? (wet ? WATER_Y - 0.3 + Math.sin(time * 3 + v.id) * 0.02 : ground);
       if (!f.pose) {
         const want = now.yaw !== undefined && !v.mv ? now.yaw : Math.PI / 2 - v.face;
-        a.yaw += turn(want - a.yaw) * (1 - Math.exp(-dt * (v.mv ? 9 : 5)));
+        a.yaw += turn(want - a.yaw) * (back ? 1 : 1 - Math.exp(-dt * (v.mv ? 9 : 5)));
       }
       if (f.q) {
         // hanging or tumbling: turn about the body's middle
@@ -402,7 +410,10 @@ export class Villagers {
           look.rowB = a.from;
           look.mix = t * t * (3 - 2 * t);
         }
-        this.folk.add(B, look, d < LOD[0]! ? 0 : d < LOD[1]! ? 1 : d < LOD[2]! ? 2 : 3);
+        let level = d < LOD[0]! ? 0 : d < LOD[1]! ? 1 : d < LOD[2]! ? 2 : 3;
+        while (level < 3 && drawn[level]! >= this.caps[level]!) level++;
+        if (seen) drawn[level]!++;
+        this.folk.add(B, look, level, seen, slices);
       }
       // a soft shadow where they touch the ground
       if (wet) L.makeScale(0, 0, 0);

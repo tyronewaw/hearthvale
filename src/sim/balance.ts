@@ -155,7 +155,7 @@ export const BALANCE = {
   yardNear: 7,
   yardFar: 16,
   graveSeconds: 1500,
-  mostGraves: 90,
+  mostGraves: 48,
   /** Seconds between families arriving from over the sea, for a god who is half believed in. */
   newcomersEvery: 150,
   /** A Nursery: homes this near it grow this much faster, and it has room for this many children. */

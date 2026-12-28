@@ -3,14 +3,15 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BALANCE } from '../sim/balance';
 import { hash2, Rng } from '../sim/rng';
 import { tdist, wd, type Grave, type State } from '../sim/world';
+import { ballOf, Casters, sent, sight } from './casters';
 import { flowerGeo, foliageMaterials } from './foliage';
-import { castsShadow } from './materials';
+import { bentDepth } from './materials';
 import { chiselled, worn } from './rocks';
 import { surfaceY } from './scale';
 import { STONES, surfCoords } from './surfaces';
 
 const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), Y = new Vector3(0, 1, 0);
-const SHOWN = BALANCE.mostGraves, FRESH = 260;
+const SHOWN = BALANCE.mostGraves, FRESH = 260, NEAR = 11;
 const PETALS = [['#e6dfca', '#9db6e6', '#eccb7c'], ['#f6e4d2', '#eaa27c', '#e8c469']].map((l) => l.map((c) => new Color(c)));
 
 /** A low mound ringed with field stones, and a standing stone at its head (`far`: the same with far fewer facets). */
@@ -37,17 +38,18 @@ function cairn(far = false): BufferGeometry {
 
 /** Where the old lie: a cairn for each, with flowers while the family still come. */
 export class Graves {
-  private stones: InstancedMesh;
-  private shapes = [cairn(), cairn(true)] as const;
+  /** Close by, and further off. */
+  private stones: [InstancedMesh, InstancedMesh];
+  private cast: Casters;
   private flowers: InstancedMesh;
 
   constructor(scene: Scene) {
-    const M = foliageMaterials();
-    this.stones = new InstancedMesh(this.shapes[0], M.rock, SHOWN);
+    const M = foliageMaterials(), far = cairn(true);
+    this.stones = [new InstancedMesh(cairn(), M.rock, SHOWN), new InstancedMesh(far, M.rock, SHOWN)];
+    this.cast = new Casters(scene, far, far, SHOWN, bentDepth);
     this.flowers = new InstancedMesh(flowerGeo(), M.flower, SHOWN * 6);
     this.flowers.setColorAt(0, PETALS[0]![0]!);
-    castsShadow(this.stones);
-    for (const m of [this.stones, this.flowers]) {
+    for (const m of [...this.stones, this.flowers]) {
       m.frustumCulled = false;
       m.receiveShadow = true;
       m.count = 0;
@@ -57,16 +59,21 @@ export class Graves {
   }
 
   update(S: State, fx: number, fz: number, dist: number): void {
-    this.stones.geometry = this.shapes[dist > 14 ? 1 : 0];
-    let n = 0, f = 0;
-    const near = 16 + dist;
+    let f = 0;
+    const near = 16 + dist, n = [0, 0], ball = ballOf(this.stones[1].geometry);
     for (const g of S.graves) {
       const dx = wd(fx, g.x), dz = wd(fz, g.y);
-      if (dx * dx + dz * dz > near * near || n >= SHOWN) continue;
+      if (dx * dx + dz * dz > near * near) continue;
       const h = hash2(g.id, 41), age = Math.max(0, S.t - g.t), turn = ((h % 100) / 100 - 0.5) * 0.35, y = surfaceY(S, g.x, g.y);
+      const x = fx + dx, z = fz + dz, slices = sight.shades(x, y + ball.y, z, ball.r), seen = sight.sees(x, y + ball.y, z, ball.r);
+      if (!seen && !slices) continue;
       // laid stone by stone as the family leave, and at the very end it sinks back into the grass
       const up = Math.min(1, 0.25 + age / 4), sink = Math.max(0, (age - BALANCE.graveSeconds + 60) / 60);
-      this.stones.setMatrixAt(n++, m4.compose(v3.set(fx + dx, y - sink * 0.34 - (1 - up) * 0.2, fz + dz), q4.setFromAxisAngle(Y, turn), s3.setScalar(0.92 + ((h >>> 8) % 20) / 100)));
+      m4.compose(v3.set(fx + dx, y - sink * 0.34 - (1 - up) * 0.2, fz + dz), q4.setFromAxisAngle(Y, turn), s3.setScalar(0.92 + ((h >>> 8) % 20) / 100));
+      this.cast.add(m4, slices);
+      if (!seen) continue;
+      const l = Math.hypot(x - sight.eye.x, y - sight.eye.y, z - sight.eye.z) < NEAR ? 0 : 1;
+      this.stones[l]!.setMatrixAt(n[l]!++, m4);
       const bunch = age > FRESH ? 0 : 3 + ((h >>> 5) % 4), wilt = 1 - 0.6 * (age / FRESH) ** 2;
       if (dist < 34)
         for (let i = 0; i < bunch; i++) {
@@ -75,12 +82,11 @@ export class Graves {
           this.flowers.setColorAt(f++, PETALS[g.tribe]![(a >>> 4) % 3]!);
         }
     }
-    for (const [m, k] of [[this.stones, n], [this.flowers, f]] as const) {
+    this.cast.flush();
+    for (const [m, k] of [[this.stones[0], n[0]!], [this.stones[1], n[1]!], [this.flowers, f]] as const) {
       m.count = k;
       m.visible = k > 0;
-      if (!k) continue;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      if (k) sent(m, k);
     }
   }
 }
