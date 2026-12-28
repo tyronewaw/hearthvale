@@ -113,7 +113,8 @@ varying vec3 vTan;`).replace('#include <begin_vertex>', `
     T = normalize(T + S * cos(wave) * lkOwn.y * lkOwn.y * 0.7 * smoothstep(0.0, 0.3, t));
     float wide = lkSide.w * uFat * mix(0.7, 1.0, smoothstep(0.0, 0.25, t)) * (1.0 - 0.8 * pow(t, 1.6)) * (1.0 - 0.35 * uWet);
     transformed += S * position.x * wide * 0.5;
-    vNormal = normalize(normalMatrix * normalize(N + S * position.x * 0.5 + eye * 0.12));
+    vec3 out_ = N - T * dot(N, T) * smoothstep(0.35, 0.8, abs(dot(N, T))) * 0.9; // hair hanging free of a chin faces outwards, not at the ground
+    vNormal = normalize(normalMatrix * normalize(out_ + S * position.x * 0.5 + eye * (0.25 + 0.5 * (1.0 - length(out_))) - down * 0.25));
     vTan = normalize(normalMatrix * T);
   }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>

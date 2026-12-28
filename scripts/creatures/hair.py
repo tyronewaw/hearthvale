@@ -39,7 +39,12 @@ def scatter(mesh, long, gap, rng):
     return f[pick[keep]], w[keep]
 
 
-def grow(S, mesh, P, gap=0.3, wide=0.34, weight=1.0, wild=0.16, curl=0.0, least=0.011, most=0.0125, seed=5, share=1.0):
+def lift(ao, long):
+    """A long lock hangs out of the shade it grows in."""
+    return ao + (1 - ao) * 0.7 * np.clip(long / 0.13 - 0.35, 0, 1)
+
+
+def grow(S, mesh, P, gap=0.3, wide=0.34, weight=1.0, wild=0.16, curl=0.0, least=0.011, most=0.0125, seed=5, share=1.0, off=()):
     """The locks for a painted skin (`P`, a Paint over `mesh`), lying over the clay `S` as it is at rest."""
     rng = np.random.default_rng(seed)
     tri, w = scatter(mesh, P.long, lambda ln: np.clip(ln * gap, least, most), rng)
@@ -87,8 +92,12 @@ def grow(S, mesh, P, gap=0.3, wide=0.34, weight=1.0, wild=0.16, curl=0.0, least=
     side = unit(side - along * np.einsum("ij,ij->i", side, along)[:, None])
     who = tri[np.arange(m), w.argmax(1)]
     tone = np.exp(rng.normal(0, 0.07, (m, 1)))
-    hue = 1 + rng.normal(0, 0.02, (m, 3))
+    hue = 1 + rng.normal(0, 0.028, (m, 1)) * np.array([[1, 0.15, -1.1]])  # warmer or cooler, never pink or green
+    # none hangs across an eye
+    seen = np.ones(m, bool)
+    for c, r in off:
+        seen &= (np.linalg.norm(G - np.array(c), axis=2) > r).all(1)
     order = rng.permutation(m)  # so any first part of the list covers the whole body
-    out = dict(curve=curve, side=side, width=np.maximum(0.006, long * wide * rng.uniform(0.8, 1.2, m)), n=unit(n * 0.6 + S.grad(G[:, STEPS // 2]) * 0.6), ao=at(mesh["ao"]),
+    out = dict(curve=curve, side=side, width=np.maximum(0.006, long * wide * rng.uniform(0.8, 1.2, m)), n=unit(n * 0.6 + S.grad(G[:, STEPS // 2]) * 0.6), ao=lift(at(mesh["ao"]), long),
                root=np.clip(at(mesh["rgb"]) * tone * hue, 0, 1), tip=np.clip(at(P.tip) * tone * hue, 0, 1), seed=rng.random(m), curl=np.full(m, curl), bi=mesh["bi"][who], bw=mesh["bw"][who])
-    return {k: v[order] for k, v in out.items()}
+    return {k: v[order][seen[order]] for k, v in out.items()}

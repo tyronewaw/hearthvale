@@ -155,7 +155,7 @@ def sheep(stage):
     S.ball(P_(0, -0.040, Z(0.144)), R(0.0300 * wd, 0.0215, 0.0340 * (0.66 if baby else 1)), "jaw", 0.016, cut=below)
     S.ball(P_(0, -0.054, Z(0.152)), R(0.0175 * wd, 0.0120, 0.0160), "jaw", 0.014)  # chin
     # lips: a soft roll along each edge of the mouth, found by feeling for the skin
-    c0 = Z(0.118)
+    c0, lw = Z(0.118), 0.62 if baby else 1.0
     ang = np.linspace(0, 1, 7)
     up_, lo_ = [], []
     S0 = S.shapes
@@ -171,8 +171,8 @@ def sheep(stage):
                 o = (o[0], hd[1] + (ly(z) + dy) * hs, o[2])
             out.append(((o[0] + t * math.sin(a)) - 0.0030 * hs * math.sin(a), o[1], o[2] + (t - 0.0030 * hs) * math.cos(a)))
     S.shapes = S0
-    S.path(up_, [q * hs for q in (0.0064, 0.0066, 0.0066, 0.0060, 0.0050, 0.0040, 0.0022)], "head", 0.007, sym=True)
-    S.path(lo_, [q * hs for q in (0.0066, 0.0066, 0.0062, 0.0054, 0.0046, 0.0036, 0.0020)], "jaw", 0.007, sym=True)
+    S.path(up_, [q * hs * lw for q in (0.0064, 0.0066, 0.0066, 0.0060, 0.0050, 0.0040, 0.0022)], "head", 0.007, sym=True)
+    S.path(lo_, [q * hs * lw for q in (0.0066, 0.0066, 0.0062, 0.0054, 0.0046, 0.0036, 0.0020)], "jaw", 0.007, sym=True)
     # inside: roof and floor, a gum pad above, a row of teeth below, a tongue
     zi, lz = Z(0.108), (zn - zc) * 0.5
     with S.tagged("mouth"):
@@ -191,9 +191,9 @@ def sheep(stage):
         S.ball(P_(0, lipy - 0.0090, zi + 0.002), R(0.0165 * wd, 0.0075, lz * 0.74), "jaw", 0.004, turn=(0.05, 0, 0))
         S.limb(P_(0, lipy - 0.0005, zi - lz * 0.4), P_(0, lipy - 0.0015, zi + lz * 0.6), 0.0015 * hs, 0.0011 * hs, "jaw", 0.006, "-")
     # eyes under a strong shelf of brow
-    bg = [0.0082, 0.0118, 0.0150][stage]
+    bg = [0.0048, 0.0118, 0.0150][stage]
     b0, b1, b2 = (1.62, 1.44, 0.62) if baby else (1.18, 1.32, 0.86)  # a lamb's brows are lifted in the middle: it wonders at everything
-    S.path([P_(ex - 0.026, ey + er * b0, ez + 0.026), P_(ex + 0.002, ey + er * b1, ez + 0.017), P_(ex + 0.024, ey + er * b2, ez - 0.012)], [bg * hs, bg * 1.04 * hs, bg * 0.72 * hs], "brow", 0.017, sym=True)
+    S.path([P_(ex - 0.026, ey + er * b0, ez + 0.026), P_(ex + 0.002, ey + er * b1, ez + 0.017), P_(ex + 0.024, ey + er * b2, ez - 0.012)], [bg * hs, bg * 1.04 * hs, bg * 0.72 * hs], "brow", 0.021 if baby else 0.017, sym=True)
     S.ball(P_(ex + 0.006, ey, ez + 0.010), R(er * 1.10, er * 0.98, er * 1.08), "head", 0.009, "-", sym=True, turn=(0, 0.5, 0))
     S.ball(P_(ex + 0.003, ey - er * 1.16, ez + 0.003), R(er * 1.05, er * 0.36, er * 0.7), "head", 0.008, sym=True, turn=(0.2, 0.6, 0))
     # the nose: a dark damp wedge between two comma nostrils
@@ -239,8 +239,10 @@ def sheep(stage):
     S.focus = [(A3(P_(0, 0.004, Z(0.11))), 0.082 * hs, 2.3)] + [(A3((hc[0] * s, hc[1], hc[2])), 0.080 * hq["size"] / 0.118, 1.4) for s in (1, -1)]
     eyes = dict(at=P_(ex, ey, ez), r=er * hs, turn=0.5, tilt=[-0.14, 0.02, 0.12][stage], iris=("#5a3a1c", "#a8691c", "#a87a2c")[stage], iris2=("#b98a50", "#f0c050", "#ecd080")[stage], scale=[0.96, 0.84, 0.80][stage], white="#eadfcb", bar=[0.35, 0.8, 1][stage])
 
+    see = P_(ex + 0.012, ey - 0.002, ez + 0.022)
+
     def paint(P: Paint, p, n):
-        wool, deep, tips = (("#fff4e2", "#e6cda8", "#fffaf0"), ("#f3e4ca", "#cf9f6c", "#fff6e2"), ("#e0d8cb", "#a08a70", "#fffaf0"))[stage]
+        wool, deep, tips = (("#fff4e2", "#e6cda8", "#fffaf0"), ("#f3e4ca", "#cf9f6c", "#fff6e2"), ("#e8dac2", "#a4835e", "#fff6e4"))[stage]
         hide, dark, pale = (("#f7e4c8", "#8a6248", "#fbe8d2"), ("#6b4a38", "#38261f", "#dcb890"), ("#584740", "#2c2320", "#bda68e"))[stage]
         nose = ("#7a4a44", "#3a2628", "#2a2022")[stage]
         k = [0.56, 1.0, 1.28][stage]
@@ -306,11 +308,11 @@ def sheep(stage):
             cuff = np.maximum(P.mask(np.abs(along - 0.84) - 0.13, 0.05) * low, P.mask(np.abs(p[:, 1] - to[1] - 0.030 * m) - 0.020 * m, 0.012) * shank)
             P.locks(cuff > 0.4, 0.060 * k, pale if grand else "#9a7350", 0.12)
         # the poll: a mop between the horns, sideburns under the ears
-        mop = P.ball(P_(0, 0.118, 0.018), R(0.044, 0.036, 0.046) if not baby else R(0.05, 0.035, 0.05), 0.012)
+        mop = P.ball(P_(0, 0.122, 0.004), R(0.040, 0.036, 0.040) if not baby else R(0.05, 0.035, 0.05), 0.012)
         P.colour(mop, wool)
         P.hair(mop, 0.6)
-        P.locks(mop, [0.046, 0.066, 0.084][stage] * hs, tips, 0.45)
-        P.lie(mop, np.stack([z[:, 0] * 9, np.full(len(p), 0.1), np.full(len(p), 0.8)], 1))
+        P.locks(mop, [0.046, 0.054, 0.062][stage] * hs, tips, 0.45)
+        P.lie(mop, np.stack([z[:, 0] * 26, np.full(len(p), 0.1), np.full(len(p), 0.7)], 1))  # parted, so it falls to either side of the eyes
         back = P.ball(P_(0, 0.040, -0.060), R(0.10, 0.10, 0.06), 0.02) * (1 - face)
         P.locks(back * (mop < 0.2), 0.050 * k * hs, tips, 0.1)
         if not baby:
@@ -332,8 +334,8 @@ def sheep(stage):
         P.hair(pad, 0)
         P.made(pad > 0.5, "wet")
         P.colour(P.path(nost, 0.0034 * hs, 0.0014) * 0.95, "#120a0a")
-        lips = np.maximum(P.path(up_, 0.0088 * hs, 0.003), P.path(lo_, 0.0092 * hs, 0.003))
-        P.colour(lips * 0.85, ("#b98078", "#5a3a36", "#4a3532")[stage])
+        lips = np.maximum(P.path(up_, 0.0088 * hs * lw, 0.003), P.path(lo_, 0.0092 * hs * lw, 0.003))
+        P.colour(lips * [0.55, 0.85, 0.85][stage], ("#b98078", "#5a3a36", "#4a3532")[stage])
         P.hair(lips, 0)
         P.made(lips > 0.6, "skin")
         inn = P.ball(add(ec, R(0.006, 0.001, 0.0110)), R(0.043 * es, 0.0175 * es, 0.0105), 0.004, sym=True, turn=(0.35, 0.1, drop))
@@ -343,10 +345,10 @@ def sheep(stage):
         P.sheen(smooth, 0.3)
         # ---- horn: the curls, and hooves on all fours
         hv = P.on(S, "hoof", soft=0.0014, off=0.0008)
-        P.colour(hv, ("#b08d6c", "#a3845f", "#8d7356")[stage])
-        P.colour(hv * P.noise(24, 3) * 0.7, ("#7a5a44", "#5d4433", "#4a382c")[stage])
+        P.colour(hv, ("#dcc6a4", "#d6bd94", "#c4aa84")[stage])
+        P.colour(hv * P.noise(24, 3) * 0.6, ("#a5825f", "#94714f", "#7d6148")[stage])
         tipward = np.maximum(P.mask(p[:, 1] - 0.012, 0.012) * P.of("toes", "foot"), np.clip(((np.abs(p) * [1, 0, 0] + p * [0, 1, 1] - A3(H(0.95, 0, 0))) @ H.u) / (0.25 * H.k), 0, 1) * P.of("tips"))
-        P.colour(hv * tipward * 0.75, ("#4a352a", "#2e221c", "#241c18")[stage])
+        P.colour(hv * tipward * 0.5, ("#6a4d3a", "#2e221c", "#241c18")[stage])
         P.hair(hv, 0)
         P.locks(hv, 0)
         P.made(hv > 0.5, "horn")
@@ -394,4 +396,4 @@ def sheep(stage):
         P.soft = np.where(face > 0.3, [0.6, 0.9, 1.0][stage], P.soft)
     v = H.v * (1 if H.v[2] > 0 else -1)
     return S, paint, dict(eyes=eyes, lid=("#e9cfb4", "#5d4335", "#4a3b34")[stage], coat=[0.040, 0.042, 0.046][stage], strand=1.15, rings=[1, 1.0, 1.75][stage], gape=0.42, grip=[round(float(a), 3) for a in v],
-                          skin=48000, shell=9000, grain=[0.4, 0.9, 1.1][stage], tress=dict(gap=0.135, wide=0.16, least=0.0075, wild=0.14, weight=[0.9, 1.3, 1.6][stage], curl=[1.0, 0.8, 0.85][stage]))
+                          skin=48000, shell=9000, grain=[0.4, 0.9, 1.1][stage], tress=dict(gap=0.135, wide=0.16, least=0.0075, wild=0.14, weight=[0.9, 1.3, 1.6][stage], curl=[1.0, 0.8, 0.85][stage], off=[(see, er * 1.15 * hs), ((-see[0], see[1], see[2]), er * 1.15 * hs)]))

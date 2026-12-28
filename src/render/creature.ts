@@ -168,7 +168,7 @@ float crRelief(vec3 p, float kind) {
   if (crKind > 1.5 && crKind < 2.5) {
     // rings of growth round a horn (vVane.x: how far along it), close at the root, wide in the long middle
     float on = smoothstep(0.2, 0.36, vVane.z), u = clamp((vVane.x + 0.9) / 1.8, 0.0, 1.0), at = (u * 24.0 - 5.0 * u * u + 1.6 * sin(u * 13.0)) * uRings;
-    at += (crNoise(vRest * 38.0) - 0.5) * 0.35 + (crNoise(vRest * 120.0) - 0.5) * 0.12;
+    at += (crNoise(vRest * 30.0) - 0.5) * 0.24 + (crNoise(vRest * 110.0) - 0.5) * 0.05;
     float g = abs(fract(at) - 0.5) * 2.0, fw = clamp(fwidth(at), 0.0, 1.0), k = on * (1.0 - smoothstep(0.12, 0.4, fw)) * (1.0 - smoothstep(0.86, 1.0, u)) * (0.55 + 0.45 * crHash(vec3(floor(at + 0.5), 2.0, 5.0)).x);
     crFold = smoothstep(0.62, 0.98, g) * k;
     crH += (1.0 - g * g) * 0.6 * k - crFold * 1.1;
@@ -209,7 +209,7 @@ float crRelief(vec3 p, float kind) {
   {
     // bump from the relief (Mikkelsen's surface gradient)
     vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition), r1 = cross(dpy, normal), r2 = cross(normal, dpx);
-    float det = dot(dpx, r1), amp = (crKind > 2.5 && crKind < 3.5 ? 0.0045 : crKind > 6.5 ? 0.0004 : 0.0026 * uGrain) * crNear * uCrScale;
+    float det = dot(dpx, r1), amp = (crKind > 2.5 && crKind < 3.5 ? 0.0045 : crKind > 6.5 ? 0.0004 : crKind > 1.5 && crKind < 2.5 ? 0.0013 : 0.0026 * uGrain) * crNear * uCrScale;
     vec3 g = sign(det) * (dFdx(crH) * r1 + dFdy(crH) * r2) * amp;
     normal = normalize(abs(det) * normal - g);
   }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
