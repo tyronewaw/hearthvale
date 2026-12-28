@@ -342,6 +342,8 @@ def chicken(stage):
             capeline = P.limb((0, nk[1] - 0.030, nk[2] - 0.006), P_(0, 0.0, -0.01), 0.158 * m, 0.090 * hs, 0.022) * P.mask(-(p[:, 1] - nk[1] + 0.070 * m + rag), 0.02)
             cape = capeline * (1 - np.clip((P.of("arm", "fore") - 0.75) * 6, 0, 1))
             cape = np.maximum(cape, P.ball(add(sh, (-0.012 * m, 0.036 * m, -0.004)), (0.062 * m, 0.040 * m, 0.064 * m), 0.012, sym=True))  # and right over their tops
+            crook = P.limb((0.030 * m, nk[1] + 0.004, nk[2] - 0.010), add(sh, (0.0, 0.030 * m, -0.010)), 0.066 * m, 0.058 * m, 0.014, sym=True)
+            cape = np.maximum(cape, crook)  # with nothing bare in the crook of the neck
             P.colour(cape, hackle)
             P.colour(cape * P.noise(13, 5) * 0.5, "#8a3a0c" if grand else "#94501a")
             P.locks(cape, 0.150 if grand else 0.118, flame, 0.08)
@@ -481,7 +483,7 @@ def long_feathers(S, J, H, tail, m, grand):
             nj = np.cross(sd, dd)
             w = wide * (0.55 + 0.45 * min(1, u * 4))
             for v in (-1, 0, 1):
-                P.append((q + sd * v * w * 0.5 - nj * abs(v) * w * 0.10) * M)
+                P.append((q + sd * v * w * 0.5 - nj * abs(v) * w * 0.15) * M)
                 N.append(unit(nj + sd * v * 0.4) * M)
                 k = np.clip(u * 0.9 + abs(v) * 0.25 - 0.1, 0, 1)
                 own = c3(col) * (1 - k) + c3(tip) * k
@@ -507,6 +509,11 @@ def long_feathers(S, J, H, tail, m, grand):
         out.append(dict(p=np.array(P), n=np.array(N), f=np.array(f), rgb=np.array(C), ao=np.array(A_), fur=np.zeros(n), comb=np.array(B), kind=np.full(n, 7),
                         bi=np.stack([ids, nxt, ids * 0, ids * 0], 1), bw=np.stack([1 - up, up, up * 0, up * 0], 1)))
 
+    vary = lambda i, k: math.sin(i * 12.9898 + k * 78.233) * 43758.5453 % 1 * 2 - 1  # no two alike
+
+    def tinge(h, i):
+        return "#" + "".join(f"{int(np.clip(c * 255 * (1 + 0.16 * vary(i, 9)), 0, 255)):02x}" for c in c3(h))
+
     flight, ftip = ("#5a2a14", "#24110b") if not grand else ("#173a3a", "#0a1a22")
     edge = "#c8762c" if not grand else "#b8541c"
     inner, itip = ("#a85a22", "#4a2010") if not grand else ("#a8481a", "#3a140c")
@@ -515,12 +522,13 @@ def long_feathers(S, J, H, tail, m, grand):
         for i in range(11):  # secondaries: a long fan hung from the forearm, folded back along the flank
             t = i / 10
             base = E + (W_ - E) * (0.02 + 0.96 * t) + np.array([0.010 + 0.0014 * i, -0.004, -0.022 * m])
-            quill(s, base, [0.07 + 0.07 * t, -1.0, -1.0 + 0.55 * t], [1.0, 0.12, -0.15], (0.180 + 0.060 * math.sin(math.pi * (0.15 + t * 0.8))) * g, 0.044 * m, inner if i < 7 else flight, itip if i < 7 else ftip, "fore", 0.0, 0.18, 0.0, vane=(1, edge))
+            quill(s, base, [-0.10 + 0.22 * t, -1.0, -1.0 + 0.55 * t], [1.0, 0.12, -0.55 + 0.8 * t], (0.180 + 0.060 * math.sin(math.pi * (0.15 + t * 0.8)) + 0.010 * vary(i, 1)) * g, 0.050 * m, tinge(inner if i < 7 else flight, i), itip if i < 7 else ftip, "fore", 0.0, 0.22 + 0.10 * vary(i, 2), 0.28, vane=(1, edge))
         for i in range(8):  # primaries: stiff, from the back edge of the hand
             t = i / 7
             base = A3(H(0.02 + 0.46 * t, -0.30, 0.10 - 0.002 * i))
             d = H.u * (0.55 + 0.60 * t) - H.v * (1.05 - 0.62 * t) + H.w * (0.16 - 0.10 * t)
-            quill(s, base, d, H.w * 1.0 + np.array([0.25, 0, 0]), (0.165 + 0.070 * math.sin(math.pi * (0.10 + 0.72 * t))) * g, 0.037 * m, flight, ftip, "hand", 0.10, 0.20, 0.0, vane=(1, edge))
+            # (the fan is cupped: each faces a little further round than the last, so it is never just a row of edges)
+            quill(s, base, d, H.w * 1.0 + np.array([0.25, 0, 0]) + H.u * (0.55 - 1.1 * t), (0.165 + 0.070 * math.sin(math.pi * (0.10 + 0.72 * t)) + 0.008 * vary(i, 3)) * g, 0.046 * m, tinge(flight, i + 5), ftip, "hand", 0.10, 0.32 + 0.12 * vary(i, 4), 0.24, vane=(1, edge))
         for row, (n, L, off) in enumerate(((11, 0.100, 0.020), (10, 0.070, 0.028))):  # coverts over the roots
             for i in range(n):
                 t = i / (n - 1)
