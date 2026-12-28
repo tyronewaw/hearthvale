@@ -77,6 +77,11 @@ export class Ui {
       this.toggleHelp(false);
       this.h.helpClosed();
     };
+    $('bRescue').onclick = () => $('rescue').classList.remove('show');
+    $('bFresh').onclick = () => {
+      $('rescue').classList.remove('show');
+      this.h.newWorld();
+    };
     $('bNew').onclick = () => $('conf').classList.add('show');
     $('bNo').onclick = () => $('conf').classList.remove('show');
     $('bYes').onclick = () => {
@@ -120,6 +125,15 @@ export class Ui {
   showWin(pop: number, day: number): void {
     $('winTxt').textContent = `${pop} villagers now call Hearthvale home, on day ${day}. The little world is yours to keep tending.`;
     $('win').classList.add('show');
+  }
+
+  /** The saved world would not open, but a copy of it did, and is there behind this card. */
+  showRescue(day: number, keep: boolean): void {
+    $('rescueDay').textContent = `Your last good world, day ${day}`;
+    $('rescueTxt').textContent = keep
+      ? 'Your saved world was damaged and would not open. This copy of it was kept safe, so you can carry on from here. The damaged one is kept too, untouched.'
+      : 'Your saved world was damaged and would not open. This copy of it was kept safe. There is no room left to store the damaged one as well, so this visit will not be saved.';
+    $('rescue').classList.add('show');
   }
 
   setPaused(p: boolean): void {

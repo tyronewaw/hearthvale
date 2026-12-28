@@ -351,6 +351,32 @@ const sections = {
     await ctx.close();
   },
 
+  // ---------- a damaged save offers the last good world ----------
+  rescue: async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    let pg = await ctx.newPage();
+    watch(pg, 'rescue');
+    await open(pg, '&fresh&nohelp&nopet');
+    await pg.evaluate(() => { const S = window.__hv.sim().S; S.t = 150 * 13.4; window.__hv.save(); });
+    const seed = await pg.evaluate(() => window.__hv.sim().S.seed);
+    await pg.close(); // (closing saves once more: the damage has to come after that)
+    pg = await ctx.newPage();
+    await pg.goto(`${BASE}/legacy/`);
+    await pg.evaluate(() => localStorage.setItem('hearthvale-v3', localStorage.getItem('hearthvale-v3').slice(0, 4000)));
+    await pg.close();
+    pg = await ctx.newPage();
+    watch(pg, 'rescue 2');
+    await open(pg, '&nopet');
+    const got = await pg.evaluate(() => ({ seed: window.__hv.sim().S.seed, title: document.querySelector('#rescue.show h2')?.textContent, help: !!document.querySelector('#help.show'), torn: localStorage.getItem('hearthvale-v3-unread')?.length }));
+    console.log('rescued world', got);
+    if (got.seed !== seed || got.title !== 'Your last good world, day 14' || got.help || got.torn !== 4000) errors.push(`rescue: ${JSON.stringify(got)}`);
+    await snap(pg, 'rescue');
+    await pg.click('#bRescue');
+    await pg.evaluate(() => window.__hv.save());
+    if (await pg.evaluate(() => JSON.parse(localStorage.getItem('hearthvale-v3')).seed) !== seed) errors.push('rescue: the good world was not carried on');
+    await ctx.close();
+  },
+
   // ---------- the god pet ----------
   pet: async () => {
     const pg = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });

@@ -5,7 +5,7 @@ import { awe, dailyPower, gainPower, givePower, might, prayerPower, reach, stepB
 import { bloom, festival, rain } from './blessings';
 import { spreadTrees } from './flora';
 import { stepHomes } from './homes';
-import { fixPeople, stepPeople } from './people';
+import { bornAgo, fixPeople, stepPeople } from './people';
 import { QUESTS } from './quests';
 import {
   PETS, feedPet, fixPet, mkPet, petCatch, stepPet, stepPoos, teach, watchLearn, type Habit, type Leash, type PetCtx, type PetKind,
@@ -24,6 +24,8 @@ import {
 
 export type { SimEvent } from './events';
 
+/** How old the first six are: a son and his wife, a daughter's husband and the daughter, and their father and mother. */
+const FOUNDERS = [19, 20, 23, 21, 55, 44];
 const B_IMPRESS = BALANCE.impressBless, B_AWE = BALANCE.awe, B_KIND = BALANCE.natureKind;
 export { TOOLS, type ToolId } from './defs';
 
@@ -65,17 +67,20 @@ export class Sim implements Ctx, PetCtx {
     stepBelief(this, 0);
   }
 
-  /** A fresh planet with a Hearth and three young couples at the start site. */
+  /** A fresh planet with a Hearth and one family at the start site: an old father, his wife, and their two grown children with partners. */
   static newWorld(seed: number): Sim {
     const sim = new Sim(generateWorld(seed));
     const [sx, sy] = sim.S.start;
     placeStruct(sim, 'hearth', sx, sy, 1);
     for (let i = 0; i < 6; i++) {
       const a = (i >> 1) * 2.1 + (i % 2) * 0.35 + 0.6;
-      sim.S.vills.push(mkV(sim, 'settler', sx + 1 + Math.cos(a) * 1.9, sy + 1 + Math.sin(a) * 1.9, { sex: (i % 2) as 0 | 1, born: sim.S.t - (19 + (i >> 1) * 2.5) * BALANCE.year }));
+      sim.S.vills.push(mkV(sim, 'settler', sx + 1 + Math.cos(a) * 1.9, sy + 1 + Math.sin(a) * 1.9, { sex: (i % 2) as 0 | 1, born: bornAgo(sim.S, FOUNDERS[i]!) }));
       const [p, q] = sim.S.vills.slice(-2) as [Vill, Vill];
       if (i % 2) [p.mate, q.mate] = [q.id, p.id];
     }
+    // (so there is one goodbye in the first session, with a family to say it)
+    const [son, , , girl, pa, ma] = sim.S.vills as [Vill, Vill, Vill, Vill, Vill, Vill];
+    for (const k of [son, girl]) [k.pa, k.ma] = [pa.id, ma.id];
     recheck(sim);
     spawnRival(sim, false);
     stepPeople(sim, 0);

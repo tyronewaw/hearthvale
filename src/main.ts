@@ -6,7 +6,8 @@ import { Vector2, Vector3 } from 'three';
 import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, type StructKind, type ToolId } from './sim/defs';
 import { graveAt } from './render/graves';
 import { BALANCE, RULES } from './sim/balance';
-import { SAVE_KEY, openSave, serialize } from './sim/save';
+import type { State } from './sim/world';
+import { keepSave, lastGood, openSave } from './sim/save';
 import { V2_KEY, migrateV2 } from './sim/migrate';
 import { Ambient, type Place } from './audio/ambient';
 import { Audio } from './audio/audio';
@@ -85,12 +86,15 @@ const sandbox = params.has('sandbox');
 /** Whether it's safe to save: not over a world we could neither read nor copy. */
 let keep = true;
 /** Continue the saved world, unless the URL asks for a specific seed or a fresh start. */
-function boot(): { sim: Sim; loaded: boolean; migrated?: boolean; lost?: boolean } {
+function boot(): { sim: Sim; loaded: boolean; migrated?: boolean; lost?: boolean; rescued?: boolean } {
   if (!params.has('seed') && !params.has('fresh')) {
     try {
-      const { S, was, safe } = openSave(localStorage);
+      let sim: Sim | null = null;
+      const runs = (S: State) => !!(sim = new Sim(S));
+      const { S, was, safe } = openSave(localStorage, runs);
       keep = safe;
-      if (S) return { sim: new Sim(S), loaded: true };
+      if (S && sim) return { sim, loaded: true };
+      if (was === 'unreadable' && lastGood(localStorage, runs) && sim) return { sim, loaded: true, rescued: true };
       if (was === 'unreadable') return { sim: Sim.newWorld(newSeed()), loaded: false, lost: true };
       // No 3D save yet, but a world from the 2D prototype? Carry it over (the old save stays).
       const old = localStorage.getItem(V2_KEY);
@@ -111,9 +115,9 @@ if (booted.loaded) sim.ensureRival();
 function save(): void {
   if (params.has('nosave') || !keep) return;
   try {
-    localStorage.setItem(SAVE_KEY, serialize(sim.S));
+    keepSave(localStorage, sim.S);
   } catch {
-    /* storage full or blocked */
+    /* storage blocked */
   }
 }
 addEventListener('pagehide', save);
@@ -630,7 +634,8 @@ resize();
 pickTool(tool);
 ui.drawQuest(sim.S);
 if (booted.lost) setTimeout(() => ui.toast(keep ? 'Your saved world could not be opened, so this is a new one. The old save is kept safe, untouched.' : 'Your saved world could not be opened. It is untouched, and this new world will not be saved over it.'), 800);
-if (!keep && !booted.lost) setTimeout(() => ui.toast('There is no room to copy your old save, so this visit will not be saved over it.'), 800);
+if (booted.rescued) ui.showRescue(Math.floor(sim.S.t / DAY) + 1, keep);
+if (!keep && !booted.lost && !booted.rescued) setTimeout(() => ui.toast('There is no room to copy your old save, so this visit will not be saved over it.'), 800);
 if (booted.migrated) setTimeout(() => ui.toast('Your island from the 2D Hearthvale has been carried over to this world'), 800);
 if (!params.has('nohelp') && !booted.loaded) ui.toggleHelp(true);
 else if (!sim.S.pet && !params.has('nopet')) setTimeout(() => petCard.openChoose(), 200);

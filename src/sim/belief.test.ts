@@ -3,6 +3,7 @@ import { BALANCE } from './balance';
 import { WANTS, askFor, awe, believers, gainPower, might, powerCap, reach, stepBelief, wants } from './belief';
 import { Sim } from './sim';
 import { land, mkV, newHome, placeStruct } from './village';
+import { bornAgo } from './people';
 import { emptyState } from './worldgen';
 import { DAY, TICK } from './world';
 
@@ -29,7 +30,7 @@ describe('belief', () => {
     expect(believers(S)).toBeCloseTo(5);
     S.vills[0]!.bel = 100;
     expect(believers(S)).toBeCloseTo(5.5);
-    S.vills[1]!.born = S.t - 5 * BALANCE.year;
+    S.vills[1]!.born = bornAgo(S, 5);
     expect(believers(S)).toBeCloseTo(5.25);
     S.vills[2]!.tribe = 1;
     expect(believers(S)).toBeCloseTo(4.75);

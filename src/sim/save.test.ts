@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { LOST_KEY, OLD_KEY, SAVE_KEY, deserialize, openSave, serialize } from './save';
+import { GOOD_2, GOOD_KEY, LOST_KEY, OLD_KEY, SAVE_KEY, deserialize, keepSave, lastGood, openSave, serialize } from './save';
 import { Sim } from './sim';
-import { TICK } from './world';
+import { DAY, TICK } from './world';
 
 describe('save / load', () => {
   it('round-trips a living village', () => {
@@ -44,7 +44,7 @@ describe('save / load', () => {
 describe('older and broken saves', () => {
   const shelf = (raw: string | null, room = Infinity) => {
     const m = new Map<string, string>(raw === null ? [] : [[SAVE_KEY, raw]]);
-    return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { if (m.size >= room) throw new Error('full'); m.set(k, v); } };
+    return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { if (m.size >= room) throw new Error('full'); m.set(k, v); }, removeItem: (k: string) => void m.delete(k) };
   };
   const older = (food = 5) => {
     const o = JSON.parse(serialize(Sim.newWorld(3).S)) as Record<string, unknown>;
@@ -81,6 +81,59 @@ describe('older and broken saves', () => {
     expect(openSave(full)).toEqual({ S: null, was: 'unreadable', safe: false });
     expect(full.m.get(SAVE_KEY)).toBe(raw);
     expect(openSave(shelf(older(), 1))).toMatchObject({ was: 'older', safe: false });
+  });
+});
+
+describe('good copies', () => {
+  /** A browser's store: so many characters in all, and no more. */
+  const store = (room = Infinity) => {
+    const m = new Map<string, string>();
+    return { m, getItem: (k: string) => m.get(k) ?? null, removeItem: (k: string) => void m.delete(k),
+      setItem: (k: string, v: string) => {
+        let n = v.length;
+        for (const [q, x] of m) if (q !== k) n += x.length;
+        if (n > room) throw new Error('full');
+        m.set(k, v);
+      } };
+  };
+  const days = (at: ReturnType<typeof store>, sim: Sim, ...list: number[]) => { for (const d of list) { sim.S.t = d * DAY; keepSave(at, sim.S); } };
+  const day = (raw: string | undefined) => Math.round(deserialize(raw!)!.t / DAY);
+
+  it('the last two are kept as the days go by', () => {
+    const at = store(), sim = Sim.newWorld(3);
+    days(at, sim, 1, 1.5, 2);
+    expect([day(at.m.get(GOOD_KEY)), at.m.get(GOOD_2)]).toEqual([1, undefined]);
+    days(at, sim, 3, 4, 5, 6);
+    expect([day(at.m.get(GOOD_KEY)), day(at.m.get(GOOD_2)), day(at.m.get(SAVE_KEY))]).toEqual([5, 3, 6]);
+  });
+
+  it('a damaged world is never written over, and the last good one is there to go back to', () => {
+    const at = store(), sim = Sim.newWorld(3);
+    days(at, sim, 1, 3, 5);
+    const torn = at.m.get(SAVE_KEY)!.slice(0, 5000);
+    at.m.set(SAVE_KEY, torn);
+    expect(openSave(at)).toEqual({ S: null, was: 'unreadable', safe: true });
+    expect(at.m.get(LOST_KEY)).toBe(torn);
+    expect(Math.round(lastGood(at)!.t / DAY)).toBe(5);
+    at.m.set(GOOD_KEY, torn); // even if the copy is hurt too
+    expect(Math.round(lastGood(at)!.t / DAY)).toBe(3);
+    expect(lastGood(store())).toBeNull();
+  });
+
+  it('a world that reads but will not start counts as damaged', () => {
+    const at = store(), sim = Sim.newWorld(3);
+    days(at, sim, 1);
+    expect(openSave(at, () => { throw new Error('no'); })).toMatchObject({ S: null, was: 'unreadable', safe: true });
+  });
+
+  it('where room is short the world itself is saved, and the copies go', () => {
+    const sim = Sim.newWorld(3), one = serialize(sim.S).length, at = store(one * 2.5);
+    days(at, sim, 1, 3);
+    expect([day(at.m.get(SAVE_KEY)), at.m.has(GOOD_2)]).toEqual([3, false]);
+    const tight = store(one * 1.5);
+    days(tight, sim, 5, 7);
+    expect(day(tight.m.get(SAVE_KEY))).toBe(7);
+    expect(keepSave(store(100), sim.S)).toBe(false);
   });
 });
 

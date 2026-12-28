@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { BALANCE, RULES } from './balance';
 import { BMAX } from './defs';
-import { ADULT, ELDER, familyOf, lastYear, moveIn, nameOf, passAway, related, stageOf, stepPeople, wed, years } from './people';
+import { ADULT, ELDER, bornAgo, familyOf, lastYear, moveIn, nameOf, passAway, related, stageOf, stepPeople, wed, years } from './people';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
 import { grabVillager, land, mkV, newHome, placeStruct, popCount } from './village';
 import { emptyState } from './worldgen';
 import { DAY, TICK, tdist, type Home, type Vill } from './world';
 
-const Y = BALANCE.year;
 function village(): Sim {
   const S = emptyState(4);
   S.h.fill(2);
@@ -35,7 +34,7 @@ function fullHouse(sim: Sim, age: number, x = 70): { b: Home; ma: Vill } {
   run(sim, 1);
   b.lv = b.land; // (grown to fit its fields)
   while (b.pop < BMAX[b.lv]!) {
-    const k = mkV(sim, 'resident', b.x + 0.5, b.y + 0.5, { ma: ma.id, pa: pa.id, born: sim.S.t - age * Y });
+    const k = mkV(sim, 'resident', b.x + 0.5, b.y + 0.5, { ma: ma.id, pa: pa.id, born: bornAgo(sim.S, age) });
     sim.S.vills.push(k);
     moveIn(sim, k, b);
   }
@@ -44,9 +43,24 @@ function fullHouse(sim: Sim, age: number, x = 70): { b: Home; ma: Vill } {
 
 describe('ages', () => {
   it('people are babies, then children, grown-ups and elders', () => {
-    const sim = village(), v = mkV(sim, 'settler', 60, 60), age = (y: number) => ((v.born = sim.S.t - y * Y), stageOf(sim.S, v));
+    const sim = village(), v = mkV(sim, 'settler', 60, 60), age = (y: number) => ((v.born = bornAgo(sim.S, y)), stageOf(sim.S, v));
     expect([age(1), age(8), age(30), age(70)]).toEqual(['baby', 'child', 'adult', 'elder']);
     expect(years(sim.S, v)).toBeCloseTo(70);
+  });
+  it('children grow up as quickly as ever, and grown-up years go by at half that pace', () => {
+    const sim = village(), v = mkV(sim, 'settler', 60, 60), at = (seconds: number) => ((v.born = sim.S.t - seconds), years(sim.S, v));
+    expect(at(ADULT * BALANCE.year)).toBeCloseTo(ADULT);
+    expect(at(ADULT * BALANCE.year - 15)).toBeCloseTo(ADULT - 1);
+    expect(at(ADULT * BALANCE.year + 30)).toBeCloseTo(ADULT + 1);
+    for (const y of [2, 15.9, 16, 40, 88]) expect((v.born = bornAgo(sim.S, y), years(sim.S, v))).toBeCloseTo(y);
+  });
+  it('a new world starts with a family whose father is 55, so his goodbye comes early', () => {
+    const S = Sim.newWorld(5).S, six = S.vills.filter((v) => v.tribe === 0), old = six.filter((v) => Math.round(years(S, v)) === 55);
+    expect(six).toHaveLength(6);
+    expect(old).toHaveLength(1);
+    expect(six.filter((v) => v.pa === old[0]!.id)).toHaveLength(2);
+    for (const v of six) expect(v.mate).toBeGreaterThan(0);
+    for (const k of six) for (const p of six) if (k.pa === p.id || k.ma === p.id) expect(years(S, p) - years(S, k)).toBeGreaterThan(ADULT);
   });
   it('everyone has a name that stays theirs', () => {
     const sim = village(), v = mkV(sim, 'settler', 60, 60), n = nameOf(v);
@@ -140,7 +154,7 @@ describe('love and children', () => {
     land(sim, { k: 'v', v: d }, 70.6, 60, false);
     expect(a.mate).toBe(d.id);
     expect(a.keen).toBeGreaterThan(S.t);
-    const kid = mkV(sim, 'settler', 0, 0, { sex: 0, born: S.t - 6 * Y }), e = mkV(sim, 'settler', 80, 60, { sex: 1 });
+    const kid = mkV(sim, 'settler', 0, 0, { sex: 0, born: bornAgo(S, 6) }), e = mkV(sim, 'settler', 80, 60, { sex: 1 });
     S.vills.push(e);
     land(sim, { k: 'v', v: kid }, 80.5, 60, false);
     expect(e.mate).toBe(0); // children are left to be children
@@ -178,7 +192,7 @@ describe('growing up and moving out', () => {
 
 /** Someone of 110 living with a young couple. */
 function grandma(sim: Sim, b: Home): Vill {
-  const old = mkV(sim, 'resident', 70, 60, { sex: 1, born: sim.S.t - 110 * Y, ma: 0 });
+  const old = mkV(sim, 'resident', 70, 60, { sex: 1, born: bornAgo(sim.S, 110), ma: 0 });
   sim.S.vills.push(old);
   moveIn(sim, old, b);
   return old;
@@ -191,7 +205,7 @@ describe('the end of a life', () => {
     const sim = village(), S = sim.S, { b, ma } = couple(sim), old = grandma(sim, b);
     ma.ma = old.id;
     S.t = DAY * 0.4;
-    old.born = S.t - 110 * Y;
+    old.born = bornAgo(S, 110);
     let mourned = 0;
     for (let i = 0; i < BALANCE.endSeconds + 3; i++) {
       run(sim, 1);
@@ -213,7 +227,7 @@ describe('the end of a life', () => {
   it('being lifted and set down again does not add to the days of the very old', () => {
     const sim = village(), S = sim.S, { b } = couple(sim), old = grandma(sim, b);
     S.t = DAY * 0.4;
-    old.born = S.t - 110 * Y;
+    old.born = bornAgo(S, 110);
     run(sim, 3);
     expect(old.end).toBeGreaterThan(0);
     for (let i = 0; i < BALANCE.endSeconds && S.vills.includes(old); i++) {
@@ -270,7 +284,7 @@ describe('the end of a life', () => {
 
   it('their trade goes to someone younger', () => {
     const sim = village(), S = sim.S, farm = placeStruct(sim, 'farm', 80, 60, 1), { b, pa } = couple(sim);
-    const old = mkV(sim, 'worker', 80, 62, { role: 'farmer', job: farm.id, born: S.t - 110 * Y });
+    const old = mkV(sim, 'worker', 80, 62, { role: 'farmer', job: farm.id, born: bornAgo(S, 110) });
     S.vills.push(old);
     moveIn(sim, old, b);
     passAway(sim, old);

@@ -133,8 +133,10 @@ export const BALANCE = {
   cheekyBuild: 0.4,
   // --- village life (new in phase 20): people off work visit the Hearth from this far, for so long; festivals draw them from further
   // --- life and families (phase 22, after Black & White 2)
-  /** Seconds in a year of someone's life: grown at 16 (just over a day and a half), old at 60, and their life ends at about 80. */
+  /** Seconds in a year of childhood: grown at 16, just over a day and a half. */
   year: 15,
+  /** Seconds in a year after that: old at 60, and their life ends at about 80, some thirty minutes after it began. */
+  grownYear: 30,
   /** Seconds from the first sign of a baby to its birth, and of courting. */
   carrySeconds: 24,
   /** Most children one couple has; a match made by the hand allows two more. */

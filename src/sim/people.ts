@@ -17,13 +17,19 @@ import { BLANK, findTile, foundNear, hearth, homeById, mkV, rivalHearth, spark, 
 import { clamp, idx, tdist, wrap, type Home, type State, type Vill } from './world';
 
 const B = BALANCE;
-/** Ages in years (a year is BALANCE.year seconds). */
+/** Ages in years: children's go by in BALANCE.year seconds, everyone else's in BALANCE.grownYear. */
 export const TODDLER = 3, ADULT = 16, ELDER = 60;
 /** Women have children up to this age. */
 const LAST_CHILD = 48;
 
 export type Stage = 'baby' | 'child' | 'adult' | 'elder';
-export const years = (S: State, v: Vill): number => (S.t - v.born) / B.year;
+const YOUTH = ADULT * B.year;
+export const years = (S: State, v: Vill): number => {
+  const t = S.t - v.born;
+  return t < YOUTH ? t / B.year : ADULT + (t - YOUTH) / B.grownYear;
+};
+/** When someone who is this many years old now was born. */
+export const bornAgo = (S: State, age: number): number => S.t - (age < ADULT ? age * B.year : YOUTH + (age - ADULT) * B.grownYear);
 export function stageOf(S: State, v: Vill): Stage {
   const y = years(S, v);
   return y < TODDLER ? 'baby' : y < ADULT ? 'child' : y < ELDER ? 'adult' : 'elder';
@@ -45,7 +51,7 @@ export function nameOf(v: { id: number; sex: 0 | 1 }): string {
 }
 
 /** Someone new and grown up: their sex, and an age between 18 and 34, always the same for an id. */
-export const grownUp = (S: State, id: number): Pick<Vill, 'sex' | 'born'> => ({ sex: (hash2(id, 5) % 2) as 0 | 1, born: S.t - (18 + (hash2(id, 6) % 160) / 10) * B.year });
+export const grownUp = (S: State, id: number): Pick<Vill, 'sex' | 'born'> => ({ sex: (hash2(id, 5) % 2) as 0 | 1, born: bornAgo(S, 18 + (hash2(id, 6) % 160) / 10) });
 
 /** Parent and child, or brothers and sisters. */
 export const related = (a: Vill, b: Vill): boolean =>
@@ -96,7 +102,7 @@ const roomIn = (b: Home): boolean => b.pop < BMAX[b.lv]!;
 export function household(c: Ctx, b: Home, n: number): Vill[] {
   const S = c.S, out: Vill[] = [];
   const add = (sex: number, age: number, o: Partial<Vill> = {}): Vill => {
-    const v = mkV(c, 'resident', b.x + 0.5, b.y + 0.5, { sex: sex as 0 | 1, born: S.t - age * B.year, tribe: b.tribe, home: b.id, in: true, ...o });
+    const v = mkV(c, 'resident', b.x + 0.5, b.y + 0.5, { sex: sex as 0 | 1, born: bornAgo(S, age), tribe: b.tribe, home: b.id, in: true, ...o });
     b.pop++;
     S.vills.push(v);
     out.push(v);
@@ -303,7 +309,7 @@ function newcomers(c: Ctx): void {
   if (!at) return;
   const age = 20 + c.rng.next() * 12, n = 2 + c.rng.int(3), all: Vill[] = [];
   for (let i = 0; i < n; i++)
-    all.push(mkV(c, 'settler', at[0] + 0.5 + (i % 2) * 0.4, at[1] + 0.5 + (i >> 1) * 0.4, { sex: i < 2 ? (i as 0 | 1) : ((c.rng.int(2)) as 0 | 1), born: S.t - (i < 2 ? age : 3 + c.rng.next() * 8 * (i - 1) * 0.5) * B.year, bel: B.belNew }));
+    all.push(mkV(c, 'settler', at[0] + 0.5 + (i % 2) * 0.4, at[1] + 0.5 + (i >> 1) * 0.4, { sex: i < 2 ? (i as 0 | 1) : ((c.rng.int(2)) as 0 | 1), born: bornAgo(S, i < 2 ? age : 3 + c.rng.next() * 8 * (i - 1) * 0.5), bel: B.belNew }));
   const [pa, ma] = all as [Vill, Vill];
   pa.mate = ma.id;
   ma.mate = pa.id;

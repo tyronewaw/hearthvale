@@ -1,16 +1,20 @@
 import { QUEST_VERSION } from './defs';
 import { remapQuest } from './quests';
 import { BLANK } from './village';
-import { N, type State, type Vill } from './world';
+import { DAY, N, type State, type Vill } from './world';
 import { emptyState } from './worldgen';
 
 /** localStorage key for the 3D game (the prototype used hearthvale-v2, which is left alone). */
 export const SAVE_KEY = 'hearthvale-v3';
 /** A save as it was before a newer version of the game first changed it, and one the game could not read. */
 export const OLD_KEY = 'hearthvale-v3-before', LOST_KEY = 'hearthvale-v3-unread';
+/** The last two good copies of the world, taken as the days go by, and when and where the newest was taken. */
+export const GOOD_KEY = 'hearthvale-v3-good', GOOD_2 = `${GOOD_KEY}-2`, GOOD_AT = `${GOOD_KEY}-at`;
+/** Seconds of the world's own time between two such copies. */
+const GOOD_EVERY = DAY * 2;
 
 /** Where saves are kept: localStorage, or a stand-in for the tests. */
-export type Shelf = Pick<Storage, 'getItem' | 'setItem'>;
+export type Shelf = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 /** Put a save on another shelf untouched. Never over one already there: that is the older of the two. False if there is no room. */
 function shelve(at: Shelf, key: string, raw: string): boolean {
@@ -31,15 +35,71 @@ function shelve(at: Shelf, key: string, raw: string): boolean {
 /**
  * The saved world, if there is one. A save from an older version is copied first, because this
  * version writes over it; one that can't be read is kept too. `safe` is false when there was no room
- * for that copy: then the game must not save over the original.
+ * for that copy: then the game must not save over the original. `runs` says whether a world that
+ * reads well also starts.
  */
-export function openSave(at: Shelf): { S: State | null; was: 'none' | 'ours' | 'older' | 'unreadable'; safe: boolean } {
+export function openSave(at: Shelf, runs: (S: State) => boolean = () => true): { S: State | null; was: 'none' | 'ours' | 'older' | 'unreadable'; safe: boolean } {
   const raw = at.getItem(SAVE_KEY);
   if (!raw) return { S: null, was: 'none', safe: true };
-  const S = deserialize(raw);
-  if (!S) return { S, was: 'unreadable', safe: shelve(at, LOST_KEY, raw) };
+  const S = open(raw, runs);
+  if (!S) {
+    if (shelve(at, LOST_KEY, raw)) return { S, was: 'unreadable', safe: true };
+    // the older of the two good copies makes room for it, if the newer one opens
+    if (open(at.getItem(GOOD_KEY), runs)) at.removeItem(GOOD_2);
+    return { S, was: 'unreadable', safe: shelve(at, LOST_KEY, raw) };
+  }
   if (((JSON.parse(raw) as { fam?: number }).fam ?? 0) >= 2) return { S, was: 'ours', safe: true };
   return { S, was: 'older', safe: shelve(at, OLD_KEY, raw) };
+}
+
+function open(raw: string | null, runs: (S: State) => boolean): State | null {
+  const S = raw ? deserialize(raw) : null;
+  try {
+    return S && runs(S) ? S : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The newest copy that still opens, for when the world itself doesn't. */
+export function lastGood(at: Shelf, runs: (S: State) => boolean = () => true): State | null {
+  for (const k of [GOOD_KEY, GOOD_2, OLD_KEY]) {
+    const S = open(at.getItem(k), runs);
+    if (S) return S;
+  }
+  return null;
+}
+
+/**
+ * Save the world, and every other day keep a copy as well: the newest two that were seen to open.
+ * The world itself comes first: where there is no room for everything, the copies go.
+ */
+export function keepSave(at: Shelf, S: State): boolean {
+  const raw = serialize(S);
+  let kept = false;
+  for (const spare of ['', GOOD_2, GOOD_KEY]) {
+    try {
+      if (spare) at.removeItem(spare);
+      at.setItem(SAVE_KEY, raw);
+      kept = true;
+      break;
+    } catch {
+      /* full: try again with a copy fewer */
+    }
+  }
+  if (!kept) return false;
+  try {
+    const [seed, t] = (at.getItem(GOOD_AT) ?? '').split(' ').map(Number), same = seed === S.seed && !!at.getItem(GOOD_KEY);
+    if (same && S.t >= t! && S.t < t! + GOOD_EVERY) return true;
+    if (!deserialize(raw)) return true;
+    const was = at.getItem(GOOD_KEY);
+    if (was) at.setItem(GOOD_2, was);
+    at.setItem(GOOD_KEY, raw);
+    at.setItem(GOOD_AT, `${S.seed} ${Math.floor(S.t)}`);
+  } catch {
+    /* no room for a copy this time */
+  }
+  return true;
 }
 
 function b64(a: Uint8Array | Int8Array): string {
