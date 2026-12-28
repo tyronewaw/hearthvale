@@ -17,20 +17,21 @@ def unit(a):
     return a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-9)
 
 
-def scatter(mesh, long, gap, rng):
+def scatter(mesh, long, gap, rng, slim):
     """Points spread evenly over the skin where locks grow, `gap(length)` apart: which triangle, and where in it."""
     p, f = mesh["p"], mesh["f"]
     f = f[(long[f] > 0.012).all(1)]
     a, b, c = p[f[:, 0]], p[f[:, 1]], p[f[:, 2]]
     area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
     lt = long[f].mean(1)
-    want = area / gap(lt) ** 2
+    st = slim[f].mean(1)
+    want = area / gap(lt, st) ** 2
     pick = rng.choice(len(f), int(want.sum() * 7), p=want / want.sum())
     u = np.sqrt(rng.random(len(pick)))
     v = rng.random(len(pick))
     w = np.stack([1 - u, u * (1 - v), u * v], 1)
     q = np.einsum("ij,ijk->ik", w, p[f[pick]])
-    r = gap(lt[pick])
+    r = gap(lt[pick], st[pick])
     tree, gone, keep = cKDTree(q), np.zeros(len(q), bool), []
     for i in range(len(q)):
         if not gone[i]:
@@ -44,10 +45,10 @@ def lift(ao, long):
     return ao + (1 - ao) * 0.7 * np.clip(long / 0.13 - 0.35, 0, 1)
 
 
-def grow(S, mesh, P, gap=0.3, wide=0.34, weight=1.0, wild=0.16, curl=0.0, least=0.011, most=0.0125, seed=5, share=1.0, off=()):
+def grow(S, mesh, P, gap=0.3, wide=0.34, weight=1.0, wild=0.16, curl=0.0, least=0.011, most=0.0125, seed=5, share=1.0, off=(), feather=False):
     """The locks for a painted skin (`P`, a Paint over `mesh`), lying over the clay `S` as it is at rest."""
     rng = np.random.default_rng(seed)
-    tri, w = scatter(mesh, P.long, lambda ln: np.clip(ln * gap, least, most), rng)
+    tri, w = scatter(mesh, P.long, lambda ln, sl: np.clip(ln * gap * (1 - 0.68 * sl if feather else 1), least, most), rng, P.slim)
     if share < 1:
         k = rng.random(len(tri)) < share
         tri, w = tri[k], w[k]
@@ -61,6 +62,7 @@ def grow(S, mesh, P, gap=0.3, wide=0.34, weight=1.0, wild=0.16, curl=0.0, least=
     lay = rng.uniform(0.35, 1.0, m)  # some lie close under the others, some ride on top
     d = unit(comb * (1 - rise * 0.8)[:, None] + n * (0.13 + rise)[:, None])
     sway = rng.normal(0, 0.10, m) + rng.choice([-1, 1], m) * 0.05  # each bends a little to one side
+    slim = np.clip(at(P.slim), 0, 1) if feather else 0
     pts, q = [root], root.copy()
     ds = long / (STEPS - 1)
     for i in range(1, STEPS):
@@ -98,6 +100,6 @@ def grow(S, mesh, P, gap=0.3, wide=0.34, weight=1.0, wild=0.16, curl=0.0, least=
     for c, r in off:
         seen &= (np.linalg.norm(G - np.array(c), axis=2) > r).all(1)
     order = rng.permutation(m)  # so any first part of the list covers the whole body
-    out = dict(curve=curve, side=side, width=np.maximum(0.006, long * wide * rng.uniform(0.8, 1.2, m)), n=unit(n * 0.6 + S.grad(G[:, STEPS // 2]) * 0.6), ao=lift(at(mesh["ao"]), long),
-               root=np.clip(at(mesh["rgb"]) * tone * hue, 0, 1), tip=np.clip(at(P.tip) * tone * hue, 0, 1), seed=rng.random(m), curl=np.full(m, curl), bi=mesh["bi"][who], bw=mesh["bw"][who])
+    out = dict(curve=curve, side=side, width=np.maximum(0.006, long * wide * (1 - 0.66 * slim) * rng.uniform(0.8, 1.2, m)), n=unit(n * 0.6 + S.grad(G[:, STEPS // 2]) * 0.6), ao=lift(at(mesh["ao"]), long),
+               root=np.clip(at(mesh["rgb"]) * tone * hue, 0, 1), tip=np.clip(at(P.tip) * tone * hue, 0, 1), seed=rng.random(m), curl=slim if feather else np.full(m, curl), bi=mesh["bi"][who], bw=mesh["bw"][who])
     return {k: v[order][seen[order]] for k, v in out.items()}

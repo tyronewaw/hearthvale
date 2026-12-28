@@ -108,6 +108,7 @@ export class Animator {
   private lookPitch = 0;
   private lookW = 0;
   private blink = 2;
+  private wobble = { x: 0, v: 0, at: 0 };
   private tailLag = 0;
   private lastSpeed = 0;
   private sink: number | null = null;
@@ -310,6 +311,15 @@ export class Animator {
       const b = bone['ear' + s], g = s === 'L' ? 1 : -1;
       if (b) b.quaternion.multiply(q1.setFromEuler(e1.set(m.hurt * 0.5, g * (flick + m.hurt * 0.5), g * (-m.hurt * 0.4 + sin(this.phase * PI * 4) * 0.05 * min(1, m.speed)))));
     }
+    // a cock's comb and wattles swing with every move of his head, a little after it
+    if (bone.wattL) {
+      const x = (this.wobble.x += this.wobble.v * m.dt), now = this.lookYaw + sum.head![1]! * 1.2 + sin(this.phase * PI * 4) * 0.35 * min(1, m.speed), k = 90;
+      this.wobble.v += ((now - this.wobble.at) / max(m.dt, 0.004) * 1.0 - x * k - this.wobble.v * 5) * min(m.dt, 0.03);
+      this.wobble.at = now;
+      const w = max(-0.7, min(0.7, x * 1.6));
+      bone.comb!.quaternion.multiply(q1.setFromAxisAngle(ZAX, w * 0.28));
+      for (const s of ['L', 'R'] as const) bone['watt' + s]!.quaternion.multiply(q1.setFromEuler(e1.set(-(sum.head![0] ?? 0) * 0.6 - this.lookPitch * 0.4, 0, w)));
+    }
     // fingers close
     for (const s of ['L', 'R'] as const) {
       const g = s === 'L' ? 1 : -1, A = this.c.rig.grip;
@@ -504,7 +514,8 @@ function stance(m: Mood, a: Animator): Pose {
     p.hip = [sway * 0.03 + (proud || chick ? 0 : -0.1), -0.03 - tired * 0.08, 0.02];
     p.hipR = [chick ? 0.04 : -0.02 - proud * 0.1, sway * 0.03, proud || chick ? 0 : 0.05];
     p.set('spine', -0.02 - proud * 0.05 + tired * 0.1).set('chest', -0.02 - proud * 0.08 - br * 0.02, 0, proud || chick ? 0 : -0.04).set('neck', 0.05 - proud * 0.12 + o * 0.12, y * 0.2).set('head', 0.02 + proud * 0.2 - o * 0.12 + tired * 0.25, y * 0.4, n * (chick ? 0.36 : 0.22));
-    p.both('arm', 0.3 - chick * 0.26, 0, -0.2 + proud * 0.03 + br * 0.015 + chick * 0.16).both('fore', -0.3 + chick * 0.18).both('hand', 1.0 - chick * 0.9, 0, -0.05).both('fing', 0.25 - chick * 0.25);
+    p.both('arm', 0.3 - chick * 0.26, 0, -0.2 + proud * 0.03 + br * 0.015 + chick * 0.16).both('fore', -0.3 + chick * 0.18)
+      .both('hand', 0.12, 0, -0.05);
     // a chick can't keep its wings still
     if (chick && !a.calm) p.both('arm', 0.04, 0, -0.04 + max(0, sin(t * 0.8) - 0.7) * (1.2 + sin(t * 40) * 1.0));
     p.foot.L = [-0.004, 0, 0.012];
@@ -644,7 +655,7 @@ const POSES: Record<string, PoseFn> = {
       p.set('spine', 0.05 - br * 0.02).set('chest', 0.04 - br * 0.03);
       if (chick) p.set('neck', 0.18 + br * 0.02, 0.2).set('head', 0.2, 0.25, 0.1);
       else p.set('neck', -0.95, 0.55).set('head', 0.95 + br * 0.02, 1.5, 0);
-      p.both('arm', 0.42 - chick * 0.4, 0, -0.16 + chick * 0.16 + br * 0.015).both('fore', -0.25 + chick * 0.1).both('hand', 1.0 - chick * 0.9).both('fing', 0.25 - chick * 0.25);
+      p.both('arm', 0.42 - chick * 0.4, 0, -0.16 + chick * 0.16 + br * 0.015).both('fore', -0.25 + chick * 0.1).both('hand', 0.12);
       for (let i = 0; i < 3; i++) p.set('tail' + i, -0.08);
       p.lid = 1.15; // quite shut, even a baby's
       p.fist = 0;
