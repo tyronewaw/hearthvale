@@ -29,6 +29,11 @@ export interface Mood {
   nature: number;
   /** Turning speed (radians a second), for the tail and ears to trail. */
   turn: number;
+  /** Where it stands in the world and which way its body points, and which way it is going, measured from there. */
+  at: { x: number; z: number; yaw: number };
+  way: number;
+  /** How far it still has to turn to face where it means to. */
+  ahead: number;
 }
 
 type V3 = [number, number, number];
@@ -88,8 +93,10 @@ class Pose {
 }
 
 const e1 = new Euler(), q1 = new Quaternion(), q2 = new Quaternion(), q3 = new Quaternion(), v1 = new Vector3(), v2 = new Vector3(), v3 = new Vector3(), v4 = new Vector3(), m1 = new Matrix4(), m2 = new Matrix4();
-const XAX = new Vector3(1, 0, 0), ZAX = new Vector3(0, 0, 1);
+const XAX = new Vector3(1, 0, 0), YAX = new Vector3(0, 1, 0), ZAX = new Vector3(0, 0, 1);
 const sin = Math.sin, cos = Math.cos, abs = Math.abs, max = Math.max, min = Math.min, PI = Math.PI;
+interface Foot { x: number; z: number; a: number; step: number; ex: number; ez: number; ea: number; fx: number; fz: number; fa: number }
+const newFoot = (): Foot => ({ x: 1e6, z: 0, a: 0, step: -1, ex: 0, ez: 0, ea: 0, fx: 0, fz: 0, fa: 0 });
 const smooth = (a: number, b: number, x: number) => {
   const t = min(1, max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -108,7 +115,10 @@ const hash = (n: number) => {
 export class Animator {
   /** Stand still, for portraits. */
   calm = false;
-  private w = new Map<string, number>();
+  /** How much of each act there is just now, and how fast that is changing. */
+  private w = new Map<string, { w: number; v: number }>();
+  /** Where each foot was set down in the world; `step` runs 0..1 while it takes a step to where it ought to be (−1: standing). */
+  private feet = { L: newFoot(), R: newFoot() };
   private phase = 0;
   /** The foot that came down this frame, if any. */
   step: 'L' | 'R' | null = null;
@@ -140,13 +150,15 @@ export class Animator {
 
   update(m: Mood): void {
     const dt = m.dt, walking = m.speed > 0.05 && !m.swim;
-    // weights: one of the acts, standing or walking; reactions sit on top
+    // weights: one of the acts, standing or walking; reactions sit on top. One act gathers way as the last one dies down
     const main = m.swim ? 'swim' : walking ? 'walk' : POSES[m.act] ? m.act : 'idle';
     for (const k of new Set([...this.w.keys(), main])) {
-      const to = k === main ? 1 : 0, w = this.w.get(k) ?? (this.w.size ? 0 : 1), rate = main === 'sleep' || k === 'sleep' ? 2.2 : 7;
-      const n = w + (to - w) * (1 - Math.exp(-dt * rate));
-      if (n < 0.01 && !to) this.w.delete(k);
-      else this.w.set(k, n);
+      const to = k === main ? 1 : 0, o = this.w.get(k) ?? { w: this.w.size ? 0 : 1, v: 0 }, rate = this.w.has('sleep') || main === 'sleep' ? 3.6 : [13, 11, 9.5][this.stage]!;
+      const x = o.w - to, j = o.v + rate * x, e = Math.exp(-rate * dt);
+      o.w = to + (x + j * dt) * e;
+      o.v = (o.v - rate * j * dt) * e;
+      if (o.w < 0.004 && !to) this.w.delete(k);
+      else this.w.set(k, o);
     }
     if (dt > 0) {
       const push = max(-4, min(4, (m.speed - this.lastSpeed) / m.scale / dt));
@@ -163,10 +175,62 @@ export class Animator {
     // a foot comes down at the start of each half stride
     this.step = walking && Math.floor(was * 2) !== Math.floor(this.phase * 2) ? (this.phase < 0.5 ? 'L' : 'R') : null;
     const layers: [Pose, number][] = [];
-    for (const [k, w] of this.w) layers.push([(k === 'walk' ? this.walk(m, stride) : k === 'swim' ? this.swim(m) : (POSES[k] ?? POSES.idle!)(m, this)), w]);
+    for (const [k, { w }] of this.w) layers.push([(k === 'walk' ? this.walk(m, stride) : k === 'swim' ? this.swim(m) : (POSES[k] ?? POSES.idle!)(m, this)), w]);
     if (m.joy > 0.01) layers.push([POSES.joy!(m, this), m.joy * 9]);
     if (m.hurt > 0.01) layers.push([POSES.hurt!(m, this), m.hurt * 6]);
-    this.apply(layers, m);
+    this.apply(layers, m, walking || m.swim);
+  }
+
+  /**
+   * Feet that stand stay where they were put. When the body has turned or drifted off them, one at a time they are
+   * picked up and set down where they belong, the weight going to the other; so it steps round, and never swivels.
+   */
+  private plantFeet(F: { L: V3; R: V3; yL: number; yR: number }, hip: V3, m: Mood, free: boolean): void {
+    const { x, z, yaw } = m.at, s = sin(yaw), c = cos(yaw), k = m.scale, L = this.legL, lasts = [0.24, 0.32, 0.4][this.stage]!;
+    for (const f of ['L', 'R'] as const) {
+      const T = this.feet[f], O = this.feet[f === 'L' ? 'R' : 'L'], g = f === 'L' ? 1 : -1, r = this.c.rest['foot' + f]!, lx = (r.x + F[f][0]) * k, lz = (r.z + F[f][2]) * k;
+      const wx = x + lx * c + lz * s, wz = z - lx * s + lz * c;
+      if (free || F[f][1] > 0.004 || Math.hypot(T.x - wx, T.z - wz) > 3 * k * L) {
+        // carried through the air by what it is doing: any difference melts away
+        const q = Math.hypot(T.x - wx, T.z - wz) > 3 * k * L ? 0 : Math.exp(-m.dt * 12);
+        T.ex *= q;
+        T.ez *= q;
+        T.ea *= q;
+        T.step = -1;
+      } else {
+        if (T.step < 0) {
+          T.ex = T.x - wx;
+          T.ez = T.z - wz;
+          T.ea = T.a - yaw;
+          T.ea -= Math.round(T.ea / (PI * 2)) * PI * 2;
+          const far = Math.hypot(T.ex, T.ez) / k / L;
+          if ((O.step < 0 && (far > 0.17 || abs(T.ea) > 0.36)) || far > 0.55) {
+            T.step = 0;
+            [T.fx, T.fz, T.fa] = [T.ex, T.ez, T.ea];
+          }
+        }
+        if (T.step >= 0) {
+          T.step += m.dt / lasts;
+          const over = 1 - smooth(0.08, 0.92, T.step), up = sin(PI * min(1, T.step) ** 0.85);
+          T.ex = T.fx * over;
+          T.ez = T.fz * over;
+          T.ea = T.fa * over;
+          F[f][1] += up * L * (0.13 + 0.1 * min(1, abs(T.fa)));
+          hip[0] -= g * up * 0.055;
+          hip[1] -= up * 0.02;
+          if (T.step >= 1) {
+            T.step = -1;
+            this.step = f;
+          }
+        }
+      }
+      T.x = wx + T.ex;
+      T.z = wz + T.ez;
+      T.a = yaw + T.ea;
+      F[f][0] += (T.ex * c - T.ez * s) / k;
+      F[f][2] += (T.ex * s + T.ez * c) / k;
+      F[f === 'L' ? 'yL' : 'yR'] = T.ea;
+    }
   }
 
   /** Heavy steps: each foot is still on the ground while the body passes over it, and every kind goes its own way. */
@@ -193,6 +257,9 @@ export class Animator {
     const wide = p.foot.L[0] * 0.4;
     [p.foot.L, p.foot.pL] = step(this.phase);
     [p.foot.R, p.foot.pR] = step(this.phase + 0.5);
+    // setting off before it has quite turned round, it steps the way it is going
+    const dw = max(-1.9, min(1.9, m.way));
+    for (const f of [p.foot.L, p.foot.R]) [f[0], f[2]] = [f[2] * sin(dw), f[2] * cos(dw)];
     p.foot.L[0] += wide;
     p.foot.R[0] -= wide;
     // each part of the body follows the one below it a little late, so the weight travels up through it
@@ -247,11 +314,11 @@ export class Animator {
     return p;
   }
 
-  private apply(layers: [Pose, number][], m: Mood): void {
+  private apply(layers: [Pose, number][], m: Mood, free: boolean): void {
     const { bone, rest } = this.c;
     let W = 0;
     for (const [, w] of layers) W += w;
-    const sum: Record<string, V3> = {}, hip: V3 = [0, 0, 0], hipR: V3 = [0, 0, 0], F = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3, pL: 0, pR: 0 }, hand = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3, wL: 0, wR: 0 };
+    const sum: Record<string, V3> = {}, hip: V3 = [0, 0, 0], hipR: V3 = [0, 0, 0], F = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3, pL: 0, pR: 0, yL: 0, yR: 0 }, hand = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3, wL: 0, wR: 0 };
     let plant = 0, jaw = 0, lid = 0, look = 0, fist = 0, raise = 0, frown = 0, smile = 0, squint = 0, chew = 0, knuckles = 0;
     for (const [p, w0] of layers) {
       const w = w0 / W;
@@ -288,11 +355,16 @@ export class Animator {
       pitch = Math.atan2(v1.y, Math.hypot(v1.x, v1.z));
       if (abs(yaw) > 2.2) yaw = pitch = 0;
     }
-    const lw = m.look ? look : 0;
-    this.lookW += (lw - this.lookW) * (1 - Math.exp(-m.dt * 4));
+    // turning round, the head goes first and the body follows it
+    const lead = min(1, abs(m.ahead) * 1.6) * min(1, look * 1.4);
+    yaw = mix(yaw, max(-1.2, min(1.2, m.ahead)), lead);
+    const lw = max(m.look ? look : 0, lead);
+    this.lookW += (lw - this.lookW) * (1 - Math.exp(-m.dt * (lead > 0.3 ? 9 : 4)));
     const ty = max(-1.25, min(1.25, yaw)) * this.lookW, tp = max(-0.6, min(0.75, pitch)) * this.lookW;
-    this.lookYaw += (ty - this.lookYaw) * (1 - Math.exp(-m.dt * 5));
+    this.lookYaw += (ty - this.lookYaw) * (1 - Math.exp(-m.dt * (5 + lead * 5)));
     this.lookPitch += (tp - this.lookPitch) * (1 - Math.exp(-m.dt * 5));
+
+    if (plant > 0.5) this.plantFeet(F, hip, m, free);
 
     // ---- spine to skull ----
     const L = this.legL;
@@ -399,7 +471,7 @@ export class Animator {
         }
       }
       if (plant > 0.02) {
-        const f = F[s], r = rest['foot' + s]!, g = s === 'L' ? gL : gR, p = s === 'L' ? F.pL : F.pR;
+        const f = F[s], r = rest['foot' + s]!, g = s === 'L' ? gL : gR, p = s === 'L' ? F.pL : F.pR, own = s === 'L' ? F.yL : F.yR;
         // on tiptoe the ankle rises as the heel lifts
         const toe = rest['toes' + s]!, len = Math.hypot(toe.y - r.y, toe.z - r.z), rise = p > 0 ? sin(p) * len * 0.8 : 0;
         this.limb('thigh' + s, 'shin' + s, 'foot' + s, v4.set(r.x + f[0], r.y + f[1] + cg(g) + rise, r.z + f[2] + (p > 0 ? (1 - cos(p)) * len * 0.5 : 0)), min(1, plant), 1);
@@ -407,7 +479,7 @@ export class Animator {
         const b = bone['foot' + s]!, dz = 0.06, slope = Math.atan2(cg(m.ground(r.x + f[0], r.z + f[2] + dz)) - cg(g), dz);
         b.parent!.updateWorldMatrix(true, false);
         this.c.root.getWorldQuaternion(q2);
-        b.parent!.getWorldQuaternion(q3).invert().multiply(q2).multiply(q1.setFromAxisAngle(XAX, p - slope));
+        b.parent!.getWorldQuaternion(q3).invert().multiply(q2).multiply(q1.setFromAxisAngle(YAX, own)).multiply(q1.setFromAxisAngle(XAX, p - slope));
         b.quaternion.slerp(q3, min(1, plant));
         if (p > 0) bone['toes' + s]!.quaternion.multiply(q1.setFromAxisAngle(XAX, -p * 0.9));
         b.updateWorldMatrix(false, true);
@@ -437,7 +509,7 @@ export class Animator {
     const dart = (hash(Math.floor(m.time * 0.7)) - 0.5) * 0.3 * (1 - this.lookW);
     this.c.eyes.forEach((e, i) => {
       const s = i ? -1 : 1, base = s * E.turn;
-      const ly = m.look ? max(-0.42, min(0.42, (yaw - this.lookYaw * 0.9) * this.lookW - base * 0.7)) : dart - base * 0.35, lp = m.look ? max(-0.3, min(0.3, (pitch - this.lookPitch * 0.9) * this.lookW)) : dart * 0.3;
+      const ly = m.look || lead > 0.3 ? max(-0.42, min(0.42, (yaw - this.lookYaw * 0.9) * this.lookW - base * 0.7)) : dart - base * 0.35, lp = m.look ? max(-0.3, min(0.3, (pitch - this.lookPitch * 0.9) * this.lookW)) : dart * 0.3;
       e.rotation.set(-lp, base + ly, 0, 'YXZ');
       const up = this.c.lids[i * 2]!, low = this.c.lids[i * 2 + 1]!, H = rest.head!;
       // a shut eye sinks back a little under its lids

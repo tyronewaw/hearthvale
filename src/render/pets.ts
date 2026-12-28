@@ -154,6 +154,8 @@ export class PetView {
   private want = '';
   private have = '';
   private face = 0;
+  private faceV = 0;
+  private way = 0;
   private speed = 0;
   private at = new Vector3();
   private actKey: unknown = null;
@@ -322,13 +324,16 @@ export class PetView {
     // it turns as a heavy body does, and its speed is what it really covers
     const jump = !this.seen || Math.hypot(wd(this.at.x, x), wd(this.at.z, z)) > 3;
     const moved = jump ? 0 : Math.hypot(wd(this.at.x, x), wd(this.at.z, z)) / Math.max(dt, 1e-3);
+    const wayTo = moved > 0.05 ? Math.atan2(wd(this.at.x, x), wd(this.at.z, z)) : null;
     this.at.set(x, y, z);
     this.speed = jump || !P.mv ? (jump ? 0 : this.speed * Math.exp(-dt * 12)) : this.speed + (moved - this.speed) * (1 - Math.exp(-dt * 10));
     let to = P.face;
     if (doing === 'dance') to = P.face + Math.sin(this.actT * 0.8) * 0.9;
     let d = to - this.face;
     d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
-    const turn = jump ? d : d * (1 - Math.exp(-dt * (st === 0 ? 9 : st === 1 ? 6.5 : 4.5)));
+    // a heavy body takes a moment to start turning, and to stop
+    const q = (P.mv ? [15, 11, 8.5] : [10, 7, 5.5])[st]!, j = this.faceV - q * d, turn = jump ? d : d - (d - j * dt) * Math.exp(-q * dt);
+    this.faceV = jump ? 0 : (this.faceV - q * j * dt) * Math.exp(-q * dt);
     this.face += turn;
     this.seen = true;
     if (A !== this.actKey) {
@@ -340,6 +345,8 @@ export class PetView {
 
     this.group.position.set(wx, y, wz);
     this.group.rotation.y = Math.PI / 2 - this.face;
+    const off = wayTo === null ? 0 : wayTo - this.group.rotation.y;
+    this.way += (off - Math.round(off / (Math.PI * 2)) * Math.PI * 2 - this.way) * (1 - Math.exp(-dt * 20));
     this.group.scale.setScalar(sc);
     this.group.updateMatrixWorld();
     const c = this.creature;
@@ -351,6 +358,7 @@ export class PetView {
         dt, time, speed: this.speed, scale: sc, act: doing ?? '', t: this.actT, carry: !!P.carry, swim: wet, joy: T.joy, hurt: T.hurt, look: sleep ? null : look,
         ground: wet ? () => 0 : (lx, lz) => (surfaceY(S, wrap(x + (lx * cs + lz * s) * sc), wrap(z + (-lx * s + lz * cs) * sc)) - y) / sc,
         sleepy: Math.max(0, 1 - P.need.energy / 30), nature: creatureUniforms.uNature.value, turn: turn / Math.max(dt, 1e-3),
+        at: { x: wx, z: wz, yaw: this.group.rotation.y }, way: this.way, ahead: turn - d,
       });
       this.drag.lerp(new Vector3(-Math.sin(turn * 8) * 0.3, 0, -Math.min(0.5, this.speed * 0.16)), 1 - Math.exp(-dt * 5));
       if (this.anim.step) {
