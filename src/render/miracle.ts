@@ -7,7 +7,7 @@ import { extendShader } from './materials';
 import { CELL, Sprites } from './sprites';
 
 /** Each blessing's own light: its deep colour, its bright colour, and what whirls round it. */
-const LOOK: Partial<Record<ToolId, { deep: Color; hot: Color; cell: number; mote: Color[]; glow: number }>> = {
+export const LOOK: Partial<Record<ToolId, { deep: Color; hot: Color; cell: number; mote: Color[]; glow: number }>> = {
   bloom: { deep: new Color('#1f7a2c'), hot: new Color('#d8ff8a'), cell: CELL.leaf, mote: ['#ff9ec4', '#fff0b0', '#9be36a'].map((c) => new Color(c)), glow: 1.1 },
   flat: { deep: new Color('#8a5410'), hot: new Color('#ffe08a'), cell: CELL.star, mote: [new Color('#ffd070')], glow: 2 },
   rain: { deep: new Color('#174a9c'), hot: new Color('#bfe9ff'), cell: CELL.drop, mote: [new Color('#cfeeff')], glow: 1.3 },
@@ -105,10 +105,15 @@ export class Miracles {
     this.burst(id, to.x, to.y, to.z, 40);
   }
 
+  /** Is there room in the air for one more? */
+  get canThrow(): boolean {
+    return this.shots.length < 3;
+  }
+
   /** Throw it. */
   throw(id: ToolId, from: Vector3, vx: number, vy: number, vz: number): void {
     this.grown = 0;
-    if (this.shots.length < 3) this.shots.push({ id, x: wrap(from.x), y: from.y, z: wrap(from.z), vx, vy, vz });
+    if (this.canThrow) this.shots.push({ id, x: wrap(from.x), y: from.y, z: wrap(from.z), vx, vy, vz });
   }
 
   /** It breaks open: a ring rolling out over the ground and a fountain above it. */

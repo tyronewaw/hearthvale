@@ -25,6 +25,7 @@ try {
       for (const m of document.querySelectorAll('.modal')) m.classList.toggle('show', m.id === n);
       document.getElementById(n === 'build' ? 't-build' : 't-hand').click();
       if (n === 'choose') window.__hv.petCard?.openChoose();
+      if (n === 'help') for (const d of document.querySelectorAll('#help details')) d.open = d.textContent.startsWith('Draw');
       if (n === 'win') document.getElementById('winTxt').textContent = '1000 villagers now call Hearthvale home, on day 14. The little world is yours to keep tending.';
       window.__step(300); window.__step(300);
     }, n);

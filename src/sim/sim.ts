@@ -219,8 +219,14 @@ export class Sim implements Ctx, PetCtx {
     return false;
   }
 
-  /** Apply a terrain or placement tool at vertex (vx, vy). Returns true if it did something. */
-  useTool(id: ToolId, vx: number, vy: number): boolean {
+  /** Pay for a blessing as it leaves the hand, before it lands (then cast it with `paid`). False if you can't. */
+  payFor(id: ToolId): boolean {
+    const def = TOOL[id];
+    return !!def && (this.sandbox || this.S.best >= def.need) && this.pay(def.cost);
+  }
+
+  /** Apply a terrain or placement tool at vertex (vx, vy). Returns true if it did something. `paid`: a thrown blessing, already paid for. */
+  useTool(id: ToolId, vx: number, vy: number, paid = false): boolean {
     const def = TOOL[id], S = this.S;
     if (!def || id === 'hand' || id === 'build') return false;
     if (S.best < def.need && !this.sandbox) {
@@ -235,9 +241,10 @@ export class Sim implements Ctx, PetCtx {
       this.emit({ k: 'sfx', id: 'settle' });
       return true;
     }
-    if (!this.sandbox && S.faith < def.cost) return this.pay(def.cost);
+    const cost = paid ? 0 : def.cost;
+    if (!this.sandbox && S.faith < cost) return this.pay(cost);
     if (id === 'bloom' || id === 'rain' || id === 'fest') {
-      this.pay(def.cost);
+      this.pay(cost);
       if (id === 'bloom') bloom(this, vx, vy, def.r, true);
       else if (id === 'rain') rain(this, vx, vy);
       else {
@@ -263,7 +270,7 @@ export class Sim implements Ctx, PetCtx {
     else if (id === 'flat') level(S, vx, vy, touched);
     else if (id === 'isle') rise(S, vx, vy, touched);
     if (!ok) return false;
-    this.pay(def.cost);
+    this.pay(cost);
     this.reshape(touched);
     this.emit({ k: 'sfx', id: id === 'raise' ? 'up' : id === 'lower' ? 'down' : 'magic' });
     // the pet watches Level and Rise too, and so do the Red tribe

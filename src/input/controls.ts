@@ -2,6 +2,7 @@ import { Vector2, type Vector3 } from 'three';
 import type { ToolId } from '../sim/defs';
 import { wd, wrap, type State } from '../sim/world';
 import type { CameraRig } from '../render/camera-rig';
+import type { Pt } from './gesture';
 import { pickGround, type GroundHit } from './picking';
 
 export interface ControlsHost {
@@ -26,6 +27,12 @@ export interface ControlsHost {
   castable(id: ToolId): boolean;
   /** Let the held blessing go here: thrown if the hand was moving, poured out if not. */
   cast(id: ToolId, hit: GroundHit): void;
+  /** The finger touches the land to draw a miracle. */
+  drawStart(): void;
+  /** It has moved on: the stroke so far (pixels), and the ground under it now. */
+  drawMove(stroke: readonly Pt[], hit: GroundHit | null): void;
+  /** It lifts. A cancelled stroke means nothing. */
+  drawEnd(stroke: readonly Pt[], cancel: boolean): void;
   /** A plain left click on the ground; return true to consume it (e.g. Send mode). */
   click(hit: GroundHit): boolean;
   togglePause(): void;
@@ -45,7 +52,7 @@ interface Drag {
   rep: boolean;
   /** Wrapped world point held under the pointer while panning. */
   grab: { x: number; z: number } | null;
-  mode: 'pan' | 'orbit' | 'carry' | 'pet' | 'cast' | null;
+  mode: 'pan' | 'orbit' | 'carry' | 'pet' | 'cast' | 'draw' | null;
   /** Recent pointer speed (pixels a millisecond) and when it was measured. */
   v: number;
   vt: number;
@@ -76,6 +83,8 @@ export class Controls {
   private ptrs = new Map<number, { x: number; y: number }>();
   private drag: Drag | null = null;
   private pinch: Pinch | null = null;
+  /** The stroke being drawn, in client pixels. */
+  private ink: Pt[] = [];
   private keys = new Set<string>();
   private ndc = new Vector2();
   /** How fast the land is being pulled along (units a second), for the glide when it's let go. */
@@ -108,13 +117,21 @@ export class Controls {
       this.rig.zoomBy(Math.sign(e.deltaY) * Math.min(0.14, Math.abs(e.deltaY) * 0.0011), this.toNdc(e.clientX, e.clientY));
     }, { passive: false });
     addEventListener('keydown', (e) => this.keydown(e));
-    addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
-    addEventListener('blur', () => this.keys.clear());
+    addEventListener('keyup', (e) => {
+      this.keys.delete(e.key.toLowerCase());
+      if (e.key.toLowerCase() === 'g' && this.drag?.pt === 'key') this.stopDrawing(false);
+    });
+    addEventListener('blur', () => {
+      this.keys.clear();
+      if (this.drawing) this.stopDrawing(true);
+    });
+    // (a middle click would start the browser's own scrolling)
+    el.addEventListener('mousedown', (e) => e.button === 1 && e.preventDefault());
   }
 
   /** Panning or turning the camera (not carrying or stroking). */
   get dragging(): boolean {
-    return !!((this.drag?.moved && this.drag.mode !== 'carry' && this.drag.mode !== 'pet' && this.drag.mode !== 'cast') || this.pinch);
+    return !!((this.drag?.moved && (this.drag.mode === 'pan' || this.drag.mode === 'orbit')) || this.pinch);
   }
 
   /** A hand on the pet: rubbing or about to. */
@@ -125,6 +142,11 @@ export class Controls {
   /** Holding a blessing with the button down, ready to pour or throw. */
   get casting(): boolean {
     return this.drag?.mode === 'cast';
+  }
+
+  /** A finger on the land, drawing a miracle. */
+  get drawing(): boolean {
+    return this.drag?.mode === 'draw';
   }
 
   get carrying(): boolean {
@@ -149,7 +171,22 @@ export class Controls {
     this.hover = pickGround(this.host.state(), ray);
   }
 
+  private startDrawing(x: number, y: number, btn: number, pt: string): void {
+    this.rig.still();
+    this.drag = { x, y, btn, pt, moved: true, t0: performance.now(), last: 0, rep: false, grab: null, mode: 'draw', v: 0, vt: performance.now() };
+    this.ink = [{ x, y }];
+    this.updateHover();
+    this.host.drawStart();
+    this.host.drawMove(this.ink, this.hover);
+  }
+
+  private stopDrawing(cancel: boolean): void {
+    this.drag = null;
+    this.host.drawEnd(this.ink, cancel);
+  }
+
   private down(e: PointerEvent): void {
+    if (this.drag?.pt === 'key') return; // drawing with G held: the buttons can wait
     this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try {
       this.el.setPointerCapture(e.pointerId);
@@ -163,6 +200,7 @@ export class Controls {
     }
     if (this.ptrs.size > 2) return;
     this.pointer = { x: e.clientX, y: e.clientY };
+    if (e.button === 1 && e.pointerType === 'mouse') return this.startDrawing(e.clientX, e.clientY, 1, 'mouse');
     this.updateHover();
     this.drag = {
       x: e.clientX, y: e.clientY, btn: e.button, pt: e.pointerType, moved: false,
@@ -193,6 +231,14 @@ export class Controls {
     if (e.pointerType !== 'mouse' && !this.ptrs.has(e.pointerId)) return;
     this.pointer = { x: e.clientX, y: e.clientY };
     const d = this.drag;
+    if (d?.mode === 'draw') {
+      const l = this.ink[this.ink.length - 1]!;
+      if (Math.hypot(e.clientX - l.x, e.clientY - l.y) < 2) return;
+      this.ink.push({ x: e.clientX, y: e.clientY });
+      this.updateHover();
+      this.host.drawMove(this.ink, this.hover);
+      return;
+    }
     if (d) {
       const nowT = performance.now(), px = Math.hypot(e.movementX || 0, e.movementY || 0);
       d.v += (px / Math.max(4, nowT - d.vt) - d.v) * 0.45;
@@ -243,6 +289,10 @@ export class Controls {
     if (this.pinch) {
       if (this.ptrs.size < 2) this.pinch = null;
       this.drag = null;
+      return;
+    }
+    if (this.drawing) {
+      if (this.drag!.pt !== 'key') this.stopDrawing(cancel);
       return;
     }
     const d = this.drag;
@@ -321,7 +371,9 @@ export class Controls {
       e.preventDefault();
       this.host.togglePause();
     } else if (k === 'h') this.host.toggleHelp();
-    else if (k === 'b') this.host.toggleBorder();
+    else if (k === 'g') {
+      if (!e.repeat && !this.drag && !this.pinch && this.pointer) this.startDrawing(this.pointer.x, this.pointer.y, -1, 'key');
+    } else if (k === 'b') this.host.toggleBorder();
     else if (k === '+' || k === '=') this.rig.zoomBy(-0.1, null);
     else if (k === '-') this.rig.zoomBy(0.1, null);
     else this.keys.add(k);

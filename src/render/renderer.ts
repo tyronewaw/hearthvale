@@ -28,6 +28,7 @@ import { Border } from './border';
 import type { Quality } from './quality';
 import { WATER_Y, standY, surfaceY, yOf } from './scale';
 import { Sky } from './sky';
+import { LightStroke } from './stroke';
 import { Swing } from './swing';
 import { TerrainMesh } from './terrain-mesh';
 import { Villagers, type Figure } from './villagers';
@@ -91,6 +92,8 @@ export class GameRenderer {
   readonly hand: Hand;
   readonly pet: PetView;
   readonly miracles: Miracles;
+  /** The line of light left by the finger when a miracle is being drawn. */
+  readonly stroke: LightStroke;
   private goods: Goods;
   private leash: Leash;
   private stake: Mesh;
@@ -175,6 +178,7 @@ export class GameRenderer {
     this.pet = new PetView(this.scene, q.tier === 'low' ? 0 : q.tier === 'medium' ? 12 : 30);
     this.effects = new Effects(this.scene);
     this.miracles = new Miracles(this.scene);
+    this.stroke = new LightStroke(this.scene);
     this.goods = new Goods(this.scene);
     this.leash = new Leash(this.scene);
     const post = new CylinderGeometry(0.045, 0.03, 0.62, 8), wood = snowy(worldMat(new MeshLambertMaterial({ color: '#7a5634' })), 0.6);
@@ -378,7 +382,8 @@ export class GameRenderer {
     this.clods.visible = ncl > 0;
     this.clods.instanceMatrix.needsUpdate = true;
     const M = view.handTarget && view.miracle, size = this.hand.root.scale.x;
-    this.hand.power = M ? (M.ready ? 1 : 0.35) : 0;
+    this.hand.power = M ? (M.ready ? 1 : 0.35) : this.stroke.phase === 'draw' ? 0.8 : 0;
+    this.stroke.update(view.dt, fx, fz, cam, this.hand.palm, size);
     this.landed.push(...this.miracles.update(view.dt, time, fx, fz, M ? M.id : null, M ? M.ready : false, this.hand.palm, size, (x, z) => standY(S, wrap(x), wrap(z))));
     if (this.lamp) {
       const L = this.miracles.light, on = L.power > 0;
@@ -392,7 +397,7 @@ export class GameRenderer {
     this.rocks.visible = nr > 0;
     this.rocks.instanceMatrix.needsUpdate = true;
     const T = view.handTarget, over = T ? T.y - surfaceY(S, wrap(T.x), wrap(T.z)) : 99;
-    const god = T && this.rig.dist < 26 && over < 2.4 ? { x: wrap(T.x), z: wrap(T.z), near: 1 - over / 2.4, miracle: !!view.miracle } : null;
+    const god = T && this.rig.dist < 26 && over < 2.4 ? { x: wrap(T.x), z: wrap(T.z), near: 1 - over / 2.4, miracle: !!view.miracle || this.stroke.phase === 'draw' } : null;
     this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god);
     this.pet.update(S, fx, fz, time, view.alpha, this.rig.dist, 1 - this.sky.night, this.rig.camera.position);
     const lead = view.leash, P = S.pet, tied = !!lead && !!P && this.pet.centre.visible;
