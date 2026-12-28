@@ -17,6 +17,7 @@ import { Grass } from './grass';
 import { GroundMaps } from './ground';
 import { setClearView, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
 import { Goods } from './goods';
+import { Graves } from './graves';
 import { Leash } from './leash';
 import { castsShadow, worldMat } from './materials';
 import { Miracles } from './miracle';
@@ -92,6 +93,7 @@ export class GameRenderer {
   readonly pet: PetView;
   readonly miracles: Miracles;
   private goods: Goods;
+  private graves: Graves;
   private leash: Leash;
   private stake: Mesh;
   private swing = new Swing();
@@ -176,6 +178,7 @@ export class GameRenderer {
     this.effects = new Effects(this.scene);
     this.miracles = new Miracles(this.scene);
     this.goods = new Goods(this.scene);
+    this.graves = new Graves(this.scene);
     this.leash = new Leash(this.scene);
     const post = new CylinderGeometry(0.045, 0.03, 0.62, 8), wood = snowy(worldMat(new MeshLambertMaterial({ color: '#7a5634' })), 0.6);
     this.stake = new Mesh(post, wood);
@@ -312,6 +315,7 @@ export class GameRenderer {
     let ncl = 0;
     const clod = (x: number, y: number, z: number, q: Quaternion) => put(this.clods, ncl++, x, y, z, q);
     this.goods.begin(S, fx, fz);
+    this.graves.update(S, fx, fz, this.rig.dist);
     const h = S.held;
     if (h && view.handTarget) {
       const g = this.hand.grip, gx = wrap(g.x), gz = wrap(g.z);

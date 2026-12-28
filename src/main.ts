@@ -4,6 +4,7 @@ import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
 import { Vector2, Vector3 } from 'three';
 import { BMAX, BN, BTH, ROLE_NAME, STRUCTS, type StructKind, type ToolId } from './sim/defs';
+import { graveAt } from './render/graves';
 import { BALANCE, RULES } from './sim/balance';
 import { SAVE_KEY, deserialize, serialize } from './sim/save';
 import { V2_KEY, migrateV2 } from './sim/migrate';
@@ -625,6 +626,8 @@ function tooltip(): string | null {
     if (f?.k === 'rock') return '<b>Rock</b><br>Grab it and put it somewhere new';
   }
   if (!hit) return null;
+  const g = graveAt(S, hit.x, hit.z);
+  if (g) return `<b>Here rests ${nameOf(g)}</b><br>${g.sex ? 'She' : 'He'} lived to ${g.age}${g.kids ? ` and had ${g.kids} ${g.kids > 1 ? 'children' : 'child'}` : ''}`;
   const b = sim.bmap[idx(hit.tx, hit.tz)];
   if (b?.kind === 'home' && b.tribe === 1) {
     const r = beliefRate(S, b);
@@ -715,6 +718,7 @@ function frame(now: number): void {
       learned = { title: HNAME[e.habit], now, next, text: `${P.name} will do this ${e.good ? 'more' : 'less'}`, t: 2.4 };
     }
     if (e.k === 'gift' && e.to !== 'pet') conscience.note(e.to === 'red' ? 'redgift' : e.to === 'site' ? 'build' : 'gift');
+    if (e.k === 'life' && e.ev === 'died') conscience.note('died');
     if (e.k === 'toast') ui.toast(e.msg);
     else if (e.k === 'sfx') audio.sfx(e.id);
     else if (e.k === 'voice') {

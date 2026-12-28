@@ -38,7 +38,7 @@ const MEN = ('Abel Adair Alby Arlo Asa Baird Barra Bram Bron Cael Calder Col Cor
 const WOMEN = ('Ada Aila Alma Anwen Asta Aven Bea Bree Briar Bryn Cala Cora Dalla Della Dove Edda Elin Elka Esme Etta Fara Fern Freya Gale Greta Hanna ' +
   'Hazel Heath Hilda Ida Ilsa Inga Isla Ivy Juno Kaia Kara Lark Lena Lilja Linnet Lora Maeve Maren Mira Moira Myrtle Nell Nessa Nora Oda Olwen Orla ' +
   'Petra Poppy Raya Romy Rosa Runa Sage Selma Signe Sunna Tansy Thea Tilda Una Vera Wren Yara Ylva Zinnia').split(' ');
-export function nameOf(v: Vill): string {
+export function nameOf(v: { id: number; sex: 0 | 1 }): string {
   const list = v.sex ? WOMEN : MEN;
   return list[hash2(v.id, 77) % list.length]!;
 }
