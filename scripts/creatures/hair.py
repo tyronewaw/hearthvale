@@ -2,7 +2,7 @@
 
 Each lock is one smooth curve (a cubic Bezier), found by letting a strand grow: it sets off the way the
 coat is combed, sinks under its own weight and is pushed clear of the body wherever it would pass into it.
-The game draws every lock as a ribbon cut into fine strands (`lockMaterial` in src/render/creature.ts)."""
+The game draws every lock as a ribbon cut into fine strands (`lockMaterial` in src/render/locks.ts)."""
 from __future__ import annotations
 
 import numpy as np
