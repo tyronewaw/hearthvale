@@ -127,7 +127,7 @@ varying float vCurl; // how curly, or how slim a feather is`).replace('#include 
     vec3 N = normalize(M * normal), T = M * lkT, down = vec3(0.0, -1.0, 0.0);
     // it hung straight down when it was combed; wherever down is now, it swings that way
     vec3 sway = uDrag * 0.9 + vec3(sin(uTime * 1.9 + lk0.y * 11.0 + lkOwn.x * 3.0), 0.0, cos(uTime * 1.4 + lk0.x * 13.0 + lkOwn.x * 2.0)) * 0.07;
-    vec3 fall = ((down - M * down) * 1.5 + sway)${feather ? ' * mix(0.16, 0.62, lkOwn.y)' : ''}, rel = M * lkRel, root = transformed - rel;
+    vec3 fall = ((down - M * down) * 1.5 + sway)${feather ? ' * mix(0.05, 0.55, lkOwn.y)' : ''}, rel = M * lkRel, root = transformed - rel;
     float far = length(rel), off = dot(rel, N), press = smoothstep(0.1, 0.9, N.y);
     rel -= N * max(0.0, off - 0.012) * 0.62 * press; // on top of a shoulder it is pressed flat by its own weight
     vec3 way = rel / max(far, 0.0001);
@@ -161,6 +161,7 @@ varying float vCurl;
 uniform float uNature;
 uniform float uWet;
 uniform float crLight;
+uniform float uWarm;
 float lkHash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
   q += dot(q, q.yzx + 33.33);
@@ -188,6 +189,7 @@ float lkHash(vec2 p) {
     diffuseColor.rgb *= mix(0.62, 1.04, smoothstep(0.0, 0.6, lkAt)) * mix(0.5, 1.0, vTip.a);`}
   }`).replace('#include <normal_fragment_maps>', `
   normal = normalize(vNormal);`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+  reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(1.42, 0.98, 0.62), uWarm);
 #if NUM_DIR_LIGHTS > 0
   {
     // hair shines in a band across its length

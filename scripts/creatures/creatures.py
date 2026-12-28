@@ -67,7 +67,7 @@ def make(kind, stage, skin=28000, coat=9000):
             print(f"  {len(locks['curve'])} {'feathers' if tress.get('feather') else 'locks'}")
             top = float(p[:, 1].max())
             if plume:  # dark down under the feathers, and the long quills of wings and tail
-                m["rgb"] = np.where((P.long > 0.012)[:, None], m["rgb"] * 0.42, m["rgb"])
+                m["rgb"] = np.where((P.long > 0.012)[:, None], m["rgb"] * 0.52, m["rgb"])
                 m = join(m, *more[0](S, None))
         meshes.append(m)
     S.shapes = body

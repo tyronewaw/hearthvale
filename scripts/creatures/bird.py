@@ -183,23 +183,24 @@ def chicken(stage):
         top = [P_(0, by + 0.030 * hb, zr - 0.010), P_(0, by + 0.0285 * hb, zr + bl * 0.30), P_(0, by + 0.0185 * hb, zr + bl * 0.62), P_(0, by + 0.0040 * hb, zr + bl * 0.88), P_(0, by - 0.0140 * hb, zr + bl * 1.0)]
         S.path(top, [q * hs for q in ((0.0110, 0.0105, 0.0085, 0.0056, 0.0012) if not baby else (0.0098, 0.0092, 0.0072, 0.0044, 0.0012))], "head", 0.006)
         S.ball(P_(0, by + 0.006 * hb, zr + bl * 0.20), R(0.0265 * bw, 0.0260 * hb + 0.002, bl * 0.62), "head", 0.010, cut=above, soft=0.003, turn=(0.16, 0, 0))
-        S.ball(P_(0, by + 0.002, zr + bl * 0.52), R(0.0150 * bw, 0.0200 * hb, bl * 0.42), "head", 0.008, cut=above, soft=0.003, turn=(0.20, 0, 0))
-        S.ball(P_(0, by - 0.008, zr + bl * (0.02 if baby else 0.12)), R(0.0215 * bw * (0.86 if baby else 1), 0.0155 * hb + 0.002, bl * 0.62), "jaw", 0.008, cut=below, soft=0.003, turn=(-0.10, 0, 0))
-        S.ball(P_(0, by - 0.010, zr + bl * (0.30 if baby else 0.42)), R(0.0125 * bw, 0.0105 * hb + 0.001, bl * 0.42), "jaw", 0.008, cut=below, soft=0.003, turn=(-0.12, 0, 0))
+        S.ball(P_(0, by + 0.002, zr + bl * 0.52), R(0.0158 * bw, 0.0200 * hb, bl * 0.44), "head", 0.008, cut=above, soft=0.003, turn=(0.20, 0, 0))
+        S.ball(P_(0, by - 0.008, zr + bl * (0.02 if baby else 0.12)), R(0.0205 * bw * (0.84 if baby else 1), 0.0155 * hb + 0.002, bl * 0.56), "jaw", 0.008, cut=below, soft=0.003, turn=(-0.10, 0, 0))
+        S.ball(P_(0, by - 0.010, zr + bl * (0.30 if baby else 0.42)), R(0.0088 * bw, 0.0105 * hb + 0.001, bl * 0.38), "jaw", 0.008, cut=below, soft=0.003, turn=(-0.12, 0, 0))
     # fleshy corners of the mouth
     S.limb(P_(0.0235 * bw, float(ly(zr)) + 0.0045, zr + 0.002), P_(0.0350, float(ly(zc)) + 0.004, zc), 0.0052 * hs * (0.6 if baby else 1), 0.0030 * hs * (0.6 if baby else 1), "head", 0.007, sym=True)
     S.limb(P_(0.0215 * bw, float(ly(zr)) - 0.0055, zr + 0.002), P_(0.0340, float(ly(zc)) - 0.004, zc), 0.0050 * hs * (0.6 if baby else 1), 0.0030 * hs * (0.6 if baby else 1), "jaw", 0.007, sym=True)
     with S.tagged("mouth"):
-        S.ball(P_(0, by - 0.003, zr + bl * 0.10), R(0.0165 * bw, 0.0100 * (0.7 if baby else 1), bl * 0.44), "head", 0.004, "-")
-        S.ball(P_(0, by - 0.012, zr + bl * 0.05), R(0.0140 * bw, 0.0078 * (0.7 if baby else 1), bl * 0.42), "jaw", 0.004, "-")
+        S.ball(P_(0, by - 0.002, zr + bl * 0.04), R(0.0150 * bw, 0.0095 * (0.8 if baby else 1), bl * 0.48), "head", 0.004, "-")
+        S.ball(P_(0, by - 0.0055, zr + bl * 0.02), R(0.0112 * bw, 0.0062, bl * 0.44), "jaw", 0.004, "-")
     with S.tagged("tongue"):
-        S.path([P_(0, by - 0.0165, zr - bl * 0.18), P_(0, by - 0.0135, zr + bl * 0.15), P_(0, by - 0.0135, zr + bl * 0.36)], [0.0072 * hs * bw, 0.0060 * hs * bw, 0.0022 * hs], "jaw", 0.004)
+        S.path([P_(0, by - 0.0125, zr - bl * 0.22), P_(0, by - 0.0105, zr + bl * 0.10), P_(0, by - 0.0085, zr + bl * 0.34)], [0.0068 * hs * bw, 0.0056 * hs * bw, 0.0026 * hs], "jaw", 0.004)
     nost = [P_(0.0150 * bw, by + 0.0140 * hb, zr + bl * 0.22), P_(0.0135 * bw, by + 0.0115 * hb, zr + bl * 0.34)]
     S.path(nost, [0.0030 * hs, 0.0022 * hs], "head", 0.002, "-", sym=True)
     # eyes in deep sockets under a hard brow
-    bg = [0.0020, 0.0084, 0.0100][stage]
-    b0, b1, b2 = (1.62, 1.50, 0.90) if baby else (1.02, 1.30, 1.12) if not grand else (0.90, 1.22, 1.16)
-    S.path([P_(ex - 0.021, ey + er * b0, ez + 0.022), P_(ex - 0.002, ey + er * b1, ez + 0.012), P_(ex + 0.012, ey + er * b2, ez - 0.014)], [bg * hs, bg * 1.04 * hs, bg * 0.7 * hs], "brow", 0.016, sym=True)
+    bg = [0.0032, 0.0084, 0.0100][stage]
+    bi_ = 0.005 if baby else 0.0
+    b0, b1, b2 = (1.56, 1.48, 0.98) if baby else (1.02, 1.30, 1.12) if not grand else (0.90, 1.22, 1.16)
+    S.path([P_(ex - 0.021, ey + er * b0, ez + 0.022 - bi_), P_(ex - 0.002, ey + er * b1, ez + 0.012 - bi_), P_(ex + 0.012, ey + er * b2, ez - 0.014 - bi_)], [bg * hs, bg * 1.04 * hs, bg * 0.7 * hs], "brow", 0.016, sym=True)
     S.ball(P_(ex + 0.006, ey, ez + 0.008), R(er * 1.10, er * 0.99, er * 1.08), "head", 0.007, "-", sym=True, turn=(0, turn, 0))
     S.ball(P_(ex + 0.003, ey - er * 1.15, ez + 0.001), R(er * 1.05, er * 0.34, er * 0.7), "head", 0.007, sym=True, turn=(0.2, 0.8, 0))
     # comb and wattles
@@ -212,13 +213,14 @@ def chicken(stage):
         with S.tagged("comb"):
             base = [P_(0, 0.066, 0.048), P_(0, 0.085, 0.030), P_(0, 0.093, 0.004), P_(0, 0.088, -0.026), P_(0, 0.074, -0.050)]
             S.path(base, [q * hs for q in (0.0085, 0.0120, 0.0130, 0.0120, 0.0085)], "comb", 0.010)
+            S.ball(P_(0.003 if not grand else 0, 0.093 + 0.004 * big, -0.006), R(0.0092, 0.022 * big, 0.050), "comb", 0.012, turn=(-0.12, 0, 0))  # one blade, cut into points
             for z0, ln, dz in spikes:
                 y0 = 0.090 - (z0 + 0.0) ** 2 * 9
                 pts = []
                 for t in (0, 0.3, 0.62, 1.0):
                     h = ln * big * t
                     pts.append(P_(flop(h * 1.5) if not grand else flop(h), y0 + h * (1 - (0.55 * t * t if not grand else 0)), z0 + dz * t * big))
-                S.path(pts, [q * hs * (0.9 + 0.1 * big) for q in (0.0125, 0.0118, 0.0100, 0.0050)], "comb", 0.012)
+                S.path(pts, [q * hs * (0.9 + 0.1 * big) for q in (0.0130, 0.0124, 0.0106, 0.0062)], "comb", 0.012)
         wl = 0.030 * (1.0 if not grand else 1.45)
         with S.tagged("wattle"):
             watt = [P_(0.0135, by - 0.024, 0.056), P_(0.0165, by - 0.030 - wl, 0.062)]
@@ -227,7 +229,7 @@ def chicken(stage):
         with S.tagged("lobe"):
             S.ball(P_(0.0535, 0.000, -0.012), R(0.0085, 0.0180 * (0.8 + 0.2 * big), 0.0130), "head", 0.007, sym=True)
     hc = H(0.7, 0.05, -0.04)
-    S.focus = [(A3(P_(0, 0.024, 0.055)), 0.080 * hs, 2.3)] + [(A3((hc[0] * s, hc[1], hc[2])), 0.072 * hq["size"] / 0.118, 1.6) for s in (1, -1)] + [(A3((to[0] * s, 0.02, to[2] + fl * 0.3)), fl * 0.75, 1.5) for s in (1, -1)]
+    S.focus = [(A3(P_(0, 0.024, 0.055)), 0.080 * hs, 2.3) if baby else (A3(P_(0, 0.050, 0.036)), 0.108 * hs, 2.2)] + [(A3((hc[0] * s, hc[1], hc[2])), 0.072 * hq["size"] / 0.118, 1.6) for s in (1, -1)] + [(A3((to[0] * s, 0.02, to[2] + fl * 0.3)), fl * 0.75, 1.5) for s in (1, -1)]
     eyes = dict(at=P_(ex, ey, ez), r=er * hs, turn=turn, tilt=[-0.10, 0.05, 0.16][stage], iris=("#3c2210", "#b8480e", "#b4400c")[stage], iris2=("#8a5528", "#f6ae34", "#f7b53a")[stage], scale=[1.0, 0.80, 0.76][stage], white="#efe2c8" if baby else "#ecd9b0")
     see = P_(ex + 0.012, ey, ez + 0.018)
 
@@ -248,7 +250,7 @@ def chicken(stage):
         P.made(1, "hide")
         if baby:
             # down: butter yellow, with a wild chick's brown stripes down its crown and back
-            Y, O, C, W = "#f9cf4f", "#e8a42f", "#fbe39a", "#8a5a2c"
+            Y, O, C, W = "#ffc83e", "#f0a52c", "#ffe29a", "#9a6230"
             P.colour(1, Y)
             P.colour(P.noise(8, 1) * 0.5, O)
             P.colour(P.mask(-p[:, 2] + 0.03, 0.06) * P.mask(p[:, 1] - nk[1] - 0.02, 0.05) * 0.8, C)
@@ -262,10 +264,11 @@ def chicken(stage):
             P.colour(P.ball(P_(0, 0.03, 0.050), R(0.080, 0.075, 0.060), 0.02) * 0.55, "#ffe27a")
             P.hair(1, 0.72)
             P.hair(P.ball(P_(0, 0.02, 0.05), R(0.08, 0.075, 0.07), 0.03), 0.40)
-            P.hair(P.of("brow"), 0.2)
+            P.colour(P.of("brow") * 0.75, "#ffe9b0")
+            P.hair(P.of("brow"), 0.24)
             P.lie(1, (0, -0.55, -0.35))
             P.lie(P.ball(P_(0, 0.03, 0), R(0.09, 0.08, 0.09), 0.015), np.stack([sx * 0.3, full(-0.30), full(-0.7)], 1))
-            P.locks(1, 0.050, "#fbd666", 0.55)
+            P.locks(1, 0.046, "#ffd661", 0.55)
             P.locks(P.ball(P_(0, 0.02, 0.050), R(0.086, 0.082, 0.076), 0.02), 0.0)
             tuft = P.ball(P_(0, 0.100, 0.006), R(0.026, 0.024, 0.034), 0.010)
             P.locks(tuft, 0.058, "#ffeeb0", 0.95)
@@ -311,7 +314,7 @@ def chicken(stage):
             P.colour(cape * P.noise(13, 5) * 0.5, "#8a3a0c" if grand else "#94501a")
             P.locks(cape, 0.150 if grand else 0.118, flame, 0.08)
             P.slim = P.slim * (1 - cape) + cape
-            P.lie(cape, np.stack([sx * np.minimum(1, x * 10) * 0.55, full(-0.8), np.where(p[:, 2] > nk[2], 0.35, -0.45)], 1))
+            P.lie(cape, np.stack([sx * np.minimum(1, x * 10) * np.where(p[:, 2] > nk[2], 0.28, 0.55), full(-0.8), np.where(p[:, 2] > nk[2], 0.35, -0.45)], 1))
             head = P.ball(P_(0, 0.034, -0.004), R(0.075, 0.066, 0.078), 0.012)
             P.locks(head, 0.034 * hs, flame, 0.03)
             P.slim = P.slim * (1 - head) + head * 0.75
@@ -320,6 +323,7 @@ def chicken(stage):
             P.locks(np.maximum(face, P.of("brow") > 0.3) > 0.4, 0)
             chin = P.ball(P_(0, -0.030, 0.030), R(0.040, 0.030, 0.040), 0.010)
             P.locks(chin, 0.022 * hs)
+            P.locks(P.ball(P_(0, -0.034, 0.038), R(0.046, 0.036, 0.046), 0.008) > 0.4, 0)
             P.lie(face, np.stack([sx * 0.35, full(0.55), full(-0.75)], 1))
             back = P.ball(P_(0, 0.010, -0.060), R(0.075, 0.060, 0.045), 0.015)
             P.locks(back, 0.070 * hs, flame)
@@ -330,7 +334,7 @@ def chicken(stage):
             P.hair(np.maximum(face, P.of("brow")), 0.22)
             # the red of the face, comb and wattles
             RED, DEEP = ("#d8372a", "#a01c1c") if not grand else ("#cc2620", "#8a1218")
-            mask = np.maximum(P.ball(P_(ex + 0.002, ey - 0.006, ez), R(0.030, 0.036, 0.040), 0.004, sym=True), P.ball(P_(0.026, 0.002, 0.046), R(0.020, 0.026, 0.020), 0.004, sym=True))
+            mask = np.maximum.reduce([P.ball(P_(ex + 0.002, ey - 0.006, ez), R(0.030, 0.036, 0.040), 0.004, sym=True), P.ball(P_(0.026, -0.004, 0.040), R(0.024, 0.034, 0.028), 0.004, sym=True), P.ball(P_(0, -0.026, 0.040), R(0.038, 0.034, 0.038), 0.006)])
             red = np.maximum.reduce([mask, P.on(S, "comb", "wattle", soft=0.0016, off=0.0008)])
             P.colour(red, RED)
             P.colour(red * P.noise(30, 7) * 0.5, DEEP)
@@ -347,7 +351,7 @@ def chicken(stage):
         P.hair(eye(1.0), 0)
         P.locks(eye(1.05), 0)
         P.made(rim > 0.6, "skin")
-        SH, SD, SP = (("#f3a035", "#d47a22", "#f9bf62"), ("#e8b23c", "#a86a1e", "#f3d27c"), ("#dba032", "#7e4c18", "#edc66a"))[stage]
+        SH, SD, SP = (("#ffb552", "#f09a3c", "#ffd08a"), ("#e8b23c", "#a86a1e", "#f3d27c"), ("#dba032", "#7e4c18", "#edc66a"))[stage]
         bare = np.maximum(hand, shank)
         P.colour(bare, SH)
         P.colour(bare * P.noise(20, 3) * 0.6, SD)
@@ -394,7 +398,7 @@ def chicken(stage):
         P.colour(beak * P.noise(26, 9) * 0.25, BD)
         P.colour(P.path(nost, 0.0036 * hs, 0.0012), "#3a1c10")
         P.hair(np.maximum(beak, P.ball(P_(0, 0, zr), R(0.036, 0.030, 0.026), 0.008)), 0 if not baby else 0.10)
-        P.hair(beak, 0)
+        P.hair(np.maximum(beak, P.ball(P_(0, by - 0.006, zr + 0.004), R(0.030, 0.026, 0.034), 0.004) * baby), 0)
         P.locks(np.maximum(beak, P.ball(P_(0, 0, zr), R(0.036, 0.030, 0.026), 0.008)) > 0.2, 0)
         P.made(beak > 0.5, "horn")
         P.lie(beak, np.zeros(3))
@@ -411,9 +415,9 @@ def chicken(stage):
         """The long feathers: flight feathers along each wing, sickles in the tail."""
         return [] if baby else long_feathers(S, J, H, tail, m, grand)
     v = H.v * (1 if H.v[2] > 0 else -1)
-    tress = dict(gap=0.20, wide=0.17, least=0.006, wild=0.22, weight=0.7, curl=0.35) if baby else dict(gap=0.40, wide=0.66, least=0.008, most=0.05, wild=0.05, weight=[1, 1.0, 1.2][stage], feather=True)
+    tress = dict(gap=0.20, wide=0.17, least=0.006, wild=0.22, weight=0.7, curl=0.35) if baby else dict(gap=0.34, wide=0.66, least=0.008, most=0.05, wild=0.05, weight=[1, 1.0, 1.2][stage], feather=True)
     tress["off"] = [(see, er * 1.1 * hs), ((-see[0], see[1], see[2]), er * 1.1 * hs)]
-    return S, paint, dict(eyes=eyes, lid=("#eec05a", "#c43a30", "#b02a24")[stage], coat=0.042, strand=1.15, gape=0.42, grip=[round(float(a), 3) for a in v], skin=46000, shell=9000 if baby else 4000, grain=[0.3, 0.8, 1.0][stage],
+    return S, paint, dict(eyes=eyes, lid=("#eec05a", "#c43a30", "#b02a24")[stage], coat=0.042, strand=1.15, gape=0.42, grip=[round(float(a), 3) for a in v], skin=46000, shell=9000 if baby else 4000, grain=[0.3, 0.8, 1.0][stage], warm=[1.0, 0.25, 0.2][stage],
                           tress=tress, spread=1.2 if baby else 0.9, ease=0.03, **({} if baby else dict(plume=1))), quills
 
 
@@ -426,7 +430,7 @@ def long_feathers(S, J, H, tail, m, grand):
     E, W_ = A3(J["elbow"]), A3(J["wrist"])
     g = 1.0 if not grand else 1.22
 
-    def quill(s, base, d, nn, L, wide, col, tip, bone, point=0.0, bow=0.0, back=0.0, rows=9, turn=None):
+    def quill(s, base, d, nn, L, wide, col, tip, bone, point=0.0, bow=0.0, back=0.0, rows=9, turn=None, vane=None):
         """One long feather, bowed along its length: `bow` towards its face, `back` sideways."""
         M = np.array([s, 1, 1.0])
         us = np.linspace(0, 1, rows)
@@ -445,7 +449,10 @@ def long_feathers(S, J, H, tail, m, grand):
                 P.append((q + sd * v * w * 0.5 - nj * abs(v) * w * 0.10) * M)
                 N.append(unit(nj + sd * v * 0.4) * M)
                 k = np.clip(u * 0.9 + abs(v) * 0.25 - 0.1, 0, 1)
-                C.append(c3(col) * (1 - k) + c3(tip) * k)
+                own = c3(col) * (1 - k) + c3(tip) * k
+                if vane is not None and v == vane[0]:
+                    own = own * 0.1 + c3(vane[1]) * 0.9 * (1 - 0.45 * u)
+                C.append(own)
                 A_.append(0.6 + 0.4 * min(1, u * 2))
                 B.append([u, v * 0.98, point])
         f = []
@@ -459,19 +466,20 @@ def long_feathers(S, J, H, tail, m, grand):
         out.append(dict(p=np.array(P), n=np.array(N), f=np.array(f), rgb=np.array(C), ao=np.array(A_), fur=np.zeros(n), comb=np.array(B), kind=np.full(n, 7),
                         bi=np.stack([ids, ids * 0, ids * 0, ids * 0], 1), bw=np.tile([1.0, 0, 0, 0], (n, 1))))
 
-    flight, ftip = ("#6a3216", "#24110b") if not grand else ("#1c4a44", "#08161f")
+    flight, ftip = ("#5a2a14", "#24110b") if not grand else ("#173a3a", "#0a1a22")
+    edge = "#c8762c" if not grand else "#b8541c"
     inner, itip = ("#a85a22", "#4a2010") if not grand else ("#a8481a", "#3a140c")
     cov, ctip = ("#c87a34", "#f2cd90") if not grand else ("#164a48", "#0a2028")
     for s in (1, -1):
         for i in range(11):  # secondaries: a long fan hung from the forearm, folded back along the flank
             t = i / 10
             base = E + (W_ - E) * (0.02 + 0.96 * t) + np.array([0.010 + 0.0014 * i, -0.004, -0.022 * m])
-            quill(s, base, [0.07 + 0.07 * t, -1.0, -1.0 + 0.55 * t], [1.0, 0.12, -0.15], (0.185 + 0.055 * math.sin(math.pi * (0.15 + t * 0.8))) * g, 0.046 * m, inner if i < 7 else flight, itip if i < 7 else ftip, "fore", 0.0, 0.18, 0.0)
+            quill(s, base, [0.07 + 0.07 * t, -1.0, -1.0 + 0.55 * t], [1.0, 0.12, -0.15], (0.180 + 0.060 * math.sin(math.pi * (0.15 + t * 0.8))) * g, 0.044 * m, inner if i < 7 else flight, itip if i < 7 else ftip, "fore", 0.0, 0.18, 0.0, vane=(1, edge))
         for i in range(8):  # primaries: stiff, from the back edge of the hand
             t = i / 7
             base = A3(H(0.02 + 0.46 * t, -0.30, 0.10 - 0.002 * i))
-            d = H.u * (0.75 + 0.35 * t) - H.v * (0.85 - 0.30 * t) + H.w * 0.10
-            quill(s, base, d, H.w * 1.0 + np.array([0.25, 0, 0]), (0.185 + 0.045 * math.sin(math.pi * (0.25 + 0.6 * t))) * g * (1 if i < 7 else 0.8), 0.040 * m, flight, ftip, "hand", 0.10, 0.14, 0.0)
+            d = H.u * (0.55 + 0.60 * t) - H.v * (1.05 - 0.62 * t) + H.w * (0.16 - 0.10 * t)
+            quill(s, base, d, H.w * 1.0 + np.array([0.25, 0, 0]), (0.165 + 0.070 * math.sin(math.pi * (0.10 + 0.72 * t))) * g, 0.037 * m, flight, ftip, "hand", 0.10, 0.20, 0.0, vane=(1, edge))
         for row, (n, L, off) in enumerate(((11, 0.100, 0.020), (10, 0.070, 0.028))):  # coverts over the roots
             for i in range(n):
                 t = i / (n - 1)

@@ -373,7 +373,7 @@ export class Animator {
       this.brow[0] = raise + (this.brow[0] - raise) * k;
       this.brow[1] = frown + (this.brow[1] - frown) * k;
       for (const s of ['L', 'R'] as const) {
-        const b = bone['brow' + s]!, r = rest['brow' + s]!, g = s === 'L' ? 1 : -1, [up, knit] = this.brow, u = H.y * 0.013;
+        const b = bone['brow' + s]!, r = rest['brow' + s]!, g = s === 'L' ? 1 : -1, knit = this.brow[1], up = min(this.brow[0], this.kind === 'chicken' && this.stage === 0 ? 0.45 : 2), u = H.y * 0.013;
         b.position.set(r.x - H.x - g * max(0, knit) * u * 0.4, r.y - H.y + (up - max(0, knit) * 0.55) * u, r.z - H.z);
         b.quaternion.setFromAxisAngle(ZAX, g * knit * 0.3);
       }

@@ -28,6 +28,8 @@ export interface Rig {
   spread?: number;
   /** How rough and creased its bare skin is (1 if not said). */
   grain?: number;
+  /** How golden its shade is, 0..1. */
+  warm?: number;
   /** How closely its horns are ringed (1 if not said). */
   rings?: number;
   /** The axis its left hand's fingers close about, if they have joints of their own. */
@@ -128,6 +130,10 @@ const NATURE = /* glsl */ `
 
 const VERT = '#include <common>\nattribute vec3 made;\nattribute vec3 comb;\nvarying vec3 vRest;\nvarying vec3 vMade;';
 
+/** Light that has been through yellow down comes out golden, where the blue of the sky alone would turn it green. */
+const WARM = /* glsl */ `#include <lights_fragment_end>
+  reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(1.42, 0.98, 0.62), uWarm);`;
+
 /** Living skin, hide, horn and scale, with creases worked out in the shader so they stay sharp up close. */
 function skinMaterial(plume: boolean): MeshStandardMaterial {
   return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, side: plume ? DoubleSide : FrontSide, alphaToCoverage: plume })), 'creature', (sh) => {
@@ -150,18 +156,20 @@ float crRelief(vec3 p, float kind, vec3 way) {
   if (kind < 3.5) { // scales: broad plates that overlap down the front of a limb, pebbles everywhere else
     float w = length(way);
     if (w > 0.6) {
-      float at = dot(p, way / w) * 62.0 + (crNoise(p * 26.0) - 0.5) * 0.5, u = fract(at), e = clamp(fwidth(dot(p, way / w)) * 62.0 * 1.5, 0.10, 0.4);
-      return mix(0.5, smoothstep(0.0, e, u) * mix(0.60, 1.0, u) * smoothstep(0.0, e * 0.8, 1.0 - u), 1.0 - smoothstep(0.25, 0.4, e));
+      float at = dot(p, way / w) * 62.0 + (crNoise(p * 26.0) - 0.5) * 0.5, u = fract(at);
+      return smoothstep(0.0, 0.26, u) * mix(0.66, 1.0, u) * smoothstep(0.0, 0.20, 1.0 - u);
     }
     vec2 c = crCells(p * 88.0);
-    return smoothstep(0.0, 0.30, c.y) * (1.0 - c.x * 0.35);
+    return smoothstep(0.0, 0.42, c.y) * (1.0 - c.x * 0.35);
   }
   if (kind < 5.5) return crNoise(p * 30.0);
   return 0.0;
 }`).replace('#include <color_fragment>', `#include <color_fragment>
   float crKind = floor(vKind + 0.5);
   float crNear = 1.0 - smoothstep(0.0025, 0.009, length(fwidth(vRest))); // the relief fades out with distance
-  float crH = crRelief(vRest, crKind, vVane), crFold = 0.0;
+  float crH = crRelief(vRest, crKind, vVane), crFold = 0.0, crFlat = crH;
+  bool crScaly = crKind > 2.5 && crKind < 3.5;
+  vec3 crPx = dFdx(vRest), crPy = dFdy(vRest);
   if (crKind < 1.5) {
     // folds where skin bends, lying across the way it was combed: some deep, some hardly there
     float w = min(1.0, length(vVane)) * (1.0 - smoothstep(0.02, 0.10, vMade.y)); // (bare skin only: under a coat this is the way the hair is combed)
@@ -190,7 +198,9 @@ float crRelief(vec3 p, float kind, vec3 way) {
     if (diffuseColor.a < 0.06) discard;
     float barb = mix(0.5, 0.5 + 0.5 * sin(bar * 6.2832), smoothstep(0.03, 0.12, av));
     crH = mix(0.5, barb, fb);
-    diffuseColor.rgb *= mix(1.0, 0.92 + 0.14 * barb, fb) * mix(0.9, 1.08, smoothstep(0.1, 0.85, av / max(outline, 0.1)));
+    diffuseColor.rgb *= mix(1.0, 0.92 + 0.14 * barb, fb) * mix(0.88, 1.06, smoothstep(0.1, 0.85, av / max(outline, 0.1)));
+    float rimmed = smoothstep(0.80, 0.93, max(av / max(outline, 0.1), t * 0.985));
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.55 + vec3(0.030, 0.020, 0.010), rimmed * 0.75); // a pale worn edge parts each from the next
     // the next feather lies over one side of it
     diffuseColor.rgb *= mix(1.0, 0.45, smoothstep(-0.1, 0.9, vVane.y * (gl_FrontFacing ? 1.0 : -1.0)));
     // a dark flame down the middle of each hackle, and a pale shaft
@@ -210,7 +220,7 @@ float crRelief(vec3 p, float kind, vec3 way) {
     ${NATURE}
     float shade = vMade.x;
     diffuseColor.rgb *= mix(vec3(0.42, 0.33, 0.33), vec3(1.0), shade); // creases stay warm, not grey
-    diffuseColor.rgb *= mix(1.0, crKind > 2.5 && crKind < 3.5 ? mix(1.0, 0.70 + 0.36 * crH, 0.35 + 0.65 * min(uGrain, 1.0)) : 0.86 + 0.2 * crH, crNear) * mix(vec3(1.0), vec3(0.52, 0.40, 0.40), crFold * 0.75);
+    diffuseColor.rgb *= mix(1.0, crScaly ? mix(1.0, 0.74 + 0.32 * crH, 0.25 + 0.75 * min(uGrain, 1.0)) : 0.86 + 0.2 * crH, crNear) * mix(vec3(1.0), vec3(0.52, 0.40, 0.40), crFold * 0.75);
     diffuseColor.rgb *= 0.94 + 0.12 * crNoise(vRest * 14.0);
   }`).replace('#include <roughnessmap_fragment>', `
   float roughnessFactor = crKind < 0.5 ? 0.56 : crKind < 1.5 ? 0.78 : crKind < 2.5 ? 0.42 : crKind < 3.5 ? 0.5 : crKind < 4.5 ? 0.18 : crKind < 5.5 ? 0.9 : crKind < 6.5 ? 0.3 : crKind < 7.5 ? 0.5 : 0.22;
@@ -219,16 +229,19 @@ float crRelief(vec3 p, float kind, vec3 way) {
   {
     // bump from the relief (Mikkelsen's surface gradient)
     vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition), r1 = cross(dpy, normal), r2 = cross(normal, dpx);
-    float det = dot(dpx, r1), amp = (crKind > 2.5 && crKind < 3.5 ? 0.0034 : crKind > 6.5 ? 0.0004 : crKind > 1.5 && crKind < 2.5 ? 0.0013 : 0.0026 * uGrain) * crNear * uCrScale;
-    vec3 g = sign(det) * (dFdx(crH) * r1 + dFdy(crH) * r2) * amp;
+    float det = dot(dpx, r1), amp = (crScaly ? 0.0024 * min(1.0, 0.2 + uGrain) : crKind > 6.5 ? 0.0004 : crKind > 1.5 && crKind < 2.5 ? 0.0013 : 0.0026 * uGrain) * crNear * uCrScale;
+    // (a scale's edge is sharp: step to the next pixel along the skin itself, or the grooves come out in blocks of two)
+    vec2 dH = crScaly && amp > 0.0 ? vec2(crRelief(vRest + crPx, crKind, vVane), crRelief(vRest + crPy, crKind, vVane)) - crFlat : vec2(dFdx(crH), dFdy(crH));
+    vec3 g = sign(det) * (dH.x * r1 + dH.y * r2) * amp;
     normal = normalize(abs(det) * normal - g);
   }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   // light glowing through thin skin at the edges
   if (crKind > 6.5 && crKind < 7.5) ${IRIS}
   if (crKind < 0.5) totalEmissiveRadiance += diffuseColor.rgb * vec3(0.55, 0.16, 0.10) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 2.5) * 0.4 * crLight;`)
-      .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float uRings;\nuniform float uGrain;\nuniform float crLight;');
+      .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float uRings;\nuniform float uGrain;\nuniform float uWarm;\nuniform float crLight;').replace('#include <lights_fragment_end>', WARM);
     sh.uniforms.uCrScale = shared.uCrScale;
     sh.uniforms.uGrain = shared.uGrain;
+    sh.uniforms.uWarm = shared.uWarm;
     sh.uniforms.uRings = shared.uRings;
     sh.uniforms.crLight = shared.crLight;
   });
@@ -238,6 +251,8 @@ const shared = {
   /** World units per model unit, so relief keeps its depth as the pet grows. */
   uCrScale: { value: 1 },
   uGrain: { value: 1 },
+  /** How golden the shade is, 0..1 (a chick's down). */
+  uWarm: { value: 0 },
   /** How closely a horn is ringed. */
   uRings: { value: 1 },
   /** Daylight, 0..1, for the light that glows through skin and fuzz. */
@@ -287,6 +302,7 @@ varying vec3 vComb;
 varying vec3 vFlow;
 varying vec3 vOut;
 uniform float uLock;
+uniform float uWarm;
 uniform float uStrand;
 uniform float uCurl;
 uniform float uNature;
@@ -360,7 +376,7 @@ ${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
     diffuseColor.rgb *= shade * mix(1.0, tone, 0.25 + 0.75 * dens);
   }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   // light catches the round of each lock
-  normal = normalize(mix(normal, vComb, 0.3) + (viewMatrix * vec4(crLean, 0.0)).xyz * (0.2 + 0.35 * uCurl * step(0.24, vMade.y)) * dens);`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+  normal = normalize(mix(normal, vComb, 0.3) + (viewMatrix * vec4(crLean, 0.0)).xyz * (0.2 + 0.35 * uCurl * step(0.24, vMade.y)) * dens);`).replace('#include <lights_fragment_end>', `${WARM}
 #if NUM_DIR_LIGHTS > 0
   {
     // hair shines in bands across its length
@@ -537,6 +553,7 @@ export class Creature {
   dress(scale: number, day: number, camDist: number, drag: Vector3, eye: Vector3): void {
     shared.uCrScale.value = scale;
     shared.uGrain.value = this.rig.grain ?? 1;
+    shared.uWarm.value = this.rig.warm ?? 0;
     shared.uRings.value = this.rig.rings ?? 1;
     shared.crLight.value = 0.12 + 0.88 * day;
     shared.uCoat.value = this.rig.coat;
