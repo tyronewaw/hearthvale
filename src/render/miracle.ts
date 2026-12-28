@@ -105,6 +105,9 @@ export class Miracles {
     this.burst(id, to.x, to.y, to.z, 40);
   }
 
+  /** How much of a drawn line has wound into the hand yet: the ball swells with it. 1 when nothing is being drawn in. */
+  gather = 1;
+
   /** Is there room in the air for one more? */
   get canThrow(): boolean {
     return this.shots.length < 3;
@@ -168,7 +171,7 @@ export class Miracles {
     }
     this.shots = this.shots.filter((s) => s.y > -1e8);
     if (held && LOOK[held]) {
-      this.grown = Math.min(1, this.grown + dt * 2.6);
+      this.grown = this.gather < 1 ? this.gather * this.gather * 0.4 : Math.min(1, this.grown + dt * 3.2);
       const k = 1 - Math.pow(1 - this.grown, 3), dim = ready ? 1 : 0.3, r = 0.17 * scale * k * (ready ? 1 : 0.72), L = LOOK[held]!;
       show(held, palm.x, palm.y, palm.z, r, dim);
       // motes ride round it on tilted rings

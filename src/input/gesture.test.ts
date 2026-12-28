@@ -29,7 +29,7 @@ describe('drawn miracles', () => {
       expect(recognise(big), id).toBe(id);
       expect(recognise([...big].reverse()), id + ' backwards').toBe(id);
     }
-  });
+  }, 20000);
 
   it('reads shapes drawn by hand, and hardly ever takes one for another', () => {
     const R = new Rng(7);

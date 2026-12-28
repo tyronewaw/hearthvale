@@ -25,6 +25,8 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
     a god with a nature and two voices to argue about it, and a village that lives.
   - phase 21: the pets again ("looping until you can hold them against B&W2's pet models and say they're better"), this time judged beside
     real pictures of that game: all nine sculpted anew with loose hair and feathers, muscle, great hands, and faces, mouths and dances of their own.
+  - phase 23: more to do with the god hand (the user approved a four-agent design, linked in the PR). First, blessings drawn on the land.
+    Still to come, once phase 22's villagers are merged: the hand laid down and knocking, gathering an armful, and a reach that fades past the border.
 
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
@@ -46,7 +48,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - Close looks, all with the clock stepped by hand (`scripts/stage.mjs`), so each is quick and repeatable; usage at the top of each script:
   - `npm run petlook -- monkey1 --act idle,eat@1.2,dance --view front,side,back,face,head,mug,profile,hand,palm,foot [--seq 8] [--size 900] [--tod 0.93] [--calm] [--al -1|1]` → `shots/pet-<name>.jpg`
   - `npm run handlook -- [pose …] --view game,top,palm,thumb,close,front,nails [--god -1|1] [--power 1]` → `shots/hand.jpg`
-  - `npm run playlook -- [stroke slap leash grab tree store miracles folk nature]` plays with a real mouse → `shots/play-*.jpg`
+  - `npm run playlook -- [stroke slap leash grab tree store miracles draw folk nature]` plays with a real mouse → `shots/play-*.jpg`
   - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night]`
 - `npm run voicesheet` rewrites the villager voice sheet (`voices/`) from `src/audio/voice-lines.json`; `npm run voices -- <zip or folder>` turns recordings (the user's, or `scripts/voicegen/` output) into game clips.
 - `npm run voicepreview` strings the clips together as the game plays them, for listening: `shots/voices-preview.mp3` (villagers) and `shots/pet-<kind>.mp3` (each pet's sounds at young pitch, then some at baby and grand pitch).
@@ -127,6 +129,7 @@ src/render/   three.js only, and it reads sim state
   pets.ts     PetView: which creature, where, how big, what it is feeling; footprints, nature, thought bubble, pick()
   hand.ts     the god hand: sculpted, skinned, eight blended poses, a painted sun, leans with motion, casts a shadow
   miracle.ts  blessings as balls of light: held, poured, thrown, bursting
+  stroke.ts   the line of light left by the finger while a blessing is drawn: reeled into the palm, or burnt out
   leash.ts    the rope from hand or stake to the loop round the pet's neck (`PetView.tie`), lying over its body; swing.ts: what hangs from the hand lags and settles
   scale.ts    sim→world mapping: STEP per level, SEA_FLOOR, WATER_Y, surfaceY/standY
   camera-rig.ts orbit camera around a wrapped focus; zoom also tilts and strengthens the bend
@@ -135,7 +138,8 @@ src/render/   three.js only, and it reads sim state
 src/physics/  physics.ts  Rapier world: 64 chunk heightfields on the torus, thrown bodies, buoyancy, settle
   throw.ts    throwVelocity() from the hand's trail; trimTrail()
   ballistic.ts simple arc used before Rapier's WASM loads (and in tests)
-src/input/    controls.ts (pointer, wheel, pinch, twist, keys, hold-to-repeat, carry), picking.ts
+src/input/    controls.ts (pointer, wheel, pinch, twist, keys, hold-to-repeat, carry, drawing), picking.ts,
+              gesture.ts (which blessing a drawn stroke is, and the shapes' pictures for Help and the toolbar)
 src/audio/    audio.ts  synthesised WebAudio sound effects and generative music (ported), Sound toggle
   ambient.ts the sound of the place: wind, surf, leaves, birds, crickets, the fire (synthesised)
   voices.ts villager voice clips and pet sounds: per-villager pitch (pets by stage), distance and pan, gaps, Voices toggle
@@ -244,6 +248,12 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Things you do with it** (phase 20, as in Black & White 2): pull up trees and rocks (a tug, then roots and clods), scoop food and wood from the
     store's piles, hold a blessing as a ball of light and pour it (hold the button) or throw it, rub the pet to stroke it, right-click to slap.
     What you carry swings on its weight (`swing.ts`).
+  - **Drawing blessings** (phase 23): hold the middle button (or G) and draw. Bloom is a spiral, Level a square, Rain a zigzag, Rise a caret, Festival a star.
+    - `gesture.ts` compares the stroke, evened out and turned level, with every way of drawing each shape (the "$1" method) and with lookalikes that mean nothing.
+      `GESTURE` holds the thresholds; its test draws 200 wobbly copies of each shape and 300 scribbles. A very wobbly circle can still pass for Level.
+    - It costs what the key costs. The blessing goes into the hand to pour or throw, and the hand is empty again afterwards (`drawn` in main). A miss is free.
+    - While drawing, the `write` pose puts the fingertip exactly on the line, and `uClear` holds the hand in front of the hillside in depth alone.
+  - **A thrown blessing is paid for as it leaves the hand** (`sim.payFor`, then `useTool(…, paid)` where it lands), and at most three are in the air.
   - **Camera:** drags with momentum, zooms to the pointer, and comes right down to the pet's nose.
   - A tree between the camera and what it looks at dissolves.
 - **A god with a nature** (phase 20). `S.nature` runs −1 (mischievous) to 1 (kind). Gifts, blessings and strokes raise it; throws, slaps and scaring

@@ -569,7 +569,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     h = 0.35;
     pose = 'grip';
   } else if (isMiracle(tool) && !sendMode) {
-    h = controls.casting ? 1.7 : 1.35;
+    h = controls.casting ? 1.8 : 1.55;
     pose = 'cup';
   } else if (tool !== 'hand' || sendMode) {
     h = 1.0;

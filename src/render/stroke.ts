@@ -4,10 +4,11 @@ import { wd, wrap } from '../sim/world';
 import { bent } from './bend';
 import { groundUniforms } from './ground';
 import { extendShader } from './materials';
-import { LOOK } from './miracle';
 import { CELL, Sprites } from './sprites';
 
-const MAX = 420, GOLD = new Color('#ffb648'), PALE = new Color('#fff1c8'), ASH = new Color('#ff6a2a');
+const MAX = 420, GOLD = new Color('#ffb648'), 
+  /** The line's colour for each miracle: deeper than the ball's, since light laid over light goes white. */
+  HUES: Partial<Record<ToolId, Color>> = { bloom: new Color('#8ef03c'), flat: new Color('#ffc23c'), rain: new Color('#4aa8ff'), isle: new Color('#ff7a2c'), fest: new Color('#ff4fae') }, PALE = new Color('#fff1c8'), ASH = new Color('#ff6a2a');
 const a = new Vector3(), b = new Vector3(), eye = new Vector3(), side = new Vector3();
 
 interface Ember {
@@ -34,6 +35,7 @@ export class LightStroke {
   /** What was drawn, on the torus. */
   private raw: { x: number; y: number; z: number }[] = [];
   private pts: Vector3[] = [];
+  private was: Vector3[] = [];
   private mesh: Mesh;
   private pos = new BufferAttribute(new Float32Array(MAX * 6), 3).setUsage(DynamicDrawUsage);
   private uv = new BufferAttribute(new Float32Array(MAX * 6), 3).setUsage(DynamicDrawUsage);
@@ -65,7 +67,7 @@ export class LightStroke {
   core *= smoothstep(0.0, 0.5, left);
   glow *= left * left;
   float there = uFade * vInk.z;
-  diffuseColor.rgb = uHue * glow * (0.55 + 0.3 * run) + mix(uHue, vec3(1.0), 0.72) * core * (1.2 + 0.7 * run);
+  diffuseColor.rgb = uHue * glow * (0.55 + 0.3 * run) + mix(mix(uHue, vec3(1.0), 0.6), uHue * vec3(1.0, 0.45, 0.3), min(1.0, uFall * 1.6)) * core * (1.2 + 0.7 * run);
   diffuseColor.a = there;`);
     });
     this.mesh = new Mesh(g, m);
@@ -74,6 +76,11 @@ export class LightStroke {
     this.mesh.visible = false;
     scene.add(this.mesh);
     this.motes = new Sprites(scene, 320, 6);
+  }
+
+  /** How far the line has wound into the palm; 1 when none is. */
+  get gathered(): number {
+    return this.phase === 'fold' ? Math.min(0.999, this.t / FOLD) : 1;
   }
 
   begin(): void {
@@ -92,12 +99,12 @@ export class LightStroke {
 
   /** The line takes the colour of the miracle it has begun to look like. */
   tint(id: ToolId | null): void {
-    this.want = (id && LOOK[id]?.hot) || GOLD;
+    this.want = (id && HUES[id]) || GOLD;
   }
 
   /** Lift the finger: the line folds into the hand as this miracle, or falls to embers. */
   end(id: ToolId | null): void {
-    this.want = (id && LOOK[id]?.hot) || ASH;
+    this.want = (id && HUES[id]) || ASH;
     this.phase = this.raw.length > 1 ? (id ? 'fold' : 'fall') : 'none';
     this.t = 0;
   }
@@ -117,13 +124,16 @@ export class LightStroke {
       const P = this.pts, w = 0.075 * size, fold = this.phase === 'fold' ? this.t / FOLD : 0, fall = this.phase === 'fall' ? this.t / FALL : 0;
       this.u.uFade.value = 1 - fall * fall;
       this.u.uFall.value = fall * 1.3;
-      // it winds in like water down a drain, the end nearest the finger a little ahead
-      if (fold) for (let i = 0; i < n; i++) {
-        const k = Math.max(0, Math.min(1, fold * 1.25 - (1 - i / (n - 1)) * 0.25)), e = k * k * (3 - 2 * k), p = P[i]!, turn = e * e * 3.2;
-        a.copy(p).sub(palm).multiplyScalar((1 - e) * (1 - e * 0.5));
-        const c = Math.cos(turn), s = Math.sin(turn);
-        p.set(palm.x + a.x * c - a.z * s, palm.y + a.y + Math.sin(e * Math.PI) * 0.25 * size, palm.z + a.x * s + a.z * c);
+      if (fold) {
+        // the hand reels it in like a thread: it runs back along the way it was drawn, and up into the palm
+        const left = 1 - fold * fold * (3 - 2 * fold), reach = 0.25 + 0.75 * fold;
+        for (let i = n - 1; i >= 0; i--) (this.was[i] ??= new Vector3()).copy(P[i]!);
+        for (let i = 0; i < n; i++) {
+          const u = i / (n - 1), at = u * left * (n - 1), k = Math.min(n - 2, Math.floor(at)), p = P[i]!.lerpVectors(this.was[k]!, this.was[k + 1]!, at - k), w = Math.max(0, (u - 1 + reach) / reach), e = w * w * (3 - 2 * w) * Math.min(1, fold * 5);
+          p.lerp(palm, e).y += Math.sin(e * Math.PI) * 0.3 * size;
+        }
       }
+      if (fold) this.smooth(n, 6);
       let run = 0;
       for (let i = 0; i < n; i++) {
         const p = P[i]!;
@@ -142,7 +152,7 @@ export class LightStroke {
       const spray = (rate: number) => Math.floor(rate * dt + Math.random());
       if (this.phase === 'draw') for (let i = spray(26); i > 0; i--) this.ember(P[n - 1]!, Math.random() < 0.5 ? PALE : this.hue, 0.55 * size, 0.7 * size, 0.02 * size, 0.6);
       if (this.phase === 'fold') for (let i = spray(90); i > 0; i--) this.ember(P[Math.floor(Math.random() * n)]!, this.want, 0.2 * size, 0.3 * size, 0.022 * size, 0.4);
-      if (this.phase === 'fall') for (let i = spray(160 * (1 - fall)); i > 0; i--) this.ember(P[Math.floor(Math.random() * n)]!, ASH, 0.35 * size, 0.35 * size, 0.018 * size, 0.7);
+      if (this.phase === 'fall') for (let i = spray(160 * (1 - fall)); i > 0; i--) this.ember(P[Math.floor(Math.random() * n)]!, ASH, 0.5 * size, 0.45 * size, 0.034 * size, 0.9);
     }
     const S = this.motes;
     S.begin();
@@ -163,9 +173,32 @@ export class LightStroke {
     S.end();
   }
 
+  /** The drawn points with a quick mouse's gaps rounded out (Catmull-Rom), but sharp corners left sharp. */
+  private curve(): { x: number; y: number; z: number }[] {
+    const R = this.raw, n = R.length, out = R.slice(0, 1);
+    const bends = (i: number) => {
+      if (i < 1 || i > n - 2) return false;
+      const p = R[i - 1]!, q = R[i]!, r = R[i + 1]!, ax = wd(p.x, q.x), az = wd(p.z, q.z), bx = wd(q.x, r.x), bz = wd(q.z, r.z);
+      return ax * bx + az * bz < 0.6 * Math.hypot(ax, az) * Math.hypot(bx, bz);
+    };
+    for (let i = 1; i < n; i++) {
+      const q = R[i - 1]!, r = R[i]!;
+      if (n > 3 && n < 300 && !bends(i - 1) && !bends(i)) {
+        const p = R[Math.max(0, i - 2)]!, s = R[Math.min(n - 1, i + 1)]!;
+        for (const t of [0.25, 0.5, 0.75]) {
+          // relative to q, so that it works across the seam of the world
+          const f = (a0: number, c: number, d: number) => 0.5 * ((c - a0) * t + (2 * a0 + 4 * c - d) * t * t + (-a0 - 3 * c + d) * t * t * t);
+          out.push({ x: q.x + f(wd(q.x, p.x), wd(q.x, r.x), wd(q.x, s.x)), y: q.y + f(p.y - q.y, r.y - q.y, s.y - q.y), z: q.z + f(wd(q.z, p.z), wd(q.z, r.z), wd(q.z, s.z)) });
+        }
+      }
+      out.push(r);
+    }
+    return out;
+  }
+
   /** Lay the drawn line out by the camera, evenly spaced and with the shake of the mouse smoothed out. */
   private lay(fx: number, fz: number, size: number): number {
-    const R = this.raw, P = this.pts;
+    const P = this.pts, R = this.curve();
     if (R.length < 2) return 0;
     let n = 0, sum = 0;
     const put = (x: number, y: number, z: number) => (P[n++] ??= new Vector3()).set(x, y, z);
@@ -194,7 +227,13 @@ export class LightStroke {
     }
     at(R.length - 1, b);
     put(b.x, b.y, b.z);
-    for (let pass = 0; pass < 8; pass++) {
+    this.smooth(n, 8);
+    return n;
+  }
+
+  private smooth(n: number, passes: number): void {
+    const P = this.pts;
+    for (let pass = 0; pass < passes; pass++) {
       a.copy(P[0]!);
       for (let i = 1; i < n - 1; i++) {
         b.copy(P[i]!);
@@ -202,6 +241,5 @@ export class LightStroke {
         a.copy(b);
       }
     }
-    return n;
   }
 }

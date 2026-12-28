@@ -384,6 +384,7 @@ export class GameRenderer {
     const M = view.handTarget && view.miracle, size = this.hand.root.scale.x;
     this.hand.power = M ? (M.ready ? 1 : 0.35) : this.stroke.phase === 'draw' ? 0.8 : 0;
     this.stroke.update(view.dt, fx, fz, cam, this.hand.palm, size);
+    this.miracles.gather = this.stroke.gathered;
     this.landed.push(...this.miracles.update(view.dt, time, fx, fz, M ? M.id : null, M ? M.ready : false, this.hand.palm, size, (x, z) => standY(S, wrap(x), wrap(z))));
     if (this.lamp) {
       const L = this.miracles.light, on = L.power > 0;

@@ -34,7 +34,7 @@ const POSES: Record<HandPose, Pose> = {
   reach: { f: [[0.34, 0.52, 0.36], [0.42, 0.6, 0.4], [0.5, 0.62, 0.42], [0.56, 0.62, 0.42]], t: [0.3, 0.3, 0.35], spread: 1.7, swing: 0.05, opp: 0.55, pitch: 0.6, roll: -0.08, yaw: 0.12 },
   point: { f: [[0.02, 0.1, 0.06], [1.28, 1.62, 0.9], [1.36, 1.66, 0.95], [1.4, 1.62, 0.95]], t: [0.5, 0.65, 0.75], spread: 0.6, swing: 0.32, opp: 0.75, pitch: 0.62, roll: 0.1, yaw: 0.12 },
   // the first finger set down on the land to draw
-  write: { f: [[0.02, 0.2, 0.14], [1.3, 1.62, 0.9], [1.38, 1.66, 0.95], [1.42, 1.62, 0.95]], t: [0.5, 0.65, 0.75], spread: 0.6, swing: 0.32, opp: 0.8, pitch: -0.72, roll: -0.12, yaw: 0.55 },
+  write: { f: [[0.3, 0.4, 0.22], [1.3, 1.62, 0.9], [1.38, 1.66, 0.95], [1.42, 1.62, 0.95]], t: [0.5, 0.65, 0.75], spread: 0.6, swing: 0.32, opp: 0.8, pitch: -0.2, roll: -0.1, yaw: 0.62 },
   grip: { f: [[1.36, 1.66, 0.92], [1.42, 1.7, 0.95], [1.44, 1.7, 0.95], [1.42, 1.62, 0.95]], t: [0.62, 0.72, 0.85], spread: 0.2, swing: 0.32, opp: 0.85, pitch: 0.42, roll: 0, yaw: 0.1 },
   hold: { f: [[0.72, 0.98, 0.52], [0.84, 1.04, 0.56], [0.92, 1.04, 0.56], [0.98, 0.98, 0.56]], t: [0.45, 0.4, 0.5], spread: 0.85, swing: 0.12, opp: 0.85, pitch: 0.38, roll: -0.06, yaw: 0.1 },
   // thumb and two fingers meet; what they hold hangs in plain sight below the tips
@@ -209,6 +209,8 @@ export class Hand {
   /** Inside the curled fingers, where a rope is held. */
   readonly fist = new Vector3();
   private lean = new Quaternion();
+  /** How long the finger has been down, 0..1. */
+  private writing = 0;
 
   constructor(scene: Scene) {
     const bones: Bone[] = [this.wrist];
@@ -293,7 +295,7 @@ export class Hand {
       this.vel.set(0, 0, 0);
       this.ready = true;
     }
-    const k = 1 - Math.exp(-dt * 22);
+    const k = 1 - Math.exp(-dt * (pose === 'write' ? 60 : 22)); // (a finger that draws keeps to its line)
     const prev = this.pos.clone();
     this.pos.lerp(target, k);
     this.vel.lerp(prev.sub(this.pos).multiplyScalar(-1 / Math.max(dt, 1e-3)), 1 - Math.exp(-dt * 8));
@@ -353,7 +355,13 @@ export class Hand {
     else if (pose === 'write') this.tip(0, tv).sub(this.root.position); // the fingertip
     else if (pose === 'pinch' || pose === 'club') tv.copy(this.grip).sub(this.root.position).setY(0);
     else tv.set(0, 0, 0);
-    this.reachOut.lerp(tv, rate(pose === 'stroke' || pose === 'write' ? 20 : 10));
+    this.writing = pose === 'write' ? Math.min(1, this.writing + dt * 7) : 0;
+    this.reachOut.lerp(tv, this.writing === 1 ? 1 : rate(pose === 'stroke' || pose === 'write' ? 20 : 10));
+    // the fingertip is on the line exactly, once it is down
+    if (this.writing === 1) {
+      this.root.position.copy(this.pos).sub(this.reachOut);
+      this.root.updateMatrixWorld(true);
+    }
     this.palm.set(0, -0.27, -0.14).applyMatrix4(this.wrist.matrixWorld);
     this.fist.set(0.02, -0.1, -0.24).applyMatrix4(this.wrist.matrixWorld);
   }
