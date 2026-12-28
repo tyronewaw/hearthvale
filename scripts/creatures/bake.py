@@ -73,7 +73,46 @@ def simplify(m, tris, keep=None):
     v, f = v.reshape(-1, 3).astype(float), f.reshape(-1, 3)
     nn = out.pop("_n")
     nn = nn / np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9)
-    return {**m, "v": v, "f": f, "n": nn, "a": out}
+    return {**m, "v": v, "f": tidied(v, f, nn), "n": nn, "a": out}
+
+
+def tidied(v, f, n, thin=0.12, passes=4):
+    """The same surface with its needles turned: a triangle far longer than it is wide swaps its long edge for the other way across, so it
+    can't open into a dark slit when the limb it lies on bends. Points stay where they are."""
+    f = np.array(f)
+
+    def look(t):
+        p = v[t]
+        e = p[(1, 2, 0),] - p
+        x = np.cross(e[0], e[1])
+        a, l = np.linalg.norm(x), np.sqrt((e * e).sum(1))
+        return a / max(l.max() ** 2, 1e-18), x @ n[t].sum(0) / max(a, 1e-18), int(l.argmax())
+
+    for _ in range(passes):
+        side = {}
+        for i, t in enumerate(f):
+            for a in range(3):
+                side[int(t[a]), int(t[(a + 1) % 3])] = i
+        e = v[f[:, (1, 2, 0)]] - v[f]
+        lean = np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1) / np.maximum((e * e).sum(2).max(1), 1e-18)
+        done, turned = set(), 0
+        for i in np.argsort(lean):
+            if lean[i] > thin:
+                break
+            q, _, k = look(f[i])
+            a, b, c = int(f[i][k]), int(f[i][(k + 1) % 3]), int(f[i][(k + 2) % 3])
+            j = side.get((b, a))
+            if j is None or i in done or j in done or (c, x := next(int(y) for y in f[j] if y not in (a, b))) in side or (x, c) in side:
+                continue
+            one, two = np.array([a, x, c]), np.array([x, b, c])
+            (q1, up1, _), (q2, up2, _), (q3, up3, _) = look(one), look(two), look(f[j])
+            if min(q1, q2) > min(q, q3) * 1.2 and min(up1, up2) > max(0, min(up3, 0.5)):
+                f[i], f[j] = one, two
+                done |= {i, j}
+                turned += 1
+        if not turned:
+            break
+    return f
 
 
 def shadow(pieces, reach=0.12, samples=48):
@@ -164,7 +203,7 @@ def thinned(m, tris, care):
     A = np.concatenate([m["n"] * care * 0.25, m["uv"] * 0.5], 1).astype(np.float32)
     out = np.empty(m["f"].size, np.uint32)
     n = M.simplify_with_attributes(out, m["f"].astype(np.uint32).ravel(), m["v"].astype(np.float32), A, np.ones(5, np.float32), target_index_count=tris * 3, target_error=0.2, options=M.SIMPLIFY_PRUNE)
-    f = out[:n].reshape(-1, 3).astype(np.int64)
+    f = tidied(m["v"], out[:n].reshape(-1, 3).astype(np.int64), m["n"])
     u, inv = np.unique(f, return_inverse=True)
     return {**{k: (x[u] if isinstance(x, np.ndarray) and len(x) == len(m["v"]) else x) for k, x in m.items()}, "f": inv.reshape(-1, 3), "a": {k: x[u] for k, x in m["a"].items()}}
 

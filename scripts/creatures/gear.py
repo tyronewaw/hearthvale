@@ -333,7 +333,7 @@ def rod():
     """A springy pole with cord whipped round it."""
     g = Gear(FIST)
     t = np.linspace(0, 1, 14)
-    p = np.stack([0.004 * np.sin(t * 9), -0.16 + 1.02 * t, 0.14 * t**2.6], 1)
+    p = np.stack([0.004 * np.sin(t * 9) * t, -0.16 + 1.02 * t, 0.15 * np.clip((t - 0.38) / 0.62, 0, 1) ** 2], 1)  # (straight as far up as it is held)
     pole = tube(p, 0.0095 * (1 - t) + 0.0026, 7)
     g.add(*pole, lambda q: np.where((((q[:, 1] + 0.2) * 9) % 1 < 0.22)[:, None], rgb("#e0c68c"), wood("#a5814a", "#7a5a30")(q)), far=0.35)
     # the line, down from the tip and back to be held along the pole
@@ -386,7 +386,7 @@ def planks():
     for i, (x, y, yaw, w) in enumerate(((0.0, 0.0, 0.0, 0.030), (0.004, 0.0195, 0.05, 0.027), (-0.006, 0.037, -0.04, 0.0245))):
         def plank(q, x=x, y=y, yaw=yaw, w=w):
             z = q[:, 2] * (0.30 - 0.02 * i)
-            p = np.stack([x + q[:, 0] * w + z * yaw, y + q[:, 1] * 0.0088 - 0.10 * z + 0.03 * z * z, z + 0.03], 1)
+            p = np.stack([x - 0.02 + q[:, 0] * w + z * (yaw - 0.05), y + q[:, 1] * 0.0088 - 0.10 * z + 0.03 * z * z, z + 0.03], 1)
             return p + [0.0, 0.058, 0.0]
         end = 0.30 - 0.02 * i
         grain = wood("#c79a62", "#94673a", 2)
@@ -425,9 +425,15 @@ def baby():
         q = c + T.unit(e + side * (s * 0.42 + a * 0.16) + up * (0.10 - 0.07 * (1 - a**2))) * 0.0388
         g.add(*tube(q, 0.0013, 4), flat("#3a241a"), far=0.0)
     # the shawl's hood round its head
-    hood, hdf = F.ball(c - np.array([-0.002, 0.004, 0.004]), 0.0455, 18, (1.05, 1.0, 1.0))
-    m = T.unit(hood - c) @ T.unit(np.array([0.25, 0.75, 0.75]))
-    hdf = hdf[(m[hdf] < 0.52).all(1)]
+    e = T.unit(np.array([0.25, 0.75, 0.75]))
+    u1 = T.unit(np.cross(e, [0, 1.0, 0]))
+    u2 = np.cross(e, u1)
+    a = np.linspace(0, 2 * np.pi, 28, endpoint=False)
+    # from inside the rim, over its rolled edge, and round the back of the head
+    hood = np.concatenate([c - np.array([-0.002, 0.004, 0.004]) + r_ * (np.cos(t_) * e + np.sin(t_) * (np.cos(a)[:, None] * u1 + np.sin(a)[:, None] * u2)) for t_, r_ in [(1.12, 0.040), (1.02, 0.044), (0.98, 0.0475), (1.03, 0.0505), (1.13, 0.0500), (1.3, 0.0475), *((x_, 0.0462) for x_ in np.linspace(1.5, 3.05, 9))]])
+    hdf = np.array([[i * 28 + j, (i + 1) * 28 + j, (i + 1) * 28 + (j + 1) % 28, i * 28 + (j + 1) % 28] for i in range(14) for j in range(28)])
+    hdf = np.concatenate([hdf[:, [0, 1, 2]], hdf[:, [0, 2, 3]]])
+    hdf = out(hood, hdf)
     g.add(hood, hdf, lambda p: rgb("#fff6e6") * (0.8 + 0.2 * noise(p, 60, 2))[:, None], 0.75, DYED, far=0.35)
     return g
 

@@ -41,14 +41,14 @@ class Fit:
         d = (e - s) / np.linalg.norm(e - s)
 
         used = np.unique(f)
-        arm, skin = on("armL", "armR", "foreL", "foreR", "handL", "handR", "fingL", "fingR", "thumbL", "thumbR")[used], cKDTree(p.v[used])
+        arm, skin = on("armL", "armR", "foreL", "foreR", "handL", "handR", *P.FINE)[used], cKDTree(p.v[used])
 
         def sleeve(q, length):
             """Beyond the cuff of a sleeve `length` long (positive); only what lies over the arm, never the flank beside it."""
             r = np.stack([np.abs(q[:, 0]), q[:, 1], q[:, 2]], 1) - s
             return np.minimum(r @ d - length, 0.15 * (arm[skin.query(q, k=6, workers=-1)[1]].mean(1) - 0.45))
         self.sleeve = sleeve
-        reach = [s, e, p.at["handL"], p.at["fingL"], 2 * p.at["fingL"] - p.at["handL"]]
+        reach = [s, e, p.at["handL"], p.at["mid1L"], 2 * p.at["mid1L"] - p.at["handL"]]
 
         def armhole(q, length, deep):
             """Where a cloak is open at the side (positive): round the arm beyond the cuff, and a long smooth slit below the shoulder."""

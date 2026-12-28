@@ -14,17 +14,19 @@ import human as H
 # the bones the crowd in the distance is moved by come first
 CORE = ("hips", "spine", "chest", "neck", "head", "clavL", "clavR", "armL", "armR", "foreL", "foreR", "handL", "handR", "thighL", "thighR", "shinL", "shinR",
         "footL", "footR", "toeL", "toeR", "skirtFL", "skirtFR", "skirtBL", "skirtBR", "hemFL", "hemFR", "hemBL", "hemBR", "tail")
-FINE = ("fingL", "fingR", "tipL", "tipR", "thumbL", "thumbR")
+# a hand: three bones to every finger, the middle finger first since the hand points along it
+DIGITS = ("mid", "ind", "rin", "lit", "thu")
+FINE = tuple(f"{d}{j}{s}" for d in DIGITS for j in "123" for s in "LR")
 BONES = CORE + FINE
 PARENT = dict(spine="hips", chest="spine", neck="chest", head="neck", clav="chest", arm="clav", fore="arm", hand="fore", thigh="hips", shin="thigh", foot="shin", toe="foot",
-              skirtF="hips", skirtB="hips", hemF="skirtF", hemB="skirtB", tail="head", fing="hand", tip="fing", thumb="hand")
+              skirtF="hips", skirtB="hips", hemF="skirtF", hemB="skirtB", tail="head", **{f"{d}{j}": "hand" if j == 1 else f"{d}{j - 1}" for d in DIGITS for j in (1, 2, 3)})
 
 # which of the base rig's bones each of ours takes over
 TAKES = dict(hips=("root", "spine05", "pelvis"), spine=("spine04", "spine03"), chest=("spine02", "spine01", "breast"), neck=("neck",), clav=("clavicle", "shoulder01"), arm=("upperarm",), fore=("lowerarm",),
-             hand=("wrist", "metacarpal"), thigh=("upperleg",), shin=("lowerleg",), foot=("foot",), toe=("toe",), thumb=("finger1",),
-             fing=("finger2-1", "finger3-1", "finger4-1", "finger5-1"), tip=("finger2-2", "finger2-3", "finger3-2", "finger3-3", "finger4-2", "finger4-3", "finger5-2", "finger5-3"))
+             hand=("wrist", "metacarpal"), thigh=("upperleg",), shin=("lowerleg",), foot=("foot",), toe=("toe",),
+             **{f"{d}{j}": (f"finger{n}-{j}",) for d, n in zip(DIGITS, (3, 2, 4, 5, 1)) for j in (1, 2, 3)})
 JOINT = dict(spine="spine-4", chest="spine-2", neck="neck", head="head", clav="clavicle", arm="shoulder", fore="elbow", hand="hand", thigh="upper-leg", shin="knee", foot="ankle", toe="foot-1",
-             fing="finger-3-1", tip="finger-3-2", thumb="finger-1-1")
+             **{f"{d}{j}": f"finger-{n}-{j}" for d, n in zip(DIGITS, (3, 2, 4, 5, 1)) for j in (1, 2, 3)})
 
 
 def parent(b):
@@ -77,11 +79,11 @@ class Person:
         for b in BONES:
             if b not in at:
                 continue
-            s = np.array(stretch.get(b) or stretch.get(b[:-1]) or (1, 1), float)
+            s = np.array(stretch.get(b) or stretch.get(b[:-1]) or (stretch["thumb" if b[:3] == "thu" else "fing"] if b in FINE else (1, 1)), float)
             up = parent(b)
             new[b] = at[b] if up is None else move[up](at[b])
             # along the bone (down or out to its child) and across it
-            kid = next((c for c in BONES if parent(c) == b and c in at and c[:-1] not in ("thumb", "clav")), None)
+            kid = next((c for c in BONES if parent(c) == b and c in at and c[:-1] not in ("thu1", "clav")), None)
             d = at[kid] - at[b] if kid else (at[b] - at[up] if up else np.array([0, 1.0, 0]))
             d = d / np.linalg.norm(d)
             M = s[1] * np.eye(3) + (s[0] - s[1]) * np.outer(d, d)
@@ -151,7 +153,7 @@ class Person:
         return c, (p[:, 1].max() - p[:, 1].min()) / 2
 
 
-STOCKY = dict(head=(1.34, 1.34), neck=(0.86, 1.1), clav=(1.02, 1.05), arm=(0.94, 1.14), fore=(0.93, 1.14), hand=(1.2, 1.2), fing=(1.12, 1.18), tip=(1.12, 1.18), thumb=(1.15, 1.18),
+STOCKY = dict(head=(1.34, 1.34), neck=(0.86, 1.1), clav=(1.02, 1.05), arm=(0.94, 1.14), fore=(0.93, 1.14), hand=(1.2, 1.2), fing=(1.12, 1.18), thumb=(1.15, 1.18),
               thigh=(0.9, 1.08), shin=(0.88, 1.1), foot=(1.16, 1.14), toe=(1.14, 1.14), hips=(1, 1.03), spine=(0.95, 1.03), chest=(0.97, 1.03))
 # wide-open eyes and an easy mouth for everyone, then each their own face
 OPEN = {"eyes/@eye-scale-incr": 0.75, "eyes/@eye-height2-incr": 0.5, "mouth/mouth-angles-up": 0.35, "eyebrows/eyebrows-angle-up": 0.3}

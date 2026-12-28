@@ -11,7 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bent } from './bend';
 import { bakeAll, rowWidth, type Baked, type BakedId } from './folk-bake';
 import type { Mover } from './folk-clips';
-import { Rig, type FolkBone } from './folk-rig';
+import { Rig, type FolkBone, type HandShape } from './folk-rig';
 import { extendShader, worldMat } from './materials';
 
 export const BODIES = ['man', 'woman', 'elder', 'granny', 'child'] as const;
@@ -22,7 +22,7 @@ export const MOVERS: Mover[] = [{ v: 1, kid: 0, old: 0, fem: 0 }, { v: 1, kid: 0
 /** What someone may or may not have on: one bit each (`folk.py` has the same list). */
 export const PART = { outfitA: 2, outfitB: 4, hairA: 8, hairB: 16, beard: 32, wrap: 64, trinket: 128 } as const;
 
-interface RigFile { bones: FolkBone[]; head: [number, number, number, number]; eyes: [number, number, number, number][]; morph: number }
+interface RigFile { bones: FolkBone[]; hand: HandShape; back: number[]; head: [number, number, number, number]; eyes: [number, number, number, number][]; morph: number }
 const RIGS = import.meta.glob<RigFile>('../assets/folk/*.rig.json', { import: 'default', eager: true });
 const BINS = import.meta.glob<string>('../assets/folk/*.bin', { query: '?url', import: 'default', eager: true });
 const SKIN = import.meta.glob<string>('../assets/folk/*.webp', { query: '?url', import: 'default', eager: true });
@@ -74,11 +74,23 @@ void folkPose() {
   folkM = mat4(vec4(x.x, y.x, z.x, 0.0), vec4(x.y, y.y, z.y, 0.0), vec4(x.z, y.z, z.z, 0.0), vec4(x.w, y.w, z.w, 1.0));
 }
 #ifdef GEAR
-  uniform vec4 uAnchor[25];
+  uniform vec4 uAnchor[20];
   // hats sit on the head, tools in the fist, timber on the shoulder: each made about its own place, moved to this body's
-  // (a tool not in use is slung across the back, its handle slanting down to the left)
-  vec3 folkSlung(vec3 p) { return aLook.x > 63.5 ? vec3(0.62 * p.y - 0.785 * p.z, 0.785 * p.y + 0.62 * p.z, -p.x) : p; }
-  vec3 folkRest() { vec4 a = uAnchor[(int(aLook.y + 0.5) & 7) * 5 + (aLook.x > 63.5 ? 4 : int(made.y + 0.5))]; vec3 at = position * SCALE; if (abs(aLook.x - STAFF) < 0.5) at.y -= 0.4; return folkSlung(at) * a.w + a.xyz; }
+  // (a tool not in use is tucked into the belt behind and lies against the back)
+  uniform vec4 uBack[10];
+  uniform float uLow[TOOLS];
+  vec3 folkSlung(vec3 p) {
+    if (aLook.x < 63.5) return p;
+    vec3 up = uBack[(int(aLook.y + 0.5) & 7) * 2 + 1].xyz, out_ = normalize(up * up.z - vec3(0.0, 0.0, 1.0));
+    return out_ * p.x + up * p.y + cross(out_, up) * p.z;
+  }
+  vec3 folkRest() {
+    int who = int(aLook.y + 0.5) & 7;
+    vec3 at = position * SCALE;
+    if (aLook.x < 63.5) { vec4 a = uAnchor[who * 4 + int(made.y + 0.5)]; return at * a.w + a.xyz; }
+    at.y -= uLow[int(mod(aLook.x + 0.5, 64.0))] + 0.045;
+    return folkSlung(at) * uAnchor[who * 4 + 1].w + uBack[who * 2].xyz;
+  }
   bool folkHidden() { return abs(made.z - mod(aLook.x + 0.01, 64.0)) > 0.5; }
 #else
   vec3 folkSlung(vec3 p) { return p; }
@@ -117,6 +129,9 @@ interface Shared {
   uBones: { value: DataTexture };
   uLive: { value: DataTexture };
   uAnchor: { value: Vector4[] };
+  /** Where a tool at rest is tucked into each body's belt, and which way it runs; and how far down each tool's handle reaches. */
+  uBack: { value: Vector4[] };
+  uLow: { value: number[] };
   width: number;
   rigs: RigFile[];
 }
@@ -127,9 +142,9 @@ type Lod = 'near' | 'mid' | 'far';
 
 function rigged(sh: WebGLProgramParametersWithUniforms, S: Shared, body: number, lod: Lod, gear: boolean, paint?: Painted): void {
   const r = S.rigs[body]!;
-  Object.assign(sh.uniforms, { uBones: S.uBones, uLive: S.uLive, uAnchor: S.uAnchor, uCol: { value: body * S.width }, uHead: { value: new Vector4(...r.head) } });
+  Object.assign(sh.uniforms, { uBones: S.uBones, uLive: S.uLive, uAnchor: S.uAnchor, uBack: S.uBack, uLow: S.uLow, uCol: { value: body * S.width }, uHead: { value: new Vector4(...r.head) } });
   if (paint?.morph) Object.assign(sh.uniforms, { uMorph: { value: paint.morph }, uMorphs: { value: paint.morphs } });
-  const defs = `#define BODYCOL ${gear ? `((int(aLook.y + 0.5) & 7) * ${S.width})` : 'uCol'}\n#define FACEAT ${S.width - 2}\n#define BONESPER ${gear ? 1 : lod === 'far' ? 2 : 4}\n#define SCALE ${(32767 / 24000).toFixed(7)}\n${gear ? `#define GEAR\n#define STAFF ${gearId('staff') + SLUNG}.0\n#define CHESTBONE ${r.bones.findIndex((b) => b[0] === 'chest')}\n` : ''}${paint ? '#define NEAR\n' : ''}${paint?.morph ? '#define FACED\n' : ''}${lod !== 'far' && !gear ? '#define STRANDS\n' : ''}uniform int uCol;`;
+  const defs = `#define BODYCOL ${gear ? `((int(aLook.y + 0.5) & 7) * ${S.width})` : 'uCol'}\n#define FACEAT ${S.width - 2}\n#define BONESPER ${gear ? 1 : lod === 'far' ? 2 : 4}\n#define SCALE ${(32767 / 24000).toFixed(7)}\n${gear ? `#define GEAR\n#define TOOLS ${GEAR.length}\n#define CHESTBONE ${r.bones.findIndex((b) => b[0] === 'chest')}\n` : ''}${paint ? '#define NEAR\n' : ''}${paint?.morph ? '#define FACED\n' : ''}${lod !== 'far' && !gear ? '#define STRANDS\n' : ''}uniform int uCol;`;
   sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${defs}\n${COMMON}\n//FOLK`);
 }
 
@@ -468,7 +483,7 @@ export class Folk {
   }
 
   private constructor(scene: Scene, files: RigFile[], bodies: Model[], gear: Model[], maps: Texture[], bumps: Texture[], fars: Texture[], caps: number[], shadows: boolean) {
-    this.rigs = files.map((r) => new Rig(r.bones));
+    this.rigs = files.map((r) => new Rig(r.bones, r.hand));
     this.heads = files.map((r) => new Vector4(...r.head));
     this.width = rowWidth(this.rigs[0]!);
     this.baked = bakeAll(this.rigs, MOVERS);
@@ -477,8 +492,10 @@ export class Folk {
     this.live.minFilter = this.live.magFilter = NearestFilter;
     const S: Shared = {
       uBones: { value: this.baked.map }, uLive: { value: this.live }, width: this.width, rigs: files,
-      // hats: the skull; tools: the fist's own frame; loads: the right shoulder; bundles: the breastbone; tools at rest: between the shoulder blades
-      uAnchor: { value: files.flatMap((r) => { const at = (n: string) => r.bones.find((b) => b[0] === n)!, k = at('hips')[3] / 0.509, [x, y, z, s] = r.head, a = at('armR'), h = at('chest'); return [new Vector4(x, y, z, 2 * s), new Vector4(0, 0, 0, k), new Vector4(a[2], a[3], a[4], k), new Vector4(h[2], h[3], h[4], k), new Vector4(h[2], h[3] + 0.02 * k, h[4] - 0.098 * k, k)]; }) },
+      // hats: the skull; tools: the fist's own frame; loads: the right shoulder; bundles: the breastbone
+      uAnchor: { value: files.flatMap((r) => { const at = (n: string) => r.bones.find((b) => b[0] === n)!, k = at('hips')[3] / 0.509, [x, y, z, s] = r.head, a = at('armR'), h = at('chest'); return [new Vector4(x, y, z, 2 * s), new Vector4(0, 0, 0, k), new Vector4(a[2], a[3], a[4], k), new Vector4(h[2], h[3], h[4], k)]; }) },
+      uBack: { value: files.flatMap((r) => [new Vector4(...r.back.slice(0, 3)), new Vector4(...r.back.slice(3))]) },
+      uLow: { value: gear.map((g) => { const p = g.levels[0]!.getAttribute('position'); let y = 9; for (let i = 0; i < p.count; i++) y = Math.min(y, p.getY(i) * (32767 / 24000)); return y; }) },
     };
     this.body = caps.map((cap, l) => (cap ? BODIES.map((_, i) => {
       const paint: Painted | undefined = l > 2 ? undefined : { map: (l > 1 ? fars : maps)[i]!, bump: bumps[i]!, ...(l ? {} : { morph: bodies[i]!.morph, morphs: bodies[i]!.morphs }) };

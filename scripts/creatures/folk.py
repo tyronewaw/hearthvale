@@ -16,6 +16,7 @@ from scipy.spatial import cKDTree
 
 import bake as K
 import cloth as C
+import grip as GR
 import human as H
 import people as P
 import tresses as T
@@ -83,7 +84,7 @@ class Who:
         """Weights for cloth: like the body above the belt; below it, the skirt's four quarters, and past the knee their hems."""
         w, a, ix = self.follow(v, 24), self.at, P.BONES.index
         k = self.k
-        legs = [ix(b + s) for b in ("thigh", "shin", "foot", "toe", "hand", "fing", "tip", "thumb", "fore") for s in "LR"]
+        legs = [ix(b + s) for b in ("thigh", "shin", "foot", "toe") for s in "LR"]
         low = smooth(top - v[:, 1], 0.0, reach * k)
         upper = w.copy()
         lost = upper[:, legs[:8]].sum(1)
@@ -326,7 +327,7 @@ def add_skin(W: Who, covers):
         d, i = cKDTree(gv).query(v, workers=-1)
         to_rim = cKDTree(rim).query(gv, workers=-1)[0]
         # under the cloth, well away from its edges (beyond a cuff, "behind the cloth" means nothing)
-        h = (((v - gv[i]) * gn[i]).sum(1) < -0.002) & (to_rim[i] > 0.02 * k) & (cKDTree(rim).query(v, workers=-1)[0] > 0.035 * k)
+        h = (((v - gv[i]) * gn[i]).sum(1) < -0.002) & (to_rim[i] > 0.012 * k) & (cKDTree(rim).query(v, workers=-1)[0] > 0.022 * k)
         hid.append(h & (v[:, 1] > gv[:, 1].min() + 0.055 * k))
     W_ = P.shares()
     mag = lambda *t: (lambda m: np.clip(m / np.quantile(m[m > 0], 0.9), 0, 1))(sum(np.linalg.norm(H.target(x), axis=1) for x in t))
@@ -335,7 +336,7 @@ def add_skin(W: Who, covers):
     nose = smooth(mag("nose/nose-point-up"), 0.2, 1.0)
     lid = smooth(np.linalg.norm(H.target("eyeBlinkLeft") + H.target("eyeBlinkRight"), axis=1), 0.001, 0.006)
     on = lambda bones, sides="LR": sum(W_[:, P.BONES.index(b + s)] for b in bones for s in sides)
-    head, hand, foot = W_[:, P.BONES.index("head")], on(("hand", "fing", "tip", "thumb")), on(("foot", "toe"))
+    head, hand, foot = W_[:, P.BONES.index("head")], on(("hand", *(b[:-1] for b in P.FINE[::2]))), on(("foot", "toe"))
     mask = np.stack([np.clip(lip, 0, 1), blush, nose, lid * (1 - np.clip(lip, 0, 1)), head], 1)
     face = head * smooth(v[:, 2] - p.skull[2], 0.0, 0.05 * k)
     feature = np.clip(smooth(np.linalg.norm(H.target("eyeBlinkLeft") + H.target("eyeBlinkRight"), axis=1), 0, 0.002) + lip + 0.7 * nose, 0, 1)
@@ -688,6 +689,16 @@ def build(kind) -> Who:
                         np.add.at(n_, x, 1)
                     ao = 0.5 * ao + 0.5 * s_ / np.maximum(n_, 1)
                 ao = 0.12 + 0.88 * ao
+            if q["name"] == "skin":  # limbs move about, so the shade a sleeve or hem painted on them is only soft and slight
+                e, soft = C.edges(q["f"]), ao.copy()
+                for _ in range(10):
+                    s_, n_ = np.zeros(len(ao)), np.zeros(len(ao))
+                    for x, y in (e.T, e.T[::-1]):
+                        np.add.at(s_, x, soft[y])
+                        np.add.at(n_, x, 1)
+                    soft = 0.4 * soft + 0.6 * s_ / np.maximum(n_, 1)
+                limb = 1 - smooth(q["v"][:, 1], W.at["neck"][1] - 0.02 * k, W.at["neck"][1] + 0.04 * k)
+                ao = ao + (0.42 + 0.58 * soft - ao) * limb
             q["a"]["ao"] = ao[:, None]
             if q["kind"] == EYE:
                 q["a"]["ao"] = 0.5 + 0.5 * q["a"]["ao"]
@@ -852,9 +863,32 @@ def make(kind):
     data, scale = pack(levels)
     open(os.path.join(OUT, f"{kind}.bin"), "wb").write(data)
     say("wrote", len(data) // 1024, "KB")
-    return dict(bones=[[b, P.BONES.index(P.parent(b)) if P.parent(b) else -1, *[round(float(x), 4) for x in W.at[b]]] for b in P.BONES],
+    bones = [[b, P.BONES.index(P.parent(b)) if P.parent(b) else -1, *[round(float(x), 4) for x in W.at[b]]] for b in P.BONES]
+    return dict(bones=bones, back=tucked(near, bones),
                 head=[*[round(float(x), 4) for x in W.p.skull], round(float(T.Scalp(kind).s), 4)],
-                eyes=[[*[round(float(x), 5) for x in W.p.eye(e)[0]], round(float(W.p.eye(e)[1]), 5)] for e in "lr"], morph=round(scale, 5))
+                eyes=[[*[round(float(x), 5) for x in W.p.eye(e)[0]], round(float(W.p.eye(e)[1]), 5)] for e in "lr"], morph=round(scale, 5), hand=GR.closed(kind))
+
+
+def tucked(m, bones):
+    """Where a tool at rest lies: from the middle of the belt at the back up over the left shoulder blade, touching both. A point its
+    handle runs through at the belt, and the way it runs."""
+    at = {b[0]: np.array(b[2:5]) for b in bones}
+    k = at["hips"][1] / 0.509
+    body = np.isin(m["part"], (ALWAYS, OUTFIT_A, OUTFIT_B)) & ~np.isin(m["kind"], (HAIR, EYE))
+    f = m["f"][body[m["f"]].all(1)]
+    f = f[m["v"][f].mean(1)[:, 2] < at["spine"][2]]
+    r = np.random.default_rng(1).dirichlet((1, 1, 1), 40)
+    p, belt = np.einsum("sc,fcx->fsx", r, m["v"][f]).reshape(-1, 3), np.repeat(m["kind"][f[:, 0]] == SASH, 40)
+    y0 = np.median(p[belt][:, 1])
+    a, b = np.array([-0.052 * k, y0]), np.array([0.066 * k, at["armL"][1] + 0.012 * k])
+    way = (b - a) / np.linalg.norm(b - a)
+    along, off = (p[:, :2] - a) @ way, np.abs((p[:, :2] - a) @ np.array([-way[1], way[0]]))
+    near = off < 0.013 * k
+    z0 = p[near & belt][:, 2].min() + 0.0105 * k  # the belt goes over it
+    up = near & ~belt & (along > 0.06 * k) & (along < np.linalg.norm(b - a))
+    lean = ((p[up][:, 2] - 0.0115 * k - z0) / along[up]).min()  # leaning on whatever sticks out furthest
+    u = np.array([way[0], way[1], lean])
+    return [round(float(x), 5) for x in (*a, z0, *(u / np.linalg.norm(u)))]
 
 
 def finish(m, faces):

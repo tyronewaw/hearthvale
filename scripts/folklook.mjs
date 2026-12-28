@@ -1,6 +1,7 @@
 // Close looks at the villagers, with the clock stepped by hand: a contact sheet into shots/folk-<tag>.jpg.
 // Usage: npm run folklook -- man woman:ab:priest child@walk … [--view front,side,back,face,mug] [--act stand] [--size 420x640] [--tag x]
 //   name = body, then optionally :what they wear (letters a/b outfit, c/d hair, e beard, f wrap, g trinket), :trade, @act, /skin,hair,dye,sash
+//   views r0 … r359 and l0 … l359 go round the right or left hand (degrees from straight ahead, towards their left); --at 0.2,0.6 stops the act there
 //   --seq N draws N frames in a row of one view (for judging motion), --gap ms between them; --level 0..3 forces a level of detail
 //   --far 3 stands back by that much, --tod 0.42, --grass, --red, --q high
 import { writeFileSync } from 'node:fs';
@@ -8,7 +9,7 @@ import { openStage } from './stage.mjs';
 
 const argv = process.argv.slice(2), flags = ['--grass', '--red'], opt = (k, d) => (argv.includes('--' + k) ? argv[argv.indexOf('--' + k) + 1] : d);
 const names = argv.filter((a, i) => !a.startsWith('--') && (!argv[i - 1]?.startsWith('--') || flags.includes(argv[i - 1])));
-const [w, h] = opt('size', '420x640').split('x').map(Number), views = opt('view', 'front,side,back,face').split(','), seq = +opt('seq', 0), gap = +opt('gap', 80), across = +opt('cols', 0);
+const [w, h] = opt('size', '420x640').split('x').map(Number), views = opt('view', 'front,side,back,face').split(','), seq = +opt('seq', 0), stops = opt('at', '').split(',').filter(Boolean).map(Number), gap = +opt('gap', 80), across = +opt('cols', 0);
 const BODIES = ['man', 'woman', 'elder', 'granny', 'child'], TRADES = ['farmer', 'forester', 'fisher', 'builder', 'priest', 'planks'], WORN = { man: 'aceg', woman: 'acg', elder: 'ace', granny: 'acg', child: 'ac' };
 const cast = names.map((n, i) => {
   const [, body, worn, trade, act, spec] = /^([a-z]+)(?::([a-g]*))?(?::([a-z]+))?(?:@([A-Za-z]+))?(?:\/([\d.,]+))?$/.exec(n), s = (spec ?? '').split(',').map(Number), old = body === 'elder' || body === 'granny';
@@ -41,6 +42,14 @@ try {
     window.__settle(30);
     window.__folk = (i, view, far) => {
       const r = hv.rig, cam = r.camera, d = V.drawn.find((q) => q.v.id === 101 + i), b = cast[i].body, tall = [1.05, 1.02, 1, 0.97, 0.76][b] * 0.6, headY = V.folk.heads[b].y * 0.6;
+      const hand = /^([rl])(\d+)$/.exec(view);
+      if (hand) {
+        const L = V.acts.get(101 + i).live, st = L.bones, b = L.rig.b['mid1' + hand[1].toUpperCase()], q = V.acts.get(101 + i), yaw = q.yaw, size = 0.6, c = Math.cos(yaw), s = Math.sin(yaw), h = st.p[b];
+        const X = d.p.x + (h.x * c + h.z * s) * size, Y = d.p.y - 0.3 + h.y * size, Z = d.p.z + (h.z * c - h.x * s) * size, t = yaw + (+hand[2] * Math.PI) / 180, D = 0.1 / Math.tan((10 * Math.PI) / 180) * far;
+        r.apply = () => { cam.fov = 20; cam.near = 0.02; cam.position.set(X + Math.sin(t) * D, Y + D * 0.22, Z + Math.cos(t) * D); cam.lookAt(X, Y, Z); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); };
+        r.update = r.apply;
+        return;
+      }
       const a = { front: 0.35, side: 1.45, back: 2.8, face: 0.3, mug: 0.25, head: 0, profile: 1.4, other: -0.7, hand: 1.1, foot: 0.5 }[view], close = { face: 0.62, mug: 0.4, head: 0.4, profile: 0.4 }[view];
       const { x, z } = d.p, y = d.p.y - 0.3, k = 1 / Math.tan((10 * Math.PI) / 180), dist = (close ? close * 0.5 * 0.6 * 1.05 : view === 'foot' || view === 'hand' ? 0.11 : tall * 0.62) * k * far;
       const at = close ? y + headY : view === 'foot' ? y + 0.05 : view === 'hand' ? y + 0.28 : y + tall * (cast[i].trade >= 0 ? 0.56 : 0.5);
@@ -57,7 +66,14 @@ try {
   let rows = [];
   for (let i = 0; i < cast.length; i++) {
     const row = [];
-    for (const v of views) for (let k = 0; k < Math.max(1, seq); k++) {
+    for (const v of views) for (let k = 0; k < Math.max(1, seq, stops.length); k++) {
+      if (stops.length) await page.evaluate(([i, to]) => {
+        // step the clock on to where in its loop the act should be
+        window.__folk(i, 'front', 1); window.__settle(2, 1);
+        const L = window.__hv.renderer.villagers.acts.get(101 + i).live;
+        if (L.u === undefined) { const go = L.update; L.update = function (dt, clip, u, ...rest) { this.u = u - Math.floor(u); go.call(this, dt, clip, u, ...rest); }; window.__settle(1, 1); }
+        for (let n = 0; n < 700; n++) { const was = (((to - L.u) % 1) + 1) % 1; if (was < 0.004) break; window.__settle(1, 16); if ((((to - L.u) % 1) + 1) % 1 > was) break; }
+      }, [i, stops[k]]);
       if (k) await page.evaluate((ms) => window.__settle(Math.ceil(ms / 34), ms / Math.ceil(ms / 34)), gap);
       row.push(await page.evaluate(([i, v, far]) => {
         window.__folk(i, v, far); window.__settle(1, 1); window.__folk(i, v, far); window.__step(1);

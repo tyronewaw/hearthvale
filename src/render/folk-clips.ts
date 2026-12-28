@@ -286,7 +286,7 @@ const CLIPS: Record<ClipId, Clip> = {
       breathe(p, u * 2.999999);
       const l = LOOK_B(u);
       p.add('necY', 0.35 * l).add('heaY', 0.5 * LOOK_B(u + 0.008)).add('cheY', 0.1 * l);
-      p.arm('R', 0.5, 0.25, 1.3, 0).reach('R', 0.62, -0.34, 0.5).fingers('R', 1.35, 1).tool(0.07, 1, 0.03).stood();
+      p.arm('R', 0.5, 0.25, 1.3, 0).reach('R', 0.7, -0.34, 0.5).fingers('R', 1.35, 1).tool(0.07, 1, 0.03).stood();
       p.arm('L', -0.25, 0.8, 1.6, 0.5, 1.2, -0.6).reach('L', 0.44, -0.66, 0.06).fingers('L', 0.9, 0.1);
       p.set('hang', 0);
     },
@@ -302,8 +302,8 @@ const CLIPS: Record<ClipId, Clip> = {
   haul: {
     len: 1, ease: 0.35, pose: (p, u, m) => {
       walk(p, u, { ...m, v: Math.min(m.v, 1.6) }, { lean: 0.1, drop: 0.012, turn: 0.55, sway: 1.15, arms: 0.8 });
-      p.add('cheR', -0.09).add('spiR', -0.05).add('heaR', 0.12).add('necR', 0.08).shoulder('R', 0.12);
-      p.arm('R', 2.0, 0.45, 2.1, 0.1, 0.4, -0.3).reach('R', 0.42, 0.33, 0.42).fingers('R', 1.0, 0.7).face(0, 0.08, 0, 0.3);
+      p.add('cheR', -0.09).add('spiR', -0.05).add('heaR', -0.02).add('necR', 0.02).shoulder('R', 0.12);
+      p.arm('R', 1.4, 0.6, 2.1, 0, -0.35).reach('R', 0.47, 0.3, 0.59).fingers('R', 0.8, 0.3).face(0, 0.08, 0, 0.3);
     },
   },
   // hoe, axe or mallet over the shoulder
@@ -311,7 +311,7 @@ const CLIPS: Record<ClipId, Clip> = {
     len: 1, ease: 0.35, pose: (p, u, m) => {
       walk(p, u, m, { turn: 0.8 });
       const b = 0.02 * cos(2 * u + 0.1);
-      p.arm('R', 0.7, 0.2, 2.0, 0.1).reach('R', 0.42, -0.2 + b, 0.5).fingers('R', 1.4, 1).tool(-0.08, 0.72 + b * 2, -0.75);
+      p.arm('R', 0.7, 0, 2.0, 0.1).reach('R', 0.27, 0.1 + b, 0.2).fingers('R', 1.4, 1).tool(-0.22, 0.45 + b * 2, -0.92);
     },
   },
   // a staff or rod for a third leg: it swings ahead, is set down, and is passed
@@ -319,7 +319,7 @@ const CLIPS: Record<ClipId, Clip> = {
     len: 1, ease: 0.35, pose: (p, u, m) => {
       walk(p, u, m, { turn: 0.75 });
       const f = cos(u - 0.04), lift = pos(sin(u + 0.55));
-      p.arm('R', 0.6, 0.25, 1.2, 0).reach('R', 0.55, -0.42 + 0.09 * lift, 0.5 + 0.2 * f).fingers('R', 1.4, 1).tool(-0.05, 1, -0.2 * f + 0.02).stood(0.024 * lift);
+      p.arm('R', 0.6, 0.25, 1.2, 0).reach('R', 0.62, -0.42 + 0.09 * lift, 0.5 + 0.2 * f).fingers('R', 1.4, 1).tool(-0.05, 1, -0.2 * f + 0.02).stood(0.024 * lift);
     },
   },
   // a baby held close, the head bent to it
@@ -346,7 +346,7 @@ const CLIPS: Record<ClipId, Clip> = {
       const l = LOOK_B(u);
       p.at(0, -0.432, -0.06 - 0.02 * m.old).turn('hips', -0.22).turn('spine', 0.16 + 0.05 * m.old).turn('chest', 0.18 + 0.1 * m.old, 0.05 * sin(u)).turn('neck', 0.02, 0.35 * l).turn('head', -0.12, 0.5 * LOOK_B(u + 0.008), 0.05 * sin(u));
       p.plant('L', 0.012, 0.235 + 0.12 * m.old, 0, 0.12, 0.12).plant('R', -0.005, 0.205 + 0.1 * m.old, 0, 0.16, 0.05);
-      p.arm('L', 1.0, 0.12, 0.7, 0.4, 0.7).reach('L', 0.12, -0.42, 0.78).arm('R', 1.0, 0.1, 0.8, 0.45, 0.7).reach('R', 0.02, -0.45, 0.76).set('hang', 0);
+      p.arm('L', 1.0, 0.12, 0.7, 0.4, 0.7).reach('L', 0.12, -0.33, 0.8).arm('R', 1.0, 0.1, 0.8, 0.45, 0.7).reach('R', 0.02, -0.35, 0.78).set('hang', 0);
     },
   },
   // cross-legged by the fire, palms out to it, nodding off and catching themselves
@@ -357,7 +357,7 @@ const CLIPS: Record<ClipId, Clip> = {
       const n = NODDING(u), h = 1 - 0.75 * NODDING(u - 0.03);
       p.at(0, -0.44, -0.05).turn('hips', -0.12).turn('spine', 0.18 + 0.05 * n).turn('chest', 0.16 + 0.1 * n, 0, 0.03 * sin(u)).turn('neck', 0.05 + 0.2 * n).turn('head', -0.08 + 0.42 * n, 0.08 * sin(u), 0.05 * sin(u) + 0.08 * n);
       p.foot('L', -0.12, 0.012, 0.13, 0.5, 0.9, 0.95).foot('R', -0.12, 0.0, 0.2, 0.5, 0.9, 0.95);
-      for (const [s, o] of [['L', 0], ['R', 0.3]] as const) p.arm(s, 1.0, 0.12, 0.8, 0.2, 1.3, -0.75).reach(s, 0.2, mix(-0.62, -0.3, h) + 0.012 * sin(u * 5 + o), mix(0.45, 0.8, h)).fingers(s, 0.12 + 0.12 * sin(u * 5 + o), 0.1);
+      for (const [s, o] of [['L', 0], ['R', 0.3]] as const) p.arm(s, 1.0, 0.12, 0.8, 0.2, 1.3, -0.75).reach(s, 0.2, mix(-0.5, -0.3, h) + 0.012 * sin(u * 5 + o), mix(0.45, 0.8, h)).fingers(s, 0.12 + 0.12 * sin(u * 5 + o), 0.1);
       p.set('hang', 0).face(0.25, 0.1 * n, 0, 0, 0.25 + 0.7 * n);
     },
   },
@@ -368,10 +368,10 @@ const CLIPS: Record<ClipId, Clip> = {
       const up = TILL_UP(u), pull = TILL_PULL(u), hit = TILL_HIT(u), low = 1 - up;
       p.at(0, -0.045 - 0.02 * hit, 0.035 * low - 0.05 * up - 0.02 * pull).turn('hips', 0.1 + 0.3 * low, -0.12).turn('spine', 0.08 + 0.18 * low - 0.06 * up, -0.05).turn('chest', 0.12 + 0.16 * low - 0.16 * up, -0.1 - 0.08 * up, 0.05 * up).turn('neck', 0.05).turn('head', -0.06 * low + 0.08 * up, 0.1);
       p.plant('L', 0.01, 0.12, 0, 0.15, 0.05).plant('R', 0.012, -0.11, 0.35 * low + 0.1, 0.3);
-      const y = mix(-0.6, 0.12, up) + 0.04 * hit, z = mix(0.62, 0.42, up) - 0.16 * pull;
-      p.arm('R', 0.8, 0.25, 1.2, 0.1).reach('R', 0.12 + 0.1 * up, y, z).arm('L', 0.9, 0.25, 0.9, 0.1).fingers('R', 1.4, 1).fingers('L', 1.35, 1);
-      // the handle: near upright and back over the shoulder at the top, then down and out to the soil
-      const a = mix(-0.62, 1.95, up) + 0.1 * pull;
+      const y = mix(-0.6, -0.08, up) + 0.04 * hit, z = mix(0.52, 0.6, up) - 0.12 * pull;
+      p.arm('R', 0.8, 0.25, 1.2, 0.1).reach('R', 0.14 + 0.12 * up, y, z).arm('L', 0.9, 0.25, 0.9, 0.1).fingers('R', 1.4, 1).fingers('L', 1.35, 1);
+      // the handle: up in front of them, never over the hat, then down and out to the soil
+      const a = mix(-0.66, 1.12, up) + 0.1 * pull;
       p.tool(0.04, Math.sin(a), Math.cos(a), 0.17).set('hang', 0).face(0, 0.12 * up, 0, 0.25 * hit);
     },
   },
@@ -393,8 +393,8 @@ const CLIPS: Record<ClipId, Clip> = {
       p.at(0.03 * h - 0.015, -0.05 - 0.015 * bite, 0.03 * h).turn('hips', 0.12, -0.42 * (1 - h) + 0.22 * h, 0.03).turn('spine', 0.08, -0.22 * (1 - w) + 0.14 * w).turn('chest', 0.12 + 0.05 * w, -0.5 * (1 - w) + 0.3 * w, 0.08 * (1 - w)).turn('neck', 0, 0.35 * (1 - w) - 0.2 * w).turn('head', -0.02 - 0.04 * bite, 0.6 * (1 - w) - 0.34 * w);
       p.plant('L', 0.03, 0.11, 0, 0.25).plant('R', 0.03, -0.09, 0.45 * h, 0.35);
       // where the hands are, and the way the axe points: from over the right shoulder, round level, into the trunk
-      const g = mix(-2.35, 0.12, a), lift = mix(0.62, -0.06, a) + 0.35 * Math.sin(Math.PI * a) * 0.2;
-      p.arm('R', 1.0, 0.5, 1.2, 0.2).reach('R', mix(0.6, 0.1, a), mix(0.14, -0.3, a), mix(0.18, 0.78, a)).arm('L', 1.0, 0.3, 0.8, 0.3).fingers('R', 1.45, 1).fingers('L', 1.45, 1);
+      const g = mix(-2.2, 0.3, a), lift = mix(0.95, -0.12, a);
+      p.arm('R', 1.0, 0.5, 1.2, 0.2).reach('R', mix(0.42, 0.06, a), mix(0.02, -0.5, a), mix(0.42, 0.62, a)).arm('L', 1.0, 0.3, 0.8, 0.3).fingers('R', 1.45, 1).fingers('L', 1.45, 1);
       p.tool(Math.sin(g) * Math.cos(lift) , Math.sin(lift), Math.cos(g) * Math.cos(lift), -0.075).set('hang', 0).face(0, 0.25 * bite, 0, 0.5 * a);
     },
   },
@@ -404,8 +404,8 @@ const CLIPS: Record<ClipId, Clip> = {
       const up = HAM_UP(u), hit = HAM_HIT(u), wr = HAM_UP(u + 0.05);
       p.at(0.01, -0.075 - 0.012 * hit, 0.02).turn('hips', 0.2, 0.05).turn('spine', 0.12 - 0.04 * up, -0.08 * up).turn('chest', 0.2 - 0.1 * up, -0.16 * up + 0.05, 0.05 * up).turn('neck', 0.02).turn('head', 0.02 + 0.03 * hit, 0.08);
       p.plant('L', 0.015, 0.12, 0, 0.15, 0.08).plant('R', 0.02, -0.08, 0.2, 0.3);
-      p.arm('R', 1.0, 0.35, 1.0, 0.1).reach('R', mix(0.18, 0.42, up), mix(-0.42, 0.2, up), mix(0.68, 0.3, up)).fingers('R', 1.4, 1).arm('L', 0.9, 0.12, 0.9, 0.5, 0.6).reach('L', -0.02, -0.55, 0.72).fingers('L', 0.9, 0.6);
-      const a = mix(0.1, 1.75, wr);
+      p.arm('R', 1.0, 0.35, 1.0, 0.1).reach('R', mix(0.18, 0.56, up), mix(-0.42, 0.14, up), mix(0.68, 0.34, up)).fingers('R', 1.4, 1).arm('L', 0.9, 0.3, 0.9, 0.3, 0.9, -0.25).reach('L', 0.3, -0.62, 0.62).fingers('L', 0.35, 0.2);
+      const a = mix(0.1, 1.55, wr);
       p.tool(0, Math.sin(a), Math.cos(a)).set('hang', 0).face(0, 0, 0, 0.3);
     },
   },
@@ -428,8 +428,8 @@ const CLIPS: Record<ClipId, Clip> = {
       easy(p, m);
       const a = PRAY(u), l = PRAY(u - 0.02);
       p.at(0, -0.012, -0.012 * a).turn('hips', 0.1 * (1 - a) - 0.02 * a).turn('spine', 0.1 * (1 - a) - 0.09 * a).turn('chest', 0.14 * (1 - a) - 0.14 * a, 0.03 * sin(u)).turn('neck', 0.1 * (1 - l) - 0.12 * l).turn('head', 0.18 * (1 - l) - 0.32 * l, 0.05 * sin(u));
-      p.arm('R', mix(0.7, 2.2, a), mix(0.2, 0.35, a), mix(1.2, 0.4, a), 0).reach('R', mix(0.5, 0.42, a), mix(-0.35, 0.68, a), mix(0.5, 0.42, a)).fingers('R', 1.4, 1).tool(0, 1, 0.08 * a).stood(0.23 * a);
-      p.arm('L', mix(0.6, 2.3, l), mix(0.15, 0.5, l), mix(1.4, 0.35, l), mix(0.5, 0, l), mix(0.4, -0.7, l), mix(0.1, -0.35, l)).fingers('L', mix(0.4, 0.05, l), 0).set('hang', 0);
+      p.arm('R', mix(0.7, 2.2, a), mix(0.2, 0.35, a), mix(1.2, 0.4, a), 0).reach('R', mix(0.5, 0.7, a), mix(-0.35, 0.12, a), mix(0.5, 0.85, a)).fingers('R', 1.4, 1).tool(0, 1, 0.08 * a).stood(0.13 * a);
+      p.arm('L', mix(0.6, 2.3, l), mix(0.15, 0.5, l), mix(1.4, 0.35, l), mix(0.5, 0, l), mix(0.4, -0.7, l), mix(0.1, -0.35, l)).reach('L', -0.1, -0.3, 0.34, 1 - l).fingers('L', mix(0.2, 0.05, l), 0).set('hang', 0);
       p.face(0.25, 0.35 * l * (0.5 + 0.5 * sin(u * 9)), 0.5 * a, 0, 0.5 * (1 - a));
     },
   },
@@ -440,7 +440,7 @@ const CLIPS: Record<ClipId, Clip> = {
       knees(p, 0);
       breathe(p, u * 2);
       p.turn('hips', 0.04).turn('spine', 0.06).turn('chest', 0.1 + 0.02 * sin(u), 0, 0.02 * sin(u)).turn('neck', 0.14).turn('head', 0.2 + 0.04 * sin(u * 2));
-      for (const s of ['L', 'R'] as const) p.arm(s, 0.7, 0.2, 2.0, 0.5, 0.1, -0.1).reach(s, 0.035, -0.18, 0.5).fingers(s, 0.12, 0);
+      for (const s of ['L', 'R'] as const) p.arm(s, 0.7, 0.2, 2.0, 0.5, 0.1, -0.1).reach(s, 0.018, -0.18, 0.5).fingers(s, 0.12, 0);
       p.set('hang', 0).face(0.2, 0.08 * pos(sin(u * 5)), 0.2, 0, 0.9);
     },
   },
@@ -484,7 +484,7 @@ const CLIPS: Record<ClipId, Clip> = {
       easy(p, m);
       const c = CLAP(u);
       p.add('y', -0.012 * c).add('heaP', 0.05 * c).add('heaR', 0.05 * sin(u * 0.5)).turn('chest', 0.04 * c, 0.03 * sin(u * 0.5));
-      for (const s of ['L', 'R'] as const) p.arm(s, 0.8, 0.3, 1.4, 0.3, 0.1, -0.12 * (1 - c)).reach(s, mix(0.34, 0.035, c), -0.08, 0.62).fingers(s, 0.08, 0);
+      for (const s of ['L', 'R'] as const) p.arm(s, 0.8, 0.3, 1.4, 0.3, 0.1, -0.12 * (1 - c)).reach(s, mix(0.34, 0.012, c), -0.08 + (s === 'L' ? 0.02 : -0.02), 0.62).fingers(s, -0.16, 0).add('ap' + s, s === 'L' ? 0.28 : -0.12);
       p.set('hang', 0).face(0.9, 0.25);
     },
   },
@@ -647,7 +647,7 @@ const CLIPS: Record<ClipId, Clip> = {
 /** A bundle in the crook of the left arm, the right hand under it. */
 function hold(p: Pose, u: number): void {
   const b = 0.01 * cos(u * 2);
-  p.arm('L', 0.6, 0.2, 1.7, 0.8, -0.7).reach('L', -0.1, -0.66 + b, 0.5).arm('R', 0.5, 0.15, 1.5, 0.7, -0.6).reach('R', 0.12, -0.62 + b, 0.66).fingers('L', 0.5).fingers('R', 0.55).set('hang', 0.1);
+  p.arm('L', 0.6, 0.2, 1.7, 0.8, -0.7).reach('L', -0.1, -0.66 + b, 0.5).arm('R', 0.5, 0.15, 1.5, 0.7, -0.6).reach('R', 0.12, -0.62 + b, 0.66).fingers('L', 0.28, 0.1).fingers('R', 0.4, 0.15).set('hang', 0.1);
 }
 /** Down on both knees; `back` sits the weight onto the heels. */
 function knees(p: Pose, back: number): void {

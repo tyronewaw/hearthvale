@@ -8,6 +8,8 @@ import { Quaternion, Vector3 } from 'three';
 
 /** One body's bones as written by scripts/creatures/folk.py: name, parent, rest position. */
 export type FolkBone = [string, number, number, number, number];
+/** How the right hand closes (scripts/creatures/grip.py): the turns of its fifteen finger bones round a handle and in a fist, where in the hand a handle runs, and which way the hand faces. */
+export interface HandShape { grip: number[][]; fist: number[][]; rod: number[]; palm: number[] }
 
 const SIDES = ['L', 'R'] as const;
 export type Side = (typeof SIDES)[number];
@@ -77,7 +79,13 @@ function basis(a: Vector3, h: Vector3, out: Quaternion): Quaternion {
   return out.set((m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s);
 }
 
-interface Arm { clav: number; arm: number; fore: number; hand: number; fing: number; tip: number; thumb: number; up: number; low: number; b1: Quaternion; b2: Quaternion; b3: Quaternion; palm: Vector3; curl: Vector3; out: number }
+interface Arm {
+  clav: number; arm: number; fore: number; hand: number; up: number; low: number; b1: Quaternion; b2: Quaternion; b3: Quaternion; b4: Quaternion; out: number;
+  /** The finger bones, three to each of DIGITS, and their turns from open to a fist and round a handle. */
+  digits: number[]; fist: Quaternion[]; grip: Quaternion[];
+  /** From the wrist, in the resting hand: the hollow of the palm, a point on the handle it holds and the way that runs, the way the knuckles go and the thumb's side. */
+  palm: Vector3; rod: Vector3; along: Vector3; ahead: Vector3; thumb: Vector3;
+}
 interface Leg { thigh: number; shin: number; foot: number; toe: number; up: number; low: number; b1: Quaternion; b2: Quaternion; skirt: [number, number]; hem: [number, number]; rest: Vector3; out: number }
 
 /** The measurements of one body, worked out once. */
@@ -97,20 +105,24 @@ export class Rig {
   readonly ball: number;
   readonly ankle: number;
 
-  constructor(readonly bones: FolkBone[]) {
+  constructor(readonly bones: FolkBone[], shape: HandShape) {
     this.n = bones.length;
     this.rest = bones.map(([, , x, y, z]) => new Vector3(x, y, z));
     this.parent = bones.map((b) => b[1]);
     bones.forEach((b, i) => (this.b[b[0]] = i));
     const R = this.rest, B = this.b;
     this.arms = SIDES.map((s, i) => {
-      const m = i ? -1 : 1, [clav, arm, fore, hand, fing, tip, thumb] = ['clav', 'arm', 'fore', 'hand', 'fing', 'tip', 'thumb'].map((k) => B[k + s]!) as [number, number, number, number, number, number, number];
+      const m = i ? -1 : 1, [clav, arm, fore, hand] = ['clav', 'arm', 'fore', 'hand'].map((k) => B[k + s]!) as [number, number, number, number], digits = DIGITS.flatMap((d) => [1, 2, 3].map((j) => B[d + j + s]!));
       const d1 = R[fore]!.clone().sub(R[arm]!), d2 = R[hand]!.clone().sub(R[fore]!), h = d1.clone().cross(d2).normalize();
-      const f = R[fing]!.clone().sub(R[hand]!), t = R[thumb]!.clone().sub(R[hand]!), palm = f.clone().cross(t).normalize().multiplyScalar(m);
+      const f = R[digits[0]!]!.clone().sub(R[hand]!), t = R[digits[12]!]!.clone().sub(R[hand]!), size = f.length() / 0.0728;
+      // worked out on the right hand: the left is its mirror image
+      const side = (x: number, y: number, z: number) => new Vector3(-m * x, y, z), turns = (l: number[][]) => l.map(([x, y, z, w]) => (i ? new Quaternion(x, y, z, w) : new Quaternion(x, -y!, -z!, w)));
+      const [cx, cy, cz, hx, hy, hz] = shape.rod as [number, number, number, number, number, number], [fx, fy, fz, nx, ny, nz] = shape.palm as [number, number, number, number, number, number], ahead = side(fx, fy, fz), along = side(hx, hy, hz);
       return {
-        clav, arm, fore, hand, fing, tip, thumb, up: d1.length(), low: d2.length(), out: m,
-        b1: basis(d1, h, Q()).invert(), b2: basis(d2, h, Q()).invert(), b3: basis(f, t, Q()).invert(),
-        palm: f.clone().multiplyScalar(0.92).addScaledVector(palm, 0.016), curl: f.clone().normalize().cross(palm).normalize(),
+        clav, arm, fore, hand, digits, up: d1.length(), low: d2.length(), out: m,
+        b1: basis(d1, h, Q()).invert(), b2: basis(d2, h, Q()).invert(), b3: basis(f, t, Q()).invert(), b4: basis(along, ahead, Q()).invert(),
+        fist: turns(shape.fist), grip: turns(shape.grip), along, ahead, thumb: t.addScaledVector(ahead, -t.dot(ahead)).normalize(),
+        palm: ahead.clone().multiplyScalar(0.055 * size).add(side(nx, ny, nz).multiplyScalar(0.013 * size)), rod: side(cx, cy, cz).sub(R[hand]!),
       } satisfies Arm;
     }) as [Arm, Arm];
     this.legs = SIDES.map((s, i) => {
@@ -134,6 +146,8 @@ export class Rig {
 export class Bones {
   readonly p: Vector3[];
   readonly q: Quaternion[];
+  /** How far each hand (left, right) is turned about its forearm from how it hangs; for checking poses. */
+  readonly twist: [number, number] = [0, 0];
   constructor(readonly rig: Rig) {
     this.p = Array.from({ length: rig.n + 1 }, V);
     this.q = Array.from({ length: rig.n + 1 }, Q);
@@ -156,8 +170,19 @@ export class Bones {
 }
 const M = new Float32Array(12), ZERO = new Vector3();
 
-const q1 = Q(), q2 = Q(), q3 = Q(), root = Q(), upright = Q(), v1 = V(), v2 = V(), v3 = V(), v4 = V(), v5 = V(), d1 = V(), d2 = V(), hin = V(), pole = V(), goal = V(), aim = V(), fist = V();
+const q1 = Q(), q2 = Q(), q3 = Q(), root = Q(), upright = Q(), v1 = V(), v2 = V(), v3 = V(), v4 = V(), v5 = V(), d1 = V(), d2 = V(), hin = V(), pole = V(), goal = V(), free = V(), wrist = V(), aim = V(), fist = V(), shaft = V(), knuckles = V(), swing = V();
+/** How much further than it can the wrist would have to bend, as last worked out. */
+let bent = 0;
 const euler = (p: number, y: number, r: number, out: Quaternion): Quaternion => out.setFromAxisAngle(YA, y).multiply(q3.setFromAxisAngle(XA, p)).multiply(q3.setFromAxisAngle(ZA, r));
+/** The fingers in the order folk.py lists them, and how much sooner than the middle one each of them curls. */
+const DIGITS = ['mid', 'ind', 'rin', 'lit', 'thu'] as const, EAGER = [0, -0.18, 0.1, 0.18];
+/** How far a wrist bends sideways to hold something. */
+const WRIST = 0.7;
+/** Part of the way from one small turn to another. */
+const mixed = (a: Quaternion, b: Quaternion, t: number): Quaternion => {
+  const u = 1 - t, g = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 ? -t : t;
+  return a.set(a.x * u + b.x * g, a.y * u + b.y * g, a.z * u + b.z * g, a.w * u + b.w * g).normalize();
+};
 const clamp = (x: number, a: number, b: number): number => (x < a ? a : x > b ? b : x);
 /** The larger of two, rounded where they meet. */
 const over = (a: number, b: number, k = 0.12): number => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + h * h * k * 0.25; };
@@ -249,7 +274,7 @@ export function solve(rig: Rig, P: ArrayLike<number>, out: Bones, ground?: Array
   // ---- arms: the right first, since the left may hold the same tool
   const T = rig.n;
   for (let s = 1; s >= 0; s--) {
-    const A = rig.arms[s]!, a = ARM[s]!, r = REACH[s]!, m = A.out, f = P[a]!, o = P[a + 1]!;
+    const A = rig.arms[s]!, a = ARM[s]!, r = REACH[s]!, m = A.out, f = P[a]!, o = P[a + 1]!, qh = q[A.hand]!;
     // shoulders rise with a lifted arm
     const lift = clamp((Math.acos(clamp(Math.cos(f) * Math.cos(o), -1, 1)) - 0.9) * 0.28, 0, 0.42);
     put(A.clav, B.chest!);
@@ -261,61 +286,95 @@ export function solve(rig: Rig, P: ArrayLike<number>, out: Bones, ground?: Array
     d1.copy(DOWN).applyQuaternion(q1);
     const b = Math.max(0.03, P[a + 3]!);
     d2.set(0, -Math.cos(b), Math.sin(b)).applyQuaternion(q1);
-    pole.copy(d1).multiplyScalar(A.up).addScaledVector(d2, -0.5 * A.low); // the elbow, against the line to the hand
+    pole.copy(d1).multiplyScalar(A.up).addScaledVector(d2, -0.5 * A.low).addScaledVector(DOWN, 0.02); // the elbow, against the line to the hand
     hin.set(-1, 0, 0).applyQuaternion(q1);
-    // the hand from there: along the forearm, thumb ahead
-    const reach = P[r]!, two = s === 0 ? P[LW]! : 0, held = s === 1 ? P[TW]! : two;
-    if (held > 0) aim.set(P[TW + 1]!, P[TW + 2]!, P[TW + 3]!).normalize().applyQuaternion(root);
-    if (reach > 0.001 || two > 0.001) {
-      goal.copy(p[A.arm]!).addScaledVector(d1, A.up).addScaledVector(d2, A.low);
+    const reach = Math.min(1, P[r]!), two = s === 0 ? Math.min(1, P[LW]!) : 0, held = s === 1 ? Math.min(1, P[TW]!) : two, turn = m * P[a + 4]!, w = Math.max(reach, two);
+    if (s === 1) aim.set(P[TW + 1]!, P[TW + 2]!, P[TW + 3]!).normalize().applyQuaternion(root);
+    // the hand at the end of the forearm (d2, hin) as it is now: along it with the thumb ahead, or closed round the handle
+    const lay = () => {
+      v3.crossVectors(hin, d2).applyQuaternion(q3.setFromAxisAngle(d2, turn)).normalize(); // the thumb's side
+      v5.crossVectors(d2, v3).multiplyScalar(m).normalize(); // out of the palm
+      v4.copy(d2).addScaledVector(v5, Math.tan(clamp(P[a + 5]!, -1.2, 1.2))).addScaledVector(v3, Math.tan(clamp(P[a + 6]!, -0.9, 0.9))).normalize();
+      basis(v4, v3, qh).multiply(A.b3);
+      if (held > 0.001) {
+        // the wrist gives as far as it can to lay the handle along the palm
+        basis(aim, d2, q2).multiply(A.b4);
+        v4.copy(A.ahead).applyQuaternion(q2);
+        const off = Math.acos(clamp(v4.dot(d2), -1, 1));
+        knuckles.copy(v4);
+        bent = held * Math.max(0, off - WRIST);
+        if (off > WRIST) q2.premultiply(q3.setFromAxisAngle(v5.crossVectors(v4, d2).normalize(), off - WRIST));
+        qh.slerp(q2, held);
+      }
+    };
+    if (w > 0.001) {
+      free.copy(p[A.arm]!).addScaledVector(d1, A.up).addScaledVector(d2, A.low);
+      goal.set(0, 0, 0);
       if (reach > 0.001) {
         // from between the shoulders, in the chest's frame
         v3.set(P[r + 1]! * m, P[r + 2]!, P[r + 3]!).multiplyScalar(rig.arm).applyQuaternion(q2.copy(chest).slerp(upright, P[HANG]!));
-        v4.addVectors(R[rig.arms[0].arm]!, R[rig.arms[1].arm]!).multiplyScalar(0.5).sub(R[B.chest!]!).applyQuaternion(chest).add(p[B.chest!]!).add(v3);
-        goal.lerp(v4, Math.min(1, reach));
+        goal.addVectors(R[rig.arms[0].arm]!, R[rig.arms[1].arm]!).multiplyScalar(0.5).sub(R[B.chest!]!).applyQuaternion(chest).add(p[B.chest!]!).add(v3);
       }
-      if (two > 0.001) goal.lerp(v4.copy(fist).addScaledVector(aim, P[LW + 1]! * k), Math.min(1, two));
-      // what is given is where the palm goes: the wrist is short of it
-      const way = v5.copy(goal).sub(p[A.arm]!).normalize();
-      const w = Math.max(Math.min(1, reach), Math.min(1, two));
-      goal.addScaledVector(d2.lerp(way, 0.5).normalize(), -0.052 * k * w);
-      bend(p[A.arm]!, goal, A.up, A.low, v3.copy(pole).addScaledVector(DOWN, 0.02));
-      hin.negate();
+      if (two > 0.001) goal.lerp(v4.copy(fist).addScaledVector(shaft, P[LW + 1]! * k), reach > 0.001 ? two : 1);
+      // that is where the palm goes, or the handle in it; the wrist is wherever that puts it, which turns the hand a little, and so on
+      d2.lerp(v5.copy(goal).sub(p[A.arm]!).normalize(), 0.5).normalize();
+      swing.copy(pole).normalize();
+      for (let i = 0; i < 8; i++) {
+        lay();
+        v3.copy(A.palm).lerp(A.rod, held).applyQuaternion(qh).negate().add(goal);
+        v3.lerpVectors(free, v3, w);
+        if (i) wrist.lerp(v3, 0.7);
+        else wrist.copy(v3);
+        if (bent > 0) {
+          // a wrist that would have to bend too far brings the elbow round instead
+          v4.copy(d2).applyQuaternion(q3.setFromAxisAngle(v5.crossVectors(d2, knuckles).normalize(), bent));
+          v4.multiplyScalar(-A.low).add(wrist).sub(p[A.arm]!).normalize();
+          swing.lerp(v4, 0.35);
+          // but never across the chest, nor up over the shoulder
+          v4.set(m, 0, 0).applyQuaternion(chest);
+          const inward = swing.dot(v4);
+          if (inward < 0.05) swing.addScaledVector(v4, 0.05 - inward);
+          swing.y = Math.min(swing.y, 0.1);
+          swing.normalize();
+        }
+        bend(p[A.arm]!, wrist, A.up, A.low, swing);
+        hin.negate();
+      }
     }
     basis(d1, hin, q[A.arm]!).multiply(A.b1);
     put(A.fore, A.arm);
-    // the forearm carries half of the palm's turn
-    const turn = m * P[a + 4]!;
-    q[A.fore]!.copy(basis(d2, hin, q2)).multiply(A.b2).premultiply(q3.setFromAxisAngle(d2, turn * 0.45));
+    lay();
+    // the forearm carries half of whatever turn the hand has taken
+    v3.crossVectors(hin, d2);
+    v4.copy(A.thumb).applyQuaternion(qh);
+    const twist = Math.atan2(v5.crossVectors(v3, v4).dot(d2), v3.dot(v4) - v3.dot(d2) * v4.dot(d2));
+    q[A.fore]!.copy(basis(d2, hin, q2)).multiply(A.b2).premultiply(q3.setFromAxisAngle(d2, twist * 0.5));
     put(A.hand, A.fore);
-    v3.crossVectors(hin, d2).applyQuaternion(q3.setFromAxisAngle(d2, turn)).normalize(); // the thumb's side
-    v4.copy(d2);
-    if (held > 0.001) {
-      // a held handle runs across the palm, as nearly as the wrist allows
-      v3.lerp(aim, Math.min(1, held)).normalize();
-      const along = clamp(v4.dot(v3), -0.8, 0.8);
-      v3.addScaledVector(v4, -along * 0.45).normalize();
+    out.twist[s] = twist;
+    // fingers: from open towards a fist, the little finger ahead of the first; or closed round what they hold
+    const curl = clamp(P[a + 7]! / 1.4, -0.12, 1), thumb = clamp(P[a + 8]!, -0.12, 1);
+    for (let d = 0; d < 5; d++) {
+      const c = d === 4 ? thumb : curl * (1 + EAGER[d]! * (1 - curl));
+      let up = A.hand;
+      for (let j = 0; j < 3; j++) {
+        const i = d * 3 + j, bone = A.digits[i]!;
+        q1.identity();
+        mixed(q1, A.fist[i]!, c);
+        if (held > 0) mixed(q1, A.grip[i]!, held);
+        put(bone, up);
+        q[bone]!.copy(q[up]!).multiply(q1);
+        up = bone;
+      }
     }
-    // bent at the wrist: towards the palm, and towards the thumb
-    v5.crossVectors(v4, v3).multiplyScalar(m).normalize(); // out of the palm
-    v4.addScaledVector(v5, Math.tan(clamp(P[a + 5]!, -1.2, 1.2))).addScaledVector(v3, Math.tan(clamp(P[a + 6]!, -0.9, 0.9))).normalize();
-    basis(v4, v3, q[A.hand]!).multiply(A.b3);
-    // fingers: curling about the knuckles, further at the tips
-    const grip = P[a + 7]!;
-    put(A.fing, A.hand);
-    q[A.fing]!.copy(q[A.hand]!).multiply(q1.setFromAxisAngle(A.curl, grip));
-    put(A.tip, A.fing);
-    q[A.tip]!.copy(q[A.fing]!).multiply(q1.setFromAxisAngle(A.curl, grip * 1.15));
-    put(A.thumb, A.hand);
-    q[A.thumb]!.copy(q[A.hand]!).multiply(q1.setFromAxisAngle(A.curl, P[a + 8]! * 0.5));
     if (s === 1) {
-      fist.copy(A.palm).applyQuaternion(q[A.hand]!).add(p[A.hand]!);
+      fist.copy(A.rod).applyQuaternion(qh).add(p[A.hand]!);
       p[T]!.copy(fist);
-      // the tool's own frame: its handle along y, its edge (z) away from the forearm
-      if (P[TW]! > 0) v3.lerp(aim, Math.min(1, P[TW]!)).normalize();
-      if (P[TG]! > 0.001 && v3.y > 0.3) p[T]!.addScaledVector(v3, -P[TG]! * ((fist.y - P[TH]! * k) / v3.y - BUTT * k));
-      v5.crossVectors(v3, v4).normalize();
-      basis(v3, v5, q[T]!).multiply(TOOL);
+      shaft.copy(A.along).applyQuaternion(qh).lerp(aim, held).normalize();
+      if (P[TG]! > 0.001 && shaft.y > 0.3) p[T]!.addScaledVector(shaft, -P[TG]! * ((fist.y - P[TH]! * k) / shaft.y - BUTT * k));
+      // the tool's own frame: its handle along y, its edge (z) the way the knuckles go
+      v4.copy(A.ahead).applyQuaternion(qh);
+      v5.crossVectors(shaft, v4).normalize();
+      basis(shaft, v5, q[T]!).multiply(TOOL);
     }
   }
   // ---- long hair hangs down the back whichever way the head tips
