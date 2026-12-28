@@ -131,7 +131,7 @@ export interface Vill {
   sk: number;
   /** Heading in radians (atan2 of movement in x/y). */
   face: number;
-  st: '' | 'sit' | 'work' | 'rest' | 'pray';
+  st: '' | 'sit' | 'work' | 'rest' | 'pray' | 'mourn';
   t: number;
   dizzy: number;
   wave: number;
@@ -158,9 +158,12 @@ export interface Vill {
   /** Until when they are hoping for a child (the hand's matchmaking), and seconds of courting left. */
   keen: number;
   love: number;
-  /** Seconds until they begin again (0: not yet), and how many times they have. */
-  again: number;
+  /** Seconds left at the end of a long life (0: not yet), years given on top of their own, and how many times they have begun again. */
+  end: number;
+  more: number;
   lives: number;
+  /** Seconds left of mourning somebody. */
+  grief: number;
   /** Children she has had (in this life). */
   kids: number;
   /** How much they believe in you (0..100). */
@@ -183,10 +186,24 @@ export interface Stats {
   throws: number;
   woodIn: number;
   taught: number;
-  /** Children born, couples made, and old lives begun again. */
+  /** Children born, couples made, lives that ended, old lives begun again, and people Long Life has reached. */
   born: number;
   weds: number;
+  died: number;
   again: number;
+  blessed: number;
+}
+
+/** Where somebody was laid to rest: who, how old they lived to be, their living children, and when (world seconds). */
+export interface Grave {
+  id: number;
+  x: number;
+  y: number;
+  t: number;
+  sex: 0 | 1;
+  age: number;
+  kids: number;
+  tribe: Tribe;
 }
 
 /** Persistent world state. Plain data only, so it serialises cleanly. */
@@ -254,6 +271,9 @@ export interface State {
   stale: Record<string, number>;
   /** Seconds until the next family comes to live here. */
   newIn: number;
+  /** Graves, oldest first, and each tribe's burial ground (chosen when it is first needed). */
+  graves: Grave[];
+  yard: ([number, number] | null)[];
 }
 
 export interface Rival {

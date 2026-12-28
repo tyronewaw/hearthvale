@@ -63,6 +63,28 @@ def d_ball(p, c, r, R=None):
     return np.where(k0 < 1e-6, -r.min(), k0 * (k0 - 1) / np.maximum(k1, 1e-9))
 
 
+def d_rope(p, P, r):
+    d = np.full(p.shape[:-1], 9.0)
+    for i in range(len(P) - 1):
+        d = np.minimum(d, d_limb(p, P[i], P[i + 1], r[i], r[i + 1]))
+    return d
+
+
+def smooth(pts, radii, fine=4):
+    """A curve through points (Catmull-Rom) and the radii along it."""
+    P, r = np.array(pts, float), np.array(radii, float)
+    if fine < 2:
+        return P, r
+    E = np.concatenate([[2 * P[0] - P[1]], P, [2 * P[-1] - P[-2]]])
+    out, rad = [], []
+    for i in range(len(P) - 1):
+        a, b, c, d = E[i:i + 4]
+        for t in np.arange(fine) / fine:
+            out.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
+            rad.append(r[i] + (r[i + 1] - r[i]) * t)
+    return np.array([*out, P[-1]]), np.array([*rad, r[-1]])
+
+
 def smin(a, b, k):
     h = np.maximum(k - np.abs(a - b), 0) / k
     return np.minimum(a, b) - h * h * k * 0.25
@@ -129,6 +151,14 @@ class Sculpt:
         """A chain of limbs through pts; one bone for all or one per stretch."""
         for i in range(len(pts) - 1):
             self.limb(pts[i], pts[i + 1], radii[i], radii[i + 1], bones if isinstance(bones, str) else bones[i], k if i == 0 else 0.008, op, sym)
+
+    def rope(self, pts, radii, bone, k=0.02, op="+", sym=False, fine=4):
+        """One smooth strand through pts, evenly round, with no swelling where its stretches meet."""
+        P, r = smooth(pts, radii, fine)
+        for s in ((1, -1) if sym else (1,)):
+            Q = P * _v((s, 1, 1))
+            m = r.max()
+            self._add(lambda p, Q=Q: d_rope(p, Q, r), Q.min(0) - m, Q.max(0) + m, self._b(bone, s, sym), k, op)
 
     def _b(self, bone, s, sym):
         if not sym or bone in self.joints:

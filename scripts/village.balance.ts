@@ -66,8 +66,8 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
       if (H && want && S.wood >= STRUCTS[want].wood) {
         // look outwards from the Hearth for the nearest spot with room (as a player would)
         let site: [number, number] | null = null, bd = 1e9;
-        for (let y = H.y - 18; y <= H.y + 18; y++)
-          for (let x = H.x - 18; x <= H.x + 18; x++) {
+        for (let y = H.y - 30; y <= H.y + 30; y++)
+          for (let x = H.x - 30; x <= H.x + 30; x++) {
             const d = tdist(x, y, H.x, H.y) + R.next() * 2;
             if (d < bd && validSite(sim, want, wrap(x), wrap(y))) {
               bd = d;

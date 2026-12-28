@@ -1,3 +1,6 @@
+/** Rules that can be switched. `death`: old people die (as in Black & White 2); off, they begin again as a baby in the family. */
+export const RULES = { death: true };
+
 /**
  * Tunable numbers in one place. Values marked "proto" are the 2D prototype's; values
  * marked "×N" are scaled for the 128×128 planet (four times the prototype's 64×64 area).
@@ -23,7 +26,7 @@ export const BALANCE = {
    * Growth never drops below this share when the store is empty. The prototype stopped
    * growth outright at 0 food; the cosy rule is that hunger only slows growth.
    */
-  hungerFloor: 0.1,
+  hungerFloor: 0.25,
   /** Per worker per second (proto). */
   farmerFood: 0.11,
   farmSeason: [0.8, 1.1, 1.4, 0.35],
@@ -121,7 +124,7 @@ export const BALANCE = {
   cheekyBuild: 0.4,
   // --- village life (new in phase 20): people off work visit the Hearth from this far, for so long; festivals draw them from further
   // --- life and families (phase 22, after Black & White 2)
-  /** Seconds in a year of someone's life: grown at 16 (just over a day and a half), old at 60, and they begin again at about 80. */
+  /** Seconds in a year of someone's life: grown at 16 (just over a day and a half), old at 60, and their life ends at about 80. */
   year: 15,
   /** Seconds from the first sign of a baby to its birth, and of courting. */
   carrySeconds: 24,
@@ -133,8 +136,17 @@ export const BALANCE = {
   /** A match made by the hand: how long the couple hope for a child, and how much faster their home grows meanwhile. */
   keenSeconds: 150,
   keenGrowth: 0.8,
-  /** How long the very old take over beginning again: the walk to the Hearth, then the light. */
-  againSeconds: 30,
+  /** How long the last walk of the very old may take, and how long they rest there before the end. */
+  endSeconds: 40,
+  farewell: 9,
+  /** How long the family mourn, and from how far they come (tiles). */
+  griefSeconds: 32,
+  griefRange: 26,
+  /** The burial ground lies this far from the Hearth; graves are kept this long (seconds), and at most this many. */
+  yardNear: 7,
+  yardFar: 16,
+  graveSeconds: 1500,
+  mostGraves: 90,
   /** Seconds between families arriving from over the sea, for a god who is half believed in. */
   newcomersEvery: 150,
   /** A Nursery: homes this near it grow this much faster, and it has room for this many children. */

@@ -4,7 +4,7 @@ import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
 import { Vector2, Vector3 } from 'three';
 import { BMAX, BN, BTH, ROLE_NAME, STRUCTS, type StructKind, type ToolId } from './sim/defs';
-import { BALANCE } from './sim/balance';
+import { BALANCE, RULES } from './sim/balance';
 import { SAVE_KEY, deserialize, serialize } from './sim/save';
 import { V2_KEY, migrateV2 } from './sim/migrate';
 import { Ambient, type Place } from './audio/ambient';
@@ -591,7 +591,7 @@ function aboutVill(v: Vill): string {
   if (age < ADULT && (f.ma || f.pa)) kin.push(`Child of ${list([f.ma, f.pa].filter((o) => !!o).map((o) => nameOf(o)))}`);
   if (f.kids.length) kin.push(f.kids.length > 4 ? `${f.kids.length} children` : `Children: ${list(f.kids.map(nameOf))}`);
   const faith = v.bel < 25 ? 'Hardly believes in you' : v.bel < 45 ? 'Half believes in you' : v.bel < 65 ? 'Believes in you' : v.bel < 85 ? 'Believes in you deeply' : 'Would follow you anywhere';
-  return `<b>${nameOf(v)}</b>, ${age}${what ? `, ${what}` : ''}${kin.length ? `<br>${kin.join('<br>')}` : ''}<br><i>${v.again ? 'Going to the Hearth to begin again' : faith}</i>`;
+  return `<b>${nameOf(v)}</b>, ${age}${what ? `, ${what}` : ''}${kin.length ? `<br>${kin.join('<br>')}` : ''}<br><i>${v.end ? (RULES.death ? 'A long life is nearly over' : 'Going to the Hearth to begin again') : faith}</i>`;
 }
 
 /** Tooltip for whatever is under the pointer (the prototype's hover()). */

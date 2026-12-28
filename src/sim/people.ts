@@ -1,17 +1,18 @@
 /**
- * Who people are: their age, name and family, who they love, and the children they have.
- * After the villagers of Black & White 2 (they age, pair up, need room at home for children, and
- * the hand can make a match), with one difference: nobody dies. The very old go to the Hearth
- * and begin again as a baby in the family.
+ * Who people are: their age, name and family, who they love, the children they have, and how it ends.
+ * After the villagers of Black & White 2: they age, pair up, need room at home for children, the
+ * hand can make a match, and the old die. They walk to the burial ground, their family comes to
+ * say goodbye, and a grave stays. Nobody dies of anything else. With RULES.death off nobody dies
+ * at all: the very old go to the Hearth and begin again as a baby in the family.
  *
  * Everyone is a real person (a Vill) all the time, indoors (`in`) or out. `Home.pop` is only
  * the number of people who live there.
  */
-import { BALANCE } from './balance';
+import { BALANCE, RULES } from './balance';
 import { BMAX } from './defs';
 import { hash2 } from './rng';
 import { isWater } from './terrain';
-import { BLANK, findTile, foundNear, hearth, homeById, mkV, spark, stepOut, voice, type Ctx } from './village';
+import { BLANK, findTile, foundNear, hearth, homeById, mkV, rivalHearth, spark, stepOut, voice, type Ctx } from './village';
 import { clamp, idx, tdist, wrap, type Home, type State, type Vill } from './world';
 
 const B = BALANCE;
@@ -28,8 +29,8 @@ export function stageOf(S: State, v: Vill): Stage {
 }
 export const isChild = (S: State, v: Vill): boolean => years(S, v) < ADULT;
 export const isGrown = (S: State, v: Vill): boolean => years(S, v) >= ADULT;
-/** The age at which someone begins again: 76 to 89, their own. */
-const lastYear = (v: Vill): number => 76 + (hash2(v.id, 13 + v.lives) % 14);
+/** The last year of someone's life: 76 to 89, their own, and whatever they have been given on top. */
+export const lastYear = (v: Vill): number => 76 + (hash2(v.id, 13 + v.lives) % 14) + v.more;
 
 const MEN = ('Abel Adair Alby Arlo Asa Baird Barra Bram Bron Cael Calder Col Corin Dag Dale Darro Doran Edric Eldo Emrik Fane Faro Fenn Finn Galen Garrik ' +
   'Gorm Hale Harl Hob Ilan Ivo Jarek Joss Kael Keir Kip Lark Leif Lorn Marek Milo Moss Nial Oren Orin Osk Otto Pell Perrin Quill Rafe Reed Roan Rook ' +
@@ -186,25 +187,85 @@ function birth(c: Ctx, ma: Vill, b: Home): void {
   c.emit({ k: 'life', ev: 'born', id: kid.id, x: b.x + 0.5, y: b.y + 0.5 });
 }
 
-/** An old life ends where a new one starts: the same soul, a baby again, in the family. */
-export function reborn(c: Ctx, v: Vill): void {
-  const S = c.S, was = nameOf(v), at: [number, number] = [v.x, v.y], old = homeById(S, v.home);
-  // someone younger takes up their trade
-  if (v.job !== null) {
-    let heir: Vill | null = null, score = 1e9;
-    for (const o of S.vills) {
-      if (o.job !== null || o.tribe !== v.tribe || o === v || !isGrown(S, o) || years(S, o) >= ELDER || o.dizzy > 0) continue;
-      const s = tdist(o.x, o.y, v.x, v.y) - (o.ma === v.id || o.pa === v.id ? 60 : 0) - (o.home === v.home ? 30 : 0);
-      if (s < score) {
-        score = s;
-        heir = o;
-      }
-    }
-    if (heir) {
-      Object.assign(heir, { type: 'worker', role: v.role, job: v.job, spot: null, goal: null, st: '' });
-      if (v.tribe === 0) c.emit({ k: 'toast', msg: `${nameOf(heir)} takes over from old ${was}` });
+/** Someone younger takes up a trade: their own children first, then the household, then whoever is near. */
+function passOn(c: Ctx, v: Vill): void {
+  const S = c.S;
+  if (v.job === null) return;
+  let heir: Vill | null = null, score = 1e9;
+  for (const o of S.vills) {
+    if (o.job !== null || o.tribe !== v.tribe || o === v || !isGrown(S, o) || years(S, o) >= ELDER || o.dizzy > 0) continue;
+    const s = tdist(o.x, o.y, v.x, v.y) - (o.ma === v.id || o.pa === v.id ? 60 : 0) - (o.home === v.home ? 30 : 0);
+    if (s < score) {
+      score = s;
+      heir = o;
     }
   }
+  if (!heir) return;
+  Object.assign(heir, { type: 'worker', role: v.role, job: v.job, spot: null, goal: null, st: '' });
+  if (v.tribe === 0) c.emit({ k: 'toast', msg: `${nameOf(heir)} takes over from old ${nameOf(v)}` });
+}
+
+// ---------------------------------------------------------------- the end of a life
+
+/** A place in their people's burial ground: the next clear one in a slow spiral out from its middle. */
+export function restingPlace(c: Ctx, v: Vill): [number, number] | null {
+  const S = c.S, H = v.tribe === 1 ? rivalHearth(S) : hearth(S), clear = (x: number, y: number) => !isWater(S, x, y) && !c.bmap[idx(x, y)] && !S.tree[idx(x, y)] && !S.rock[idx(x, y)] && !c.crops.has(idx(x, y));
+  if (!H) return null;
+  const Y = S.yard[v.tribe];
+  // (built over or drowned, it moves)
+  if (!Y || !clear(Math.floor(Y[0]), Math.floor(Y[1]))) {
+    const open = (x: number, y: number) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => clear(wrap(x + i!), wrap(y + j!)));
+    const at = findTile(c, H.x + 1, H.y + 1, B.yardFar, (x, y) => tdist(x, y, H.x, H.y) > B.yardNear && open(x, y));
+    if (!at) return null;
+    S.yard[v.tribe] = [at[0] + 0.5, at[1] + 0.5];
+  }
+  const [cx, cy] = S.yard[v.tribe]!;
+  for (let i = 0; i < 220; i++) {
+    const a = i * 2.39996, r = 0.52 * Math.sqrt(i), x = wrap(cx + Math.cos(a) * r), y = wrap(cy + Math.sin(a) * r);
+    if (!clear(Math.floor(x), Math.floor(y)) || S.graves.some((g) => tdist(g.x, g.y, x, y) < 0.7) || S.vills.some((o) => o !== v && o.end > 0 && o.spot && tdist(o.spot[0], o.spot[1], x, y) < 0.7)) continue;
+    return [x, y];
+  }
+  return null;
+}
+
+/** Those who come to say goodbye: partner, children, parents, brothers and sisters, whoever is near enough and free. */
+function mourn(c: Ctx, v: Vill): void {
+  const S = c.S;
+  let n = 0;
+  for (const o of S.vills) {
+    if (o === v || n > 9 || o.type === 'worker' || o.end > 0 || o.dizzy > 0 || o.tribe !== v.tribe || years(S, o) < TODDLER || !(o.id === v.mate || related(o, v)) || tdist(o.x, o.y, v.x, v.y) > B.griefRange) continue;
+    const b = homeById(S, o.home), a = n++ * 0.72 + 0.6;
+    if (o.in && b) stepOut(o, b);
+    o.spot = [wrap(v.x + Math.cos(a) * 0.62), wrap(v.y + Math.sin(a) * 0.62)];
+    [o.tx, o.ty] = o.spot;
+    o.spotT = o.grief = B.griefSeconds;
+    o.st = '';
+    o.goal = null;
+    o.rush = 0;
+  }
+}
+
+/** A long life ends. The trade goes to someone younger, and a grave stays in the burial ground. */
+export function passAway(c: Ctx, v: Vill): void {
+  const S = c.S, name = nameOf(v), age = Math.floor(years(S, v)), at = v.st === 'pray' && v.spot ? v.spot : (restingPlace(c, v) ?? [v.x, v.y]);
+  passOn(c, v);
+  const mate = c.who.get(v.mate), kids = familyOf(S, v).kids.length;
+  if (mate) mate.mate = 0;
+  moveOut(c, v);
+  c.gone.push(v);
+  S.graves.push({ id: v.id, x: at[0], y: at[1], t: S.t, sex: v.sex, age, kids, tribe: v.tribe });
+  if (S.graves.length > B.mostGraves) S.graves.shift();
+  if (v.tribe !== 0) return;
+  S.stat.died++;
+  spark(c, v.x, v.y, 'faith', 8);
+  if (S.stat.died <= 3) c.emit({ k: 'toast', msg: `Old ${name} has died, aged ${age}${kids ? `, leaving ${kids} ${kids > 1 ? 'children' : 'child'}` : ''}` });
+  c.emit({ k: 'life', ev: 'died', id: v.id, x: v.x, y: v.y });
+}
+
+/** (With death switched off.) An old life ends where a new one starts: the same soul, a baby again, in the family. */
+export function reborn(c: Ctx, v: Vill): void {
+  const S = c.S, was = nameOf(v), at: [number, number] = [v.x, v.y], old = homeById(S, v.home);
+  passOn(c, v);
   const mate = c.who.get(v.mate);
   if (mate) mate.mate = 0;
   // their new parents: a couple in their own house, or the nearest with room
@@ -217,7 +278,7 @@ export function reborn(c: Ctx, v: Vill): void {
       ma = o;
     }
   }
-  Object.assign(v, { type: v.home === null ? 'settler' : 'resident', role: 'settler', job: null, mate: 0, ma: ma?.id ?? 0, pa: ma?.mate ?? 0, born: S.t, baby: 0, again: 0, love: 0, carry: 0, spot: null, goal: null, st: '', lives: v.lives + 1, kids: 0 });
+  Object.assign(v, { type: v.home === null ? 'settler' : 'resident', role: 'settler', job: null, mate: 0, ma: ma?.id ?? 0, pa: ma?.mate ?? 0, born: S.t, baby: 0, end: 0, more: 0, love: 0, carry: 0, spot: null, goal: null, st: '', lives: v.lives + 1, kids: 0 });
   const b = homeById(S, ma?.home ?? null) ?? old;
   if (b) {
     moveIn(c, v, b);
@@ -329,9 +390,16 @@ export function stepPeople(c: Ctx, dt: number): void {
       if (v.home === null && R.next() < 0.05) foundNear(c, v, 8);
     }
     // the very old
-    if (y >= lastYear(v) && !v.again && v.dizzy <= 0) {
-      v.again = B.againSeconds;
-      if (mate && years(S, mate) >= ELDER + 12) mate.again = v.again;
+    if (y >= lastYear(v) && !v.end && v.dizzy <= 0 && S.vills.includes(v)) {
+      v.end = B.endSeconds;
+      v.spot = v.goal = null;
+      if (RULES.death) c.emit({ k: 'life', ev: 'fading', id: v.id, x: v.x, y: v.y });
+      // old couples begin again together
+      else if (mate && years(S, mate) >= ELDER + 12) mate.end = v.end;
+    }
+    if (RULES.death && v.end > 0 && v.end <= B.farewell && v.st === 'pray' && !v.grief) {
+      v.grief = B.farewell + 1; // (once)
+      mourn(c, v);
     }
   }
 
@@ -371,6 +439,9 @@ export function stepPeople(c: Ctx, dt: number): void {
     for (const w of folk) w.arms = w.sex === 1 && w.type === 'resident' && folk.some((k) => k.ma === w.id && years(S, k) < TODDLER);
     if (b.pop >= BMAX[b.lv]! && wand[b.tribe]! < cap[b.tribe]!) leaveHome(c, b, folk, cap[b.tribe]! - wand[b.tribe]!);
   }
+
+  // graves sink back into the grass
+  while (S.graves.length && S.t - S.graves[0]!.t > B.graveSeconds) S.graves.shift();
 
   // word gets about
   if (dt > 0 && (S.newIn -= dt) <= 0) {

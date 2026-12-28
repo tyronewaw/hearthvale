@@ -37,6 +37,7 @@ export class Sim implements Ctx, PetCtx {
   bmap: (Home | Struct | null)[] = new Array(N * N).fill(null);
   crops = new Set<number>();
   who = new Map<number, Vill>();
+  gone: Vill[] = [];
   /** Sandbox mode (URL ?sandbox): tools cost nothing. */
   sandbox = false;
   /** Where the hand points on the ground (torus), set by the game each frame; the pet's Follow uses it. */
@@ -168,6 +169,14 @@ export class Sim implements Ctx, PetCtx {
 
     // Villagers
     for (const v of S.vills) stepV(this, v, dt, night);
+    if (this.gone.length) {
+      for (const v of this.gone) {
+        const i = S.vills.indexOf(v);
+        if (i >= 0) S.vills.splice(i, 1);
+        this.who.delete(v.id);
+      }
+      this.gone = [];
+    }
 
     if ((this.tm.spread -= dt) <= 0) {
       this.tm.spread = B.treeSpreadEvery;

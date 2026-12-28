@@ -16,8 +16,8 @@ export type SimEvent =
   | { k: 'lesson'; habit: Habit; good: boolean }
   /** You gave something: a feast to a family (ours or the Red tribe's), wood to a building site, a basket to the pet. */
   | { k: 'gift'; to: 'home' | 'red' | 'site' | 'pet' }
-  /** Something in someone's life: a birth, a couple, an old life begun again, a family arriving, or the village's thanks. */
-  | { k: 'life'; ev: 'born' | 'wed' | 'again' | 'arrive' | 'thanks'; id: number; x: number; y: number }
+  /** Something in someone's life: a birth, a couple, the last walk of the old, a death, an old life begun again, a family arriving, or the village's thanks. */
+  | { k: 'life'; ev: 'born' | 'wed' | 'fading' | 'died' | 'again' | 'arrive' | 'thanks'; id: number; x: number; y: number }
   /** A tool unlocked, a quest finished… anything the toolbar should redraw for. */
   | { k: 'ui' }
   /** Something must fly (the monkey flinging a villager): physics or an arc takes it. */

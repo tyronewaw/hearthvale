@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { BALANCE } from './balance';
+import { afterEach, describe, expect, it } from 'vitest';
+import { BALANCE, RULES } from './balance';
 import { BMAX } from './defs';
-import { ADULT, ELDER, familyOf, moveIn, nameOf, reborn, related, stageOf, stepPeople, wed, years } from './people';
+import { ADULT, ELDER, familyOf, lastYear, moveIn, nameOf, passAway, related, stageOf, stepPeople, wed, years } from './people';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
 import { land, mkV, newHome, placeStruct, popCount } from './village';
@@ -175,18 +175,77 @@ describe('growing up and moving out', () => {
   });
 });
 
-describe('nobody dies', () => {
-  it('the very old go to the Hearth and begin again as a baby in the family', () => {
-    const sim = village(), S = sim.S, { b } = couple(sim), old = mkV(sim, 'resident', 70, 60, { sex: 1, born: S.t - 110 * Y });
-    S.vills.push(old);
-    moveIn(sim, old, b);
+/** Someone of 110 living with a young couple. */
+function grandma(sim: Sim, b: Home): Vill {
+  const old = mkV(sim, 'resident', 70, 60, { sex: 1, born: sim.S.t - 110 * Y, ma: 0 });
+  sim.S.vills.push(old);
+  moveIn(sim, old, b);
+  return old;
+}
+
+describe('the end of a life', () => {
+  afterEach(() => void (RULES.death = true));
+
+  it('the very old walk to the burial ground and die there, and a grave stays', () => {
+    const sim = village(), S = sim.S, { b, ma } = couple(sim), old = grandma(sim, b);
+    ma.ma = old.id;
+    S.t = DAY * 0.4;
+    old.born = S.t - 110 * Y;
+    let mourned = 0;
+    for (let i = 0; i < BALANCE.endSeconds + 3; i++) {
+      run(sim, 1);
+      if (ma.st === 'mourn') mourned++;
+    }
+    expect(S.vills).not.toContain(old);
+    expect(S.graves).toHaveLength(1);
+    const g = S.graves[0]!;
+    expect([g.id, g.sex, g.kids]).toEqual([old.id, 1, 1]);
+    expect(g.age).toBeGreaterThanOrEqual(110);
+    expect(tdist(g.x, g.y, 61, 61)).toBeGreaterThan(BALANCE.yardNear - 2);
+    expect(sim.bmap[Math.floor(g.y) * 128 + Math.floor(g.x)]).toBeFalsy();
+    expect(b.pop).toBe(at(sim, b).length);
+    expect(S.stat.died).toBe(1);
+    expect(mourned).toBeGreaterThan(5); // her daughter came
+    expect(deserialize(serialize(S))!.graves).toEqual(S.graves.map((x) => JSON.parse(JSON.stringify(x))));
+  });
+
+  it('nobody young dies, however long you leave them in the sea or without food', () => {
+    const sim = village(), S = sim.S, { pa } = couple(sim);
+    S.food = 0;
+    land(sim, { k: 'v', v: (S.vills.splice(S.vills.indexOf(pa), 1), pa) }, 20, 20, true);
+    run(sim, 60);
+    expect(S.vills).toContain(pa);
+    expect(S.graves).toHaveLength(0);
+  });
+
+  it('graves keep apart, and the oldest sink back into the grass', () => {
+    const sim = village(), S = sim.S, { b } = couple(sim);
+    for (let i = 0; i < BALANCE.mostGraves + 5; i++) passAway(sim, grandma(sim, b));
+    expect(S.graves).toHaveLength(BALANCE.mostGraves);
+    for (const g of S.graves) for (const o of S.graves) if (g !== o) expect(tdist(g.x, g.y, o.x, o.y)).toBeGreaterThan(0.6);
+    S.graves[0]!.t = S.t - BALANCE.graveSeconds - 1;
+    stepPeople(sim, 0);
+    expect(S.graves).toHaveLength(BALANCE.mostGraves - 1);
+  });
+
+  it('years given on top put it off', () => {
+    const sim = village(), v = mkV(sim, 'settler', 1, 1), own = lastYear(v);
+    expect(own).toBeGreaterThanOrEqual(76);
+    v.more = 12;
+    expect(lastYear(v)).toBe(own + 12);
+  });
+
+  it('switched off, they go to the Hearth and begin again as a baby in the family', () => {
+    RULES.death = false;
+    const sim = village(), S = sim.S, { b } = couple(sim), old = grandma(sim, b);
     S.t += DAY * 0.1;
     const n = popCount(S), name = nameOf(old);
-    run(sim, BALANCE.againSeconds + 5);
+    run(sim, BALANCE.endSeconds + 5);
     expect(S.vills).toContain(old);
     expect(stageOf(S, old)).toBe('baby');
     expect(nameOf(old)).toBe(name);
     expect(old.lives).toBe(1);
+    expect(S.graves).toHaveLength(0);
     expect(popCount(S)).toBeGreaterThanOrEqual(n);
   });
 
@@ -195,9 +254,9 @@ describe('nobody dies', () => {
     const old = mkV(sim, 'worker', 80, 62, { role: 'farmer', job: farm.id, born: S.t - 110 * Y });
     S.vills.push(old);
     moveIn(sim, old, b);
-    reborn(sim, old);
-    expect(old.job).toBeNull();
-    expect(S.vills.filter((v) => v.job === farm.id && v !== old)).toHaveLength(1);
+    passAway(sim, old);
+    sim.tick();
+    expect(S.vills.filter((v) => v.job === farm.id)).toHaveLength(1);
     expect(pa.role === 'farmer' || at(sim, b).some((v) => v.role === 'farmer')).toBe(true);
   });
 

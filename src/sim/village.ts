@@ -3,11 +3,11 @@
  * fields, levelFor, recheck, findSpot, stepSettler, stepRes, stepWorker, land, …).
  * Every distance and movement is measured round the torus.
  */
-import { BALANCE } from './balance';
+import { BALANCE, RULES } from './balance';
 import { BMAX, BN, BTH, STRUCTS, ROLE_NAME, UNIQUE, type StructKind } from './defs';
 import type { SimEvent, SparkKind } from './events';
 import { awe, gainPower } from './belief';
-import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, reborn, reunion, years } from './people';
+import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, passAway, reborn, restingPlace, reunion, years } from './people';
 import { hash2, type Rng } from './rng';
 import { isWater, tileFlat } from './terrain';
 import {
@@ -25,6 +25,8 @@ export interface Ctx {
   crops: Set<number>;
   /** Everyone by id, those in the hand and the air too (derived; refreshed once a second). */
   who: Map<number, Vill>;
+  /** Those whose life ended this tick; they are taken out of the world after everyone has moved. */
+  gone: Vill[];
   emit(e: SimEvent): void;
 }
 
@@ -164,7 +166,7 @@ export function canSettle(c: Ctx, x: number, y: number): boolean {
 export const BLANK = {
   type: 'resident' as VillType, role: 'settler' as Vill['role'], job: null, home: null, think: 0, blocked: 0, tribe: 0 as Tribe, c: 0, sk: 0, face: 0, st: '' as Vill['st'], t: 0, dizzy: 0,
   wave: 0, mv: false, spot: null, spotT: 0, carry: 0, goal: null, chop: null, plant: null,
-  ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, again: 0, lives: 0, kids: 0, bel: BALANCE.belStart as number, in: false, rush: 0,
+  ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, end: 0, more: 0, lives: 0, grief: 0, kids: 0, bel: BALANCE.belStart as number, in: false, rush: 0,
 };
 
 /** Someone new: a grown-up unless told otherwise. */
@@ -534,18 +536,19 @@ function playground(c: Ctx, w: Vill, b: Home): [number, number] | null {
   return null;
 }
 
-/** The very old walk to the Hearth, and there they begin again. */
-function stepAgain(c: Ctx, w: Vill, dt: number): void {
+/** The last walk of the very old: to where their people are laid to rest (or to the Hearth, if they are to begin again). */
+function stepEnd(c: Ctx, w: Vill, dt: number): void {
   const b = homeById(c.S, w.home);
   if (w.in && b) stepOut(w, b);
-  if (!w.spot || w.st === 'pray') {
-    if (w.st !== 'pray') w.spot = fireside(c, w, false) ?? [w.x, w.y];
+  if (!w.spot) {
+    w.spot = (RULES.death ? restingPlace(c, w) : fireside(c, w, false)) ?? [w.x, w.y];
+    w.st = '';
   }
-  if (w.spot) [w.tx, w.ty] = w.spot;
+  [w.tx, w.ty] = w.spot;
   if (moveTo(c, w, dt, 0.8, false)) {
     w.mv = false;
     w.st = 'pray';
-    if (w.again > 8) w.again = 8;
+    if (w.end > BALANCE.farewell) w.end = BALANCE.farewell;
   }
 }
 
@@ -589,6 +592,7 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
   if (moveTo(c, w, dt, w.rush ? 1.7 : w.spot && fest > 0 ? 1.2 : kid ? 1.15 : old ? 0.55 : 0.7, false)) {
     w.mv = false;
     if (w.rush) w.spotT = Math.min(w.spotT, 5); // a hug and a word, then home
+    if (w.grief > 0 && w.spot) return void (w.st = 'mourn');
     if (w.spot && w.st === 'pray') return; // lost in prayer until it's time to go
     if ((w.t -= dt) <= 0) {
       w.t = kid ? 0.4 + R.next() * 2.2 : 2 + R.next() * 4;
@@ -787,9 +791,10 @@ export function stepV(c: Ctx, v: Vill, dt: number, night: number): void {
   v.px = v.x;
   v.py = v.y;
   if (v.love > 0) v.love -= dt;
-  if (v.again > 0) {
-    if ((v.again -= dt) <= 0) return reborn(c, v);
-    if (v.dizzy <= 0 && !isWater(c.S, Math.floor(v.x), Math.floor(v.y))) return stepAgain(c, v, dt);
+  if (v.grief > 0) v.grief -= dt;
+  if (v.end > 0) {
+    if ((v.end -= dt) <= 0) return RULES.death ? passAway(c, v) : reborn(c, v);
+    if (v.dizzy <= 0 && !isWater(c.S, Math.floor(v.x), Math.floor(v.y))) return stepEnd(c, v, dt);
   }
   if (v.in) {
     v.mv = false;
@@ -826,7 +831,7 @@ const OUT = [2, 3, 3, 4, 5, 6];
 /** By day some of each household are out of doors, by turns. Babies stay in, or in their mother's arms. */
 export function goOut(c: Ctx, night: number): void {
   const S = c.S, at = new Map<number, Vill[]>();
-  for (const v of S.vills) if (v.type === 'resident' && v.home !== null && !v.again && (!v.in || years(S, v) >= TODDLER)) {
+  for (const v of S.vills) if (v.type === 'resident' && v.home !== null && !v.end && (!v.in || years(S, v) >= TODDLER)) {
     const l = at.get(v.home);
     if (l) l.push(v);
     else at.set(v.home, [v]);
@@ -920,7 +925,7 @@ export function grabVillager(c: Ctx, v: Vill): boolean {
   v.st = '';
   v.in = false;
   v.dizzy = 0;
-  v.again = 0;
+  v.end = v.grief = 0;
   S.held = { k: 'v', v };
   sfx(c, 'grab');
   voice(c, v.tribe === 1 ? 'red_pickup' : 'pickup', v.x, v.y, v.id);
