@@ -376,6 +376,12 @@ const sections = {
     await frames(pg, 3);
     await snap(pg, 'pet-scold');
     if (!(await pg.evaluate((l) => window.__hv.sim().S.pet.love < l, love0))) errors.push('pet: scold did nothing');
+    // down at its nose, a hand that points at the sky beside it is still there
+    await pg.evaluate(() => { const r = window.__hv.rig; r.zoom = 0; r.apply(); });
+    await pg.mouse.move(420, 150);
+    await frames(pg, 4);
+    const sky = await pg.evaluate(() => { const h = window.__hv, p = h.renderer.hand.grip.clone(); p.y -= h.bendDrop(p.x, p.z); p.project(h.rig.camera); return { seen: h.renderer.hand.root.visible, x: p.x, y: p.y }; });
+    if (!sky.seen || Math.abs(sky.x) > 1.1 || Math.abs(sky.y) > 1.3) errors.push(`pet: the hand is lost against the sky (${JSON.stringify(sky)})`);
     // and it answered with its own sounds (a monkey: monkey_happy, monkey_sad)
     await pg.waitForTimeout(300);
     const ps = await pg.evaluate(() => window.__hv.voices());

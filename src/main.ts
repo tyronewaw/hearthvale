@@ -480,10 +480,17 @@ function chatter(rdt: number): void {
   if (v) voices.say(v.tribe === 1 ? 'red_chatter' : 'chatter', v.x, v.y, v.id, listener(), 0.55);
 }
 
+/** Pointing at the sky, the hand hangs in the air a little way off, so it never vanishes. */
+function againstSky(cx: number, cy: number): { x: number; y?: number; z: number } {
+  const p = ndc(cx, cy), at = rig.rayFrom(pn.set(p.x, p.y)).ray.at(rig.dist * 1.2 + 2.5, new Vector3());
+  at.y = Math.max(at.y + bendDrop(at.x, at.z), standY(sim.S, wrap(at.x), wrap(at.z)) + 0.6);
+  return at;
+}
+
 /** Where the hand hovers and how it's posed, from what the player is doing. */
 function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3; scale?: number; touch?: boolean } {
-  const hit = controls.hover;
-  if (!hit || !controls.pointer) return { target: null, pose: 'open' };
+  if (!controls.pointer) return { target: null, pose: 'open' };
+  const hit = controls.hover ?? againstSky(controls.pointer.x, controls.pointer.y);
   let h = 1.45, pose: HandPose = 'open';
   const P = sim.S.pet;
   if (handAnim.t > 0 && P) {
@@ -498,7 +505,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   }
   if (P && tool === 'hand' && !controls.carrying && !controls.dragging && !sendMode) {
     // over the pet the hand lies along its body, and strokes where you rub
-    const on = petAt(controls.pointer.x, controls.pointer.y, 0.05);
+    const on = petAt(controls.pointer.x, controls.pointer.y, 0.05) ?? (controls.touching ? petAt(controls.pointer.x, controls.pointer.y, 0.3 * PET_STAGE_SCALE[petStage(P)]!) : null); // (a rub that slips off its edge stays on it)
     if (on) {
       const size = Math.min(handSize(rig.dist), 0.5 + PET_STAGE_SCALE[petStage(P)]! * 0.27), n = on.n.clone();
       // a hand never flattens itself against a flank like a wall: it reaches over, fingers trailing down the side
@@ -533,9 +540,12 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   // tip a little with the slope below
   const S = sim.S, e = 0.6, ht = (x: number, z: number) => standY(S, wrap(x), wrap(z));
   const normal = new Vector3((ht(hit.x - e, hit.z) - ht(hit.x + e, hit.z)) / (2 * e) * 0.5, 1, (ht(hit.x, hit.z - e) - ht(hit.x, hit.z + e)) / (2 * e) * 0.5).normalize();
+  // up against the sky it shows its back
+  if (hit.y !== undefined) normal.set(rig.camera.position.x - hit.x, 0, rig.camera.position.z - hit.z).normalize().multiplyScalar(0.9).setY(1).normalize();
   // reaching off towards the horizon it grows a little, so it never shrinks to a speck
   const c = rig.camera.position, scale = handSize(Math.min(Math.max(Math.hypot(c.x - hit.x, c.y - ht(hit.x, hit.z), c.z - hit.z), rig.dist), rig.dist * 1.6 + 6));
-  return { target: new Vector3(hit.x, ht(hit.x, hit.z) + h * Math.max(0.72, scale / 1.35), hit.z), pose, normal, scale };
+  const lift = h * Math.max(0.72, scale / 1.35);
+  return { target: new Vector3(hit.x, hit.y === undefined ? ht(hit.x, hit.z) + lift : hit.y, hit.z), pose, normal, scale };
 }
 
 function redrawBar(): void {

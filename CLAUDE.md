@@ -23,6 +23,8 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
     and "the models are lacking, they need looping until you can hold them against B&W2's pet models and say they're better"):
     every model sculpted anew (pets, villagers, buildings, the hand), a hand you can feel, a leash, blessings you hold and throw,
     a god with a nature and two voices to argue about it, and a village that lives.
+  - phase 21: the pets again ("looping until you can hold them against B&W2's pet models and say they're better"), this time judged beside
+    real pictures of that game: all nine sculpted anew with loose hair and feathers, muscle, great hands, and faces, mouths and dances of their own.
 
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
@@ -42,7 +44,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - `npm run buildshots` renders every building (home levels, work buildings, a site at three stages, Red homes) into `shots/buildings.png`, for reviewing building art.
 - `npm run petshots` renders every pet species at every growth stage into `shots/pets-growth.jpg` (3×3), for reviewing pet art.
 - Close looks, all with the clock stepped by hand (`scripts/stage.mjs`), so each is quick and repeatable; usage at the top of each script:
-  - `npm run petlook -- monkey1 --act idle,eat@1.2,dance --view front,side,back,face [--seq 8] [--calm] [--al -1|1]` → `shots/pet-<name>.jpg`
+  - `npm run petlook -- monkey1 --act idle,eat@1.2,dance --view front,side,back,face,head,mug,profile,hand,palm,foot [--seq 8] [--size 900] [--tod 0.93] [--calm] [--al -1|1]` → `shots/pet-<name>.jpg`
   - `npm run handlook -- [pose …] --view game,top,palm,thumb,close,front,nails [--god -1|1] [--power 1]` → `shots/hand.jpg`
   - `npm run playlook -- [stroke slap leash grab tree store miracles folk nature]` plays with a real mouse → `shots/play-*.jpg`
   - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night]`
@@ -52,7 +54,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - `scripts/voicegen/animals.py <sources.json> <out> [ast dir]` cuts pet sounds from real recordings (usage in its docstring).
   `voices/animal-sources.json` lists the recordings the shipped sheep and hen clips come from.
 - **Models are made by Python scripts** (needs `numpy scipy scikit-image fast-simplification pillow`, and `bpy` only for `--preview`; no GPU):
-  - `scripts/creatures/creatures.py [monkey1 …]` the pets, `folk.py` the villagers, `hand.py` the god hand (10 s each; all nine pets 40 s)
+  - `scripts/creatures/creatures.py [monkey1 …]` the pets, `folk.py` the villagers, `hand.py` the god hand (10 s each; a pet takes longer, so name the ones you changed)
   - `scripts/buildings/buildings.py [home5 …]` the buildings, `textures.py` their painted surfaces
   - They write `src/assets/{creatures,folk,hand,buildings}` and `surfaces.webp`. Run `npm run uiart` afterwards for the menu pictures.
 - `npm run balance` runs a headless scripted player for `DAYS` (default 30) and writes a day-by-day table to `shots/balance.txt`. It takes about 3 s.
@@ -119,6 +121,7 @@ src/render/   three.js only, and it reads sim state
   border.ts   land borders (daubs of paint along the 0 contour of each tribe's influenceField, B toggles) and the blessing ring,
               drawn by the ground and water shaders
   creature.ts one sculpted pet: skin, coat, eyes and lids, and the shaders for hair, fleece, feathers and skin
+  locks.ts    the pets' loose hair and feathers: ribbons the shader cuts into strands, or into one feather each
   creature-anim.ts the pets' poses and gaits, blended, with springs for ears, tail, comb and belly, and where they look;
               each of the nine has its own way of standing (`stance`) and walking (`GAIT`)
   pets.ts     PetView: which creature, where, how big, what it is feeling; footprints, nature, thought bubble, pick()
@@ -142,7 +145,7 @@ src/ui/       hud.ts (HUD, quest panel, toolbar, toasts, modals, win), icons.ts 
               petcard.ts (pet card + choose screen; portraits per species and stage from src/assets/ui)
 src/main.ts   bootstrap, fixed-tick loop with speed ×1/2/4, event routing, window.__hv debug hook
 scripts/smoke.mjs  Playwright smoke test
-scripts/creatures/ sculpt.py (the clay kit), creatures.py, plumage.py, folk.py, hand.py
+scripts/creatures/ sculpt.py (the clay kit), creatures.py (ape.py, ram.py, bird.py, body.py, hair.py), folk.py, hand.py
 scripts/buildings/ carpentry.py (the building kit), buildings.py, textures.py
 legacy/       the 2D prototype (design reference; do not edit)
 ```
@@ -173,16 +176,26 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Sculpted models** (phase 20; all original designs by Claude). `scripts/creatures/sculpt.py` is a small signed-distance-field clay kit:
   soft shapes that melt together, each tied to a bone. One field gives the skin (marching cubes, simplified, pulled back onto the
   field), exact normals, bone weights, ambient occlusion and paint. `pack()` writes the `.bin` that `creature.ts` `unpack()` reads.
-  - **Pets** walk upright with hands, like a god's giant creature. Nine models, 28k to 39k triangles of skin (the birds most, for their feathers).
-    `S.focus` spends more of them on the face. Birds' wings are their arms: `feather()` lays quills along the bones.
-    Wool and down are laid with the arms held out (`S.lift`, `spread` in the rig) and folded back to rest, or arms fuse to the flanks and
-    stretch into sheets when raised; the fleece's curls are worked out in that pose too (`laid` in `creature.ts`). Always check `--act trick,mischief`.
-    Hair is shells: up to 30 layers on high, 12 on medium, none on low, fewer as the pet gets small on screen (`dress()`).
-    - The coat follows a smooth surface built without `S.bare` shapes (horns, collar, bell), so wool never grows on a horn.
+  - **Pets** walk upright with hands, like a god's giant creature. Nine models, each about 48k triangles of skin plus 2,000 to 8,700 loose
+    locks of hair or feathers. `ape.py`, `ram.py` and `bird.py` hold the three kinds, `body.py` what they share, `hair.py` grows the locks.
+    `S.focus` spends more triangles where it matters (face, hands); overlapping `focus` spheres shred thin parts, and walls thinner than about 0.0055 break into holes.
+    - **Laid open, then closed.** The skin is made with the arms held out (`S.lift`) and the mouth open (`S.drop_jaw`), so arms never fuse to
+      the flanks nor lips to teeth; `S.rest` brings them back. Whatever hangs from the jaw is `on_jaw()`; the lips' corners are a `seam`.
+    - **Locks** (`src/render/locks.ts`): each is one curve that rises from the coat, falls under its own weight and is pushed clear of the body.
+      The game draws it as a ribbon and the shader cuts it into strands (fine up close, few from afar) or into one feather with a shaft.
+      Fewer are drawn from afar, each broader (`dress()`), and `lockDetail` draws every row of a ribbon, every second or every fourth. Under them lies a short coat of
+      shells (up to 30 layers on high, 12 on medium, none on low). Keep hair out of the mouth: mask by `P.within(S, 'hollow')` and by the normal.
+    - **Muscle shows through the coat**: `relief()` in `creatures.py` lightens the swell and darkens the hollow.
+    - **Skin** has its relief worked out per pixel (`crShape`): folds, knuckles, horn rings, scales, lips. Teeth are one smooth wall round the
+      gum, parted in the shader (`rig.teeth`, `uTeeth`), because cut into the mesh they come out ragged.
+    - **Faces act**: brows, eyelids in the face's own skin, cheeks that lift, mouth corners (`grin` bones), `smile`, `squint`, `chew` in a `Pose`.
+      Shut eyes sink a little along the way they face, so they don't bulge. Lips stay together when it has nothing to say.
+    - **Bodies act**: a dance for each kind (`DANCE`), weight in the walk (`GAIT`: heels first, hips that drop), the old ape leans on its
+      `knuckles`, sheep and apes sleep on folded arms, birds roost. Combs and wattles swing on springs.
     - `made` per vertex is shade, coat length and kind (`Paint.KIND`). Kind is a *flat* varying: blending two kinds passes through a third.
-    - Fleece (`uCurl`) is round 3D tufts; hair is thin blades combed along `vFlow` that close into one
-      coat from further off; feathers are strips cut to shape in the shader (`vVane`).
     - Coats use `alphaToCoverage`. `uiart` turns it off for the portraits, or they come out see-through.
+    - Always check `--act trick,mischief,sleep,joy --view front,mug` after a change: raised arms, the open mouth and shut eyes are where faults show.
+      Build several pets with one command; two running at once overwrite each other's `rig.json`.
   - **The hand** (`hand.py`): each joint has two bones, one that turns fully and one that turns half as far and swells, so a bent finger
     keeps its bulk. Creases, veins and prints are a relief map (`hand.webp`) projected on the back and palm. A light copy casts the shadow.
     The long forearm fades into light; its far end is drawn on its own without depth, or the soft shading would darken the sky behind it.
@@ -192,7 +205,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     Animated on the graphics card from one texture of baked poses, three levels of detail.
   - **Buildings** (`scripts/buildings/`): built like carpentry, straw by straw. Vertices carry a painted material (`surf`), baked shade and a
     tribe mask. Three levels of detail each.
-  - A model that hasn't arrived yet draws nothing and appears when it loads. Everything is precached for offline play (dist is about 19 MB).
+  - A model that hasn't arrived yet draws nothing and appears when it loads. Everything is precached for offline play (dist is about 25 MB).
 - **Materials.** Always create world materials through `worldMat()`. CSM's `setupMaterial` replaces `onBeforeCompile`, so the order is CSM, then bend, then any `extendShader` patches. Shadow casters use `castsShadow(mesh)`, which sets the bent depth material; without it, shadows slide off away from the focus.
 - **Shadows.** The high tier uses three's CSM (three cascades, fade on, `maxFar` follows zoom). Medium and low use one directional shadow map centred on the focus and snapped to its texel grid. The terrain receives shadows but doesn't cast them: casting would add 64 draw calls per shadow pass, and the facets already show relief. r187 removed `PCFSoftShadowMap`, so use `PCFShadowMap`.
 - **Instanced flora layout.** Instances use their chunk's nearest image (the same rule as the terrain). They are only re-laid out when that layout changes (the focus crosses a line at 8 + 16k), the flora changes, or the season turns.
@@ -326,6 +339,7 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Tree LOD.** Trees beyond `quality.trees` units (26 / 20 / 11) from the camera use a lighter crown with a plain cheap trunk; it also stands in for the near crowns in the shadow pass. The flora re-lays out when the visible chunk set or the camera's 4-unit LOD cell changes.
 - **Budgets (`npm run perf`, 1280×800, village of about 80; it fails when over).** High 230 calls / 2.2M triangles, medium 160 / 1.25M,
   low 145 / 1.15M (raised in phase 19: grass, leaf-card trees and a finer terrain mesh; the game is PC-only and the user's GPU is an RX 7900 XTX).
+  - phase 21 (pets with loose hair): high 1.54M–2.11M (222–228 calls); medium 0.90–1.13M (140–154); low 0.82–0.99M (111–124).
   - phase 20 (every model sculpted): high 1.53M–2.10M (222–228 calls); medium 0.90–1.12M (140–154); low 0.81–0.98M (111–129). Nose to nose with
     the pet adds up to 340k. Boulders past the trees' LOD distance use one light shape (`boulderGeo(seed, true)`).
   - phase 19: high 1.84M / 1.50M / 2.18M (211–218 calls); medium 0.89–1.19M (135–152); low 0.82–1.10M (118–127). A full Red village reaches about 2.9M.

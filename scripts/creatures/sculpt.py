@@ -24,6 +24,7 @@ import numpy as np
 from skimage.measure import marching_cubes
 
 A = np.asarray
+NEAR = 0.12
 
 
 def _v(p):
@@ -42,8 +43,9 @@ def rot(rx=0.0, ry=0.0, rz=0.0):
 class Shape:
     """One lump of clay: `d(p)` is the distance to it, (lo, hi) its bounds."""
 
-    def __init__(self, fn, lo, hi, bone, k, op):
-        self.d, self.lo, self.hi, self.bone, self.k, self.op = fn, _v(lo), _v(hi), bone, k, op
+    def __init__(self, fn, lo, hi, bone, k, op, tag="", seam=None):
+        self.d, self.lo, self.hi, self.bone, self.k, self.op, self.tag = fn, _v(lo), _v(hi), bone, k, op, tag
+        self.seam = seam  # for a limb that spans the hinge of the jaw: its ends and radii, and how far each end drops with it
 
 
 def d_limb(p, a, b, ra, rb):
@@ -66,13 +68,21 @@ def smin(a, b, k):
     return np.minimum(a, b) - h * h * k * 0.25
 
 
+def smax(a, b, k):
+    return -smin(-a, -b, k)
+
+
 class Sculpt:
     def __init__(self):
         self.shapes: list[Shape] = []
         self.bare: list[Shape] = []  # shapes the coat does not follow (horns, a collar)
         self.joints: dict[str, tuple[np.ndarray, str | None]] = {}
+        self.tag = ""  # what the clay being added is, where that matters later: teeth, nails, horns
         self.angle = 0.0  # how far the arms are held out while the skin is laid
+        self.gape = 0.0  # how far the jaw is dropped while the skin is laid
+        self.still: list[Shape] | None = None  # the clay as it was before either
         self.focus: list[tuple[np.ndarray, float, float]] = []  # where detail matters: centre, radius, gain (up to 2.5)
+        self.crisp: list[tuple[np.ndarray, float, float]] = []  # where skin follows its own bone closely (lips): centre, radius, softness
 
     # ---- skeleton ----
     def joint(self, name, at, parent=None, sym=False):
@@ -88,7 +98,14 @@ class Sculpt:
 
     # ---- clay ----
     def _add(self, fn, lo, hi, bone, k, op):
-        self.shapes.append(Shape(fn, lo, hi, bone, k, op))
+        self.shapes.append(Shape(fn, lo, hi, bone, k, op, self.tag))
+
+    @contextmanager
+    def tagged(self, name):
+        """Clay added within `with S.tagged("teeth"):` can be found again by name (`Paint.on`), and grows no coat."""
+        keep, self.tag = self.tag, name
+        yield
+        self.tag = keep
 
     def limb(self, a, b, ra, rb, bone, k=0.03, op="+", sym=False):
         """A tapered limb from a to b."""
@@ -98,14 +115,15 @@ class Sculpt:
             r = max(ra, rb)
             self._add(lambda p, A_=A_, B_=B_: d_limb(p, A_, B_, ra, rb), np.minimum(A_, B_) - r, np.maximum(A_, B_) + r, self._b(bone, s, sym), k, op)
 
-    def ball(self, c, r, bone, k=0.03, op="+", sym=False, turn=(0, 0, 0)):
-        """An ellipsoid with radii r (x, y, z), turned by Euler angles."""
+    def ball(self, c, r, bone, k=0.03, op="+", sym=False, turn=(0, 0, 0), cut=None, soft=0.006):
+        """An ellipsoid with radii r (x, y, z), turned by Euler angles. `cut(p)` slices it: only where that is negative is kept."""
         r = _v((r, r, r)) if np.isscalar(r) else _v(r)
         for s in ((1, -1) if sym else (1,)):
             C = _v(c) * _v((s, 1, 1))
             R = rot(turn[0], turn[1] * s, turn[2] * s) if any(turn) else None
             ext = np.abs(R) @ r if R is not None else r
-            self._add(lambda p, C=C, R=R: d_ball(p, C, r, R), C - ext, C + ext, self._b(bone, s, sym), k, op)
+            d = lambda p, C=C, R=R: d_ball(p, C, r, R)
+            self._add(d if cut is None else lambda p, d=d: smax(d(p), cut(p), soft), C - ext, C + ext, self._b(bone, s, sym), k, op)
 
     def path(self, pts, radii, bones, k=0.02, op="+", sym=False):
         """A chain of limbs through pts; one bone for all or one per stretch."""
@@ -117,9 +135,21 @@ class Sculpt:
             return bone
         return bone + ("L" if s > 0 else "R")
 
+    def seam(self, pts, radii, drops, bones, k=0.007):
+        """A lip: a chain of limbs whose points drop with the jaw by their own share (0 with the skull, 1 with the jaw),
+        so that upper and lower meet at the corner of the mouth however far it opens. On both sides."""
+        for i in range(len(pts) - 1):
+            for s in (1, -1):
+                m = _v((s, 1, 1))
+                A_, B_, ra, rb = _v(pts[i]) * m, _v(pts[i + 1]) * m, radii[i], radii[i + 1]
+                r = max(ra, rb)
+                self.shapes.append(Shape(lambda p, A_=A_, B_=B_, ra=ra, rb=rb: d_limb(p, A_, B_, ra, rb), np.minimum(A_, B_) - r, np.maximum(A_, B_) + r,
+                                         self._b(bones[i], s, True), k, "+", self.tag, (A_, B_, ra, rb, drops[i], drops[i + 1])))
+
     # ---- arms held out while the skin is laid, so they never fuse to the flanks ----
     def lift(self, angle):
         """Hold both arms out by `angle` about the shoulder. The skin is made in this pose; `rest` brings it back."""
+        self.still = self.still or self.shapes[:]
         self.angle = angle
         for i, sh in enumerate(self.shapes):
             side = self.on_arm(sh.bone)
@@ -127,7 +157,27 @@ class Sculpt:
                 c, R = self.at("arm" + ("L" if side > 0 else "R")), rot(0, 0, angle * side)
                 mid, half = (sh.lo + sh.hi) / 2, (sh.hi - sh.lo) / 2
                 mid, half = c + R @ (mid - c), np.abs(R) @ half
-                self.shapes[i] = Shape(lambda p, d=sh.d, c=c, R=R: d((p - c) @ R + c), mid - half, mid + half, sh.bone, sh.k, sh.op)
+                self.shapes[i] = Shape(lambda p, d=sh.d, c=c, R=R: d((p - c) @ R + c), mid - half, mid + half, sh.bone, sh.k, sh.op, sh.tag)
+
+    def drop_jaw(self, angle):
+        """Open the mouth by `angle` while the skin is laid, so its lips, teeth and tongue are all their own; `rest` shuts it."""
+        self.still = self.still or self.shapes[:]
+        self.gape = angle
+        c = self.at("jaw")
+        for i, sh in enumerate(self.shapes):
+            if sh.seam:
+                A_, B_, ra, rb, da, db = sh.seam
+                A_, B_, r = c + rot(angle * da) @ (A_ - c), c + rot(angle * db) @ (B_ - c), max(ra, rb)
+                self.shapes[i] = Shape(lambda p, A_=A_, B_=B_, ra=ra, rb=rb: d_limb(p, A_, B_, ra, rb), np.minimum(A_, B_) - r, np.maximum(A_, B_) + r, sh.bone, sh.k, sh.op, sh.tag)
+            elif sh.bone in self.on_jaw() or sh.bone[:-1] == "grin":  # the corners of the mouth go half as far
+                R = rot(angle * (0.5 if sh.bone[:-1] == "grin" else 1))
+                mid, half = (sh.lo + sh.hi) / 2, (sh.hi - sh.lo) / 2
+                mid, half = c + R @ (mid - c), np.abs(R) @ half
+                self.shapes[i] = Shape(lambda p, d=sh.d, R=R: d((p - c) @ R + c), mid - half, mid + half, sh.bone, sh.k, sh.op, sh.tag)
+
+    def on_jaw(self):
+        """The jaw and whatever hangs from it (a cock's wattles)."""
+        return [b for b, (_, up) in self.joints.items() if b == "jaw" or up == "jaw"]
 
     @staticmethod
     def on_arm(bone):
@@ -152,11 +202,51 @@ class Sculpt:
         share = np.isin(bi, [i for i, b in enumerate(self.joints) if self.on_arm(b)])
         q, t = self.lowered(p, (bw * share).sum(1))
         co, si = np.cos(t), np.sin(t)
-        return q, np.stack([co * n[:, 0] + si * n[:, 1], -si * n[:, 0] + co * n[:, 1], n[:, 2]], 1)
+        n = np.stack([co * n[:, 0] + si * n[:, 1], -si * n[:, 0] + co * n[:, 1], n[:, 2]], 1)
+        if self.gape:
+            names = list(self.joints)
+            w = (bw * np.isin(bi, [names.index(b) for b in self.on_jaw()])).sum(1)
+            half = (bw * np.isin(bi, [i for i, b in enumerate(names) if b[:-1] == "grin"])).sum(1)
+            a = 1 - w - half + w * math.cos(self.gape) + half * math.cos(self.gape / 2)
+            b = w * math.sin(self.gape) + half * math.sin(self.gape / 2)
+            c = self.at("jaw")
+            r, m = q - c, a * a + b * b
+            q = np.stack([r[:, 0], (a * r[:, 1] + b * r[:, 2]) / m, (-b * r[:, 1] + a * r[:, 2]) / m], 1) + c
+            t = np.arctan2(b, a)
+            co, si = np.cos(t), np.sin(t)
+            n = np.stack([n[:, 0], co * n[:, 1] + si * n[:, 2], -si * n[:, 1] + co * n[:, 2]], 1)
+        return q, n
 
     # ---- the field ----
     def field(self, p, cull=None):
-        """Signed distance at points p (n, 3). With `cull`, shapes further than that are skipped."""
+        """Signed distance at points p (n, 3). With `cull`, shapes further than that are skipped; with NEAR, for points
+        at the surface, so are those too far off to blend into it."""
+        if cull is None or len(p) < 512:
+            return self._field(p, cull)
+        # points in small neighbourhoods, so each shape only meets those near it
+        q = ((p - p.min(0)) / max(1e-9, np.ptp(p, axis=0).max()) * 63).astype(np.int64)
+        order = np.argsort((q[:, 0] // 4 * 4096 + q[:, 1] // 4 * 64 + q[:, 2] // 4) * 64 + q[:, 0] % 4 * 16 + q[:, 1] % 4 * 4 + q[:, 2] % 4, kind="stable")
+        P, n, B = p[order], len(p), 128
+        at = np.arange(0, n, B)
+        lo, hi = np.minimum.reduceat(P, at, axis=0), np.maximum.reduceat(P, at, axis=0)
+        d = np.full(n, 9.0)
+        far = cull
+        for sh in self.shapes:
+            cull = far if far != NEAR else min(NEAR, sh.k + 0.03)
+            near = np.nonzero(np.all((hi > sh.lo - cull) & (lo < sh.hi + cull), axis=1))[0]
+            if not len(near):
+                continue
+            i = (at[near][:, None] + np.arange(B)[None]).ravel()
+            i = i[i < n]
+            i = i[np.all((P[i] > sh.lo - cull) & (P[i] < sh.hi + cull), axis=1)]
+            if len(i):
+                e = sh.d(P[i])
+                d[i] = smin(d[i], e, sh.k) if sh.op == "+" else -smin(-d[i], e, sh.k)
+        out = np.empty(n)
+        out[order] = d
+        return out
+
+    def _field(self, p, cull=None):
         d = np.full(p.shape[:-1], 9.0)
         for sh in self.shapes:
             if cull is not None:
@@ -172,7 +262,7 @@ class Sculpt:
 
     def grad(self, p, e=0.0012):
         k = np.array([[1, -1, -1], [-1, -1, 1], [-1, 1, -1], [1, 1, 1]], float)
-        g = sum(s * self.field(p + s * e, 0.12)[:, None] for s in k)
+        g = sum(s * self.field(p + s * e, NEAR)[:, None] for s in k)
         return g / np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-9)
 
     def grid(self, res):
@@ -227,7 +317,7 @@ class Sculpt:
                 v, f = split(v, f, near[f].any(1))
                 new = v[n0:]
                 for _ in range(2):
-                    new = new - self.grad(new) * np.clip(self.field(new, 0.12), -0.006, 0.006)[:, None]
+                    new = new - self.grad(new) * np.clip(self.field(new, NEAR), -0.006, 0.006)[:, None]
                 v[n0:] = new
         out = []
         for tris in sizes:
@@ -235,7 +325,7 @@ class Sculpt:
             w, g = fs.simplify(self.swell(v).astype(np.float32), f.astype(np.int32), target_count=tris, agg=3 if tris > 1200 else 6) if len(f) > tris else (self.swell(v), f)
             w = self.swell(w.astype(float), back=True)
             for _ in range(3):  # back onto the exact surface
-                w = w - self.grad(w) * np.clip(self.field(w, 0.12), -0.01, 0.01)[:, None]
+                w = w - self.grad(w) * np.clip(self.field(w, NEAR), -0.01, 0.01)[:, None]
             n = self.grad(w)
             fn = np.cross(w[g[:, 1]] - w[g[:, 0]], w[g[:, 2]] - w[g[:, 0]])
             if (np.einsum("ij,ij->i", fn, n[g[:, 0]]) < 0).mean() > 0.5:
@@ -267,7 +357,11 @@ class Sculpt:
         reach = np.linalg.matrix_power(adj.astype(int), hops) > 0
         near = D.argmin(1)
         D = np.where(reach[near], D, 9.0)
-        W = np.exp(-(D - D.min(1, keepdims=True)) / soft)
+        soft = np.full(len(p), soft)
+        for c, r, to in self.crisp:
+            k = np.exp(-(((p - c) / r) ** 2).sum(1))
+            soft = soft + (to - soft) * k
+        W = np.exp(-(D - D.min(1, keepdims=True)) / soft[:, None])
         if f is not None:
             from scipy.sparse import coo_matrix, diags
             W /= W.sum(1, keepdims=True)
@@ -314,16 +408,58 @@ class Paint:
     """Strokes over the skin. Channels: rgb (sRGB 0..1), fur (0..1 of the coat's length), comb
     (direction the hair lies in), gloss and kind (what the skin is made of, see KIND)."""
 
-    KIND = {"skin": 0, "hide": 1, "horn": 2, "scale": 3, "wet": 4, "cloth": 5, "metal": 6, "feather": 7}
+    KIND = {"skin": 0, "hide": 1, "horn": 2, "scale": 3, "wet": 4, "cloth": 5, "metal": 6, "feather": 7, "tooth": 8}
 
     def __init__(self, p, n):
         self.p, self.n, self.arm = p, n, p
+        self.laid = p  # where the points were while the skin was laid: arms out, mouth open
         m = len(p)
         self.rgb = np.zeros((m, 3))
         self.fur = np.zeros(m)
         self.comb = np.zeros((m, 3))
         self.gloss = np.full(m, 0.2)
         self.kind = np.zeros(m, int)
+        self.soft = np.ones(m)  # how much of the baked shade to keep
+        self.long = np.zeros(m)  # how long the loose locks growing here are (model units), 0 for none
+        self.tip = np.zeros((m, 3))  # and the colour they fade to
+        self.slim = np.zeros(m)  # for feathers: 0 a round tile, 1 a long pointed hackle
+        self.rise = np.zeros(m)  # how far they stand up before they fall, 0..1
+        self.fine = np.ones(m)  # below 1, more and narrower locks (a beard)
+
+    def locks(self, w, length, tip=None, rise=None):
+        """Loose locks of hair: how long, the colour of their tips, and how far they stand up from the skin."""
+        w = np.broadcast_to(w, (len(self.p),)).astype(float)
+        self.long = self.long * (1 - w) + length * w
+        if tip is not None:
+            c = np.array([int(tip[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+            self.tip = self.tip * (1 - w[:, None]) + c * w[:, None]
+        if rise is not None:
+            self.rise = self.rise * (1 - w) + rise * w
+
+    @contextmanager
+    def lay(self):
+        """Within `with P.lay():` points are where they were while the skin was laid (for the inside of the mouth)."""
+        keep, self.p = self.p, self.laid
+        yield
+        self.p = keep
+
+    def of(self, *bones):
+        """How far each point moves with these bones (both sides), 0..1."""
+        ids = [i for i, b in enumerate(self.bones) if b in bones or b[:-1] in bones]
+        return (self.bw * np.isin(self.bi, ids)).sum(1)
+
+    def on(self, S, *tags, soft=0.002, off=0.0):
+        """How nearly each point lies on clay tagged so."""
+        d = np.full(len(self.p), 9.0)
+        for sh in S.shapes:
+            if sh.tag in tags:
+                q = sh.d(self.laid)
+                d = np.minimum(d, np.abs(q)) if sh.op == "-" else smin(d, q, sh.k)
+        return self.mask(d - off, soft)
+
+    def within(self, S, tag, pad=0.0, soft=0.002):
+        """What lies inside a hollow tagged so (or up to `pad` outside it), on the skin or its coat."""
+        return self.mask(np.min([sh.d(self.laid) for sh in S.whole if sh.tag == tag], axis=0) - pad, soft)
 
     def mask(self, d, soft=0.015):
         """1 inside a distance, easing to 0 over `soft`."""
@@ -342,6 +478,10 @@ class Paint:
     def lie(self, w, dirs):
         w = np.broadcast_to(w, (len(self.p),))[:, None]
         self.comb = self.comb * (1 - w) + np.broadcast_to(np.asarray(dirs, float), self.p.shape) * w
+
+    def crease(self, w, dirs):
+        """Bare skin folds across `dirs`: the longer that is (up to 1), the deeper."""
+        self.lie(w, dirs)
 
     def sheen(self, w, g):
         w = np.broadcast_to(w, (len(self.p),))
@@ -390,10 +530,12 @@ class Paint:
         return out
 
 
-def pack(skin, coat) -> bytes:
+def pack(skin, coat, locks=None) -> bytes:
     """A creature's skin and its coarser furry shell as bytes (read by src/render/creature.ts): the
     four counts, then per vertex position, normal + kind, colour + shade, comb + fur, bones and
-    weights, then the triangles."""
+    weights, then the triangles. Then its loose locks (see hair.py), if it has any: how many, and for each
+    the four points of its curve, which way is across it and how wide, the way the skin faces and its shade,
+    the colours of root and tip, bones and weights."""
     i8 = lambda a: np.clip(np.round(a * 127), -127, 127).astype(np.int8)
     u8 = lambda a: np.clip(np.round(a * 255), 0, 255).astype(np.uint8)
     four = lambda a, b: np.concatenate([a, b[:, None]], axis=1).tobytes()
@@ -410,4 +552,14 @@ def pack(skin, coat) -> bytes:
         out.append(m["f"].astype("<u2").tobytes())
         if m["f"].size % 2:
             out.append(b"\0\0")
+    if locks is not None:
+        k = locks
+        out.append(struct.pack("<I", len(k["curve"])))
+        out.append(np.clip(np.round(k["curve"] * 16384), -32767, 32767).astype("<i2").tobytes())
+        out.append(four(i8(k["side"]), np.clip(np.round(k["width"] * 3000), 1, 127).astype(np.int8)))
+        out.append(four(i8(k["n"]), np.clip(np.round(k["ao"] * 127), 0, 127).astype(np.int8)))
+        out.append(four(u8(k["root"]), u8(k["seed"])))
+        out.append(four(u8(k["tip"]), u8(k["curl"])))
+        out.append(k["bi"].astype(np.uint8).tobytes())
+        out.append(u8(k["bw"]).tobytes())
     return b"".join(out)

@@ -286,7 +286,7 @@ export class PetView {
       const d = p.distanceToSquared(ray.origin);
       if (d < bd) {
         bd = d;
-        best = { p: p.clone(), n: p.clone().sub(at).normalize(), head: l.head ? this.skull() : undefined };
+        best = { p: p.clone().sub(at).setLength(l.r * k).add(at), n: p.clone().sub(at).normalize(), head: l.head ? this.skull() : undefined };
       }
     }
     if (best) best.p.y += drop;
@@ -304,7 +304,7 @@ export class PetView {
     return this.have === kind + stage;
   }
 
-  update(S: State, fx: number, fz: number, time: number, alpha: number, camDist = 10, day = 1): void {
+  update(S: State, fx: number, fz: number, time: number, alpha: number, camDist = 10, day = 1, eye = this.headAt): void {
     const P: Pet | null = S.pet, dt = Math.min(0.1, Math.max(0, time - this.lastTime));
     this.lastTime = time;
     this.group.visible = this.bubble.visible = this.centre.visible = !!P;
@@ -325,7 +325,7 @@ export class PetView {
     this.at.set(x, y, z);
     this.speed = jump || !P.mv ? (jump ? 0 : this.speed * Math.exp(-dt * 12)) : this.speed + (moved - this.speed) * (1 - Math.exp(-dt * 10));
     let to = P.face;
-    if (doing === 'dance') to = P.face + time * 0.9;
+    if (doing === 'dance') to = P.face + Math.sin(this.actT * 0.8) * 0.9;
     let d = to - this.face;
     d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
     const turn = jump ? d : d * (1 - Math.exp(-dt * (st === 0 ? 9 : st === 1 ? 6.5 : 4.5)));
@@ -350,7 +350,7 @@ export class PetView {
       this.anim.update({
         dt, time, speed: this.speed, scale: sc, act: doing ?? '', t: this.actT, carry: !!P.carry, swim: wet, joy: T.joy, hurt: T.hurt, look: sleep ? null : look,
         ground: wet ? () => 0 : (lx, lz) => (surfaceY(S, wrap(x + (lx * cs + lz * s) * sc), wrap(z + (-lx * s + lz * cs) * sc)) - y) / sc,
-        sleepy: Math.max(0, 1 - P.need.energy / 30), turn: turn / Math.max(dt, 1e-3),
+        sleepy: Math.max(0, 1 - P.need.energy / 30), nature: creatureUniforms.uNature.value, turn: turn / Math.max(dt, 1e-3),
       });
       this.drag.lerp(new Vector3(-Math.sin(turn * 8) * 0.3, 0, -Math.min(0.5, this.speed * 0.16)), 1 - Math.exp(-dt * 5));
       if (this.anim.step) {
@@ -360,7 +360,7 @@ export class PetView {
       const al = alignment(P);
       creatureUniforms.uNature.value += (Math.max(-1, Math.min(1, al / 1.6)) - creatureUniforms.uNature.value) * Math.min(1, dt * 0.5);
       creatureUniforms.uWet.value += ((wet ? 1 : S.rains.some((r) => Math.hypot(wd(r.x, x), wd(r.y, z)) < 3.5) ? 0.8 : 0) - creatureUniforms.uWet.value) * Math.min(1, dt * (wet ? 3 : 0.4));
-      c.dress(sc, day, camDist, this.drag);
+      c.dress(sc, day, camDist, this.drag, eye);
       c.bone.head!.getWorldPosition(this.headAt);
       c.bone.handR!.getWorldPosition(this.handAt);
       c.bone.neck!.localToWorld(this.neckAt.set(0, 0.02, 0.06));

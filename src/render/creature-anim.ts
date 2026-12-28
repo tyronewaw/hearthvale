@@ -25,6 +25,8 @@ export interface Mood {
   ground(x: number, z: number): number;
   /** Tiredness, 0..1, for drooping lids and a slumped back. */
   sleepy: number;
+  /** Its character, -1 wicked to 1 kind: it shows in the face. */
+  nature: number;
   /** Turning speed (radians a second), for the tail and ears to trail. */
   turn: number;
 }
@@ -46,9 +48,19 @@ class Pose {
   hand: { L: V3; R: V3; wL: number; wR: number } = { L: [0, 0, 0], R: [0, 0, 0], wL: 0, wR: 0 };
   /** The bone whose rest place the hand targets move with (a hand to the mouth follows the head), or none. */
   near: 'head' | 'chest' | null = null;
+  /** Leaning on the knuckles, 0..1: the hand targets are where the fists meet the ground, not where the wrists go. */
+  knuckles = 0;
   jaw = 0;
   /** 0 wide open, 1 shut. */
   lid = LID;
+  /** Brows: raised (or lowered), and knitted in a frown (or, below 0, lifted in the middle in woe). */
+  brow: [number, number] = [0, 0];
+  /** The corners of the mouth: up and back in a smile, down below 0. */
+  smile = 0;
+  /** Lower lids pushed up by the cheeks, 0..1: a laugh reaches the eyes. */
+  squint = 0;
+  /** Something in the cheek: which side it bulges on, -1..1. */
+  chew = 0;
   /** How much the head is free to look at things. */
   look = 1;
   fist = 0.35;
@@ -76,7 +88,7 @@ class Pose {
 }
 
 const e1 = new Euler(), q1 = new Quaternion(), q2 = new Quaternion(), q3 = new Quaternion(), v1 = new Vector3(), v2 = new Vector3(), v3 = new Vector3(), v4 = new Vector3(), m1 = new Matrix4(), m2 = new Matrix4();
-const XAX = new Vector3(1, 0, 0);
+const XAX = new Vector3(1, 0, 0), ZAX = new Vector3(0, 0, 1);
 const sin = Math.sin, cos = Math.cos, abs = Math.abs, max = Math.max, min = Math.min, PI = Math.PI;
 const smooth = (a: number, b: number, x: number) => {
   const t = min(1, max(0, (x - a) / (b - a)));
@@ -104,6 +116,7 @@ export class Animator {
   private lookPitch = 0;
   private lookW = 0;
   private blink = 2;
+  private wobble = { x: 0, v: 0, at: 0 };
   private tailLag = 0;
   private lastSpeed = 0;
   private sink: number | null = null;
@@ -120,6 +133,10 @@ export class Animator {
     this.legL = r.thighL!.y;
     this.H = r.head!;
   }
+
+  private brow: [number, number] = [0, 0];
+  private smile = 0;
+  private squint = 0;
 
   update(m: Mood): void {
     const dt = m.dt, walking = m.speed > 0.05 && !m.swim;
@@ -140,7 +157,7 @@ export class Animator {
         this.tip += this.tipV * h;
       }
     }
-    const stride = this.legL * (this.stage === 0 ? 1.25 : 1.32);
+    const stride = this.legL * [1.35, 1.62, 1.6][this.stage]!;
     const was = this.phase;
     this.phase = (this.phase + (m.speed * dt) / (stride * m.scale)) % 1;
     // a foot comes down at the start of each half stride
@@ -164,12 +181,12 @@ export class Animator {
       }
       const u = (ph - 0.6) / 0.4;
       // the foot leaves slowly, hangs, and comes down flat and sure
-      return [[0, lift * sin(PI * u ** 0.85), S * (-0.5 + u * u * (3 - 2 * u))], mix(G.toe, -G.heel, smooth(0, 0.8, u))];
+      return [[0, lift * sin(PI * u ** 0.85), S * (-0.5 + u * u * (3 - 2 * u))], mix(G.toe, -G.heel, smooth(0, 0.6, u))];
     };
     if (this.kind === 'monkey' && this.stage === 1) {
       // it straightens up a little to get along
-      p.hip[1] += 0.06;
-      p.hipR[0] -= 0.06;
+      p.hip[1] += 0.075;
+      p.hipR[0] -= 0.04;
       p.r.armL![0] *= 0.35;
       p.r.armR![0] *= 0.35;
     }
@@ -180,12 +197,14 @@ export class Animator {
     p.foot.R[0] -= wide;
     // each part of the body follows the one below it a little late, so the weight travels up through it
     const c1 = cos(a), s1 = sin(a), late = (d: number) => cos(a * 2 - 0.9 - d), roll = (d: number) => sin(a - d), twist = (d: number) => cos(a - d), B = [0.75, 0.95, 1.25][this.stage]!;
-    p.hip = [p.hip[0] + s1 * 0.055 * B * G.sway, p.hip[1] - 0.035 - G.drop * B * late(0), p.hip[2] + 0.02 + run * 0.05];
-    p.hipR = [p.hipR[0] + 0.04 + run * 0.14 + 0.02 * late(0.2), -c1 * 0.19 * G.twist, s1 * 0.085 * B * G.sway];
-    p.add('spine', 0.02 * late(0.5), twist(0.2) * 0.13 * G.twist, -roll(0.2) * 0.06 * B * G.sway);
-    p.add('chest', 0.03 * late(0.8), twist(0.35) * 0.2 * G.twist, -roll(0.4) * 0.075 * B * G.sway);
-    p.add('neck', -0.03 * late(1.1), -twist(0.5) * 0.09 * G.twist, roll(0.7) * 0.02);
-    p.add('head', -0.05 * late(1.5) - run * 0.08, -twist(0.6) * 0.07 * G.twist, roll(0.9) * 0.05 * G.sway);
+    p.hip = [p.hip[0] + s1 * 0.055 * B * G.sway, p.hip[1] - 0.032 - G.drop * B * late(0), p.hip[2] + 0.02 + run * 0.05];
+    p.hipR = [p.hipR[0] + G.lean + run * 0.14 + 0.035 * late(0.2), -c1 * 0.19 * G.twist, s1 * 0.085 * B * G.sway];
+    p.add('spine', 0.04 * late(0.5), twist(0.2) * 0.13 * G.twist, -roll(0.2) * 0.06 * B * G.sway);
+    p.add('chest', 0.055 * late(0.8), twist(0.35) * 0.2 * G.twist, -roll(0.4) * 0.075 * B * G.sway);
+    // the head nods along behind, and turns to see where it is and who is about
+    const gaze = this.calm ? 0 : dart(m.time * 0.45, 3) * 0.32, peer = this.calm ? 0 : dart(m.time * 0.45, 8) * 0.1;
+    p.add('neck', 0.05 * late(1.4) - G.lean * 0.5, -twist(0.5) * 0.09 * G.twist + gaze * 0.4, roll(0.7) * 0.02);
+    p.add('head', 0.075 * late(1.9) - run * 0.08 - G.lean * 0.5 + peer, -twist(0.6) * 0.07 * G.twist + gaze * 0.6, roll(0.9) * 0.06 * G.sway - gaze * 0.12);
     p.both('clav', 0, 0, 0.05 * late(0.6));
     const sw = (G.swing + run * 0.35) * (heavy ? 0.85 : 1), al = twist(0.25), be = (x: number) => max(0, x);
     if (this.kind === 'monkey' && heavy && !m.carry) {
@@ -194,8 +213,9 @@ export class Animator {
         const [f] = step(ph);
         return [0, f[1] * 0.9, f[2] * 0.9];
       }, hl = walkOn(this.phase + 0.44), hr = walkOn(this.phase + 0.94);
-      p.reach('L', [shoulder.x * 1.42, KNUCKLE + hl[1], 0.3 + hl[2]]).reach('R', [-shoulder.x * 1.42, KNUCKLE + hr[1], 0.3 + hr[2]]);
-      p.fist = 1;
+      const x = shoulder.x * 1.42;
+      p.reach('L', [x, hl[1] + m.ground(x, 0.3 + hl[2]), 0.3 + hl[2]]).reach('R', [-x, hr[1] + m.ground(-x, 0.3 + hr[2]), 0.3 + hr[2]]);
+      p.fist = p.knuckles = 1;
     } else if (this.kind === 'chicken') {
       // the head waits in the air while the body walks under it, then darts forward to catch up
       const u = floorMod(this.phase * 2 + 0.12), off = u < 0.62 ? 1 - (u / 0.62) * 2 : -1 + smooth(0, 1, (u - 0.62) / 0.38) * 2, k = (0.26 + baby * 0.06) * off;
@@ -205,8 +225,11 @@ export class Animator {
       for (const f of ['L', 'R'] as const) p.set('toes' + f, min(1, (p.foot[f][1] / lift) * 1.1) * 0.8);
     } else {
       p.set('armL', al * sw + p.r.armL![0], 0, p.r.armL![2]).set('armR', -al * sw + p.r.armR![0], 0, p.r.armR![2]);
-      p.set('foreL', G.elbow - be(-al) * 0.42 - run * 0.5).set('foreR', G.elbow - be(al) * 0.42 - run * 0.5);
-      p.set('handL', 0.12 * al, 0, -0.08).set('handR', -0.12 * al, 0, 0.08);
+      // the forearm swings through after the upper arm, and the hand after that
+      const af = twist(0.75), ah = twist(1.25);
+      p.set('foreL', G.elbow - be(-af) * 0.5 - run * 0.5).set('foreR', G.elbow - be(af) * 0.5 - run * 0.5);
+      p.set('handL', 0.1 + 0.3 * ah, 0, -0.08).set('handR', 0.1 - 0.3 * ah, 0, 0.08);
+      p.fist = max(p.fist, 0.5);
       p.hand.wL = p.hand.wR = 0;
     }
     if (m.carry) shoulderLoad(p, this);
@@ -229,7 +252,7 @@ export class Animator {
     let W = 0;
     for (const [, w] of layers) W += w;
     const sum: Record<string, V3> = {}, hip: V3 = [0, 0, 0], hipR: V3 = [0, 0, 0], F = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3, pL: 0, pR: 0 }, hand = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3, wL: 0, wR: 0 };
-    let plant = 0, jaw = 0, lid = 0, look = 0, fist = 0;
+    let plant = 0, jaw = 0, lid = 0, look = 0, fist = 0, raise = 0, frown = 0, smile = 0, squint = 0, chew = 0, knuckles = 0;
     for (const [p, w0] of layers) {
       const w = w0 / W;
       for (const k in p.r) for (let i = 0; i < 3; i++) (sum[k] ??= [0, 0, 0])[i]! += p.r[k]![i]! * w;
@@ -249,6 +272,12 @@ export class Animator {
       lid += p.lid * w;
       look += p.look * w;
       fist += p.fist * w;
+      raise += p.brow[0] * w;
+      frown += p.brow[1] * w;
+      smile += p.smile * w;
+      squint += p.squint * w;
+      chew += p.chew * w;
+      knuckles += p.knuckles * w;
     }
 
     // ---- look: head and eyes turn to what matters, the eyes first ----
@@ -285,7 +314,32 @@ export class Animator {
     bone.head!.quaternion.premultiply(q1.setFromAxisAngle(XAX, tip * 0.9));
     bone.neck!.quaternion.premultiply(q1.setFromEuler(e1.set(-this.lookPitch * 0.35, this.lookYaw * 0.4, 0, 'YXZ')));
     bone.head!.quaternion.premultiply(q1.setFromEuler(e1.set(-this.lookPitch * 0.55, this.lookYaw * 0.5, this.lookYaw * -0.08, 'YXZ')));
-    bone.jaw!.quaternion.premultiply(q1.setFromAxisAngle(XAX, jaw * 0.42));
+    // a baby has no neck to drop its chin into: its head tips back instead
+    const chub = bone.browL && this.stage === 0 ? 1 : 0;
+    bone.head!.quaternion.multiply(q1.setFromAxisAngle(XAX, -jaw * 0.24 * chub));
+    const drop = jaw * mix(0.42, 0.27, chub) - 0.06 * max(0, 1 - jaw * 5); // lips pressed together when it isn't saying anything
+    bone.jaw!.quaternion.premultiply(q1.setFromAxisAngle(XAX, drop));
+
+    // ---- mouth and cheeks ----
+    smile += (max(-0.5, min(0.45, m.nature * 0.3)) + (this.stage === 0 ? (this.kind === 'sheep' ? 0.18 : 0.35) * (m.act === 'sleep' ? 0 : 1 - m.sleepy) : 0)) * (1 - abs(smile)); // (the young are easily pleased)
+    const ease = 1 - Math.exp(-m.dt * 9), hs = this.c.rig.head;
+    this.smile += (smile - this.smile) * (m.dt > 0 ? ease : 1);
+    this.squint += (squint - this.squint) * (m.dt > 0 ? ease : 1);
+    for (const s of ['L', 'R'] as const) {
+      const g = s === 'L' ? 1 : -1, k = this.smile, H = rest.head!, up = max(0, k), full = max(0, chew * g), b = bone['grin' + s], c = bone['cheek' + s];
+      if (b) {
+        // the corners hang half way between skull and jaw, and a smile draws them up and back
+        const r = rest['grin' + s]!, J = rest.jaw!;
+        v1.copy(r).sub(J).applyAxisAngle(XAX, drop * 0.5).add(J).sub(H);
+        b.position.set(v1.x + g * (0.006 * up + 0.002 * full) * hs, v1.y + (k > 0 ? 0.0125 : 0.026) * k * hs, v1.z - 0.007 * up * hs);
+        b.quaternion.setFromAxisAngle(XAX, drop * 0.5).premultiply(q1.setFromAxisAngle(ZAX, g * k * 0.35));
+      }
+      if (c) {
+        const r = rest['cheek' + s]!, lift = up + squint * 0.3;
+        c.position.set(r.x - H.x + g * (0.004 * lift + 0.004 * full) * hs, r.y - H.y + (0.0115 * lift + 0.001 * full) * hs, r.z - H.z + 0.002 * lift * hs);
+        c.scale.setScalar(1 + 0.10 * lift + 0.34 * full);
+      }
+    }
 
     // ---- tail and ears trail behind ----
     this.tailLag += (max(-1, min(1, m.turn * 0.25)) - this.tailLag) * (1 - Math.exp(-m.dt * 6));
@@ -299,10 +353,25 @@ export class Animator {
       const b = bone['ear' + s], g = s === 'L' ? 1 : -1;
       if (b) b.quaternion.multiply(q1.setFromEuler(e1.set(m.hurt * 0.5, g * (flick + m.hurt * 0.5), g * (-m.hurt * 0.4 + sin(this.phase * PI * 4) * 0.05 * min(1, m.speed)))));
     }
+    // a cock's comb and wattles swing with every move of his head, a little after it
+    if (bone.wattL) {
+      const x = (this.wobble.x += this.wobble.v * m.dt), now = this.lookYaw + sum.head![1]! * 1.2 + sin(this.phase * PI * 4) * 0.35 * min(1, m.speed), k = 90;
+      this.wobble.v += ((now - this.wobble.at) / max(m.dt, 0.004) * 1.0 - x * k - this.wobble.v * 5) * min(m.dt, 0.03);
+      this.wobble.at = now;
+      const w = max(-0.7, min(0.7, x * 1.6));
+      bone.comb!.quaternion.multiply(q1.setFromAxisAngle(ZAX, w * 0.28));
+      for (const s of ['L', 'R'] as const) bone['watt' + s]!.quaternion.multiply(q1.setFromEuler(e1.set(-(sum.head![0] ?? 0) * 0.6 - this.lookPitch * 0.4, 0, w)));
+    }
     // fingers close
     for (const s of ['L', 'R'] as const) {
-      const g = s === 'L' ? 1 : -1;
-      bone['fing' + s]!.quaternion.multiply(q1.setFromEuler(e1.set(0, 0, -g * fist * 1.25)));
+      const g = s === 'L' ? 1 : -1, A = this.c.rig.grip;
+      if (A) {
+        // knuckles, then the middle joints, and the thumb across
+        v1.set(A[0]!, A[1]! * g, A[2]! * g).normalize();
+        bone['fing' + s]!.quaternion.multiply(q1.setFromAxisAngle(v1, -(fist * 1.3 - 0.35)));
+        bone['tips' + s]!.quaternion.multiply(q1.setFromAxisAngle(v1, -(fist * 1.75 - 0.3)));
+        bone['thumb' + s]!.quaternion.multiply(q1.setFromAxisAngle(v1, -(fist * 0.5 - 0.1)));
+      } else bone['fing' + s]!.quaternion.multiply(q1.setFromEuler(e1.set(0, 0, -g * fist * 1.25)));
     }
 
     // ---- hands and feet find their places ----
@@ -319,7 +388,16 @@ export class Animator {
     }
     for (const s of ['L', 'R'] as const) {
       const w = s === 'L' ? hand.wL : hand.wR;
-      if (w > 0.02) this.limb('arm' + s, 'fore' + s, 'hand' + s, v4.set(hand[s][0] / w, hand[s][1] / w, hand[s][2] / w), min(1, w), -1);
+      if (w > 0.02) {
+        const on = knuckles / w, y = hand[s][1] / w, at = v4.set(hand[s][0] / w, y + WRIST * on, hand[s][2] / w);
+        this.limb('arm' + s, 'fore' + s, 'hand' + s, at, min(1, w), -1);
+        if (on > 0.02) {
+          // see how low the fist really hangs from there, and set the wrist so that it just rests on the ground
+          const low = min(...['fing', 'tips'].map((f) => v1.setFromMatrixPosition(bone[f + s]!.matrixWorld).applyMatrix4(m2).y)) - KNUCKLE;
+          at.y += (y - low) * on;
+          this.limb('arm' + s, 'fore' + s, 'hand' + s, at, min(1, w), -1);
+        }
+      }
       if (plant > 0.02) {
         const f = F[s], r = rest['foot' + s]!, g = s === 'L' ? gL : gR, p = s === 'L' ? F.pL : F.pR;
         // on tiptoe the ankle rises as the heel lifts
@@ -336,19 +414,44 @@ export class Animator {
       }
     }
 
+    // ---- brows ----
+    if (bone.browL) {
+      // now and then something crosses its mind
+      const think = hash(Math.floor(m.time * 0.45) + 5), flash = m.act === 'sleep' ? 0 : smooth(0, 0.12, (m.time * 0.45) % 1) * (1 - smooth(0.4, 0.6, (m.time * 0.45) % 1));
+      raise += (think > 0.72 ? 0.7 : 0) * flash + (this.lookW > 0.5 ? 0.35 : 0) + max(0, m.nature) * 0.15;
+      frown += (think < 0.18 ? 0.6 : 0) * flash + max(0, -m.nature) * 0.65;
+      const H = rest.head!, k = Math.exp(-m.dt * 9);
+      this.brow[0] = raise + (this.brow[0] - raise) * k;
+      this.brow[1] = frown + (this.brow[1] - frown) * k;
+      for (const s of ['L', 'R'] as const) {
+        const b = bone['brow' + s]!, r = rest['brow' + s]!, g = s === 'L' ? 1 : -1, knit = this.brow[1], up = min(this.brow[0], this.kind === 'chicken' && this.stage === 0 ? 0.45 : 2), u = H.y * 0.013;
+        b.position.set(r.x - H.x - g * max(0, knit) * u * 0.4, r.y - H.y + (up - max(0, knit) * 0.55) * u, r.z - H.z);
+        b.quaternion.setFromAxisAngle(ZAX, g * knit * 0.3);
+      }
+    }
+
     // ---- eyes and lids ----
     if ((this.blink -= m.dt) < -0.16) this.blink = 1.6 + hash(Math.floor(m.time * 3)) * 4;
     const blinkShut = this.blink < 0 ? sin((-this.blink / 0.16) * PI) : 0;
-    const shut = max(blinkShut, min(1, lid - (this.stage === 0 ? 0.12 : 0) + m.sleepy * 0.3)), E = this.c.rig.eyes;
+    const shut = max(blinkShut, min(1, lid + ({ monkey: [0, 0.1, 0.16], sheep: [-0.1, 0.12, 0.13], chicken: [-0.17, 0, 0] }[this.kind][this.stage]!) + m.sleepy * 0.3)), E = this.c.rig.eyes;
     const dart = (hash(Math.floor(m.time * 0.7)) - 0.5) * 0.3 * (1 - this.lookW);
     this.c.eyes.forEach((e, i) => {
       const s = i ? -1 : 1, base = s * E.turn;
       const ly = m.look ? max(-0.42, min(0.42, (yaw - this.lookYaw * 0.9) * this.lookW - base * 0.7)) : dart - base * 0.35, lp = m.look ? max(-0.3, min(0.3, (pitch - this.lookPitch * 0.9) * this.lookW)) : dart * 0.3;
       e.rotation.set(-lp, base + ly, 0, 'YXZ');
-      const up = this.c.lids[i * 2]!, low = this.c.lids[i * 2 + 1]!;
+      const up = this.c.lids[i * 2]!, low = this.c.lids[i * 2 + 1]!, H = rest.head!;
+      // a shut eye sinks back a little under its lids
+      const sunk = E.r * (this.kind === 'chicken' || this.stage === 0 ? 0.68 : 0.40) * smooth(0.45, 1, shut);
+      for (const o of [e, up, low]) {
+        o.position.x = s * E.at[0]! - H.x - sin(base) * sunk;
+        o.position.z = E.at[2]! - H.z - cos(base) * sunk;
+      }
       // half-spheres: at 0 they cover the top and bottom halves of the ball, so they swing back out of the way
-      up.rotation.set(mix(-1.08, 0.5, shut) - lp * 0.6, base, s * E.tilt);
-      low.rotation.set(mix(0.95, 0.35, shut * 0.8 + m.joy * 0.35 * (1 - shut)), base, 0);
+      // a cheek pushes the lower one up past the middle of the eye, and then they meet in an arch: a smile, not a doze
+      const under = mix(mix(0.95, 0.35, shut * 0.8), -0.24, this.squint);
+      const tilt = s * E.tilt * (1 - this.squint * 0.7), closed = smooth(0.55, 1, shut);
+      low.rotation.set(under - closed * 0.06, base, tilt * closed);
+      up.rotation.set(min(mix(-1.08, mix(0.5, -0.2, this.squint), shut) - lp * 0.6 * (1 - closed), under + 0.1), base, tilt);
     });
     eyeState.uPupil.value += ((m.joy > 0.1 ? 0.6 : m.hurt > 0.1 ? 0.3 : 0.47) - eyeState.uPupil.value) * min(1, m.dt * 5);
   }
@@ -387,14 +490,14 @@ export class Animator {
 
 type PoseFn = (m: Mood, a: Animator) => Pose;
 
-/** How each kind goes: how high it lifts its feet, how it rolls, sinks and swings. */
-const GAIT: Record<PetKind, { lift: number; heel: number; toe: number; sway: number; twist: number; drop: number; swing: number; elbow: number }> = {
-  monkey: { lift: 0.12, heel: 0.26, toe: 0.6, sway: 1.25, twist: 1.1, drop: 0.034, swing: 0.5, elbow: -0.35 },
-  sheep: { lift: 0.15, heel: 0.05, toe: 0.5, sway: 0.8, twist: 0.75, drop: 0.026, swing: 0.3, elbow: -0.85 },
-  chicken: { lift: 0.26, heel: 0.1, toe: 0.7, sway: 0.9, twist: 0.5, drop: 0.02, swing: 0, elbow: 0 },
+/** How each kind goes: how far it leans into it, how high it lifts its feet, how it rolls, sinks and swings. */
+const GAIT: Record<PetKind, { lean: number; lift: number; heel: number; toe: number; sway: number; twist: number; drop: number; swing: number; elbow: number }> = {
+  monkey: { lean: 0.1, lift: 0.12, heel: 0.36, toe: 0.65, sway: 1.35, twist: 1.35, drop: 0.052, swing: 0.55, elbow: -0.3 },
+  sheep: { lean: 0.12, lift: 0.16, heel: 0.08, toe: 0.55, sway: 0.95, twist: 1.0, drop: 0.045, swing: 0.55, elbow: -0.42 },
+  chicken: { lean: 0.05, lift: 0.26, heel: 0.1, toe: 0.7, sway: 1.0, twist: 0.6, drop: 0.026, swing: 0, elbow: 0 },
 };
-/** How high the wrist rides when a big ape leans on its knuckles. */
-const KNUCKLE = 0.1;
+/** When a big ape leans on its knuckles: about how high the wrist rides, and how thick a finger is. */
+const WRIST = 0.066, KNUCKLE = 0.03;
 
 /** Still, then a quick turn to the next thing, then still: how a bird looks about. -1..1 */
 const dart = (t: number, seed: number): number => {
@@ -420,22 +523,23 @@ function stance(m: Mood, a: Animator): Pose {
     p.foot.R = [-0.022, 0, -0.004];
     p.fist = 0.55;
   } else if (kind === 'monkey' && stage === 1) {
-    // slouched like an ape: knees bent, back rounded, arms hanging in front, weight on one hip
-    p.hip = [0.07 + sway * 0.05, -0.13 - tired * 0.05, -0.1];
-    p.hipR = [0.2, 0.08 + sway * 0.05, -0.05 + sway * -0.03];
-    p.set('spine', 0.18 + tired * 0.1, 0, 0.05 + sway * 0.03).set('chest', 0.12 - br * 0.02, -0.06, 0.03).set('neck', -0.16).set('head', -0.24 + tired * 0.2, 0, sway * -0.04);
-    p.set('armL', -0.42 + sway * 0.05, 0, -0.2).set('armR', -0.3 - sway * 0.05, 0, 0.24).set('foreL', -0.22 - br * 0.02).set('foreR', -0.42 + br * 0.02).both('hand', 0.18, 0, -0.1);
-    p.foot.L = [0.02, 0, 0.045];
-    p.foot.R = [-0.016, 0, -0.03];
-    p.fist = 0.6;
+    // a young giant sure of his strength: chest out, knees a little bent, great arms hanging clear of his sides, weight on one hip
+    p.hip = [0.07 + sway * 0.05, -0.085 - tired * 0.05, -0.03];
+    p.hipR = [0.07, 0.1 + sway * 0.05, -0.05 + sway * -0.03];
+    p.set('spine', 0.05 + tired * 0.16, -0.02, 0.05 + sway * 0.03).set('chest', -0.02 - br * 0.026, -0.07, 0.03).set('neck', 0.02).set('head', -0.05 + tired * 0.2, 0, sway * -0.04);
+    p.set('armL', -0.1 + sway * 0.05, 0, 0.0).set('armR', 0.0 - sway * 0.05, 0, 0.02).set('foreL', -0.32 - br * 0.02).set('foreR', -0.24 + br * 0.02).both('hand', 0.1, 0, -0.06);
+    p.foot.L = [0.03, 0, 0.05];
+    p.foot.R = [-0.026, 0, -0.03];
+    p.fist = 0.3;
   } else if (kind === 'monkey') {
     // a silverback: leaning on its knuckles, great shoulders over them, looking out from under its brow
-    p.hip = [sway * 0.03, -0.16 - tired * 0.04, -0.3];
-    p.hipR = [0.52, sway * 0.03, sway * -0.02];
-    p.set('spine', 0.16 + tired * 0.08, 0, sway * 0.02).set('chest', 0.06 - br * 0.022, 0, sway * 0.02).set('neck', -0.3).set('head', -0.42 + tired * 0.3, 0, sway * -0.03);
+    p.hip = [sway * 0.03, -0.2 - tired * 0.04, -0.34];
+    p.hipR = [0.68, sway * 0.03, sway * -0.02];
+    p.set('spine', 0.2 + tired * 0.08, 0, sway * 0.02).set('chest', 0.1 - br * 0.022, 0, sway * 0.02).set('neck', -0.4).set('head', -0.54 + tired * 0.3, 0, sway * -0.03);
     p.both('clav', 0, 0, 0.1 + br * 0.03).both('hand', 0.2);
-    p.reach('L', [shoulder.x * 1.42, KNUCKLE, 0.31]).reach('R', [-shoulder.x * 1.42, KNUCKLE, 0.27]);
-    p.fist = 1;
+    const x = shoulder.x * 1.3;
+    p.reach('L', [x, m.ground(x, 0.31), 0.31]).reach('R', [-x, m.ground(-x, 0.27), 0.27]);
+    p.fist = p.knuckles = 1;
     p.foot.L = [0.02, 0, 0.0];
     p.foot.R = [-0.02, 0, 0.03];
   } else if (kind === 'sheep' && stage === 0) {
@@ -457,11 +561,11 @@ function stance(m: Mood, a: Animator): Pose {
     p.foot.R = [-0.01, 0, -0.03];
     p.fist = 0.6;
   } else if (kind === 'sheep') {
-    // an old ram: stooped under its horns, one hoof in the small of its back
+    // an old ram: stooped under its horns, arms hanging heavy before it
     p.hip = [0.03 + sway * 0.03, -0.08 - tired * 0.05, -0.05];
     p.hipR = [0.08, sway * 0.04, sway * -0.03];
     p.set('spine', 0.2 + tired * 0.1, 0, sway * 0.03).set('chest', 0.14 - br * 0.02, 0.04, 0).set('neck', 0.04).set('head', -0.2 + tired * 0.3, 0, 0.05 + sway * -0.03);
-    p.set('armL', 0.6, 0, -0.3).set('foreL', -0.75).set('armR', -0.22 + sway * 0.03, 0, 0.2).set('foreR', -0.45).both('hand', 0.2);
+    p.set('armL', -0.06 + sway * 0.03, 0, -0.22).set('foreL', -0.62 - br * 0.02).set('armR', -0.24 + sway * 0.03, 0, 0.2).set('foreR', -0.4 - br * 0.02).both('hand', 0.2);
     p.foot.L = [0.024, 0, 0.03];
     p.foot.R = [-0.024, 0, -0.02];
   } else {
@@ -471,7 +575,8 @@ function stance(m: Mood, a: Animator): Pose {
     p.hip = [sway * 0.03 + (proud || chick ? 0 : -0.1), -0.03 - tired * 0.08, 0.02];
     p.hipR = [chick ? 0.04 : -0.02 - proud * 0.1, sway * 0.03, proud || chick ? 0 : 0.05];
     p.set('spine', -0.02 - proud * 0.05 + tired * 0.1).set('chest', -0.02 - proud * 0.08 - br * 0.02, 0, proud || chick ? 0 : -0.04).set('neck', 0.05 - proud * 0.12 + o * 0.12, y * 0.2).set('head', 0.02 + proud * 0.2 - o * 0.12 + tired * 0.25, y * 0.4, n * (chick ? 0.36 : 0.22));
-    p.both('arm', 0.3 - chick * 0.26, 0, -0.2 + proud * 0.03 + br * 0.015 + chick * 0.16).both('fore', -0.3 + chick * 0.18).both('hand', 1.0 - chick * 0.9, 0, -0.05).both('fing', 0.25 - chick * 0.25);
+    p.both('arm', 0.3 - chick * 0.26, 0, -0.2 + proud * 0.03 + br * 0.015 + chick * 0.16).both('fore', -0.3 + chick * 0.18)
+      .both('hand', 0.12, 0, -0.05);
     // a chick can't keep its wings still
     if (chick && !a.calm) p.both('arm', 0.04, 0, -0.04 + max(0, sin(t * 0.8) - 0.7) * (1.2 + sin(t * 40) * 1.0));
     p.foot.L = [-0.004, 0, 0.012];
@@ -490,6 +595,94 @@ function stance(m: Mood, a: Animator): Pose {
   }
   void hipY;
   return p;
+}
+
+/** Every kind has a dance of its own. The step comes on the beat; every few bars the figure changes. */
+const DANCE: Record<PetKind, PoseFn> = {
+  /** Apes stomp and drum on their chests, then sway with their arms in the air. */
+  monkey(m, a) {
+    const p = new Pose(), { shoulder, chest, top, L, stage } = a.at, t = m.t * [6.6, 5.6, 4.6][stage]!, s = sin(t), beat = abs(s), k = figure(m.t, 4.6), drum = t * 2;
+    const wide = [0.02, 0.05, 0.05][stage]!, hitL = max(0, sin(drum)), hitR = max(0, -sin(drum));
+    p.hip = [s * mix(0.1, 0.22, k), -0.24 + beat * mix(0.1, 0.17, k), -0.02];
+    p.hipR = [mix(0.12, -0.02, k), s * mix(0.12, 0.3, k), -s * mix(0.1, 0.2, k)];
+    p.set('spine', 0.02, -s * 0.1, s * 0.14).set('chest', mix(0.02, -0.12, k) - hitL * 0.03 - hitR * 0.03, -s * 0.14, s * 0.12).set('neck', -0.02, 0, -s * 0.05)
+      .set('head', mix(0.1 - beat * 0.16, -0.2, k), s * mix(0.12, 0.3, k), -s * mix(0.08, 0.24, k)).both('clav', 0, 0, mix(0.05, 0.25, k));
+    p.near = 'chest';
+    const front = chest.z + [0.1, 0.135, 0.17][stage]!, up = [0.75, 1.12, 1.05][stage]! * top, lean = s * L * 0.3;
+    p.reach('L', [mix(shoulder.x * 0.72, shoulder.x * 1.15 + lean, k), mix(chest.y + 0.01 - (1 - hitL) * 0.03, up, k), mix(front + (1 - hitL) * 0.14, 0.08, k)]);
+    p.reach('R', [mix(-shoulder.x * 0.72, -shoulder.x * 1.15 + lean, k), mix(chest.y + 0.01 - (1 - hitR) * 0.03, up, k), mix(front + (1 - hitR) * 0.14, 0.08, k)]);
+    p.foot.L = [wide, max(0, s) ** 0.7 * L * 0.24, max(0, s) * 0.03];
+    p.foot.R = [-wide, max(0, -s) ** 0.7 * L * 0.24, max(0, -s) * 0.03];
+    p.foot.pL = max(0, s) * 0.3;
+    p.foot.pR = max(0, -s) * 0.3;
+    p.fist = mix(0.95, 0.15, k);
+    p.brow = [mix(0.2, 1.1, k) + 0.3 * beat, mix(0.35, -0.2, k)];
+    p.smile = 1;
+    p.squint = 0.35 + 0.35 * beat;
+    p.jaw = mix(0.2, 0.6, k) + 0.15 * beat;
+    p.look = 0.15;
+    return p;
+  },
+  /** Sheep do a reel: a fist on one hip, the other arm curved overhead, kicking from the knee; then a jig, head tossing. */
+  sheep(m, a) {
+    const p = new Pose(), { shoulder, hipY, top, L, stage } = a.at, t = m.t * [7.0, 6.2, 4.8][stage]!, s = sin(t), hop = abs(cos(t)), side = figure(m.t, 3.4) * 2 - 1, jig = figure(m.t + 2, 6.8);
+    p.hip = [side * -0.05 * (1 - jig), -0.12 + hop * (stage === 2 ? 0.07 : 0.13), 0];
+    p.hipR = [-0.03, side * 0.22 * (1 - jig) + s * 0.12 * jig, side * 0.05];
+    p.set('spine', -0.03, 0, -side * 0.08 * (1 - jig)).set('chest', -0.1, -side * 0.12 * (1 - jig), -side * 0.06 * (1 - jig)).set('neck', 0.05 - jig * hop * 0.15)
+      .set('head', mix(0.06, 0.22 - hop * 0.4, jig), side * 0.25 * (1 - jig), -side * 0.12 * (1 - jig) + s * 0.12 * jig);
+    // which arm is up: the one on the side it leans from
+    const arm = (g: number): V3 => {
+      const u = (g * side * 0.5 + 0.5) * (1 - jig);
+      return [g * mix(shoulder.x * 1.3, shoulder.x * 0.62, u), mix(hipY * 1.12, top * (stage === 0 ? 0.92 : 1.12), u), mix(0.07, 0.1, u)];
+    };
+    p.reach('L', arm(1)).reach('R', arm(-1));
+    // a kick forward from the knee on every other beat, the toe pointed
+    const kick = (v: number, g: number): V3 => [g * (0.01 + jig * 0.05 * v), v * L * mix(0.34, 0.28, jig), v * L * mix(0.55, 0.12, jig)];
+    p.foot.L = kick(max(0, s) ** 0.8, 1);
+    p.foot.R = kick(max(0, -s) ** 0.8, -1);
+    p.foot.pL = max(0, s) * 0.7;
+    p.foot.pR = max(0, -s) * 0.7;
+    p.fist = 0.8;
+    p.brow = [0.9 + 0.2 * hop, -0.1];
+    p.smile = 1;
+    p.squint = 0.45 + 0.3 * hop;
+    p.jaw = 0.18 + 0.2 * jig * hop;
+    p.look = 0.15;
+    return p;
+  },
+  /** Birds strut: fists in the armpits and elbows flapping, neck pumping, scratching at the ground; then wings spread, tail up, and a shimmy. */
+  chicken(m, a) {
+    const p = new Pose(), { stage, L } = a.at, t = m.t * [7.4, 6.0, 5.0][stage]!, s = sin(t), beat = abs(s), k = figure(m.t, 4.8), flap = 0.5 + 0.5 * sin(t * 2), shake = sin(m.t * 26) * k;
+    const pump = sin(t * 2 + 0.6);
+    p.hip = [s * 0.07, -0.18 + beat * 0.1, 0];
+    p.hipR = [mix(0.12, -0.05, k), s * mix(0.12, 0.34, k), -s * 0.12 + shake * 0.03];
+    p.set('spine', mix(0.08, -0.05, k), -s * 0.08, s * 0.08).set('chest', mix(0.05, -0.16, k), -s * mix(0.05, 0.2, k), s * 0.06 + shake * 0.02)
+      .set('neck', pump * mix(0.26, 0.08, k)).set('head', -pump * mix(0.28, 0.08, k) - 0.18 * k, s * 0.2 * k, s * mix(0.05, 0.2, k));
+    p.both('clav', 0, 0, mix(0.1 + flap * 0.12, 0.2, k));
+    p.both('arm', mix(0.35, -0.25, k), 0, mix(0.12 + flap * 0.62, 1.12 + s * 0.05, k) + shake * 0.05).both('fore', mix(-1.75, -0.35, k), 0, mix(-0.25, 0, k)).both('hand', mix(0.5, -0.1, k), 0, shake * 0.12);
+    if (stage === 0) p.both('arm', 0, 0, mix(0.3 + flap * 0.8, 1.2 + sin(m.t * 30) * 0.25, k)).both('fore', -0.3);
+    // one foot scratches back through the grass, then the other
+    const scratch = (v: number, u: number): V3 => [0, v * L * mix(0.3, 0.2, k), v * L * mix(u * 0.45, 0.05, k)];
+    p.foot.L = scratch(max(0, s) ** 0.8, cos(t));
+    p.foot.R = scratch(max(0, -s) ** 0.8, -cos(t));
+    p.foot.pL = max(0, s) * 0.5;
+    p.foot.pR = max(0, -s) * 0.5;
+    p.set('toesL', max(0, s) * 0.7).set('toesR', max(0, -s) * 0.7);
+    for (let i = 0; i < 3; i++) p.set('tail' + i, 0.05 + 0.12 * k, s * 0.12);
+    p.fist = mix(0.7, 0, k);
+    p.brow = [0.6 + 0.5 * k, 0.1 - 0.3 * k];
+    p.smile = 1;
+    p.squint = 0.3 + 0.3 * k * beat;
+    p.jaw = mix(0.12 * beat, 0.4, k);
+    p.look = 0.1;
+    return p;
+  },
+};
+
+/** 0 for the first figure of a dance, 1 for the second, easing over between them. */
+function figure(t: number, long: number): number {
+  const u = floorMod(t / long);
+  return smooth(0.42, 0.5, u) * (1 - smooth(0.92, 1, u));
 }
 
 /** Everything it does, standing still. */
@@ -584,23 +777,29 @@ const POSES: Record<string, PoseFn> = {
   },
   eat(m, a) {
     // reaches down, scoops something up, and munches it
-    const p = new Pose(), u = (m.t / 2.4) % 1, down = smooth(0, 0.22, u) * (1 - smooth(0.32, 0.5, u)), up = smooth(0.42, 0.55, u) * (1 - smooth(0.9, 1, u)), { head, L, shoulder } = a.at;
+    const p = new Pose(), u = (m.t / 2.4) % 1, down = smooth(0, 0.22, u) * (1 - smooth(0.32, 0.5, u)), up = smooth(0.42, 0.55, u) * (1 - smooth(0.9, 1, u)), feed = smooth(0.38, 0.48, u) * (1 - smooth(0.58, 0.72, u)), { head, L, shoulder } = a.at;
     p.hip = [0, -0.12 - down * 0.3, -down * 0.1];
     p.hipR = [0.12 + down * 0.42, 0, 0];
     p.set('spine', 0.08 + down * 0.35).set('chest', 0.05 + down * 0.22).set('neck', -down * 0.15).set('head', up * 0.14 + down * 0.1, 0, sin(m.t * 5) * 0.05 * up);
     if (up > down) {
       p.near = 'head';
-      p.reach('R', [-0.03, head.y - 0.07, head.z + 0.19], up);
+      p.reach('R', [-0.03, head.y - 0.07, head.z + 0.19], feed);
     } else p.reach('R', [-shoulder.x * 0.5, 0.05, L * 0.95 + 0.05], down);
     p.set('armL', 0.1, 0, -0.2).set('foreL', -0.6).set('armR', -0.3, 0, 0.2).set('foreR', -0.8);
-    p.jaw = up * (0.35 + 0.35 * sin(m.t * 11));
-    p.lid = LID + up * 0.35;
+    // a big bite, then it chews with its mouth full, one cheek and then the other, and it's delicious
+    const bite = smooth(0.40, 0.50, u) * (1 - smooth(0.54, 0.58, u)), munch = smooth(0.56, 0.62, u) * (1 - smooth(0.94, 1, u)), ch = sin(m.t * 13);
+    p.jaw = bite * 0.9 + munch * (0.14 + 0.14 * ch);
+    p.chew = munch * (sin(m.t * 3.4) > 0 ? 1 : -1) * (0.8 + 0.2 * ch);
+    p.smile = munch * 0.55;
+    p.squint = munch * (0.55 + 0.12 * ch);
+    p.lid = LID + munch * 0.12;
+    p.brow = [bite * 1.1 + munch * (0.7 + 0.25 * ch), -0.1 * munch];
     p.fist = 0.7;
     p.look = 0;
     return p;
   },
   sleep(m, a) {
-    const p = new Pose(), br = sin(m.time * 1.1), { shoulder, kind, stage } = a.at;
+    const p = new Pose(), br = sin(m.time * 1.1), { kind, stage } = a.at;
     if (kind === 'chicken') {
       // birds roost: down on folded legs like a hen on eggs, the head laid back under a wing (a chick's just sinks into its fluff)
       const chick = stage === 0 ? 1 : 0;
@@ -610,38 +809,33 @@ const POSES: Record<string, PoseFn> = {
       p.set('spine', 0.05 - br * 0.02).set('chest', 0.04 - br * 0.03);
       if (chick) p.set('neck', 0.18 + br * 0.02, 0.2).set('head', 0.2, 0.25, 0.1);
       else p.set('neck', -0.95, 0.55).set('head', 0.95 + br * 0.02, 1.5, 0);
-      p.both('arm', 0.42 - chick * 0.4, 0, -0.16 + chick * 0.16 + br * 0.015).both('fore', -0.25 + chick * 0.1).both('hand', 1.0 - chick * 0.9).both('fing', 0.25 - chick * 0.25);
+      p.both('arm', 0.42 - chick * 0.4, 0, -0.16 + chick * 0.16 + br * 0.015).both('fore', -0.25 + chick * 0.1).both('hand', 0.12);
       for (let i = 0; i < 3; i++) p.set('tail' + i, -0.08);
       p.lid = 1.15; // quite shut, even a baby's
       p.fist = 0;
       return p;
     }
-    // curled on its side, one hand under its head
+    // flat out on its front, knees tucked up under it and bottom in the air, head down on folded arms
+    const wool = kind === 'sheep', L = a.at.L, seat = [0.15, 0.185, 0.2][stage]!, back = -[0.2, 0.3, 0.32][stage]!;
+    const g0 = m.ground(0, back * L), g1 = m.ground(0, back * L + 0.4), lean = [1.32, 1.36, 1.34][stage]! - Math.atan2(g1 - g0, 0.4);
     p.plant = 0;
     p.look = 0;
-    p.hip = [0, (shoulder.x * 0.78 + 0.02 - a.at.hipY) / a.at.L, 0];
-    p.hipR = [0.1, 0, 1.38];
-    p.set('spine', 0.3 + br * 0.02, 0, 0.03).set('chest', 0.2 - br * 0.03, 0, 0.05).set('neck', 0.18, 0, 0.12).set('head', 0.15, 0, 0.2);
-    p.set('armR', -1.5, 0, 0.35).set('foreR', -1.9).set('armL', -1.0, 0, -0.42).set('foreL', -1.25).both('fing', 0);
-    p.set('thighL', -1.35, 0, -0.1).set('shinL', 1.75).set('thighR', -1.1, 0, -0.05).set('shinR', 1.6).both('foot', 0.3);
+    p.hip = [0, (seat + g0 - a.at.hipY) / L, back];
+    p.hipR = [lean, 0, 0];
+    p.set('spine', 0.1 - br * 0.02).set('chest', 0.06 - br * 0.035).set('neck', wool ? -0.7 : -0.6, 0.1, 0.06).set('head', (wool ? -0.8 : -0.6) + br * 0.015, 0.22, wool ? 0.12 : 0.34);
+    // elbows out on the ground, hands one over the other beneath its chin
+    p.both('clav', 0, 0, 0.12 + br * 0.02).both('arm', 0, -0.4, 1.2).both('fore', 0.55, 0, 2.6).both('hand', 0, -1.2, 0.2);
+    p.r.foreR![2] += 0.2;
+    p.both('thigh', -2.25, 0, 0.12).both('shin', wool ? 2.0 : 2.4).both('foot', wool ? 0.5 : 0.75);
+    for (let i = 0; i < 5; i++) p.set('tail' + i, wool ? 0 : [-1.5, -0.75, -0.35, 0.05, 0.1][i]!, wool ? 0 : 0.35);
     p.lid = 1.15; // quite shut, even a baby's
-    p.jaw = max(0, br) * 0.16;
-    p.fist = 0.5;
+    p.brow = [0.3, -0.2];
+    p.smile = -0.12; // lips together: a smile bares its teeth
+    p.fist = 0.25;
     return p;
   },
   dance(m, a) {
-    const p = new Pose(), t = m.t * 5.2, s = sin(t), c = cos(t), beat = abs(sin(t)), arm = floorMod(m.t / 2.4) < 0.5;
-    p.hip = [s * 0.12, -0.16 + beat * 0.13, 0];
-    p.hipR = [0.05, s * 0.25, -s * 0.14];
-    p.set('spine', 0.02, -s * 0.12, s * 0.12).set('chest', -0.05, -s * 0.2, s * 0.12).set('neck', 0, s * 0.1).set('head', -0.05 + beat * 0.12, s * 0.15, -s * 0.18);
-    if (arm) p.both('arm', -0.3, 0, 1.55 + beat * 0.25).set('foreL', -0.5 - s * 0.4).set('foreR', -0.5 + s * 0.4);
-    else p.set('armL', -0.9 + s * 0.7, 0, 0.35).set('armR', -0.9 - s * 0.7, 0, -0.35).both('fore', -1.25);
-    const l = a.at.L * 0.16;
-    p.foot.L = [0.02 + max(0, s) * 0.03, max(0, s) * l, max(0, s) * 0.04];
-    p.foot.R = [-0.02 - max(0, -s) * 0.03, max(0, -s) * l, max(0, -s) * 0.04];
-    p.jaw = 0.3 + 0.2 * c;
-    p.look = 0.2;
-    return p;
+    return DANCE[a.at.kind](m, a);
   },
   play(m, a) {
     // claps and bounces for its small friend
@@ -655,7 +849,10 @@ const POSES: Record<string, PoseFn> = {
     p.foot.L = [0.02, 0, 0];
     p.foot.R = [-0.02, 0, 0];
     p.fist = 0;
-    p.jaw = 0.45;
+    p.brow = [1, -0.1];
+    p.smile = 1;
+    p.squint = 0.4 + 0.3 * (1 - open);
+    p.jaw = 0.5;
     void L;
     return p;
   },
@@ -668,6 +865,7 @@ const POSES: Record<string, PoseFn> = {
     p.reach('L', [shoulder.x * 0.7, 0.07 + max(0, s) * 0.08, L * 0.95]).reach('R', [-shoulder.x * 0.7, 0.07 + max(0, -s) * 0.08, L * 0.95]);
     p.foot.L = [0.02, 0, 0.03];
     p.foot.R = [-0.02, 0, -0.05];
+    p.brow = [-0.2, 0.45];
     p.look = 0.15;
     if (m.carry) shoulderLoad(p, a);
     return p;
@@ -677,23 +875,29 @@ const POSES: Record<string, PoseFn> = {
     const p = new Pose(), up = smooth(0.3, 1.5, m.t), s = sin(m.t * 18) * 0.012 * up, { chest, top, shoulder } = a.at;
     p.hip = [0, mix(-0.3, -0.02, up), 0];
     p.hipR = [mix(0.3, -0.06, up), 0, 0];
-    p.set('spine', mix(0.25, -0.12, up)).set('chest', mix(0.15, -0.14, up)).set('neck', -0.1 * up).set('head', mix(0.2, -0.35, up));
+    p.set('spine', mix(0.25, -0.12, up)).set('chest', mix(0.15, -0.14, up)).set('neck', -0.05 * up).set('head', mix(0.2, -0.12, up));
     p.reach('L', [mix(0.1, shoulder.x * 1.7, up) + s, mix(chest.y * 0.5, top * 1.12, up), mix(0.25, 0.06, up)]).reach('R', [-mix(0.1, shoulder.x * 1.7, up) + s, mix(chest.y * 0.5, top * 1.12, up), mix(0.25, 0.06, up)]);
     p.fist = 0.1;
-    p.jaw = up * 0.6;
+    p.jaw = up * 0.62;
+    p.smile = up * 0.7;
+    p.squint = up * 0.15;
+    p.brow = [mix(-0.5, 1.4, up), mix(0.8, -0.1, up)];
     p.look = 0;
     p.lid = mix(0.5, 0, up);
     return p;
   },
   mischief(m, a) {
     // creeps up, then flings its arms about and crows with laughter
-    const p = new Pose(), go = smooth(0.7, 1.1, m.t), s = sin(m.t * 13), { chest, shoulder, top } = a.at;
+    const p = new Pose(), go = smooth(0.7, 1.1, m.t), s = sin(m.t * 13), { chest, shoulder, top } = a.at, wide = a.at.stage === 0 ? 2.1 : 1.5;
     p.hip = [0, mix(-0.3, -0.08, go) + abs(s) * 0.03 * go, 0];
     p.hipR = [mix(0.4, -0.05, go), 0, 0];
     p.set('spine', mix(0.3, -0.1, go)).set('chest', 0.05, 0, s * 0.05 * go).both('clav', 0, 0, 0.12 + s * 0.05 * go).set('head', mix(-0.2, -0.3, go), 0, s * 0.04 * go);
-    p.reach('L', [mix(0.05, shoulder.x * 1.5, go), mix(chest.y, top * 1.02, go), mix(0.24, 0.12, go)]).reach('R', [mix(-0.05, -shoulder.x * 1.5, go), mix(chest.y, top * 1.02, go), mix(0.24, 0.12, go)]);
+    p.reach('L', [mix(0.05, shoulder.x * wide, go), mix(chest.y, top * 1.02, go), mix(0.24, 0.12, go)]).reach('R', [mix(-0.05, -shoulder.x * wide, go), mix(chest.y, top * 1.02, go), mix(0.24, 0.12, go)]);
     p.jaw = go * (0.5 + 0.3 * s);
-    p.lid = mix(0.45, 0.3, go);
+    p.smile = mix(0.6, 1, go);
+    p.squint = mix(0.3, 0.55, go);
+    p.brow = [mix(0, 0.5, go), 0.9];
+    p.lid = mix(0.35, 0.15, go);
     return p;
   },
   poop(m, a) {
@@ -704,7 +908,10 @@ const POSES: Record<string, PoseFn> = {
     p.reach('L', [shoulder.x * 0.85, L * 0.62, 0.16]).reach('R', [-shoulder.x * 0.85, L * 0.62, 0.16]);
     p.foot.L = [0.03, 0, 0];
     p.foot.R = [-0.03, 0, 0];
-    p.lid = 0.75;
+    p.brow = [0.2, -0.9];
+    p.smile = -0.5;
+    p.squint = 0.5;
+    p.lid = 0.4;
     p.fist = 0.9;
     p.look = 0.3;
     return p;
@@ -716,8 +923,13 @@ const POSES: Record<string, PoseFn> = {
     p.hipR = [0.02, s * 0.08, s * 0.05];
     p.set('spine', 0, 0, -s * 0.05 - to * 0.07).set('chest', -0.05, 0, -s * 0.04 - to * 0.07).set('neck', -0.08, 0, s * 0.06 - to * 0.14).set('head', -0.16, 0, s * 0.12 - to * 0.2);
     p.both('clav', 0, 0, 0.16).both('arm', -0.35, 0, -0.2 + abs(s) * 0.1).both('fore', -1.1);
-    p.lid = 0.82;
-    p.jaw = 0.22;
+    // eyes screwed up by its cheeks, a wide open grin; every so often they shut altogether in bliss
+    const bliss = smooth(0.2, 0.8, sin(m.time * 1.7));
+    p.brow = [1.25 + 0.2 * abs(s), -0.35];
+    p.squint = 0.72 + 0.28 * bliss;
+    p.lid = LID + 0.1 + bliss * 0.9;
+    p.smile = 1;
+    p.jaw = 0.38 - 0.16 * bliss;
     p.look = 0.1;
     return p;
   },
@@ -726,11 +938,16 @@ const POSES: Record<string, PoseFn> = {
     const p = new Pose(), s = sin(m.time * 20) * 0.01, { head } = a.at;
     p.hip = [s, -0.34, -0.1];
     p.hipR = [0.35, 0.25, 0];
-    p.set('spine', 0.32).set('chest', 0.22).set('neck', 0.25).set('head', 0.3, -0.25, 0.1);
+    // head drawn down between its shoulders and turned aside, big sorry eyes looking up over a raised arm
+    p.set('spine', 0.24).set('chest', 0.12).set('neck', 0.02).set('head', -0.02, -0.42, 0.22).both('clav', 0, 0, 0.3);
     p.near = 'head';
-    p.reach('L', [0.05, head.y - 0.02, head.z + 0.2]).reach('R', [-0.07, head.y + 0.06, head.z + 0.18]);
-    p.lid = 0.95;
-    p.look = 0;
+    p.reach('L', [0.17, head.y + 0.02, head.z + 0.2]).reach('R', [-0.13, head.y - 0.12, head.z + 0.17]);
+    p.brow = [1.1, -1.7];
+    p.smile = -1;
+    p.squint = 0.2;
+    p.jaw = 0.1;
+    p.lid = 0.12;
+    p.look = 0.35;
     p.fist = 0.4;
     return p;
   },

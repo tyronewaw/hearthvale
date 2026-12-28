@@ -1,5 +1,5 @@
 // Close looks at the god pet, with the clock stepped by hand: a contact sheet of poses into shots/pet-<name>.jpg.
-// Usage: npm run petlook -- monkey1 [monkey2 …] [--act idle,walk,eat@1.2] [--view front,side,back,face] [--size 480] [--seq 8] [--al 1|-1]
+// Usage: npm run petlook -- monkey1 [monkey2 …] [--act idle,walk,eat@1.2] [--view front,side,back,face,head,mug,profile,other,hand,palm,foot] [--size 480] [--seq 8] [--al 1|-1]
 //   act@t is the pose t seconds into the act; --seq N draws N frames in a row of each act, for judging motion.
 import { writeFileSync } from 'node:fs';
 import { openStage } from './stage.mjs';
@@ -15,8 +15,15 @@ try {
     const gone = [];
     for (let j = -9; j <= 14; j++) for (let i = -9; i <= 9; i++) { const k = ((S.start[1] + 5 + j + 128) % 128) * 128 + ((S.start[0] + i + 128) % 128); if (S.tree[k]) { S.tree[k] = 0; gone.push(k); } }
     sim.emit({ k: 'flora', tiles: gone });
+    window.__plain = () => {
+      // a level field to walk across
+      const tiles = [], at = (x, y) => ((y + 128) % 128) * 128 + ((x + 128) % 128), h = S.h[at(...S.start)];
+      for (let j = 3; j <= 30; j++) for (let i = -11; i <= 11; i++) { const k = at(S.start[0] + i, S.start[1] + j); S.h[k] = h; S.tree[k] = 0; tiles.push(k); }
+      sim.emit({ k: 'terrain', tiles }); sim.emit({ k: 'flora', tiles });
+    };
     window.__pose = async ({ kind, stage, act, at, view, al, tod, calm, first, gap }) => {
       const [sx, sy] = S.start, r = hv.rig, R = hv.renderer;
+      if (act === 'walk' || act === 'run') window.__plain();
       if (first) {
         S.t = 150 * 3 + tod * 150;
         sim.choosePet(kind, kind, sx + 0.5, sy + 5.5);
@@ -30,25 +37,30 @@ try {
       }
       const P = S.pet, walk = act === 'walk' || act === 'run', cam = r.camera, top = R.pet.creature.rig.top * [1, 1.9, 3][stage];
       const upd = R.pet.update;
-      P.act = walk || act === 'idle' || act === 'joy' || act === 'hurt' ? null : { id: act, ph: 'do', t: 0, tx: P.x, ty: P.y };
-      if (window.__act !== act + stage + kind) { window.__act = act + stage + kind; window.__settle(1); if (act !== 'idle') window.__settle(Math.max(1, Math.round((at || 1) / 0.05)), 50); else window.__settle(12); }
+      if (window.__act !== act + at + stage + kind) { P.x = P.px = sx + 0.5; P.y = P.py = sy + 5.5; P.face = Math.PI / 2; } // each act starts from the same spot, facing us
+      P.act = walk || act === 'idle' || act === 'joy' || act === 'hurt' ? null : P.act?.id === act && window.__act === act + at + stage + kind ? P.act : { id: act, ph: 'do', t: 0, tx: P.x, ty: P.y }; // (the same act keeps its clock)
+      if (window.__act !== act + at + stage + kind) { window.__act = act + at + stage + kind; window.__settle(1); if (act !== 'idle') window.__settle(Math.max(1, Math.round((at || 1) / 0.05)), 50); else window.__settle(12); }
       R.pet.touch.joy = act === 'joy' ? 1 : 0; R.pet.touch.hurt = act === 'hurt' ? 1 : 0;
       if (act === 'joy' || act === 'hurt') window.__settle(15);
       if (walk) {
         const v = act === 'run' ? 2.6 * [1, 1.9, 3][stage] : 0.95 * [1, 1.9, 3][stage];
         R.pet.update = function (S2, fx, fz, time, alpha, ...rest) {
           const dt = Math.min(0.1, time - (this.pt ?? time)); this.pt = time;
-          P.y -= v * dt; P.py = P.y; P.face = -Math.PI / 2; P.mv = true;
+          P.y += v * dt; P.py = P.y; P.face = Math.PI / 2; P.mv = true;
           return upd.call(this, S2, fx, fz, time, alpha, ...rest);
         };
         window.__settle(gap ? 1 : 14, gap || 50);
       } else P.mv = false;
       const apply = r.apply, place = () => {
-        const g = R.pet.centre.y - top * (act === 'sleep' ? 0.18 : 0.5), a = { front: 0.5, side: 1.5, back: 2.7, face: 0.32, head: 0, other: -0.7 }[view], face = view === 'face' || view === 'head';
+        const g = R.pet.centre.y - top * (act === 'sleep' ? 0.18 : 0.5), a = { front: 0.5, side: 1.5, back: 2.7, face: 0.32, head: 0, mug: 0.25, profile: 1.25, other: -0.7 }[view], mug = view === 'mug' || view === 'profile', face = view === 'face' || view === 'head' || mug;
         const x = r.fx + (P.x - r.fx), z = r.fz + (P.y - r.fz);
-        if (face) {
-          const h = R.pet.headAt, d = top * 0.72;
-          cam.position.set(h.x + Math.sin(a) * d, h.y + top * 0.08, h.z + Math.cos(a) * d); cam.lookAt(h.x, h.y + top * 0.03, h.z);
+        const near = { hand: 'handL', foot: 'footL', palm: 'handL' }[view];
+        if (near) {
+          const h = R.pet.creature.bone[near].getWorldPosition(new (R.pet.headAt.constructor)()), d = top * 0.55, b = { hand: 0.7, foot: 0.5, palm: -0.9 }[view];
+          cam.position.set(h.x + Math.sin(b) * d, h.y + top * (view === 'foot' ? 0.3 : 0.05), h.z + Math.cos(b) * d); cam.lookAt(h.x, h.y - top * (view === 'foot' ? -0.02 : 0.05), h.z + (view === 'foot' ? top * 0.05 : 0));
+        } else if (face) {
+          const h = R.pet.headAt, d = mug ? R.pet.creature.rig.head * [1, 1.9, 3][stage] * 0.44 : top * 0.72;
+          cam.position.set(h.x + Math.sin(a) * d, h.y + (mug ? d * 0.12 : top * 0.08), h.z + Math.cos(a) * d); cam.lookAt(h.x, h.y + (mug ? 0 : top * 0.03), h.z);
         } else { const d = top * 2.15; cam.position.set(x + Math.sin(a) * d, g + top * 0.85, z + Math.cos(a) * d); cam.lookAt(x, g + top * (act === 'trick' ? 0.6 : 0.48), z); }
         R.particles.points && 0; cam.near = 0.05; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
       };
@@ -73,7 +85,7 @@ try {
       for (const view of views)
         for (let k = 0; k < Math.max(1, seq); k++) {
           const step = k && (act === 'walk' || act === 'run') ? gap : 0; // a walk steps while it walks
-          if (k && !step) await page.evaluate((ms) => window.__settle(1, ms), gap);
+          if (k && !step) await page.evaluate((ms) => window.__settle(Math.ceil(ms / 34), ms / Math.ceil(ms / 34)), gap);
           row.push(await page.evaluate((o) => window.__pose(o), { kind, stage, act, at: +at || 0, view, al, tod, calm: argv.includes('--calm'), first, gap: step }));
           first = false;
         }
