@@ -207,6 +207,8 @@ label.nm input{font:inherit;padding:9px 12px;width:190px;border:0;border-radius:
 
 #bMenu{display:none}
 @media(max-width:1120px){body:not(.m) .tool{width:62px}body:not(.m) .stone{width:52px;height:52px;font-size:33px}}
+@media(min-width:900px) and (max-width:1300px){body:not(.m) #dock{left:max(50%,652px)}}
+@media(max-height:700px){body:not(.m) #quest:not(:hover) p,body:not(.m) #quest small{display:none}body:not(.m) #quest{padding:11px 17px}}
 @media(max-height:760px){#petp .body #habits,#petp #petTricks{display:none}}
 
 /* small screens */
