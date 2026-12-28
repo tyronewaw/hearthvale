@@ -377,7 +377,7 @@ export class PetView {
     let d = to - this.face;
     d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
     // a heavy body takes a moment to start turning, and to stop
-    const q = (P.mv ? [15, 11, 8.5] : [10, 7, 5.5])[st]!, j = this.faceV - q * d, turn = jump ? d : d - (d - j * dt) * Math.exp(-q * dt);
+    const q = (P.mv ? [15, 11, 7.5] : [10, 6.5, 4.2])[st]!, j = this.faceV - q * d, turn = jump ? d : d - (d - j * dt) * Math.exp(-q * dt);
     this.faceV = jump ? 0 : (this.faceV - q * j * dt) * Math.exp(-q * dt);
     this.face += turn;
     this.seen = true;

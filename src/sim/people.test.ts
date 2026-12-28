@@ -4,7 +4,7 @@ import { BMAX } from './defs';
 import { ADULT, ELDER, familyOf, lastYear, moveIn, nameOf, passAway, related, stageOf, stepPeople, wed, years } from './people';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
-import { land, mkV, newHome, placeStruct, popCount } from './village';
+import { grabVillager, land, mkV, newHome, placeStruct, popCount } from './village';
 import { emptyState } from './worldgen';
 import { DAY, TICK, tdist, type Home, type Vill } from './world';
 
@@ -208,6 +208,24 @@ describe('the end of a life', () => {
     expect(S.stat.died).toBe(1);
     expect(mourned).toBeGreaterThan(5); // her daughter came
     expect(deserialize(serialize(S))!.graves).toEqual(S.graves.map((x) => JSON.parse(JSON.stringify(x))));
+  });
+
+  it('being lifted and set down again does not add to the days of the very old', () => {
+    const sim = village(), S = sim.S, { b } = couple(sim), old = grandma(sim, b);
+    S.t = DAY * 0.4;
+    old.born = S.t - 110 * Y;
+    run(sim, 3);
+    expect(old.end).toBeGreaterThan(0);
+    for (let i = 0; i < BALANCE.endSeconds && S.vills.includes(old); i++) {
+      const left = old.end;
+      expect(grabVillager(sim, old)).toBe(true);
+      const held = S.held!;
+      S.held = null;
+      land(sim, held, old.x, old.y, false);
+      expect(old.end).toBe(left);
+      run(sim, 1);
+    }
+    expect(S.graves).toHaveLength(1);
   });
 
   it('nobody young dies, however long you leave them in the sea or without food', () => {

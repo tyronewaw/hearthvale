@@ -1,6 +1,7 @@
 import { BALANCE } from '../sim/balance';
 import { PETS, type PetActId, type PetKind } from '../sim/pet';
-import { FIDGET, PERCH, fidget, legUp, type Fidget } from '../render/creature-anim';
+import { PERCH, legUp } from '../render/creature-anim';
+import { FIDGET, FIDGET_IN, fidget, fidgetSecs, type Fidget } from '../render/creature-idle';
 
 /** What a creature on the rack is doing at one moment. */
 export interface Take {
@@ -22,18 +23,18 @@ export interface Move {
   name: string;
   about: string;
   group: 'Standing about' | 'Getting about' | 'What it does' | 'You and it';
-  /** How long it goes on, without the moments before and after. */
+  /** How long it goes on, without the moments before and after (for a little thing it does by itself, `secsOf` knows better). */
   secs: number;
   only?: (kind: PetKind, stage: number) => boolean;
   /** One of the little things it does while it stands about. */
-  fidget?: Fidget[];
+  fidget?: Fidget;
   leg?: boolean;
   wet?: boolean;
   tired?: boolean;
   /** A straw man stands in for the villager it throws. */
   dummy?: boolean;
-  /** `t` runs from 0 when it begins; `v` is how fast it walks in the game (world units a second), `k` how big it is. */
-  at?: (t: number, v: number, k: number) => Take;
+  /** `t` runs from 0 when it begins; `v` is how fast it walks in the game (world units a second), `k` how big it is, `stage` how old. */
+  at?: (t: number, v: number, k: number, stage: number) => Take;
   /** The sound that goes with it, and when. */
   sound?: [event: string, t: number][];
 }
@@ -48,14 +49,14 @@ export const LEAD = 0.8, TAIL = 1.2;
 
 export const MOVES: readonly Move[] = [
   { id: 'stand', name: 'Stands at ease', about: 'Breathes, blinks, shifts its weight and looks about', group: 'Standing about', secs: 5 },
-  { id: 'head', name: 'Scratches its head', about: 'Now and then, when nothing much is going on', group: 'Standing about', secs: FIDGET, fidget: ['head'], only: (k) => !bird(k) },
-  { id: 'yawn', name: 'Stretches and yawns', about: 'Now and then, when nothing much is going on', group: 'Standing about', secs: FIDGET, fidget: ['yawn'], only: (k) => !bird(k) },
-  { id: 'chest', name: 'Beats its chest', about: 'Up on its hind legs, for all to hear', group: 'Standing about', secs: FIDGET, fidget: ['chest'], only: (k, s) => ape(k) && s > 0 },
-  { id: 'hips', name: 'Surveys its land', about: 'Fists on its hips', group: 'Standing about', secs: FIDGET, fidget: ['hips'], only: (k, s) => k === 'sheep' && s > 0 },
-  { id: 'ground', name: 'Finds something', about: 'Bends down to see what is there', group: 'Standing about', secs: FIDGET, fidget: ['ground'], only: (k) => !bird(k) },
-  { id: 'scratch', name: 'Scratches at the ground', about: 'Steps back and looks at what it turned up', group: 'Standing about', secs: FIDGET, fidget: ['scratchL', 'scratchR'], only: bird },
-  { id: 'wing', name: 'Stretches a wing', about: 'And the leg on the same side', group: 'Standing about', secs: FIDGET, fidget: ['wingL', 'wingR'], only: bird },
-  { id: 'shake', name: 'Shakes itself out', about: 'Every feather', group: 'Standing about', secs: FIDGET, fidget: ['shake'], only: bird },
+  { id: 'head', name: 'Scratches its head', about: 'Now and then, when nothing much is going on', group: 'Standing about', secs: FIDGET, fidget: 'head', only: (k) => !bird(k) },
+  { id: 'yawn', name: 'Stretches and yawns', about: 'Now and then, when nothing much is going on', group: 'Standing about', secs: FIDGET, fidget: 'yawn', only: (k) => !bird(k) },
+  { id: 'chest', name: 'Beats its chest', about: 'Up on its hind legs, for all to hear', group: 'Standing about', secs: FIDGET, fidget: 'chest', only: (k, s) => ape(k) && s > 0 },
+  { id: 'hips', name: 'Surveys its land', about: 'Fists on its hips', group: 'Standing about', secs: FIDGET, fidget: 'hips', only: (k, s) => k === 'sheep' && s > 0 },
+  { id: 'ground', name: 'Finds something', about: 'Bends down to see what is there', group: 'Standing about', secs: FIDGET, fidget: 'ground', only: (k) => !bird(k) },
+  { id: 'scratch', name: 'Scratches at the ground', about: 'Steps back and looks at what it turned up', group: 'Standing about', secs: FIDGET, fidget: 'scratch', only: bird },
+  { id: 'wing', name: 'Stretches a wing', about: 'And the leg on the same side', group: 'Standing about', secs: FIDGET, fidget: 'wing', only: bird },
+  { id: 'shake', name: 'Shakes itself out', about: 'Every feather', group: 'Standing about', secs: FIDGET, fidget: 'shake', only: bird },
   { id: 'leg', name: 'Stands on one leg', about: 'The other drawn up into its feathers', group: 'Standing about', secs: PERCH, leg: true, only: (k, s) => bird(k) && s === 1 },
   { id: 'tired', name: 'Worn out', about: 'Slumped, with heavy eyes: it wants its bed', group: 'Standing about', secs: 5, tired: true },
 
@@ -76,7 +77,7 @@ export const MOVES: readonly Move[] = [
   { id: 'swim', name: 'Swims', about: 'Out of its depth', group: 'Getting about', secs: 5, wet: true, at: (t, v) => ({ path: [0, t * v * 0.5, 0, true] }) },
 
   { id: 'eat', name: 'Eats', about: 'Picks something up, bites, and chews with its mouth full', group: 'What it does', secs: 4.8, at: () => ({ act: 'eat' }), sound: [['eat', 1.2], ['eat', 3.6]] },
-  { id: 'sleep', name: 'Sleeps', about: 'Lies down, sleeps, and gets up again', group: 'What it does', secs: 7.5, at: (t) => ({ act: 'sleep', step: t < 7.5 - BALANCE.petRise ? 0 : 1 }), sound: [['sleep', 1.6]] },
+  { id: 'sleep', name: 'Sleeps', about: 'Lies down, sleeps, and gets up again', group: 'What it does', secs: 7.5, at: (t, _v, _k, stage) => ({ act: 'sleep', step: t < 7.5 - BALANCE.petRise[stage]! ? 0 : 1 }), sound: [['sleep', 1.6]] },
   { id: 'play', name: 'Plays with a villager', about: 'Claps and bounces for its small friend', group: 'What it does', secs: 4, at: () => ({ act: 'play' }), sound: [['play', 0.4]] },
   { id: 'dance', name: 'Dances', about: 'Each kind has a dance of its own, in two figures', group: 'What it does', secs: 10, at: () => ({ act: 'dance' }), sound: [['play', 0.3], ['play', 5]] },
   {
@@ -103,8 +104,10 @@ export const MOVES: readonly Move[] = [
 ];
 
 export const movesOf = (kind: PetKind, stage: number): Move[] => MOVES.filter((m) => !m.only || m.only(kind, stage));
+/** How long it goes on: the old take longer over a yawn. */
+export const secsOf = (m: Move, kind: PetKind, stage: number): number => (m.fidget ? fidgetSecs(m.fidget, kind, stage) : m.secs);
 /** From the moment before to the moment after. */
-export const lengthOf = (m: Move): number => LEAD + m.secs + TAIL;
+export const lengthOf = (m: Move, kind: PetKind, stage: number): number => LEAD + secsOf(m, kind, stage) + TAIL;
 /** World units a second at which it walks about in the game. */
 export const paceOf = (kind: PetKind, stage: number): number => PETS[kind].speed * [0.8, 1, 1.15][stage]!;
 
@@ -123,12 +126,12 @@ export function startOf(m: Move, kind: PetKind, stage: number): number {
   };
   if (m.fidget) {
     for (let k = 3; k < 9000; k++) {
-      const a = k * FIDGET;
-      if (m.fidget.includes(fidget(kind, stage, k)!) && plain(a - LEAD, a - 0.1) && plain(a + FIDGET, a + FIDGET + TAIL) && !onLeg(a - LEAD, a + FIDGET + TAIL)) return a - LEAD;
+      const a = k * FIDGET + FIDGET_IN, end = a - LEAD + lengthOf(m, kind, stage);
+      if (m.fidget === fidget(kind, stage, k) && !fidget(kind, stage, k - 1) && !fidget(kind, stage, k + 1) && !onLeg(a - LEAD - 4, end + 4)) return a - LEAD;
     }
   } else if (m.leg) {
     for (let k = 3; k < 9000; k++) if (legUp(k) && !legUp(k - 1) && !legUp(k + 1) && plain(k * PERCH - LEAD, (k + 1) * PERCH + TAIL)) return k * PERCH - LEAD;
   }
-  for (let a = 20; a < 60000; a += 1.5) if (plain(a, a + lengthOf(m)) && !onLeg(a, a + lengthOf(m))) return a;
+  for (let a = 20; a < 60000; a += 1.5) if (plain(a, a + lengthOf(m, kind, stage)) && !onLeg(a, a + lengthOf(m, kind, stage))) return a;
   return 20;
 }

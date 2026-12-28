@@ -5,6 +5,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PetKind } from '../sim/pet';
 import type { Creature } from './creature';
+import { MEAL, raps } from './creature-anim';
 import { wheatGeo } from './crops';
 import type { TreeLook } from './flora';
 import { castsLeafShadow, foliageMaterials, treeShapes } from './foliage';
@@ -282,14 +283,14 @@ export class PetProps {
     const chew = (p: Vector3) => this.root.worldToLocal(c.bone.jaw!.getWorldPosition(p)).add(v1.set(0, -0.01, 0.07));
 
     if (play === 'eat' && !bird) {
-      const u = (t / 2.4) % 1, k = Math.floor(t / 2.4), T = this.thing(m.kind === 'monkey' ? 'fruit' : 'tuft'), z = L * 0.95 + 0.05, x = -c.rest.armR!.x * -0.5;
-      if (u < 0.25) this.put(T, 'lies' + k, R.set(x, ground(x, z) + (m.kind === 'monkey' ? 0.043 : 0), z), NONE, dt, 0);
-      else if (u < 0.53) {
+      const long = MEAL[stage]!, u = (t / long) % 1, k = Math.floor(t / long), T = this.thing(m.kind === 'monkey' ? 'fruit' : 'tuft'), z = L * 0.95 + 0.05, x = -c.rest.armR!.x * -0.5;
+      if (u < 0.19) this.put(T, 'lies' + k, R.set(x, ground(x, z) + (m.kind === 'monkey' ? 0.043 : 0), z), NONE, dt, 0);
+      else if (u < 0.65) {
         this.grip(c, 'R', R, dir);
         this.put(T, 'held' + k, m.kind === 'monkey' ? R : R.addScaledVector(dir, -0.045), m.kind === 'monkey' ? lying(0.3, 1, 0.2) : lying(dir.x, dir.y, dir.z), dt, 0.12);
       }
-      if (at(k * 2.4 + 0.25 * 2.4) && m.kind === 'sheep') spill('crumb', R, 5);
-      for (const b of [0.53, 0.64, 0.75]) if (at((k + b) * 2.4)) spill('crumb', chew(R), b < 0.6 ? 3 : 1);
+      if (at((k + 0.19) * long) && m.kind === 'sheep') spill('crumb', R, 5);
+      for (const b of [0.41, 0.49, 0.65, 0.76, 0.86]) if (at((k + b) * long)) spill('crumb', chew(R), b === 0.41 || b === 0.65 ? 3 : 1);
     } else if (play === 'grain') {
       const z = L * 0.5 + 0.24 * (stage ? 1 : 0.8), T = this.thing('wheat');
       if (t % 2.4 < 1.9) this.put(T, 'lies', R.set(0.03, ground(0, z) + 0.012, z - 0.12), lying(0.12, 0.09, 1), dt, 0);
@@ -348,9 +349,13 @@ export class PetProps {
       if (u > 0.36 && u < 0.72 && Math.random() < dt * 40) spill(Math.random() < 0.45 ? 'spark' : 'crumb', this.grip(c, 'R', R), 1);
     } else if (play === 'egg') {
       const T = this.thing('egg');
-      if (t > 1.8) this.put(T, 'laid', R.set(0, ground(0, 0.13), 0.13), lying(0.12, 1, 0.1), dt, 0);
+      if (t > 1.7) {
+        // out from under her it rolls, end over end, rocks once and comes to rest
+        const u = Math.min(1, (t - 1.7) / 0.6), z = -0.1 + 0.27 * (1 - (1 - u) ** 2.2), rock = Math.sin((t - 2.3) * 13) * Math.exp(-(t - 2.3) * 5) * (u >= 1 ? 0.16 : 0);
+        this.put(T, 'laid', R.set(0.012, ground(0, z), z), new Quaternion().setFromAxisAngle(v1.set(1, 0, 0), ((1 - u) ** 2.2) * -3.4 + rock).multiply(lying(0.12, 1, 0.1)), dt, 0);
+      }
       if (at(1.86)) (spill('puff', R.set(0, 0.05, 0.05), 3), spill('spark', R.set(0, 0.08, 0.13), 6));
-    } else if (play === 'peck' && t > 0.3 && t < 2.3 && Math.random() < dt * 9) spill('crumb', this.root.worldToLocal(c.bone.jaw!.getWorldPosition(R)).add(v1.set(0, 0, 0.12)), 2);
+    } else if (play === 'peck') for (const b of raps(stage)) if (at(b)) spill('crumb', this.root.worldToLocal(c.bone.jaw!.getWorldPosition(R)).add(v1.set(0, 0, stage ? 0.1 : 0.06)), 3);
 
     for (const [n, T] of Object.entries(this.things) as [Name, Thing][]) {
       // things come in and go out by growing and shrinking; food goes down in one

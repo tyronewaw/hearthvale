@@ -38,7 +38,7 @@ try {
       __rack.look(0);
       __rack.draw();
       const c = (window.__c ??= document.createElement('canvas')), x = c.getContext('2d');
-      if (c.width !== W) [c.width, c.height] = [W, H];
+      if (c.width !== W || c.height !== H) [c.width, c.height] = [W, H];
       x.drawImage(document.getElementById('cv'), 0, 0, W, H);
       if (title) {
         const s = H / 720;

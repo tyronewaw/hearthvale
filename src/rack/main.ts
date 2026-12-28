@@ -136,9 +136,12 @@ function run(dt: number): void {
   dirty = true;
 }
 
+/** From beginning to end of a move, for the slowest of those on show. */
+const longOf = (m: Move): number => Math.max(...(age < 3 ? [age] : [0, 1, 2]).filter((a) => !m.only || m.only(kind, a)).map((a) => lengthOf(m, kind, a)), 1);
+
 /** Go to a moment. Going back means beginning again and running up to it, for everything here follows from what came before. */
 function seek(to: number): void {
-  to = Math.max(0, Math.min(lengthOf(move) - 0.01, to));
+  to = Math.max(0, Math.min(longOf(move) - 0.01, to));
   if (to < t) {
     t = 0;
     for (const s of stands) s.begin(move);
@@ -224,7 +227,7 @@ function drawMoves(): void {
 function drawBar(): void {
   $('name').textContent = move.name;
   $('about').textContent = move.about;
-  const T = lengthOf(move);
+  const T = longOf(move);
   $('mark').style.cssText = `left:${(LEAD / T) * 100}%;right:${(TAIL / T) * 100}%`;
   $('play').innerHTML = glyph(playing ? 'pause' : 'play');
   $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
@@ -273,7 +276,7 @@ $('all').onclick = looping;
 $('snd').onclick = sounding;
 $<HTMLInputElement>('time').oninput = (e) => {
   playing = false;
-  seek((+(e.target as HTMLInputElement).value / 1000) * lengthOf(move));
+  seek((+(e.target as HTMLInputElement).value / 1000) * longOf(move));
   drawBar();
 };
 $<HTMLInputElement>('nature').oninput = (e) => {
@@ -358,7 +361,7 @@ function tick(now: number): void {
   }
   if (playing) {
     run(dt * speed);
-    if (t >= lengthOf(move)) {
+    if (t >= longOf(move)) {
       if (inTurn) by(1);
       else begin();
     }
@@ -372,7 +375,7 @@ function tick(now: number): void {
   lastDist = view.dist;
   if (!dirty && !moved) return;
   dirty = false;
-  $<HTMLInputElement>('time').value = String((t / lengthOf(move)) * 1000);
+  $<HTMLInputElement>('time').value = String((t / longOf(move)) * 1000);
   draw();
 }
 let lastDist = 0;
@@ -394,7 +397,7 @@ cast();
 /** For the scripts that film it. */
 Object.assign(window, {
   __rack: {
-    moves: () => list().map((m) => ({ id: m.id, name: m.name, about: m.about, secs: lengthOf(m) })), ready: () => opened && stands.every((s) => s.ready && s.dressed),
+    moves: () => list().map((m) => ({ id: m.id, name: m.name, about: m.about, secs: longOf(m) })), ready: () => opened && stands.every((s) => s.ready && s.dressed),
     choose: (id: string) => choose(MOVES.find((m) => m.id === id)!), cast: (k: PetKind, a: number) => ((kind = k), (age = a), cast()), run, seek, view, kick: () => requestAnimationFrame(tick), stands: () => stands, look, draw, scene, cam, gl,
     set: (o: { playing?: boolean; show?: Show; nature?: number; light?: Light }) => {
       if (o.playing !== undefined) playing = o.playing;

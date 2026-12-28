@@ -63,7 +63,7 @@ export class Graves {
     for (const g of S.graves) {
       const dx = wd(fx, g.x), dz = wd(fz, g.y);
       if (dx * dx + dz * dz > near * near || n >= SHOWN) continue;
-      const h = hash2(g.id, 41), age = S.t - g.t, turn = ((h % 100) / 100 - 0.5) * 0.35, y = surfaceY(S, g.x, g.y);
+      const h = hash2(g.id, 41), age = Math.max(0, S.t - g.t), turn = ((h % 100) / 100 - 0.5) * 0.35, y = surfaceY(S, g.x, g.y);
       // laid stone by stone as the family leave, and at the very end it sinks back into the grass
       const up = Math.min(1, 0.25 + age / 4), sink = Math.max(0, (age - BALANCE.graveSeconds + 60) / 60);
       this.stones.setMatrixAt(n++, m4.compose(v3.set(fx + dx, y - sink * 0.34 - (1 - up) * 0.2, fz + dz), q4.setFromAxisAngle(Y, turn), s3.setScalar(0.92 + ((h >>> 8) % 20) / 100)));

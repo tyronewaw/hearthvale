@@ -3,6 +3,7 @@ import { BALANCE } from './balance';
 import { BMAX, BN, LODGE } from './defs';
 import { canGrow, homeAtWork, stepHomes, workOn, workSeconds } from './homes';
 import { moveIn } from './people';
+import { QUESTS } from './quests';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
 import { mkV, newHome, placeStruct, recheck } from './village';
@@ -121,6 +122,18 @@ describe('homes grow step by step', () => {
     expect(homeAtWork(S, w, 20)).toBe(b);
     for (let i = 0; i < 80 && w.st !== 'work'; i++) sim.tick();
     expect(w.st).toBe('work');
+  });
+
+  it('the great lodge quest is also met by three longhouses, where no great lodge will fit', () => {
+    const sim = village(), S = sim.S, q = QUESTS.find((x) => x.id === 'lodge')!;
+    for (let i = 0; i < 3; i++) {
+      expect(q.ok(S)).toBe(false);
+      newHome(sim, 40 + i * 10, 60, 1).lv = LODGE - 1;
+    }
+    expect(q.ok(S)).toBe(true);
+    S.homes.pop();
+    S.maxLv = LODGE;
+    expect(q.ok(S)).toBe(true);
   });
 
   it('older saves, whose homes began at the tepee, keep every home the size it was', () => {

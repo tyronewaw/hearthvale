@@ -68,7 +68,7 @@ export const BALANCE = {
   petBuild: 0.25,
   /** Seconds a creature laughs about its mischief (time to catch it in the act), and takes to get to its feet after a sleep. */
   petGloat: 1.8,
-  petRise: 1.1,
+  petRise: [0.95, 1.1, 1.8],
   /** The Red tribe (phase 10): they settle within rivalRange of their Hearth, at least rivalMinDist from our start. */
   rivalRange: 14,
   rivalMinDist: 40,

@@ -225,7 +225,7 @@ describe('what it does, step by step', () => {
     P.need.energy = 99.5;
     sim.tick();
     expect(P.act).toMatchObject({ id: 'sleep', step: 1 });
-    run(sim, BALANCE.petRise + 0.2);
+    run(sim, BALANCE.petRise[2]! + 0.2);
     expect(P.act?.id === 'sleep' && !!P.act.step).toBe(false);
     P.act = { id: 'sleep', ph: 'do', tx: P.x, ty: P.y, t: 999, go: 0, tile: [20, 20] };
     sim.scold();

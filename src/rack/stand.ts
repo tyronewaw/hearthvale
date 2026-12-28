@@ -233,7 +233,7 @@ export class Stand {
   private now(t: number): Take {
     const m = this.move, u = t - LEAD;
     if (!m?.at) return {};
-    const on = u >= 0 && u < m.secs, w = m.at(u, paceOf(this.kind, this.stage), PET_STAGE_SCALE[this.stage]!);
+    const on = u >= 0 && u < m.secs, w = m.at(u, paceOf(this.kind, this.stage), PET_STAGE_SCALE[this.stage]!, this.stage);
     return on ? w : { path: w.path };
   }
 
@@ -309,7 +309,7 @@ export class Stand {
 
   /** The god hand over it: laid on the crown of its head, swung at it, or going round for it to watch. */
   private touchIt(w: Take, dt: number, time: number, eye: { yaw: number }): void {
-    const V = this.view, k = PET_STAGE_SCALE[this.stage]!, m = this.move, u = this.t - LEAD, does = m?.at?.(0, 1, 1).hand;
+    const V = this.view, k = PET_STAGE_SCALE[this.stage]!, m = this.move, u = this.t - LEAD, does = m?.at?.(0, 1, 1, this.stage).hand;
     if (!does) {
       V.touch.hand = null;
       return;

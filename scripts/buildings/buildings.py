@@ -1235,37 +1235,44 @@ def totem(lod):
     return m
 
 
+def described(m, **size):
+    m.meta = dict(smoke=None, fire=None, **size)
+    return m
+
+
 def site(lod):
     """A plot pegged out with rope, and what's needed laid out round it (one unit across)."""
-    m = Model(0)
+    m = Model(lod)
     q = 0.86
     pegs = [(-q, -q), (q, -q), (q, q), (-q, q)]
     for i, (x, z) in enumerate(pegs):
-        m.tube([(x, -0.04, z), (x + 0.012 * (-1) ** i, 0.19, z)], [0.026, 0.020], OAK, 7, caps="round", lump=0.14, seed=i)
-        m.tube([(x, 0.12, z), (x, 0.145, z)], 0.030, ROPE, 7, caps=None)
+        m.tube([(x, -0.04, z), (x + 0.012 * (-1) ** i, 0.19, z)], [0.026, 0.020], OAK, seg(m, 7, 5, 3), caps=seg(m, "round", "flat", None), lump=0.14, seed=i)
+        if lod == 0:
+            m.tube([(x, 0.12, z), (x, 0.145, z)], 0.030, ROPE, 7, caps=None)
         a, b = A([x, 0.132, z]), A([pegs[(i + 1) % 4][0], 0.132, pegs[(i + 1) % 4][1]])
-        if i != 2:
-            m.tube([a, (a + b) / 2 - [0, 0.028, 0], b], 0.0075, "#dcc9a0", 4, caps=None)
+        if i != 2 and lod < 2:
+            m.tube([a, (a + b) / 2 - [0, 0.028, 0], b], 0.0075, "#dcc9a0", seg(m, 4, 3, 3), caps=None)
         for k in range(1, 3) if i != 2 else ():  # rags on the line
             c = a + (b - a) * k / 3 - [0, 0.028, 0]
             e = (b - a) / np.linalg.norm(b - a)
             for fl in (False, True):
                 m.grid(A([[c - e * 0.022, c + e * 0.022], [c - e * 0.014 - [0, 0.07, 0], c + e * 0.018 - [0, 0.062, 0]]]), A([(0, 0), (0.1, 0), (0, 0.2), (0.1, 0.2)]), WHITE, K_CLOTH, 1, flip=fl)
     logs(m, 0.60, 0.56, 4, 0.50, 0.05, ry=0.9, seed=3)
-    for i in range(9):
+    for i in range(9) if lod < 2 else (0, 4, 7):
         r = np.random.default_rng(i + 40)
         m.rock((-0.62 + r.uniform(-0.15, 0.15), 0.035 + 0.06 * (i > 5), 0.54 + r.uniform(-0.13, 0.13)), (0.085, 0.055, 0.07), 700 + i, GREYS[i % 5], ry=i, sub=1)
-    for i in range(5):
+    for i in range(5) if lod < 2 else (4, 3):
         m.box((0.60, 0.024, 0.085), ASH if i % 2 else PALE, (-0.52 + 0.012 * i, 0.016 + (i // 2) * 0.027, -0.60 + (i % 2) * 0.10), (0, 0.12 + 0.02 * i, 0), seed=i, wob=0.004)
     for i in range(6):  # bundled thatch
         sheaf(m, (0.50 + (i % 3) * 0.10, 0.045 + (i // 3) * 0.08, -0.72), (0.52 + (i % 3) * 0.10, 0.05 + (i // 3) * 0.08, -0.36), 0.052, i)
+    if lod == 2:
+        return described(m, r=1, h=0.3)
     basket(m, 0.12, 0.74, 0.085, 0.085, "grain", seed=4)
     # a mallet left on a peg stump
-    m.tube([(-0.18, -0.02, 0.76), (-0.18, 0.13, 0.76)], 0.065, BARK, 11, caps="rings", lump=0.1, seed=6)
-    m.tube([(-0.20, 0.145, 0.72), (-0.13, 0.155, 0.90)], 0.011, ASH, 6, caps="round")
-    m.tube([(-0.255, 0.165, 0.735), (-0.145, 0.165, 0.705)], 0.032, OAK, 9, caps="rings", seed=2)
-    m.meta = dict(smoke=None, fire=None, r=1, h=0.3)
-    return m
+    m.tube([(-0.18, -0.02, 0.76), (-0.18, 0.13, 0.76)], 0.065, BARK, seg(m, 11, 6, 4), caps="rings", lump=0.1, seed=6)
+    m.tube([(-0.20, 0.145, 0.72), (-0.13, 0.155, 0.90)], 0.011, ASH, seg(m, 6, 4, 3), caps=None)
+    m.tube([(-0.255, 0.165, 0.735), (-0.145, 0.165, 0.705)], 0.032, OAK, seg(m, 9, 5, 4), caps="rings", seed=2)
+    return described(m, r=1, h=0.3)
 
 
 def log(lod):
@@ -1287,22 +1294,23 @@ def pannier(lod):
 
 def scaffold(lod):
     """Lashed poles, two lifts of planks and a ladder: one unit in radius and one high, stretched to fit."""
-    m = Model(0)
+    m = Model(lod)
     n = 6
     P = [A([math.sin((i + 0.5) / n * TAU) * 1.03, 0, math.cos((i + 0.5) / n * TAU) * 1.03]) for i in range(n)]
     up = lambda y: A([0, y, 0])
     for i, p in enumerate(P):
-        m.tube([p * 1.02 - up(0.03), p + up(0.5), p * 0.985 + up(1.05 + 0.05 * (i % 2))], [0.026, 0.023, 0.018], BARK if i % 2 else OAK, 7, caps="round", lump=0.12, seed=i)
+        m.tube([p * 1.02 - up(0.03), p + up(0.5), p * 0.985 + up(1.05 + 0.05 * (i % 2))], [0.026, 0.023, 0.018], BARK if i % 2 else OAK, seg(m, 7, 5, 3), caps=seg(m, "round", "flat", None), lump=0.12, seed=i)
         o = P[(i + 1) % n]
         d = (o - p) / np.linalg.norm(o - p)
         for y in (0.38, 0.74):
             if (i, y) == (5, 0.38):
                 continue  # the way in
-            m.tube([p - d * 0.09 + up(y), o + d * 0.09 + up(y + 0.012 * (-1) ** i)], 0.017, ASH, 6, caps="rings", seed=i)
-            c = p + up(y)
-            m.tube([c - up(0.016), c + up(0.016)], 0.032, ROPE, 7, caps=None)
+            m.tube([p - d * 0.09 + up(y), o + d * 0.09 + up(y + 0.012 * (-1) ** i)], 0.017, ASH, seg(m, 6, 4, 3), caps=seg(m, "rings", None, None), seed=i)
+            if lod == 0:
+                c = p + up(y)
+                m.tube([c - up(0.016), c + up(0.016)], 0.032, ROPE, 7, caps=None)
         if i % 2 == 0:
-            m.tube([p + up(0.04), o + up(0.36)], 0.014, ASH, 5, caps="rings", seed=i + 9)
+            m.tube([p + up(0.04), o + up(0.36)], 0.014, ASH, seg(m, 5, 4, 3), caps=seg(m, "rings", None, None), seed=i + 9)
         if i in (1, 3, 4):
             y = 0.38 if i != 3 else 0.74
             inn = -(p + o) / 2 / np.linalg.norm((p + o) / 2)
@@ -1311,8 +1319,7 @@ def scaffold(lod):
                 m.box((1.10, 0.016, 0.078), PALE if k else "#c89d66", c, (0, math.atan2(-d[2], d[0]), 0), seed=i * 3 + k, wob=0.003)
     a, b = P[1] * 0.6 + P[2] * 0.4, P[1] * 0.55 + P[2] * 0.45
     ladder(m, a * 1.22, b * 1.0 + up(0.46), 0.15, 6)
-    m.meta = dict(smoke=None, fire=None, r=1, h=1)
-    return m
+    return described(m, r=1, h=1)
 
 
 BUILD = dict(home0=pup, home1=tent, home2=hut, home3=round_hut, home4=tall_house, home5=longhouse, home6=lodge, hearth=hearth, farm=farm, lumber=lumber, fish=fish, shrine=shrine, nursery=nursery, pen=pen, totem=totem, site=site, scaffold=scaffold, log=log, pannier=pannier, **CLAY_BUILD)
@@ -1325,7 +1332,7 @@ def main():
     meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {}
     for name in [a for a in sys.argv[1:] if not a.startswith("-")] or list(BUILD):
         tris, sizes = [], []
-        for lod in range(1 if name in ("site", "scaffold", "log", "pannier") else 3):
+        for lod in range(1 if name in ("log", "pannier") else 3):
             m = BUILD[name](lod)
             tris.append(m.tris)
             data = m.bake(rays=(48, 32, 24)[lod]).pack()

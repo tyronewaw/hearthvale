@@ -542,7 +542,7 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
   if ((HABITS as readonly string[]).includes(a.id)) P.last = { id: a.id as Habit, t: S.t };
   if (msg) toast(c, msg);
   if (a.id !== 'mischief' && a.id !== 'sleep') return;
-  P.act = { ...a, step: 1, ph: 'do', t: a.id === 'sleep' ? BALANCE.petRise : BALANCE.petGloat };
+  P.act = { ...a, step: 1, ph: 'do', t: a.id === 'sleep' ? BALANCE.petRise[P.stage]! : BALANCE.petGloat };
   return 'keep';
 }
 
@@ -745,7 +745,7 @@ export function teach(c: PetCtx, good: boolean, how = 1): Habit | null {
       P.last = null;
     } else toast(c, `${P.name} looks hurt. It wasn't doing anything wrong`);
   }
-  if (P.act && P.act.id === 'sleep') P.act = P.act.ph === 'do' ? { ...P.act, step: 1, t: BALANCE.petRise } : null;
+  if (P.act && P.act.id === 'sleep') P.act = P.act.ph === 'do' ? { ...P.act, step: 1, t: BALANCE.petRise[P.stage]! } : null;
   return recent;
 }
 

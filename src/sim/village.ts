@@ -999,7 +999,8 @@ export function grabVillager(c: Ctx, v: Vill): boolean {
   v.st = '';
   v.in = false;
   v.dizzy = 0;
-  v.end = v.grief = 0;
+  // (a lift in the hand is a comfort to the very old, but it doesn't add to their days)
+  if (!v.end) v.grief = 0;
   S.held = { k: 'v', v };
   sfx(c, 'grab');
   voice(c, v.tribe === 1 ? 'red_pickup' : 'pickup', v.x, v.y, v.id);

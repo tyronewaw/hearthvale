@@ -453,7 +453,7 @@ def write(name):
         u, inv = np.unique(f, return_inverse=True)
         occ = [dict(v=(v[u] - p.skull) / s, f=inv.reshape(-1, 3))]
     reach = 0.35 if g.slot == HEAD else 0.05
-    levels = [[], []]
+    levels = [[], [], []]  # in the hand, across the square, and from afar
     solids = [dict(v=b["v"], f=b["f"]) for b in g.bits]
     for i, b in enumerate(g.bits):
         n = C.normals(b["v"], b["f"])
@@ -461,8 +461,8 @@ def write(name):
         tint = np.broadcast_to(np.asarray(b["tint"], float), (len(b["v"]),))
         ao = K.shadow([solids[i], *occ, *[s for j, s in enumerate(solids) if j != i]], reach, 48)
         m = dict(v=b["v"], f=b["f"], n=n, a=dict(c=np.clip(col * F.shaded(ao)[:, None] * 0.8, 0, 1), t=tint[:, None]))
-        for l in (0, 1):
-            tris = b["tris"] if l == 0 else int(b["tris"] * b["far"])
+        for l in (0, 1, 2):
+            tris = int(b["tris"] * (1, b["far"], b["far"] * 0.22)[l])
             if tris < 4:
                 continue
             q = K.simplify(m, tris)
