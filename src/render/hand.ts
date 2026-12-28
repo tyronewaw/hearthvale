@@ -10,7 +10,7 @@ import { unpack } from './creature';
 import { groundUniforms } from './ground';
 import { extendShader, worldMat } from './materials';
 
-export type HandPose = 'open' | 'reach' | 'point' | 'write' | 'grip' | 'hold' | 'pinch' | 'club' | 'stroke' | 'slap' | 'cup';
+export type HandPose = 'open' | 'reach' | 'point' | 'write' | 'grip' | 'hold' | 'pinch' | 'club' | 'stroke' | 'slap' | 'cup' | 'tip';
 
 /** Joint angles in radians. */
 interface Pose {
@@ -43,6 +43,8 @@ const POSES: Record<HandPose, Pose> = {
   club: { f: [[1.0, 1.25, 0.7], [1.06, 1.3, 0.72], [1.1, 1.3, 0.72], [1.12, 1.24, 0.7]], t: [0.55, 0.55, 0.6], spread: 0.35, swing: 0.25, opp: 0.8, pitch: -0.35, roll: -1.15, yaw: 0.35 },
   stroke: { f: [[0.2, 0.24, 0.14], [0.26, 0.28, 0.16], [0.32, 0.32, 0.18], [0.4, 0.36, 0.2]], t: [0.2, 0.15, 0.2], spread: 0.95, swing: -0.02, opp: 0.2, pitch: 0.16, roll: -0.1, yaw: 0.95 },
   cup: { f: [[0.36, 0.5, 0.34], [0.3, 0.46, 0.32], [0.34, 0.48, 0.34], [0.46, 0.54, 0.38]], t: [0.1, 0.25, 0.3], spread: 1.7, swing: -0.05, opp: 0.25, pitch: -0.12, roll: 2.85, yaw: -0.1 },
+  // the cupped palm turned over to let what is in it slide out
+  tip: { f: [[0.3, 0.42, 0.28], [0.26, 0.4, 0.26], [0.3, 0.42, 0.28], [0.4, 0.46, 0.32]], t: [0.1, 0.2, 0.25], spread: 1.3, swing: -0.05, opp: 0.2, pitch: 0.35, roll: 2.0, yaw: -0.1 },
   slap: { f: [[0.06, 0.1, 0.06], [0.05, 0.08, 0.05], [0.07, 0.1, 0.06], [0.1, 0.12, 0.08]], t: [0.1, 0.1, 0.1], spread: 0.35, swing: 0.12, opp: 0.05, pitch: 0.05, roll: 1.2, yaw: 0 },
 };
 

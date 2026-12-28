@@ -211,6 +211,10 @@ export class Ui {
   }
 
   toast(m: string): void {
+    // the same news with new numbers replaces the old, so pouring an armful doesn't queue up a dozen lines
+    const same = (s: string | null) => s?.replace(/\d+/g, '') === m.replace(/\d+/g, ''), i = this.toastQ.findIndex(same);
+    if (i >= 0) return void (this.toastQ[i] = m);
+    if (this.toastOn && $('toast').classList.contains('show') && same($('toast').textContent)) return void ($('toast').textContent = m);
     if (this.toastQ.length > 4) return;
     this.toastQ.push(m);
     if (!this.toastOn) this.nextToast();

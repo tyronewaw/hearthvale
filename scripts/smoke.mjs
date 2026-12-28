@@ -330,6 +330,61 @@ const sections = {
     await pg.close();
   },
 
+  // ---------- gathering an armful ----------
+  gather: async () => {
+    const pg = await newPage('gather');
+    await open(pg, '&seed=42&nohelp&nopet&nosave&sandbox');
+    await pg.waitForFunction(() => window.__hv.physicsReady(), null, { timeout: 30000 });
+    // look at the thickest wood near home, with a god of some power
+    const at = await pg.evaluate(() => {
+      const hv = window.__hv, S = hv.sim().S, N = 128, has = (x, y) => S.tree[((y + N) % N) * N + ((x + N) % N)] > 0;
+      S.best = 400;
+      let best = [0, 0], bs = -1;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const d = Math.hypot(x - S.start[0], y - S.start[1]);
+        if (d > 30 || !has(x, y)) continue;
+        // (inland and away from buildings: a tree that falls in the sea or on a building becomes wood)
+        let dry = true;
+        for (let j = -7; j <= 7 && dry; j++) for (let i = -7; i <= 7 && dry; i++) dry = hv.groundAt(((x + i + N) % N) + 0.5, ((y + j + N) % N) + 0.5) > 0.9;
+        if (!dry || S.structs.some((s) => Math.hypot(s.x - x, s.y - y) < 9)) continue;
+        let n = -d * 0.05;
+        for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (has(x + i, y + j)) n++;
+        if (n > bs) { bs = n; best = [x, y]; }
+      }
+      const r = hv.rig; r.still(); r.fx = best[0] + 0.5; r.fz = best[1] + 0.5; r.zoom = 0.2; r.apply();
+      return best;
+    });
+    await frames(pg, 6);
+    const p = await pg.evaluate(([x, z]) => {
+      const hv = window.__hv, V = hv.rig.camera.position.clone();
+      V.set(x + 0.5, hv.groundAt(x + 0.5, z + 0.5) + 0.6, z + 0.5).project(hv.rig.camera);
+      return { x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
+    }, at);
+    const load = () => pg.evaluate(() => { const S = window.__hv.sim().S, h = S.held; return { n: h ? 1 + (h.more?.length ?? 0) : 0, k: h?.k, trees: S.tree.reduce((a, t) => a + (t > 0), 0), flying: S.flying.length }; });
+    const before = await load();
+    await pg.mouse.move(p.x, p.y);
+    await frames(pg, 3);
+    await pg.mouse.down();
+    await pg.waitForFunction(() => (window.__hv.sim().S.held?.more?.length ?? 0) >= 3, null, { timeout: 15000 }).catch(() => {});
+    await snap(pg, 'gather');
+    await pg.mouse.up();
+    await frames(pg, 4);
+    const held = await load();
+    if (held.k !== 'tree' || held.n < 4) errors.push(`gather: holding the button took ${JSON.stringify(held)}`);
+    if (held.trees > before.trees - 4 || held.trees < before.trees - held.n - 3) errors.push(`gather: ${before.trees} trees became ${held.trees} with ${held.n} in the hand`);
+    // one click puts them all down, and they grow again where they land
+    await pg.waitForTimeout(100);
+    await pg.mouse.down();
+    await pg.mouse.up();
+    const down = await load();
+    if (down.n) errors.push(`gather: a click left ${down.n} in the hand`);
+    await pg.waitForFunction(() => window.__hv.sim().S.flying.length === 0, null, { timeout: 40000 }).catch(() => errors.push('gather: the trees never landed'));
+    const after = await load();
+    console.log('gathered', held.n, 'trees; standing before / while held / after:', before.trees, held.trees, after.trees);
+    if (after.trees < before.trees - 3) errors.push(`gather: ${before.trees - after.trees} trees were lost`);
+    await pg.close();
+  },
+
   // ---------- migrating a save from the 2D prototype ----------
   migration: async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });

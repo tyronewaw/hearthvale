@@ -41,7 +41,7 @@ export class Grass {
   private far: Mesh;
   private nearN = 0;
   private counts: number[] = [];
-  private u = { uBase: { value: [0, 0] }, uReach: { value: 10 }, uCam: { value: [0, 0] } };
+  private u = { uBase: { value: [0, 0] }, uReach: { value: 10 }, uCam: { value: [0, 0] }, uWhirl: { value: [0, 0, 1, 0] as number[] } };
 
   constructor(scene: Scene, private q: Quality) {
     const R = Math.ceil(q.grass / CELL), cells: [number, number, number][] = [];
@@ -77,6 +77,7 @@ attribute vec4 blade;
 attribute vec2 cell;
 uniform vec2 uBase, uCam;
 uniform float uReach;
+uniform vec4 uWhirl;
 varying vec3 vGrass;
 varying vec4 vLit;
 ${GROUND_GLSL}
@@ -113,6 +114,15 @@ vec2 cellHash(vec2 c) {
   float gust = textureLod(uNoise, gAt / 32.0 - vec2(uTime * 0.021, uTime * 0.013), 1.0).r;
   float sway = (gust - 0.35) * 0.9 + sin(uTime * 3.1 + gRnd.x * 6.3 + blade.w * 4.0) * 0.1;
   transformed.xz += vec2(0.84, 0.54) * sway * blade.z * blade.z * gTall * 0.8;
+  // the wind that gathers things into the hand combs the grass round and in
+  vec2 gW = mod(uWhirl.xy - gAt + GN * 0.5, GN) - GN * 0.5;
+  float gWd = length(gW), gWk = uWhirl.w * smoothstep(uWhirl.z * 1.15, uWhirl.z * 0.6, gWd) * smoothstep(0.0, 0.5, gWd);
+  if (gWk > 0.0) {
+    vec2 gIn = gW / max(gWd, 0.01), gPull = gIn * 0.55 + vec2(gIn.y, -gIn.x);
+    float gFlut = 0.8 + 0.35 * sin(uTime * 13.0 + gWd * 5.0 + gRnd.x * 6.3);
+    transformed.xz += gPull * gWk * gFlut * blade.z * blade.z * gTall * 1.1;
+    transformed.y -= gWk * blade.z * blade.z * gTall * 0.35;
+  }
   transformed.xz += gAt;
   transformed.y += gHF.r - 0.012;
   vGrass = gCol * mix(vec3(0.84, 0.9, 0.82), vec3(1.2, 1.28, 1.04), blade.z) * (0.9 + 0.2 * blade.w);
@@ -129,6 +139,11 @@ vec2 cellHash(vec2 c) {
     mat.side = 2;
     this.near = make(false, 0, this.nearN);
     this.far = make(true, this.nearN, cells.length);
+  }
+
+  /** The wind round the hand: over a circle of radius r at (x, z), this strong. */
+  whirl(x: number, z: number, r: number, power: number): void {
+    this.u.uWhirl.value = [x, z, r, power];
   }
 
   /** Follow the camera: `dist` is how far it is from its focus, `yaw` which side it's on. */
