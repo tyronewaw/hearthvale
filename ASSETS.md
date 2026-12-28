@@ -14,6 +14,8 @@ Every third-party asset shipped with the game is listed here. Only add CC0 asset
   hand's creases (`src/assets/hand/hand.webp`). No outside textures.
 - The villagers' clothes (cut and draped by `wardrobe.py` with Blender's cloth simulation), hair, hats, tools, painted skin and
   every movement (`src/render/folk-clips.ts`, written by hand; no motion capture) are the game's own too.
+- Character sheets (`design/sheets/*.webp`): 2D drawings the models are based on, made for this game from our own descriptions with an
+  image generator (OpenAI's gpt-image-2 through the owner's ElevenLabs account). They guide the sculpting and aren't shipped with the game.
 - Tool icons: drawn for this game as SVG (`src/ui/icons.ts`).
 - Building pictures and pet portraits (`src/assets/ui/*.webp`): rendered from the game's own models by `scripts/uiart.mjs`.
 - App icons (`public/icons/*.png`): the game's own round hut, by `scripts/icons.mjs`.

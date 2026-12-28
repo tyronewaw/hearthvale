@@ -113,7 +113,7 @@ export const BALANCE = {
 
   /**
    * The final quest's population (proto 500, ×2). The balance probe (npm run balance) reaches
-   * 500 around day 9 and 1000 around day 14 on the 128² planet with a diligent player.
+   * 500 around day 11 and 1000 around day 14 on the 128² planet with a diligent player.
    */
   goal: 1000,
   // --- the hand's gifts, and what kind of god you are (new in phase 20)
