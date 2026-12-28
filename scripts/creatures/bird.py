@@ -461,10 +461,16 @@ def long_feathers(S, J, H, tail, m, grand):
                 a, b, c, e = j * 3 + v, j * 3 + v + 1, j * 3 + v + 3, j * 3 + v + 4
                 f += [(a, b, c), (b, e, c)] if s > 0 else [(a, c, b), (b, c, e)]
         n = rows * 3
-        bones = bone if isinstance(bone, list) else [bone + ("L" if s > 0 else "R")] * rows
-        ids = np.repeat([names.index(b) for b in bones], 3)
+        if isinstance(bone, list):  # along the tail, eased from each bone to the next
+            at = np.repeat(bone, 3)
+            ids, up = np.floor(at).astype(int), at - np.floor(at)
+            nxt = np.minimum(ids + 1, 4)
+            ids, nxt = [np.array([names.index(f"tail{k}") for k in i]) for i in (ids, nxt)]
+        else:
+            ids = np.full(n, names.index(bone + ("L" if s > 0 else "R")))
+            nxt, up = ids * 0, np.zeros(n)
         out.append(dict(p=np.array(P), n=np.array(N), f=np.array(f), rgb=np.array(C), ao=np.array(A_), fur=np.zeros(n), comb=np.array(B), kind=np.full(n, 7),
-                        bi=np.stack([ids, ids * 0, ids * 0, ids * 0], 1), bw=np.tile([1.0, 0, 0, 0], (n, 1))))
+                        bi=np.stack([ids, nxt, ids * 0, ids * 0], 1), bw=np.stack([1 - up, up, up * 0, up * 0], 1)))
 
     flight, ftip = ("#5a2a14", "#24110b") if not grand else ("#173a3a", "#0a1a22")
     edge = "#c8762c" if not grand else "#b8541c"
@@ -489,7 +495,7 @@ def long_feathers(S, J, H, tail, m, grand):
                 quill(s, base, d, [1.0, 0.14, -0.12] if not on_hand else H.w + np.array([0.25, 0, 0]), L * g * (1.05 - 0.2 * t), 0.042 * m, cov if row == 0 else ("#93461a" if not grand else "#1f6a5e"), ctip, "fore" if not on_hand else "hand", 0.0, 0.25, rows=6)
     # the tail: stiff feathers in a fan, and for a grown cock long sickles curling over them
     root = np.array(tail[0]) + [0, 0.016, -0.004]
-    tb = lambda rows, k=4.4: [f"tail{min(4, int(u * k))}" for u in np.linspace(0, 1, rows)]
+    tb = lambda rows, k=4.4: [min(4.0, max(0.0, u * k - 0.5)) for u in np.linspace(0, 1, rows)]
     # (they stand like a tent, a wall of feathers to each side, so the tail is broad from the flank and from behind)
     n = 16
     for i in range(n):
