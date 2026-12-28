@@ -131,17 +131,17 @@ AGE = [
          J=dict(hip=(0.066, 0.285, 0), knee=(0.092, 0.168, 0.034), ankle=(0.094, 0.058, -0.008), toe=(0.102, 0.03, 0.07),
                 spine=(0, 0.375, -0.004), chest=(0, 0.46, -0.008), neck=(0, 0.565, 0.0), head=(0, 0.63, 0.02),
                 shoulder=(0.112, 0.525, -0.005), elbow=(0.196, 0.402, -0.015), wrist=(0.25, 0.302, 0.012)),
-         hand=dict(size=0.078, r=0.150, long=0.60, curl=0.34, spread=0.10), foot=(0.043, 0.122, 0.0148, 0.0185)),
+         hand=dict(size=0.078, r=0.136, long=0.74, curl=0.30, spread=0.13), foot=(0.043, 0.122, 0.0148, 0.0185)),
     dict(hs=1.06, m=1.0, w=1.0,
          J=dict(hip=(0.1, 0.355, -0.008), knee=(0.142, 0.208, 0.044), ankle=(0.142, 0.064, -0.016), toe=(0.156, 0.03, 0.088),
                 spine=(0, 0.462, -0.002), chest=(0, 0.588, 0.0), neck=(0, 0.728, 0.026), head=(0, 0.796, 0.062),
                 shoulder=(0.186, 0.69, 0.0), elbow=(0.302, 0.505, -0.024), wrist=(0.372, 0.336, 0.03)),
-         hand=dict(size=0.118, r=0.140, long=0.72, curl=0.34, spread=0.075), foot=(0.058, 0.172, 0.0192, 0.0245)),
+         hand=dict(size=0.116, r=0.119, long=0.96, curl=0.28, spread=0.105), foot=(0.058, 0.172, 0.0192, 0.0245)),
     dict(hs=1.02, m=1.17, w=1.14,
          J=dict(hip=(0.112, 0.345, -0.02), knee=(0.156, 0.202, 0.044), ankle=(0.152, 0.064, -0.016), toe=(0.168, 0.03, 0.092),
                 spine=(0, 0.455, -0.006), chest=(0, 0.586, 0.006), neck=(0, 0.716, 0.056), head=(0, 0.78, 0.112),
                 shoulder=(0.214, 0.69, 0.02), elbow=(0.342, 0.498, -0.008), wrist=(0.418, 0.322, 0.054)),
-         hand=dict(size=0.134, r=0.146, long=0.70, curl=0.36, spread=0.07), foot=(0.064, 0.186, 0.0212, 0.027)),
+         hand=dict(size=0.130, r=0.124, long=0.94, curl=0.30, spread=0.10), foot=(0.064, 0.186, 0.0212, 0.027)),
 ]
 
 
@@ -170,14 +170,16 @@ def monkey(stage):
 
     # ---- trunk: pelvis, a proud round belly, a deep chest, the back sloping up to the shoulders
     S.ball((0, hp[1] + 0.012, hp[2] - 0.004), (0.126 * m, 0.086 * m, 0.1 * m), "hips", 0.05)
-    S.ball((0, sp[1] - 0.012, sp[2] + 0.034), (0.134 * m, 0.108, 0.122 * m), "spine", 0.06)
+    S.ball((0, sp[1] - 0.012, sp[2] + 0.034), (0.134 * m, 0.108, (0.122 if baby else 0.114) * m), "spine", 0.06)
+    if not baby:  # the arch of the ribs, and the belly hanging from it
+        S.path([(0.022, ch[1] - 0.052, ch[2] + 0.112 * m), (0.066 * m, ch[1] - 0.088, ch[2] + 0.098 * m), (0.108 * m, ch[1] - 0.128, ch[2] + 0.050 * m)], [0.012, 0.013, 0.011], "chest", 0.045, sym=True)
     S.ball((0, ch[1] + 0.008, ch[2] + 0.004), (0.156 * m, 0.13 * b7, 0.118 * m), "chest", 0.06)
     S.ball((0, ch[1] + 0.068, ch[2] - 0.036), (0.15 * w, 0.08 * b7, 0.078 * m), "chest", 0.05)  # between the shoulders
     if not baby:
-        S.ball((0.074 * m, ch[1] + 0.044, ch[2] + 0.080 * m), tuple(q * m for q in (0.096, 0.062, 0.036)), "chest", 0.045, sym=True, turn=(0.1, 0.34, -0.22))  # chest slabs
+        S.ball((0.074 * m, ch[1] + 0.044, ch[2] + 0.080 * m), tuple(q * m for q in (0.106, 0.070, 0.030)), "chest", 0.055, sym=True, turn=(0.1, 0.34, -0.22))  # chest slabs
         S.ball((0.122 * m, ch[1] - 0.02, ch[2] - 0.022), (0.052 * m, 0.112, 0.066 * m), "chest", 0.035, sym=True, turn=(0, 0, 0.26))  # flanks
         S.limb((0, ch[1] + 0.09, ch[2] + 0.125 * m), (0, ch[1] - 0.008, ch[2] + 0.13 * m), 0.006, 0.009, "chest", 0.03, "-")  # the furrow of the breastbone
-        S.path([(0.018, ch[1] - 0.026, ch[2] + 0.138 * m), (0.074 * m, ch[1] - 0.03, ch[2] + 0.124 * m), (0.128 * m, ch[1] + 0.004, ch[2] + 0.086 * m)], [0.004, 0.005, 0.003], "chest", 0.02, "-", sym=True)  # the fold under them
+        S.path([(0.018, ch[1] - 0.026, ch[2] + 0.138 * m), (0.074 * m, ch[1] - 0.03, ch[2] + 0.124 * m), (0.128 * m, ch[1] + 0.004, ch[2] + 0.086 * m)], [0.0015, 0.0025, 0.0015], "chest", 0.03, "-", sym=True)  # the fold under them
         for i, (dy, r) in enumerate(((-0.055, 0.0032), (-0.073, 0.0026))):  # folds where the belly begins
             S.path([(0, ch[1] + dy, sp[2] + 0.156 * m), (0.05 * m, ch[1] + dy + 0.003, sp[2] + 0.146 * m), (0.09 * m, ch[1] + dy + 0.012, sp[2] + 0.116 * m)], [r, r, r * 0.4], "spine", 0.012, "-", sym=True)
     S.ball((0, sp[1] - 0.034, sp[2] + 0.034 + 0.128 * m), (0.0085, 0.0105, 0.012), "spine", 0.011, "-")  # navel
@@ -307,7 +309,7 @@ def monkey(stage):
 
     def paint(P: Paint, p, n):
         base, dark, copper, gold = (("#a8683a", "#6e4128", "#cf8444", "#ffdca0"), ("#8f4b22", "#3d2217", "#b5622a", "#ffd488"), ("#5e3a28", "#33211b", "#94582c", "#f3d9a4"))[stage]
-        mask, muzzle, skin, paw, pad = (("#b9c6d2", "#f6d2b6", "#ecc0a6", "#b08878", "#dca894"), ("#7f97ad", "#e6b894", "#cfa48c", "#7d625a", "#b98c7a"), ("#6a849b", "#d2a588", "#947469", "#5b4845", "#8e695e"))[stage]
+        mask, muzzle, skin, paw, pad = (("#b9c6d2", "#f6d2b6", "#ecc0a6", "#b08878", "#dca894"), ("#7f97ad", "#e6b894", "#cfa48c", "#8a6c60", "#c0937f"), ("#6a849b", "#d2a588", "#947469", "#70594f", "#9c7668"))[stage]
         P.colour(1, base)
         P.hair(1, [0.42, 0.28, 0.28][stage])
         P.gloss[:] = 0.16
@@ -334,9 +336,10 @@ def monkey(stage):
         P.lie(man, np.stack([np.sign(p[:, 0]) * np.minimum(1, np.abs(p[:, 0]) * 9) * 0.75, np.full(len(p), -0.55), np.where(p[:, 2] > sh[2] + 0.02, 0.35, -0.45)], 1))
         if grand:  # the silver saddle
             silver = P.ball((0, sp[1] + 0.06, sp[2] - 0.13), (0.19, 0.17, 0.1), 0.05)
-            P.colour(silver, "#8f8578")
-            P.locks(silver, 0.09, "#efe6d2", 0.1)
-        tl_ = P.mask(-(-p[:, 2] + tz + 0.02), 0.03) * P.mask(np.abs(p[:, 0]) - 0.05, 0.01)
+            P.colour(silver, "#b3a48e")
+            P.locks(silver, 0.09, "#f3ead8", 0.16)
+            P.fine = P.fine * (1 - silver * 0.25)
+        tl_ = np.clip(P.of("tail0", "tail1", "tail2", "tail3", "tail4") * 3 - 1.4, 0, 1)
         P.lie(tl_, np.stack([p[:, 0] * 6, np.full(len(p), 0.75), np.full(len(p), -0.35)], 1))
         P.locks(tl_, 0.034 * k, copper, 0.25)
         tuft = P.ball(end, 0.075 * tl, 0.03)
@@ -348,9 +351,9 @@ def monkey(stage):
         if baby:
             cs = P.mask(d_ball(p, A3((0, sp[1] + 0.03, sp[2] + 0.12)), A3((0.066, 0.1, 0.075))) + rag * 0.4, 0.014) * front
         else:
-            cs = np.maximum(P.mask(d_ball(p, A3((0, ch[1] + 0.03, ch[2] + 0.135 * m)), A3((0.132 * m, 0.082, 0.085))) + rag, 0.014), P.mask(d_ball(p, A3((0, sp[1] - 0.006, sp[2] + 0.15 * m)), A3((0.098 * m, 0.118, 0.085))) + rag, 0.014)) * front
+            cs = np.maximum(P.mask(d_ball(p, A3((0, ch[1] + 0.024, ch[2] + 0.135 * m)), A3((0.136 * m, 0.096, 0.085))) + rag, 0.014), P.mask(d_ball(p, A3((0, sp[1] - 0.002, sp[2] + 0.15 * m)), A3((0.092 * m, 0.112, 0.085))) + rag, 0.014)) * front
         P.colour(cs, skin)
-        P.colour(cs * P.ball((0, sp[1] - 0.02, sp[2] + 0.17 * m), (0.09 * m, 0.09, 0.07), 0.05) * 0.5, muzzle)  # a paler belly
+        P.colour(cs * P.ball((0, sp[1] - 0.02, sp[2] + 0.17 * m), (0.09 * m, 0.09, 0.07), 0.05) * 0.25, muzzle)  # a paler belly
         P.colour(cs * P.noise(22, 5) * 0.35, mask)  # a bluish bloom under the skin
         P.colour(cs * P.noise(70, 6) ** 2 * 0.3, paw)
         P.hair(cs, 0.0)
@@ -387,7 +390,7 @@ def monkey(stage):
         mm = np.maximum(mm, P.mask(d_ball(np.abs(z) * [1, 0, 0] + z * [0, 1, 1], np.array(cor) + [0, 0, -0.004], np.array([0.016, 0.020, 0.018])), 0.012))  # and the corners of the mouth with it
         P.colour(mm * face, muzzle)
         P.hair(face, 0.0)
-        P.colour(P.ball(P_(ex, ey, ez + 0.004), R(er * 1.8, er * 1.45, 0.03), 0.008, sym=True) * 0.42, paw)  # shadowed lids
+        P.colour(P.ball(P_(ex, ey, ez + 0.004), R(er * 1.8, er * 1.45, 0.03), 0.008, sym=True) * 0.24, paw)  # shadowed lids
         P.colour(P.path([P_(0.006, 0.074, 0.105), P_(0.034, 0.086, 0.1), P_(0.066, 0.07, 0.06)], 0.013 * hs, 0.01) * 0.5, muzzle)
         P.colour(P.noise(26, 5) * [0.08, 0.22, 0.28][stage] * face, paw)
         if baby:
@@ -423,7 +426,7 @@ def monkey(stage):
             beard = np.maximum(P.path([P_(0, -0.066, 0.09), P_(0, -0.088, 0.062), P_(0, -0.09, 0.03)], 0.034 * hs, 0.012), P.path([P_(0.066, -0.026, 0.045), P_(0.056, -0.062, 0.052), P_(0.028, -0.078, 0.07)], 0.028 * hs, 0.012)) * P.mask((z[:, 1] + 0.054) * hs, 0.008)
             P.colour(beard, "#d9ccb6")
             P.hair(beard, 0.6)
-            P.locks(beard, 0.10 * hs, "#fff6e2", 0.10)
+            P.locks(np.clip(beard * 2.2 - 1.2, 0, 1), 0.10 * hs, "#fff6e2", 0.10)  # (rooted only where the skin is well under hair, or they come out pink)
             P.lie(beard, (0, -1, 0.25))
         if not baby:
             bw_ = P.path([P_(0.014, 0.088, 0.108), P_(0.036, 0.097, 0.1), P_(0.066, 0.081, 0.064)], 0.0085 * hs, 0.006)
@@ -448,11 +451,11 @@ def monkey(stage):
         P.crease(P.ball(P_(0.058, 0.0, mz0 + 0.002), R(0.02, 0.026, 0.03), 0.012, sym=True), each((0.75 * 0.8 * old, 0.1, 0.4 * old)))
         P.crease(lips, np.stack([np.full(len(p), 0.35), np.zeros(len(p)), np.zeros(len(p))], 1))
         hu = each(H.u)
-        P.crease(P.of("hand") * hm, hu * 0.14)
-        P.crease(P.of("fing", "tips", "thumb"), hu * 0.24)
+        P.crease(P.of("hand") * hm, hu * 0.10)
+        P.crease(P.of("fing", "tips", "thumb"), hu * 0.06)
         for pts, rr, _ in fans:
             for j in (1, 2):
-                P.crease(P.ball(H(*pts[j]), rr * 1.35 * H.k, 0.006, sym=True), hu * 0.7)
+                P.crease(P.ball(H(*pts[j]), rr * 0.95 * H.k, 0.005, sym=True), hu * 0.75)
         P.crease(P.of("toes"), (0, 0, 0.35))
         P.crease(P.of("foot") * P.ball((an[0], 0.06, an[2] + 0.03), (0.07, 0.025, 0.05), 0.02, sym=True), (0, 0.25, 0.3))
         # nails, teeth, gums, tongue
@@ -468,7 +471,11 @@ def monkey(stage):
         P.colour(inner, "#6d2c2c")
         P.colour(gum, "#b05a58")
         P.colour(tong, "#c4625e")
-        P.colour(tooth * (1 - 0), "#f0e6cf")
+        P.colour(tooth, "#f0e6cf")
+        ta = np.arctan2(z[:, 0] / (mx * 0.67), (z[:, 2] - mz0 + 0.006) / (mzr - 0.015))
+        upper = P.of("jaw") < 0.5
+        ty_ = (z[:, 1] - G["lip"] - G["up"] * z[:, 0] ** 2 * 0.6) * np.where(upper, -1, 1) + np.where(upper, 0.0125, 0.0165)
+        P.lie(tooth > 0.5, np.stack([np.clip((ta / 0.205 + 6) / 6 - 1, -1, 1) * 0.65, np.clip(ty_ / 0.006 - 1, -1, 1) * 0.5, np.full(len(p), 12 / 16 * 0.65)], 1))  # (the shader parts them)
         P.made(wet > 0.5, "wet")
         P.made(tooth > 0.5, "tooth")
     v = H.v * (1 if H.v[2] > 0 else -1)

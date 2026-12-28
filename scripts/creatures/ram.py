@@ -29,15 +29,16 @@ def hoof_hand(S, H, r, long):
     pal((0.44, 0.0, 0.03), (0.38, 0.20, 0.18), "hand", 0.02)
     pal((0.30, 0.24, -0.08), (0.17, 0.27, 0.16), "hand", 0.02)
     ln = long
-    for v in (-0.205, 0.205):
-        S.limb(H(0.08, v * 0.5, 0.07), H(0.52, v, 0.10), 0.055 * H.k, 0.07 * H.k, "hand", 0.016, sym=True)
-        a, b = (0.52, v, 0.02), (0.52 + ln * 0.44, v * 1.08, -0.03)
-        ball_in(S, H, (0.54, v, 0.05), (r * 1.12, r * 1.05, r * 1.05), "hand", 0.014)
-        S.limb(H(*a), H(*b), r * H.k, r * 0.96 * H.k, "fing", 0.012, sym=True)
-        S.ball(H(*b), r * 1.02 * H.k, "fing", 0.008, sym=True)
-        with S.tagged("hoof"):
-            ball_in(S, H, (0.52 + ln * 0.70, v * 1.06, -0.075), (r * 1.16, ln * 0.34, r * 1.12), "tips", 0.003, bend=0.24)
-            ball_in(S, H, (0.52 + ln * 0.93, v * 0.96, -0.135), (r * 0.80, ln * 0.20, r * 0.72), "tips", 0.012, bend=0.34)
+    for v in (-0.215, 0.215):
+        S.limb(H(-0.10, v * 0.35, 0.075), H(0.50, v, 0.115), 0.050 * H.k, 0.072 * H.k, "hand", 0.013, sym=True)  # the tendon over the back of the hand
+        a, b, c = (0.50, v, 0.02), (0.50 + ln * 0.34, v * 1.24, 0.0), (0.50 + ln * 0.60, v * 1.36, -0.05)
+        ball_in(S, H, (0.51, v, 0.055), (r * 1.10, r * 1.10, r * 1.05), "hand", 0.010)
+        S.limb(H(*a), H(*b), r * 0.98 * H.k, r * 0.90 * H.k, "fing", 0.010, sym=True)
+        S.ball(H(*b), r * 1.02 * H.k, "fing", 0.006, sym=True)
+        S.limb(H(*b), H(*c), r * 0.90 * H.k, r * 0.92 * H.k, "tips", 0.005, sym=True)
+        with S.tagged("hoof"):  # a horn cap: flat where the two face each other, round outside, coming to a point
+            ball_in(S, H, (0.50 + ln * 0.80, v * 1.36, -0.095), (r * 1.08, ln * 0.27, r * 1.12), "tips", 0.003, bend=0.26)
+            ball_in(S, H, (0.50 + ln * 1.00, v * 1.22, -0.160), (r * 0.70, ln * 0.18, r * 0.66), "tips", 0.014, bend=0.38)
     t0, t1, t2 = (0.12, 0.24, -0.05), (0.36, 0.45, -0.13), (0.52, 0.53, -0.20)
     S.limb(H(*t0), H(*t1), r * 0.92 * H.k, r * 0.84 * H.k, "thumb", 0.02, sym=True)
     S.limb(H(*t1), H(*t2), r * 0.84 * H.k, r * 0.80 * H.k, "thumb", 0.008, sym=True)
@@ -65,17 +66,17 @@ AGE = [
          J=dict(hip=(0.066, 0.320, -0.010), knee=(0.094, 0.220, 0.046), ankle=(0.090, 0.112, -0.040), toe=(0.098, 0.046, 0.004),
                 spine=(0, 0.400, -0.002), chest=(0, 0.478, 0.0), neck=(0, 0.566, 0.018), head=(0, 0.642, 0.050),
                 shoulder=(0.106, 0.530, 0.0), elbow=(0.186, 0.420, -0.014), wrist=(0.232, 0.322, 0.020)),
-         hand=dict(size=0.083, r=0.185, long=0.78), foot=(0.0315, 0.080, 0.036)),
+         hand=dict(size=0.083, r=0.172, long=0.80), foot=(0.0315, 0.080, 0.036)),
     dict(hs=1.13, m=1.0,
          J=dict(hip=(0.098, 0.405, -0.022), knee=(0.142, 0.284, 0.060), ankle=(0.136, 0.148, -0.062), toe=(0.146, 0.056, 0.000),
                 spine=(0, 0.512, -0.002), chest=(0, 0.630, 0.006), neck=(0, 0.752, 0.046), head=(0, 0.832, 0.104),
                 shoulder=(0.178, 0.708, 0.012), elbow=(0.288, 0.540, -0.014), wrist=(0.350, 0.384, 0.042)),
-         hand=dict(size=0.116, r=0.180, long=0.80), foot=(0.0440, 0.112, 0.048)),
+         hand=dict(size=0.116, r=0.158, long=0.88), foot=(0.0440, 0.112, 0.048)),
     dict(hs=1.13, m=1.18,
          J=dict(hip=(0.110, 0.395, -0.032), knee=(0.160, 0.276, 0.062), ankle=(0.152, 0.146, -0.068), toe=(0.162, 0.058, -0.002),
                 spine=(0, 0.508, -0.010), chest=(0, 0.634, 0.012), neck=(0, 0.748, 0.074), head=(0, 0.808, 0.150),
                 shoulder=(0.206, 0.704, 0.024), elbow=(0.332, 0.528, -0.004), wrist=(0.396, 0.362, 0.060)),
-         hand=dict(size=0.130, r=0.184, long=0.78), foot=(0.0500, 0.126, 0.053)),
+         hand=dict(size=0.130, r=0.164, long=0.86), foot=(0.0500, 0.126, 0.053)),
 ]
 
 
@@ -92,7 +93,7 @@ def sheep(stage):
     tz, tl = hp[2] - 0.098 * m, [0.8, 0.95, 1.05][stage]
     tail = [(0, hp[1] + 0.05, tz), (0, hp[1] + 0.045, tz - 0.030 * tl), (0, hp[1] + 0.018 * tl, tz - 0.052 * tl), (0, hp[1] - 0.016 * tl, tz - 0.060 * tl), (0, hp[1] - 0.05 * tl, tz - 0.058 * tl)]
     Body(S, pelvis=(0, hp[1] + 0.02, hp[2]), tail=tail, jaw=(0, 0.004 * hs, 0.018 * hs), hand=H(0.54, 0, 0.02), **J)
-    S.joint("tips", H(0.52 + hq["long"] * 0.44, 0, -0.03), "fing", sym=True)
+    S.joint("tips", H(0.50 + hq["long"] * 0.34, 0, 0.0), "fing", sym=True)
     S.joint("thumb", H(0.12, 0.26, -0.05), "hand", sym=True)
     P_ = lambda x, y, z: (hd[0] + x * hs, hd[1] + y * hs, hd[2] + z * hs)
     R = lambda *r: tuple(x * hs for x in r)
@@ -181,7 +182,7 @@ def sheep(stage):
     S.seam(up_, [q * hs * lw for q in (0.0064, 0.0066, 0.0066, 0.0060, 0.0052, 0.0044, 0.0036)], part, ["head"] * 4 + ["grin"] * 2, 0.009)
     S.seam(lo_, [q * hs * lw for q in (0.0066, 0.0066, 0.0062, 0.0056, 0.0050, 0.0042, 0.0036)], 1 - part, ["jaw"] * 4 + ["grin"] * 2, 0.010)
     for s in (1, -1):
-        S.crisp.append((A3(up_[3]) * [s, 1, 1], 0.040 * hs, 0.009))
+        S.crisp += [(A3(up_[i]) * [s, 1, 1], 0.032 * hs, 0.008) for i in (0, 3, 4, 5)]
     # inside: roof and floor, a gum pad above, a row of teeth below, a tongue
     zi, lz = Z(0.108), (zn - zc) * 0.5
     with S.tagged("mouth"):
@@ -190,19 +191,19 @@ def sheep(stage):
     arc = lambda a, r, z0: (r * wd * math.sin(a), z0 + r * math.cos(a))
     with S.tagged("gum"):
         S.path([P_(x, lipy + 0.0075, z) for x, z in (arc(a, 0.0245, zn - 0.0345) for a in np.linspace(-1.5, 1.5, 9))], [0.0066 * hs] * 9, "head", 0.006)
-        S.path([P_(x, lipy - 0.0125, z) for x, z in (arc(a, 0.0195, zn - 0.0350) for a in np.linspace(-1.4, 1.4, 9))], [0.0060 * hs] * 9, "jaw", 0.006)
+        S.path([P_(x, lipy - 0.0135, z) for x, z in (arc(a, 0.0195, zn - 0.0350) for a in np.linspace(-1.4, 1.4, 9))], [0.0062 * hs] * 9, "jaw", 0.006)
     with S.tagged("tooth"):
-        for i in range(8):
-            a = (i - 3.5) * 0.30
+        for i in range(8):  # eight broad cutting teeth, fanned like a hand of cards
+            a = (i - 3.5) * 0.27
             x, z = arc(a, 0.0205, zn - 0.0345)
-            S.limb(P_(x, lipy - 0.0105, z), P_(x * 1.06, lipy - 0.0010 - 0.0016 * abs(i - 3.5) / 3.5, z + 0.0014), 0.0036 * hs, 0.0039 * hs, "jaw", 0.0007)
+            S.limb(P_(x, lipy - 0.0110, z), P_(x * 1.10, lipy + 0.0022 - 0.0030 * abs(i - 3.5) / 3.5, z + 0.0022), 0.0034 * hs, 0.0036 * hs, "jaw", 0.0007)
     with S.tagged("tongue"):
         S.ball(P_(0, lipy - 0.0090, zi + 0.002), R(0.0165 * wd, 0.0075, lz * 0.74), "jaw", 0.004, turn=(0.05, 0, 0))
         S.limb(P_(0, lipy - 0.0005, zi - lz * 0.4), P_(0, lipy - 0.0015, zi + lz * 0.6), 0.0015 * hs, 0.0011 * hs, "jaw", 0.006, "-")
     # eyes under a strong shelf of brow
     bg = [0.0048, 0.0118, 0.0150][stage]
     b0, b1, b2 = (1.62, 1.44, 0.62) if baby else (1.18, 1.32, 0.86)  # a lamb's brows are lifted in the middle: it wonders at everything
-    S.path([P_(ex - 0.026, ey + er * b0, ez + 0.026), P_(ex + 0.002, ey + er * b1, ez + 0.017), P_(ex + 0.024, ey + er * b2, ez - 0.012)], [bg * hs, bg * 1.04 * hs, bg * 0.72 * hs], "brow", 0.021 if baby else 0.017, sym=True)
+    S.path([P_(ex - 0.026, ey + er * b0, ez + 0.026), P_(ex + 0.002, ey + er * b1, ez + 0.017), P_(ex + 0.024, ey + er * b2, ez - 0.012)], [bg * hs, bg * 1.04 * hs, bg * 0.72 * hs], "brow", 0.030 if baby else 0.017, sym=True)
     S.ball(P_(ex + 0.006, ey, ez + 0.010), R(er * 1.10, er * 0.98, er * 1.08), "head", 0.009, "-", sym=True, turn=(0, 0.5, 0))
     S.ball(P_(ex + 0.003, ey - er * 1.16, ez + 0.003), R(er * 1.05, er * 0.36, er * 0.7), "head", 0.008, sym=True, turn=(0.2, 0.6, 0))
     # the nose: a dark damp wedge between two comma nostrils
@@ -327,10 +328,11 @@ def sheep(stage):
         if not baby:
             burn = P.ball(P_(0.066, -0.020, 0.008), R(0.034, 0.05, 0.034), 0.014, sym=True) * (1 - face)
             P.locks(burn, 0.085 * k, tips, 0.1)
-            bd = P.path([P_(0, -0.064, zn - 0.034), P_(0, -0.064, zn - 0.060), P_(0, -0.058, zn - 0.090)], [0, 0.0125, 0.019][stage] * hs, 0.008)
+            bd = P.path([P_(0, -0.064, zn - 0.030), P_(0, -0.064, zn - 0.060), P_(0, -0.058, zn - 0.090)], [0, 0.0160, 0.024][stage] * hs, 0.008)
             P.colour(bd, wool)
             P.hair(bd, 0.4)
-            P.locks(bd > 0.3, [0, 0.075, 0.150][stage] * hs, tips, 0.05)
+            P.locks(bd > 0.3, [0, 0.040, 0.120][stage] * hs, tips, 0.05)
+            P.fine = np.where(bd > 0.2, 0.5, P.fine)
             P.lie(bd, (0, -1, 0.15))
         P.colour(P.path(nost, 0.0036 * hs, 0.0014) * 0.95, "#170d0d")
         # eye rims, nose, lips, the insides of the ears: bare
@@ -395,6 +397,8 @@ def sheep(stage):
         P.colour(gum, "#b0625e")
         P.colour(tong, "#c4696a")
         P.colour(tooth, "#f2e8cf")
+        ta = np.arctan2(z[:, 0] / wd, z[:, 2] - (zn - 0.0345))
+        P.lie(tooth > 0.5, np.stack([np.clip(ta / 0.27 / 4, -1, 1) * 0.65, np.clip((z[:, 1] - lipy + 0.006) / 0.006, -1, 1) * 0.5, np.full(len(p), 8 / 16 * 0.65)], 1))  # (the shader parts them)
         P.made(wet > 0.5, "wet")
         P.made(tooth > 0.5, "tooth")
         bare = P.kind == 0

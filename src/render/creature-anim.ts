@@ -312,7 +312,7 @@ export class Animator {
     bone.jaw!.quaternion.premultiply(q1.setFromAxisAngle(XAX, drop));
 
     // ---- mouth and cheeks ----
-    smile += max(-0.5, min(0.45, m.nature * 0.3)) * (1 - abs(smile));
+    smile += (max(-0.5, min(0.45, m.nature * 0.3)) + (this.stage === 0 ? (this.kind === 'sheep' ? 0.18 : 0.35) * (1 - m.sleepy) : 0)) * (1 - abs(smile)); // (the young are easily pleased)
     const ease = 1 - Math.exp(-m.dt * 9), hs = this.c.rig.head;
     this.smile += (smile - this.smile) * (m.dt > 0 ? ease : 1);
     this.squint += (squint - this.squint) * (m.dt > 0 ? ease : 1);
@@ -470,7 +470,7 @@ type PoseFn = (m: Mood, a: Animator) => Pose;
 /** How each kind goes: how high it lifts its feet, how it rolls, sinks and swings. */
 const GAIT: Record<PetKind, { lift: number; heel: number; toe: number; sway: number; twist: number; drop: number; swing: number; elbow: number }> = {
   monkey: { lift: 0.12, heel: 0.26, toe: 0.6, sway: 1.25, twist: 1.1, drop: 0.034, swing: 0.5, elbow: -0.35 },
-  sheep: { lift: 0.15, heel: 0.05, toe: 0.5, sway: 0.8, twist: 0.75, drop: 0.026, swing: 0.3, elbow: -0.85 },
+  sheep: { lift: 0.15, heel: 0.05, toe: 0.5, sway: 0.8, twist: 0.75, drop: 0.026, swing: 0.42, elbow: -0.5 },
   chicken: { lift: 0.26, heel: 0.1, toe: 0.7, sway: 0.9, twist: 0.5, drop: 0.02, swing: 0, elbow: 0 },
 };
 /** How high the wrist rides when a big ape leans on its knuckles. */
@@ -537,11 +537,11 @@ function stance(m: Mood, a: Animator): Pose {
     p.foot.R = [-0.01, 0, -0.03];
     p.fist = 0.6;
   } else if (kind === 'sheep') {
-    // an old ram: stooped under its horns, one hoof in the small of its back
+    // an old ram: stooped under its horns, arms hanging heavy before it
     p.hip = [0.03 + sway * 0.03, -0.08 - tired * 0.05, -0.05];
     p.hipR = [0.08, sway * 0.04, sway * -0.03];
     p.set('spine', 0.2 + tired * 0.1, 0, sway * 0.03).set('chest', 0.14 - br * 0.02, 0.04, 0).set('neck', 0.04).set('head', -0.2 + tired * 0.3, 0, 0.05 + sway * -0.03);
-    p.set('armL', 0.6, 0, -0.3).set('foreL', -0.75).set('armR', -0.22 + sway * 0.03, 0, 0.2).set('foreR', -0.45).both('hand', 0.2);
+    p.set('armL', -0.06 + sway * 0.03, 0, -0.22).set('foreL', -0.62 - br * 0.02).set('armR', -0.24 + sway * 0.03, 0, 0.2).set('foreR', -0.4 - br * 0.02).both('hand', 0.2);
     p.foot.L = [0.024, 0, 0.03];
     p.foot.R = [-0.024, 0, -0.02];
   } else {
@@ -571,6 +571,94 @@ function stance(m: Mood, a: Animator): Pose {
   }
   void hipY;
   return p;
+}
+
+/** Every kind has a dance of its own. The step comes on the beat; every few bars the figure changes. */
+const DANCE: Record<PetKind, PoseFn> = {
+  /** Apes stomp and drum on their chests, then sway with their arms in the air. */
+  monkey(m, a) {
+    const p = new Pose(), { shoulder, chest, top, L, stage } = a.at, t = m.t * [6.6, 5.6, 4.6][stage]!, s = sin(t), beat = abs(s), k = figure(m.t, 4.6), drum = t * 2;
+    const wide = [0.02, 0.05, 0.05][stage]!, hitL = max(0, sin(drum)), hitR = max(0, -sin(drum));
+    p.hip = [s * mix(0.1, 0.22, k), -0.24 + beat * mix(0.1, 0.17, k), -0.02];
+    p.hipR = [mix(0.12, -0.02, k), s * mix(0.12, 0.3, k), -s * mix(0.1, 0.2, k)];
+    p.set('spine', 0.02, -s * 0.1, s * 0.14).set('chest', mix(0.02, -0.12, k) - hitL * 0.03 - hitR * 0.03, -s * 0.14, s * 0.12).set('neck', -0.02, 0, -s * 0.05)
+      .set('head', mix(0.1 - beat * 0.16, -0.2, k), s * mix(0.12, 0.3, k), -s * mix(0.08, 0.24, k)).both('clav', 0, 0, mix(0.05, 0.25, k));
+    p.near = 'chest';
+    const front = chest.z + [0.1, 0.135, 0.17][stage]!, up = [0.75, 1.12, 1.05][stage]! * top, lean = s * L * 0.3;
+    p.reach('L', [mix(shoulder.x * 0.72, shoulder.x * 1.15 + lean, k), mix(chest.y + 0.01 - (1 - hitL) * 0.03, up, k), mix(front + (1 - hitL) * 0.14, 0.08, k)]);
+    p.reach('R', [mix(-shoulder.x * 0.72, -shoulder.x * 1.15 + lean, k), mix(chest.y + 0.01 - (1 - hitR) * 0.03, up, k), mix(front + (1 - hitR) * 0.14, 0.08, k)]);
+    p.foot.L = [wide, max(0, s) ** 0.7 * L * 0.24, max(0, s) * 0.03];
+    p.foot.R = [-wide, max(0, -s) ** 0.7 * L * 0.24, max(0, -s) * 0.03];
+    p.foot.pL = max(0, s) * 0.3;
+    p.foot.pR = max(0, -s) * 0.3;
+    p.fist = mix(0.95, 0.15, k);
+    p.brow = [mix(0.2, 1.1, k) + 0.3 * beat, mix(0.35, -0.2, k)];
+    p.smile = 1;
+    p.squint = 0.35 + 0.35 * beat;
+    p.jaw = mix(0.2, 0.6, k) + 0.15 * beat;
+    p.look = 0.15;
+    return p;
+  },
+  /** Sheep do a reel: a fist on one hip, the other arm curved overhead, kicking from the knee; then a jig, head tossing. */
+  sheep(m, a) {
+    const p = new Pose(), { shoulder, hipY, top, L, stage } = a.at, t = m.t * [7.0, 6.2, 4.8][stage]!, s = sin(t), hop = abs(cos(t)), side = figure(m.t, 3.4) * 2 - 1, jig = figure(m.t + 2, 6.8);
+    p.hip = [side * -0.05 * (1 - jig), -0.12 + hop * (stage === 2 ? 0.07 : 0.13), 0];
+    p.hipR = [-0.03, side * 0.22 * (1 - jig) + s * 0.12 * jig, side * 0.05];
+    p.set('spine', -0.03, 0, -side * 0.08 * (1 - jig)).set('chest', -0.1, -side * 0.12 * (1 - jig), -side * 0.06 * (1 - jig)).set('neck', 0.05 - jig * hop * 0.15)
+      .set('head', mix(0.06, 0.22 - hop * 0.4, jig), side * 0.25 * (1 - jig), -side * 0.12 * (1 - jig) + s * 0.12 * jig);
+    // which arm is up: the one on the side it leans from
+    const arm = (g: number): V3 => {
+      const u = (g * side * 0.5 + 0.5) * (1 - jig);
+      return [g * mix(shoulder.x * 1.3, shoulder.x * 0.62, u), mix(hipY * 1.12, top * (stage === 0 ? 0.92 : 1.12), u), mix(0.07, 0.1, u)];
+    };
+    p.reach('L', arm(1)).reach('R', arm(-1));
+    // a kick forward from the knee on every other beat, the toe pointed
+    const kick = (v: number, g: number): V3 => [g * (0.01 + jig * 0.05 * v), v * L * mix(0.34, 0.28, jig), v * L * mix(0.55, 0.12, jig)];
+    p.foot.L = kick(max(0, s) ** 0.8, 1);
+    p.foot.R = kick(max(0, -s) ** 0.8, -1);
+    p.foot.pL = max(0, s) * 0.7;
+    p.foot.pR = max(0, -s) * 0.7;
+    p.fist = 0.8;
+    p.brow = [0.9 + 0.2 * hop, -0.1];
+    p.smile = 1;
+    p.squint = 0.45 + 0.3 * hop;
+    p.jaw = 0.18 + 0.2 * jig * hop;
+    p.look = 0.15;
+    return p;
+  },
+  /** Birds strut: fists in the armpits and elbows flapping, neck pumping, scratching at the ground; then wings spread, tail up, and a shimmy. */
+  chicken(m, a) {
+    const p = new Pose(), { stage, L } = a.at, t = m.t * [7.4, 6.0, 5.0][stage]!, s = sin(t), beat = abs(s), k = figure(m.t, 4.8), flap = 0.5 + 0.5 * sin(t * 2), shake = sin(m.t * 26) * k;
+    const pump = sin(t * 2 + 0.6);
+    p.hip = [s * 0.07, -0.18 + beat * 0.1, 0];
+    p.hipR = [mix(0.12, -0.05, k), s * mix(0.12, 0.34, k), -s * 0.12 + shake * 0.03];
+    p.set('spine', mix(0.08, -0.05, k), -s * 0.08, s * 0.08).set('chest', mix(0.05, -0.16, k), -s * mix(0.05, 0.2, k), s * 0.06 + shake * 0.02)
+      .set('neck', pump * mix(0.26, 0.08, k)).set('head', -pump * mix(0.28, 0.08, k) - 0.18 * k, s * 0.2 * k, s * mix(0.05, 0.2, k));
+    p.both('clav', 0, 0, mix(0.1 + flap * 0.12, 0.2, k));
+    p.both('arm', mix(0.35, -0.25, k), 0, mix(0.12 + flap * 0.62, 1.12 + s * 0.05, k) + shake * 0.05).both('fore', mix(-1.75, -0.35, k), 0, mix(-0.25, 0, k)).both('hand', mix(0.5, -0.1, k), 0, shake * 0.12);
+    if (stage === 0) p.both('arm', 0, 0, mix(0.3 + flap * 0.8, 1.2 + sin(m.t * 30) * 0.25, k)).both('fore', -0.3);
+    // one foot scratches back through the grass, then the other
+    const scratch = (v: number, u: number): V3 => [0, v * L * mix(0.3, 0.2, k), v * L * mix(u * 0.45, 0.05, k)];
+    p.foot.L = scratch(max(0, s) ** 0.8, cos(t));
+    p.foot.R = scratch(max(0, -s) ** 0.8, -cos(t));
+    p.foot.pL = max(0, s) * 0.5;
+    p.foot.pR = max(0, -s) * 0.5;
+    p.set('toesL', max(0, s) * 0.7).set('toesR', max(0, -s) * 0.7);
+    for (let i = 0; i < 3; i++) p.set('tail' + i, 0.05 + 0.12 * k, s * 0.12);
+    p.fist = mix(0.7, 0, k);
+    p.brow = [0.6 + 0.5 * k, 0.1 - 0.3 * k];
+    p.smile = 1;
+    p.squint = 0.3 + 0.3 * k * beat;
+    p.jaw = mix(0.12 * beat, 0.4, k);
+    p.look = 0.1;
+    return p;
+  },
+};
+
+/** 0 for the first figure of a dance, 1 for the second, easing over between them. */
+function figure(t: number, long: number): number {
+  const u = floorMod(t / long);
+  return smooth(0.42, 0.5, u) * (1 - smooth(0.92, 1, u));
 }
 
 /** Everything it does, standing still. */
@@ -719,21 +807,7 @@ const POSES: Record<string, PoseFn> = {
     return p;
   },
   dance(m, a) {
-    const p = new Pose(), t = m.t * 5.2, s = sin(t), c = cos(t), beat = abs(sin(t)), arm = floorMod(m.t / 2.4) < 0.5;
-    p.hip = [s * 0.12, -0.16 + beat * 0.13, 0];
-    p.hipR = [0.05, s * 0.25, -s * 0.14];
-    p.set('spine', 0.02, -s * 0.12, s * 0.12).set('chest', -0.05, -s * 0.2, s * 0.12).set('neck', 0, s * 0.1).set('head', -0.05 + beat * 0.12, s * 0.15, -s * 0.18);
-    if (arm) p.both('arm', -0.3, 0, 1.55 + beat * 0.25).set('foreL', -0.5 - s * 0.4).set('foreR', -0.5 + s * 0.4);
-    else p.set('armL', -0.9 + s * 0.7, 0, 0.35).set('armR', -0.9 - s * 0.7, 0, -0.35).both('fore', -1.25);
-    const l = a.at.L * 0.16;
-    p.foot.L = [0.02 + max(0, s) * 0.03, max(0, s) * l, max(0, s) * 0.04];
-    p.foot.R = [-0.02 - max(0, -s) * 0.03, max(0, -s) * l, max(0, -s) * 0.04];
-    p.brow = [0.6 + 0.6 * beat, -0.1];
-    p.smile = 1;
-    p.squint = 0.4 + 0.35 * beat;
-    p.jaw = 0.35 + 0.2 * c;
-    p.look = 0.2;
-    return p;
+    return DANCE[a.at.kind](m, a);
   },
   play(m, a) {
     // claps and bounces for its small friend

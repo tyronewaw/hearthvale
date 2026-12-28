@@ -27,11 +27,11 @@ KINDS = {"sheep": sheep, "monkey": monkey, "chicken": chicken}
 
 
 def lids(P, info):
-    """The colours of the upper and lower lids: what the skin round the eye is painted, so they belong to the face."""
+    """The colours of the lids (left upper and lower, then right): what the skin round the eye is painted, so they belong to the face."""
     E, out = info["eyes"], []
-    q = np.stack([np.abs(P.p[:, 0]), P.p[:, 1], P.p[:, 2]], 1) - np.array(E["at"])
-    d = np.linalg.norm(q, axis=1) / E["r"]
-    for up in (1, -1):
+    for side, up in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        q = P.p * [side, 1, 1] - np.array(E["at"])
+        d = np.linalg.norm(q, axis=1) / E["r"]
         near = (d > 1.0) & (d < 1.75) & (q[:, 1] * up > 0.55 * E["r"]) & (q[:, 2] > -0.3 * E["r"]) & (P.kind != P.KIND["horn"])
         c = np.median(P.rgb[near], axis=0) if near.sum() > 12 else np.array([int(info["lid"][k:k + 2], 16) / 255 for k in (1, 3, 5)])
         out.append("#" + "".join(f"{int(round(255 * min(1, max(0, x)))):02x}" for x in c))

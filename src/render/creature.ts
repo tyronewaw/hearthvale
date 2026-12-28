@@ -16,8 +16,8 @@ export interface Rig {
   /** Height of the crown. */
   top: number;
   eyes: { at: number[]; r: number; turn: number; tilt: number; iris: string; iris2: string; scale: number; white: string; bar?: number };
-  /** The colours of the upper and lower lids. */
-  lid: [string, string];
+  /** The colours of its lids: left upper and lower, then right. */
+  lid: [string, string, string, string];
   /** Fur length (model units) where the painted length is 1, and how fine the strands are. */
   coat: number;
   strand: number;
@@ -178,7 +178,7 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
     if (w > 0.03) {
       vec3 d = way / max(length(way), 0.001);
       float ph = dot(p, d) * 135.0 + (crNoise(p * 24.0) - 0.5) * 4.5 + (crNoise(p * 70.0) - 0.5) * 1.2, k = floor(ph), own = crHash(vec3(k, 3.0, 7.0)).x;
-      w *= 1.0 - smoothstep(0.14, 0.36, (abs(dot(px, d)) + abs(dot(py, d))) * 170.0); // too fine to draw
+      w *= 1.0 - smoothstep(0.14, 0.36, (abs(dot(px, d)) + abs(dot(py, d))) * 170.0 + run * 110.0); // too fine to draw, or two ways of folding meeting
       fold = (1.0 - smoothstep(0.0, 0.40, abs(ph - k - 0.5))) * (0.35 + 0.65 * own) * w * smoothstep(0.15, 0.5, crNoise(p * 46.0 + k * 3.1));
       h -= fold * 0.9;
     }
@@ -190,13 +190,19 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
     fold = smoothstep(0.55, 0.98, g) * k;
     h += (1.0 - g * g) * 0.6 * k - fold * 1.1;
   }
+  else if (kind > 7.5) {
+    // teeth, side by side along the gum (way.x: how far along, way.z: how many), each rounded into the gap to the next
+    float g = abs(fract((way.x / 0.65 * 0.5 + 0.5) * floor(way.z / 0.65 * 16.0 + 0.5)) - 0.5) * 2.0;
+    fold = smoothstep(0.72, 1.0, g);
+    h = sqrt(max(0.0, 1.0 - g * g * g * g)) * 1.6;
+  }
   return h;
 }`).replace('#include <color_fragment>', `#include <color_fragment>
   float crKind = floor(vKind + 0.5);
   float crNear = 1.0 - smoothstep(0.0025, 0.009, length(fwidth(vRest))); // the relief fades out with distance
   bool crScaly = crKind > 2.5 && crKind < 3.5;
   vec3 crPx = dFdx(vRest), crPy = dFdy(vRest), crWx = dFdx(vVane), crWy = dFdy(vVane);
-  float crFold, crRun = abs(crWx.x) + abs(crWy.x), crH = crShape(vRest, crKind, vVane, crPx, crPy, crRun, crFold), crFlat = crH;
+  float crFold, crRun = crKind < 1.5 ? (length(crWx) + length(crWy)) / max(0.05, length(vVane)) : abs(crWx.x) + abs(crWy.x), crH = crShape(vRest, crKind, vVane, crPx, crPy, crRun, crFold), crFlat = crH;
   if (crKind > 6.5 && crKind < 7.5) {
     // the outline: a round-ended blade, or a long point for a hackle, its edge a little parted
     float av = abs(vVane.y), t = clamp(vVane.x, 0.0, 1.0), bar = (t + av * 0.2) * 46.0 + crNoise(vRest * 40.0), fb = 1.0 - smoothstep(0.06, 0.2, fwidth(bar));
@@ -229,6 +235,7 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
     float shade = vMade.x;
     diffuseColor.rgb *= mix(vec3(0.42, 0.33, 0.33), vec3(1.0), shade); // creases stay warm, not grey
     diffuseColor.rgb *= mix(1.0, crScaly ? mix(1.0, 0.74 + 0.32 * crH, 0.25 + 0.75 * min(uGrain, 1.0)) : 0.86 + 0.2 * crH, crNear) * mix(vec3(1.0), vec3(0.52, 0.40, 0.40), crFold * 0.75);
+    if (crKind > 7.5) diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.80, 0.62, 0.40), diffuseColor.rgb, smoothstep(-0.45, 0.2, vVane.y)) * mix(vec3(1.0), vec3(0.34, 0.20, 0.16), crFold); // yellower at the root, dark between
     diffuseColor.rgb *= 0.94 + 0.12 * crNoise(vRest * 14.0);
   }`).replace('#include <roughnessmap_fragment>', `
   float roughnessFactor = crKind < 0.5 ? 0.56 : crKind < 1.5 ? 0.78 : crKind < 2.5 ? 0.42 : crKind < 3.5 ? 0.5 : crKind < 4.5 ? 0.18 : crKind < 5.5 ? 0.9 : crKind < 6.5 ? 0.3 : crKind < 7.5 ? 0.5 : 0.22;
@@ -237,10 +244,10 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
   {
     // bump from the relief (Mikkelsen's surface gradient)
     vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition), r1 = cross(dpy, normal), r2 = cross(normal, dpx);
-    float det = dot(dpx, r1), amp = (crScaly ? 0.0024 * min(1.0, 0.2 + uGrain) : crKind > 6.5 ? 0.0004 : crKind > 1.5 && crKind < 2.5 ? 0.0013 : 0.0026 * uGrain) * crNear * uCrScale;
+    float det = dot(dpx, r1), amp = (crScaly ? 0.0024 * min(1.0, 0.2 + uGrain) : crKind > 7.5 ? 0.0016 : crKind > 6.5 ? 0.0004 : crKind > 1.5 && crKind < 2.5 ? 0.0013 : 0.0026 * uGrain) * crNear * uCrScale;
     // (stepping to the next pixel along the skin itself: the screen's own differences come in blocks of two, and grooves turn into stairs)
     vec2 dH = vec2(dFdx(crH), dFdy(crH));
-    if (crKind < 3.5 && amp > 0.0) {
+    if ((crKind < 3.5 || crKind > 7.5) && amp > 0.0) {
       float f;
       dH = vec2(crShape(vRest + crPx, crKind, vVane + crWx, crPx, crPy, crRun, f), crShape(vRest + crPy, crKind, vVane + crWy, crPx, crPy, crRun, f)) - crFlat;
     }
@@ -469,7 +476,7 @@ ${HASH}
 float ldFold(vec3 q) {
   float h = abs(q.y) + (crNoise(q * 2.3) - 0.5) * 0.05 - q.x * q.x * 0.14;
   float f = h * 7.0 + crNoise(q * 2.6) * 1.6, fine = 1.0 - smoothstep(0.0, 0.30, abs(fract(f) - 0.5));
-  return max(fine * smoothstep(0.14, 0.4, h) * smoothstep(0.35, 0.8, crNoise(q * vec3(3.0, 5.0, 3.0) + 7.0)) * min(0.6, uLid.y * 0.45), (1.0 - smoothstep(0.0, 0.07, abs(h - 0.46))) * 0.8 * smoothstep(1.0, 0.6, abs(q.x)));
+  return 0.8 * max(fine * smoothstep(0.14, 0.4, h) * smoothstep(0.35, 0.8, crNoise(q * vec3(3.0, 5.0, 3.0) + 7.0)) * min(0.6, uLid.y * 0.45), (1.0 - smoothstep(0.0, 0.07, abs(h - 0.46))) * 0.8 * smoothstep(1.0, 0.6, abs(q.x)));
 }
 float ldRelief(vec3 q) { return crNoise(q * vec3(9.0, 26.0, 9.0)) * 0.10 * uLid.y - ldFold(q); }`).replace('#include <color_fragment>', `#include <color_fragment>
   vec3 ldQ = vLid / uLid.x;
@@ -565,7 +572,7 @@ export class Creature {
       const e = new Mesh(ball, em);
       e.position.copy(at3);
       this.eyes.push(e);
-      const pair = [new Mesh(up, lm[0]!), new Mesh(low, lm[1]!)];
+      const pair = [new Mesh(up, lm[s > 0 ? 0 : 2]!), new Mesh(low, lm[s > 0 ? 1 : 3]!)];
       for (const l of pair) {
         l.position.copy(at3);
         l.rotation.order = 'YXZ';

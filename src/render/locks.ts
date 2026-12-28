@@ -129,11 +129,11 @@ varying float vCurl; // how curly, or how slim a feather is`).replace('#include 
     vec3 sway = uDrag * 0.9 + vec3(sin(uTime * 1.9 + lk0.y * 11.0 + lkOwn.x * 3.0), 0.0, cos(uTime * 1.4 + lk0.x * 13.0 + lkOwn.x * 2.0)) * 0.07;
     vec3 fall = ((down - M * down) * 1.5 + sway)${feather ? ' * mix(0.05, 0.55, lkOwn.y)' : ''}, rel = M * lkRel, root = transformed - rel;
     float far = length(rel), off = dot(rel, N), press = smoothstep(0.1, 0.9, N.y);
-    rel -= N * max(0.0, off - 0.012) * 0.62 * press; // on top of a shoulder it is pressed flat by its own weight
+    rel -= N * max(0.0, off - ${feather ? '0.012' : '0.026'}) * ${feather ? '0.2' : '0.62'} * press; // on top of a shoulder it is pressed flat by its own weight
     vec3 way = rel / max(far, 0.0001);
     fall -= way * min(0.0, dot(fall, way)) * 0.5; // held up against its fall, it leans over sideways rather than folding double
     rel += fall * far * (0.25 + 0.75 * t);
-    rel += N * max(0.0, off * mix(0.45, 0.3, press) - dot(rel, N)); // but it never falls into the body
+    rel += N * max(0.0, off * ${feather ? '0.85' : 'mix(0.45, 0.6, press)'} - dot(rel, N)); // but it never falls into the body
     rel *= far / max(length(rel), 0.0001);
     transformed = root + rel;
     T += fall * lkLen * (0.25 + 0.75 * t);

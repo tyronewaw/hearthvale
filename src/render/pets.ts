@@ -325,7 +325,7 @@ export class PetView {
     this.at.set(x, y, z);
     this.speed = jump || !P.mv ? (jump ? 0 : this.speed * Math.exp(-dt * 12)) : this.speed + (moved - this.speed) * (1 - Math.exp(-dt * 10));
     let to = P.face;
-    if (doing === 'dance') to = P.face + time * 0.9;
+    if (doing === 'dance') to = P.face + Math.sin(this.actT * 0.8) * 0.9;
     let d = to - this.face;
     d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
     const turn = jump ? d : d * (1 - Math.exp(-dt * (st === 0 ? 9 : st === 1 ? 6.5 : 4.5)));

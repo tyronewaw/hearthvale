@@ -169,11 +169,15 @@ class Sculpt:
                 A_, B_, ra, rb, da, db = sh.seam
                 A_, B_, r = c + rot(angle * da) @ (A_ - c), c + rot(angle * db) @ (B_ - c), max(ra, rb)
                 self.shapes[i] = Shape(lambda p, A_=A_, B_=B_, ra=ra, rb=rb: d_limb(p, A_, B_, ra, rb), np.minimum(A_, B_) - r, np.maximum(A_, B_) + r, sh.bone, sh.k, sh.op, sh.tag)
-            elif sh.bone == "jaw" or sh.bone[:-1] == "grin":  # the corners of the mouth go half as far
-                R = rot(angle * (1 if sh.bone == "jaw" else 0.5))
+            elif sh.bone in self.on_jaw() or sh.bone[:-1] == "grin":  # the corners of the mouth go half as far
+                R = rot(angle * (0.5 if sh.bone[:-1] == "grin" else 1))
                 mid, half = (sh.lo + sh.hi) / 2, (sh.hi - sh.lo) / 2
                 mid, half = c + R @ (mid - c), np.abs(R) @ half
                 self.shapes[i] = Shape(lambda p, d=sh.d, R=R: d((p - c) @ R + c), mid - half, mid + half, sh.bone, sh.k, sh.op, sh.tag)
+
+    def on_jaw(self):
+        """The jaw and whatever hangs from it (a cock's wattles)."""
+        return [b for b, (_, up) in self.joints.items() if b == "jaw" or up == "jaw"]
 
     @staticmethod
     def on_arm(bone):
@@ -201,7 +205,7 @@ class Sculpt:
         n = np.stack([co * n[:, 0] + si * n[:, 1], -si * n[:, 0] + co * n[:, 1], n[:, 2]], 1)
         if self.gape:
             names = list(self.joints)
-            w = (bw * (bi == names.index("jaw"))).sum(1)
+            w = (bw * np.isin(bi, [names.index(b) for b in self.on_jaw()])).sum(1)
             half = (bw * np.isin(bi, [i for i, b in enumerate(names) if b[:-1] == "grin"])).sum(1)
             a = 1 - w - half + w * math.cos(self.gape) + half * math.cos(self.gape / 2)
             b = w * math.sin(self.gape) + half * math.sin(self.gape / 2)
@@ -420,6 +424,7 @@ class Paint:
         self.tip = np.zeros((m, 3))  # and the colour they fade to
         self.slim = np.zeros(m)  # for feathers: 0 a round tile, 1 a long pointed hackle
         self.rise = np.zeros(m)  # how far they stand up before they fall, 0..1
+        self.fine = np.ones(m)  # below 1, more and narrower locks (a beard)
 
     def locks(self, w, length, tip=None, rise=None):
         """Loose locks of hair: how long, the colour of their tips, and how far they stand up from the skin."""

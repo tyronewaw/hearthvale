@@ -30,8 +30,8 @@ try {
       }
       const P = S.pet, walk = act === 'walk' || act === 'run', cam = r.camera, top = R.pet.creature.rig.top * [1, 1.9, 3][stage];
       const upd = R.pet.update;
-      P.act = walk || act === 'idle' || act === 'joy' || act === 'hurt' ? null : { id: act, ph: 'do', t: 0, tx: P.x, ty: P.y };
-      if (window.__act !== act + stage + kind) { window.__act = act + stage + kind; window.__settle(1); if (act !== 'idle') window.__settle(Math.max(1, Math.round((at || 1) / 0.05)), 50); else window.__settle(12); }
+      P.act = walk || act === 'idle' || act === 'joy' || act === 'hurt' ? null : P.act?.id === act && window.__act === act + at + stage + kind ? P.act : { id: act, ph: 'do', t: 0, tx: P.x, ty: P.y }; // (the same act keeps its clock)
+      if (window.__act !== act + at + stage + kind) { window.__act = act + at + stage + kind; window.__settle(1); if (act !== 'idle') window.__settle(Math.max(1, Math.round((at || 1) / 0.05)), 50); else window.__settle(12); }
       R.pet.touch.joy = act === 'joy' ? 1 : 0; R.pet.touch.hurt = act === 'hurt' ? 1 : 0;
       if (act === 'joy' || act === 'hurt') window.__settle(15);
       if (walk) {
@@ -77,7 +77,7 @@ try {
       for (const view of views)
         for (let k = 0; k < Math.max(1, seq); k++) {
           const step = k && (act === 'walk' || act === 'run') ? gap : 0; // a walk steps while it walks
-          if (k && !step) await page.evaluate((ms) => window.__settle(1, ms), gap);
+          if (k && !step) await page.evaluate((ms) => window.__settle(Math.ceil(ms / 34), ms / Math.ceil(ms / 34)), gap);
           row.push(await page.evaluate((o) => window.__pose(o), { kind, stage, act, at: +at || 0, view, al, tod, calm: argv.includes('--calm'), first, gap: step }));
           first = false;
         }
