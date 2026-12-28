@@ -357,6 +357,7 @@ def monkey(stage):
         P.colour(ruff * 0.7, gold)
         P.locks(ruff, [0.045, 0.08, 0.11][stage] * hs, gold, 0.14)
         P.lie(ruff, np.stack([np.sign(z[:, 0]) * 0.75, np.full(len(p), -0.6), np.full(len(p), -0.25)], 1))
+        P.locks(P.ball(P_(0, -0.074, 0.05), R(0.05, 0.034, 0.05), 0.014) * (0.8 if not grand else 0), 0.024 * hs)  # short under the chin, clear of the mouth when it opens
         P.locks(np.minimum(1, face * 3), 0.0)
         # the face: a blue-grey mask, a warm pale muzzle
         P.colour(face, mask)

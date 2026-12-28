@@ -1,6 +1,6 @@
 import {
   Bone, DoubleSide, FrontSide, BufferAttribute, BufferGeometry, Color, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, MeshDepthMaterial,
-  MeshStandardMaterial, SRGBColorSpace, Skeleton, SkinnedMesh, SphereGeometry, Vector3, type Material,
+  MeshStandardMaterial, SRGBColorSpace, Skeleton, SkinnedMesh, SphereGeometry, Vector2, Vector3, type Material,
 } from 'three';
 import type { PetKind } from '../sim/pet';
 import rigFile from '../assets/creatures/rig.json';
@@ -154,11 +154,11 @@ float crRelief(vec3 p, float kind) {
   float crH = crRelief(vRest, crKind), crFold = 0.0;
   if (crKind < 1.5) {
     // folds where skin bends, lying across the way it was combed: some deep, some hardly there
-    float w = min(1.0, length(vVane));
+    float w = min(1.0, length(vVane)) * (1.0 - smoothstep(0.02, 0.10, vMade.y)); // (bare skin only: under a coat this is the way the hair is combed)
     if (w > 0.03) {
       vec3 d = vVane / max(length(vVane), 0.001);
       float ph = dot(vRest, d) * 135.0 + (crNoise(vRest * 24.0) - 0.5) * 4.5 + (crNoise(vRest * 70.0) - 0.5) * 1.2, k = floor(ph), own = crHash(vec3(k, 3.0, 7.0)).x;
-      w *= 1.0 - smoothstep(0.35, 0.8, fwidth(ph)); // too fine to draw, or two ways of folding meeting
+      w *= 1.0 - smoothstep(0.12, 0.34, fwidth(ph)); // too fine to draw, or two ways of folding meeting
       crFold = (1.0 - smoothstep(0.0, 0.34, abs(ph - k - 0.5))) * (0.35 + 0.65 * own) * w * smoothstep(0.15, 0.5, crNoise(vRest * 46.0 + k * 3.1));
       crH -= crFold * 0.9;
     }
@@ -384,6 +384,35 @@ function eyeMaterial(E: Rig['eyes']): MeshStandardMaterial {
   });
 }
 
+/** Eyelids: thin folded skin, darker and damp along the rim. */
+function lidMaterial(color: string, r: number, grain: number): MeshStandardMaterial {
+  return extendShader(worldMat(new MeshStandardMaterial({ color, roughness: 0.55 })), 'creature-lid', (sh) => {
+    sh.uniforms.uLid = { value: new Vector2(r, grain) };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLid;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLid = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vLid;
+uniform vec2 uLid;
+${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
+  float ldH;
+  {
+    vec3 q = vLid / uLid.x;
+    float h = abs(q.y), n = crNoise(q * 3.1), fine = crNoise(q * vec3(5.0, 19.0, 5.0));
+    // folds that follow the rim, deepest where the lid tucks in
+    float f = h * 7.0 + n * 1.1 + q.x * q.x * 1.2, soft = 1.0 - smoothstep(0.08, 0.3, fwidth(f)), fold = 1.0 - smoothstep(0.0, 0.3, abs(fract(f) - 0.5));
+    fold *= smoothstep(0.10, 0.3, h) * (0.35 + 0.65 * crNoise(q * 2.2 + 7.0)) * min(1.0, 0.25 + uLid.y * 0.6) * soft;
+    ldH = fine * 0.25 * soft - fold;
+    diffuseColor.rgb *= (0.84 + 0.3 * n) * (0.92 + 0.16 * fine) * mix(vec3(1.0), vec3(0.55, 0.45, 0.46), fold * 0.7);
+    diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.34, 0.25, 0.25), diffuseColor.rgb, smoothstep(0.015, 0.13, h));
+  }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  {
+    vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition), r1 = cross(dpy, normal), r2 = cross(normal, dpx);
+    float det = dot(dpx, r1);
+    normal = normalize(abs(det) * normal - sign(det) * (dFdx(ldH) * r1 + dFdy(ldH) * r2) * uLid.x * uCrScale * 0.028);
+  }`).replace('varying vec3 vLid;', 'varying vec3 vLid;\nuniform float uCrScale;');
+    sh.uniforms.uCrScale = shared.uCrScale;
+  });
+}
+
 export const eyeState = { uPupil: { value: 0.46 } };
 
 /**
@@ -453,7 +482,7 @@ export class Creature {
       this.locks = add(locks, lockMaterial({ ...creatureUniforms, ...shared }, NATURE));
     }
     // eyes and lids
-    const E = rig.eyes, H = this.rest.head!, em = eyeMaterial(E), lm = worldMat(new MeshStandardMaterial({ color: rig.lid, roughness: 0.6 }));
+    const E = rig.eyes, H = this.rest.head!, em = eyeMaterial(E), lm = lidMaterial(rig.lid, E.r, rig.grain ?? 0.6);
     this.mats.push(em, lm);
     const ball = new SphereGeometry(E.r, 28, 20), up = new SphereGeometry(E.r * 1.07, 24, 9, 0, Math.PI * 2, 0, Math.PI * 0.5), low = new SphereGeometry(E.r * 1.055, 24, 9, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
     for (const s of [1, -1]) {

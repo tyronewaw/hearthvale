@@ -350,7 +350,7 @@ export class PetView {
       this.anim.update({
         dt, time, speed: this.speed, scale: sc, act: doing ?? '', t: this.actT, carry: !!P.carry, swim: wet, joy: T.joy, hurt: T.hurt, look: sleep ? null : look,
         ground: wet ? () => 0 : (lx, lz) => (surfaceY(S, wrap(x + (lx * cs + lz * s) * sc), wrap(z + (-lx * s + lz * cs) * sc)) - y) / sc,
-        sleepy: Math.max(0, 1 - P.need.energy / 30), turn: turn / Math.max(dt, 1e-3),
+        sleepy: Math.max(0, 1 - P.need.energy / 30), nature: creatureUniforms.uNature.value, turn: turn / Math.max(dt, 1e-3),
       });
       this.drag.lerp(new Vector3(-Math.sin(turn * 8) * 0.3, 0, -Math.min(0.5, this.speed * 0.16)), 1 - Math.exp(-dt * 5));
       if (this.anim.step) {

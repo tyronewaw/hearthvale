@@ -96,6 +96,8 @@ varying vec3 vTan;`).replace('#include <begin_vertex>', `
     vec3 fall = (down - M * down) * 1.5 + sway, rel = M * lkRel, root = transformed - rel;
     float far = length(rel), off = dot(rel, N), press = smoothstep(0.1, 0.9, N.y);
     rel -= N * max(0.0, off - 0.012) * 0.62 * press; // on top of a shoulder it is pressed flat by its own weight
+    vec3 way = rel / max(far, 0.0001);
+    fall -= way * min(0.0, dot(fall, way)) * 0.5; // held up against its fall, it leans over sideways rather than folding double
     rel += fall * far * (0.25 + 0.75 * t);
     rel += N * max(0.0, off * mix(0.45, 0.3, press) - dot(rel, N)); // but it never falls into the body
     rel *= far / max(length(rel), 0.0001);

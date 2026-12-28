@@ -25,6 +25,8 @@ export interface Mood {
   ground(x: number, z: number): number;
   /** Tiredness, 0..1, for drooping lids and a slumped back. */
   sleepy: number;
+  /** Its character, -1 wicked to 1 kind: it shows in the face. */
+  nature: number;
   /** Turning speed (radians a second), for the tail and ears to trail. */
   turn: number;
 }
@@ -49,6 +51,8 @@ class Pose {
   jaw = 0;
   /** 0 wide open, 1 shut. */
   lid = LID;
+  /** Brows: raised (or lowered), and knitted in a frown (or, below 0, lifted in the middle in woe). */
+  brow: [number, number] = [0, 0];
   /** How much the head is free to look at things. */
   look = 1;
   fist = 0.35;
@@ -76,7 +80,7 @@ class Pose {
 }
 
 const e1 = new Euler(), q1 = new Quaternion(), q2 = new Quaternion(), q3 = new Quaternion(), v1 = new Vector3(), v2 = new Vector3(), v3 = new Vector3(), v4 = new Vector3(), m1 = new Matrix4(), m2 = new Matrix4();
-const XAX = new Vector3(1, 0, 0);
+const XAX = new Vector3(1, 0, 0), ZAX = new Vector3(0, 0, 1);
 const sin = Math.sin, cos = Math.cos, abs = Math.abs, max = Math.max, min = Math.min, PI = Math.PI;
 const smooth = (a: number, b: number, x: number) => {
   const t = min(1, max(0, (x - a) / (b - a)));
@@ -120,6 +124,8 @@ export class Animator {
     this.legL = r.thighL!.y;
     this.H = r.head!;
   }
+
+  private brow: [number, number] = [0, 0];
 
   update(m: Mood): void {
     const dt = m.dt, walking = m.speed > 0.05 && !m.swim;
@@ -229,7 +235,7 @@ export class Animator {
     let W = 0;
     for (const [, w] of layers) W += w;
     const sum: Record<string, V3> = {}, hip: V3 = [0, 0, 0], hipR: V3 = [0, 0, 0], F = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3, pL: 0, pR: 0 }, hand = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3, wL: 0, wR: 0 };
-    let plant = 0, jaw = 0, lid = 0, look = 0, fist = 0;
+    let plant = 0, jaw = 0, lid = 0, look = 0, fist = 0, raise = 0, frown = 0;
     for (const [p, w0] of layers) {
       const w = w0 / W;
       for (const k in p.r) for (let i = 0; i < 3; i++) (sum[k] ??= [0, 0, 0])[i]! += p.r[k]![i]! * w;
@@ -249,6 +255,8 @@ export class Animator {
       lid += p.lid * w;
       look += p.look * w;
       fist += p.fist * w;
+      raise += p.brow[0] * w;
+      frown += p.brow[1] * w;
     }
 
     // ---- look: head and eyes turn to what matters, the eyes first ----
@@ -285,7 +293,10 @@ export class Animator {
     bone.head!.quaternion.premultiply(q1.setFromAxisAngle(XAX, tip * 0.9));
     bone.neck!.quaternion.premultiply(q1.setFromEuler(e1.set(-this.lookPitch * 0.35, this.lookYaw * 0.4, 0, 'YXZ')));
     bone.head!.quaternion.premultiply(q1.setFromEuler(e1.set(-this.lookPitch * 0.55, this.lookYaw * 0.5, this.lookYaw * -0.08, 'YXZ')));
-    bone.jaw!.quaternion.premultiply(q1.setFromAxisAngle(XAX, jaw * 0.42));
+    // a baby has no neck to drop its chin into: its head tips back instead
+    const chub = bone.browL && this.stage === 0 ? 1 : 0;
+    bone.head!.quaternion.multiply(q1.setFromAxisAngle(XAX, -jaw * 0.24 * chub));
+    bone.jaw!.quaternion.premultiply(q1.setFromAxisAngle(XAX, jaw * mix(0.42, 0.27, chub)));
 
     // ---- tail and ears trail behind ----
     this.tailLag += (max(-1, min(1, m.turn * 0.25)) - this.tailLag) * (1 - Math.exp(-m.dt * 6));
@@ -339,6 +350,22 @@ export class Animator {
         b.quaternion.slerp(q3, min(1, plant));
         if (p > 0) bone['toes' + s]!.quaternion.multiply(q1.setFromAxisAngle(XAX, -p * 0.9));
         b.updateWorldMatrix(false, true);
+      }
+    }
+
+    // ---- brows ----
+    if (bone.browL) {
+      // now and then something crosses its mind
+      const think = hash(Math.floor(m.time * 0.45) + 5), flash = m.act === 'sleep' ? 0 : smooth(0, 0.12, (m.time * 0.45) % 1) * (1 - smooth(0.4, 0.6, (m.time * 0.45) % 1));
+      raise += (think > 0.72 ? 0.7 : 0) * flash + (this.lookW > 0.5 ? 0.35 : 0) + max(0, m.nature) * 0.15;
+      frown += (think < 0.18 ? 0.6 : 0) * flash + max(0, -m.nature) * 0.65;
+      const H = rest.head!, k = Math.exp(-m.dt * 9);
+      this.brow[0] = raise + (this.brow[0] - raise) * k;
+      this.brow[1] = frown + (this.brow[1] - frown) * k;
+      for (const s of ['L', 'R'] as const) {
+        const b = bone['brow' + s]!, r = rest['brow' + s]!, g = s === 'L' ? 1 : -1, [up, knit] = this.brow, u = H.y * 0.013;
+        b.position.set(r.x - H.x - g * max(0, knit) * u * 0.4, r.y - H.y + (up - max(0, knit) * 0.55) * u, r.z - H.z);
+        b.quaternion.setFromAxisAngle(ZAX, g * knit * 0.3);
       }
     }
 
@@ -601,6 +628,7 @@ const POSES: Record<string, PoseFn> = {
     p.set('armL', 0.1, 0, -0.2).set('foreL', -0.6).set('armR', -0.3, 0, 0.2).set('foreR', -0.8);
     p.jaw = up * (0.35 + 0.35 * sin(m.t * 11));
     p.lid = LID + up * 0.35;
+    p.brow = [up * 0.6, 0];
     p.fist = 0.7;
     p.look = 0;
     return p;
@@ -631,6 +659,7 @@ const POSES: Record<string, PoseFn> = {
     p.set('armR', -1.5, 0, 0.35).set('foreR', -1.9).set('armL', -1.0, 0, -0.42).set('foreL', -1.25).both('fing', 0);
     p.set('thighL', -1.35, 0, -0.1).set('shinL', 1.75).set('thighR', -1.1, 0, -0.05).set('shinR', 1.6).both('foot', 0.3);
     p.lid = 1.15; // quite shut, even a baby's
+    p.brow = [0.3, -0.2];
     p.jaw = max(0, br) * 0.16;
     p.fist = 0.5;
     return p;
@@ -645,6 +674,7 @@ const POSES: Record<string, PoseFn> = {
     const l = a.at.L * 0.16;
     p.foot.L = [0.02 + max(0, s) * 0.03, max(0, s) * l, max(0, s) * 0.04];
     p.foot.R = [-0.02 - max(0, -s) * 0.03, max(0, -s) * l, max(0, -s) * 0.04];
+    p.brow = [0.5 + 0.4 * beat, 0];
     p.jaw = 0.3 + 0.2 * c;
     p.look = 0.2;
     return p;
@@ -661,6 +691,7 @@ const POSES: Record<string, PoseFn> = {
     p.foot.L = [0.02, 0, 0];
     p.foot.R = [-0.02, 0, 0];
     p.fist = 0;
+    p.brow = [0.8, 0];
     p.jaw = 0.45;
     void L;
     return p;
@@ -674,6 +705,7 @@ const POSES: Record<string, PoseFn> = {
     p.reach('L', [shoulder.x * 0.7, 0.07 + max(0, s) * 0.08, L * 0.95]).reach('R', [-shoulder.x * 0.7, 0.07 + max(0, -s) * 0.08, L * 0.95]);
     p.foot.L = [0.02, 0, 0.03];
     p.foot.R = [-0.02, 0, -0.05];
+    p.brow = [-0.2, 0.45];
     p.look = 0.15;
     if (m.carry) shoulderLoad(p, a);
     return p;
@@ -687,18 +719,20 @@ const POSES: Record<string, PoseFn> = {
     p.reach('L', [mix(0.1, shoulder.x * 1.7, up) + s, mix(chest.y * 0.5, top * 1.12, up), mix(0.25, 0.06, up)]).reach('R', [-mix(0.1, shoulder.x * 1.7, up) + s, mix(chest.y * 0.5, top * 1.12, up), mix(0.25, 0.06, up)]);
     p.fist = 0.1;
     p.jaw = up * 0.6;
+    p.brow = [mix(-0.5, 1.1, up), mix(0.8, 0, up)];
     p.look = 0;
     p.lid = mix(0.5, 0, up);
     return p;
   },
   mischief(m, a) {
     // creeps up, then flings its arms about and crows with laughter
-    const p = new Pose(), go = smooth(0.7, 1.1, m.t), s = sin(m.t * 13), { chest, shoulder, top } = a.at;
+    const p = new Pose(), go = smooth(0.7, 1.1, m.t), s = sin(m.t * 13), { chest, shoulder, top } = a.at, wide = a.at.stage === 0 ? 2.1 : 1.5;
     p.hip = [0, mix(-0.3, -0.08, go) + abs(s) * 0.03 * go, 0];
     p.hipR = [mix(0.4, -0.05, go), 0, 0];
     p.set('spine', mix(0.3, -0.1, go)).set('chest', 0.05, 0, s * 0.05 * go).both('clav', 0, 0, 0.12 + s * 0.05 * go).set('head', mix(-0.2, -0.3, go), 0, s * 0.04 * go);
-    p.reach('L', [mix(0.05, shoulder.x * 1.5, go), mix(chest.y, top * 1.02, go), mix(0.24, 0.12, go)]).reach('R', [mix(-0.05, -shoulder.x * 1.5, go), mix(chest.y, top * 1.02, go), mix(0.24, 0.12, go)]);
+    p.reach('L', [mix(0.05, shoulder.x * wide, go), mix(chest.y, top * 1.02, go), mix(0.24, 0.12, go)]).reach('R', [mix(-0.05, -shoulder.x * wide, go), mix(chest.y, top * 1.02, go), mix(0.24, 0.12, go)]);
     p.jaw = go * (0.5 + 0.3 * s);
+    p.brow = [mix(0, 0.3, go), 1];
     p.lid = mix(0.45, 0.3, go);
     return p;
   },
@@ -710,6 +744,7 @@ const POSES: Record<string, PoseFn> = {
     p.reach('L', [shoulder.x * 0.85, L * 0.62, 0.16]).reach('R', [-shoulder.x * 0.85, L * 0.62, 0.16]);
     p.foot.L = [0.03, 0, 0];
     p.foot.R = [-0.03, 0, 0];
+    p.brow = [0.2, -0.9];
     p.lid = 0.75;
     p.fist = 0.9;
     p.look = 0.3;
@@ -722,6 +757,7 @@ const POSES: Record<string, PoseFn> = {
     p.hipR = [0.02, s * 0.08, s * 0.05];
     p.set('spine', 0, 0, -s * 0.05 - to * 0.07).set('chest', -0.05, 0, -s * 0.04 - to * 0.07).set('neck', -0.08, 0, s * 0.06 - to * 0.14).set('head', -0.16, 0, s * 0.12 - to * 0.2);
     p.both('clav', 0, 0, 0.16).both('arm', -0.35, 0, -0.2 + abs(s) * 0.1).both('fore', -1.1);
+    p.brow = [0.9, -0.25];
     p.lid = 0.82;
     p.jaw = 0.22;
     p.look = 0.1;
@@ -735,6 +771,7 @@ const POSES: Record<string, PoseFn> = {
     p.set('spine', 0.32).set('chest', 0.22).set('neck', 0.25).set('head', 0.3, -0.25, 0.1);
     p.near = 'head';
     p.reach('L', [0.05, head.y - 0.02, head.z + 0.2]).reach('R', [-0.07, head.y + 0.06, head.z + 0.18]);
+    p.brow = [0.4, -1.1];
     p.lid = 0.95;
     p.look = 0;
     p.fist = 0.4;
