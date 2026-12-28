@@ -2,7 +2,7 @@
  * Balance probe: a scripted, reasonably diligent player on a fresh planet. Every few
  * seconds it flattens land around homes, feeds trees to the Hearth, builds farms and
  * lumber camps, and staffs them. Prints one row per in-game day.
- *   npm run balance            (DAYS=40 SEED=42 to change)
+ *   npm run balance            (DAYS=40 SEED=42 to change; SAVE=file writes the village as a save, for `npm run perf -- --save file`)
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';
@@ -11,6 +11,7 @@ import { Sim } from '../src/sim/sim';
 import { bump } from '../src/sim/terrain';
 import { powerCap, wants } from '../src/sim/belief';
 import { ADULT, ELDER, years } from '../src/sim/people';
+import { serialize } from '../src/sim/save';
 import { hearth, tribePop, validSite, workersAt } from '../src/sim/village';
 import { DAY, TICK, idx, tdist, wrap } from '../src/sim/world';
 
@@ -104,5 +105,6 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
   rows.push(`home capacity ${cap}, best pop ${S.best}`);
   mkdirSync('shots', { recursive: true });
   writeFileSync(process.env.OUT ?? 'shots/balance.txt', rows.join('\n') + '\n');
+  if (process.env.SAVE) writeFileSync(process.env.SAVE, serialize(sim.S));
   console.log(rows.join('\n'));
 });

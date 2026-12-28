@@ -7,7 +7,7 @@ import { alignment } from '../sim/pet';
 import { BALANCE } from '../sim/balance';
 import { ADULT, ELDER as OLD, related, years } from '../sim/people';
 import { centreX, centreY, hearth, rivalHearth } from '../sim/village';
-import { N, season, wd, type Home, type State, type Struct, type Vill } from '../sim/world';
+import { season, wd, type Home, type State, type Struct, type Vill } from '../sim/world';
 import { bendDrop, bent } from './bend';
 import { CHILD, ELDER, Folk, GEAR, gearId, GRANNY, GREYS, HAIRS, LIVE, MAN, MOVERS, PART, SKINS, SLUNG, WOMAN, type Look } from './folk';
 import type { BakedId } from './folk-bake';
@@ -35,6 +35,14 @@ export interface Figure {
   /** Body rotation while flying (physics); the figure tumbles about its middle. */
   q?: { x: number; y: number; z: number; w: number };
 }
+
+/** A figure, where it is drawn (at its image nearest the middle of the view) and how far that is from the camera. */
+interface Seen extends Figure {
+  wx: number;
+  wz: number;
+  d: number;
+}
+const apart = (a: Seen, b: Seen): number => Math.sqrt((a.wx - b.wx) ** 2 + (a.wz - b.wz) ** 2);
 
 /** What the villagers can see their god doing: where the hand is, and the miracle in it. */
 export interface Presence {
@@ -70,7 +78,7 @@ interface Act {
 }
 
 /** What someone is doing, which way they face for it, and who or what they look at. */
-interface Doing { clip: ClipId; yaw?: number; look?: Figure | Vector3; near?: Figure }
+interface Doing { clip: ClipId; yaw?: number; look?: Seen | Vector3; near?: Seen }
 
 /** Each trade's hat and tool, and the movements that hold the tool. */
 const TRADES: Partial<Record<RoleId, [(typeof GEAR)[number], (typeof GEAR)[number], ClipId[]]>> = {
@@ -90,6 +98,8 @@ const ROOM = 0.32, CLOSE = 0.15;
 const INDOORS = [0.12, 0.18, 0.32, 0.52, 0.56, 0.66, 0.8];
 /** Distance from the camera within which villagers get each model but the last, and are worked out frame by frame. */
 const LOD = [7, 15, 30], LIVELY = 17;
+/** Beyond this far from the camera nobody makes room for anybody, or stops to talk. */
+const CROWDED = 42;
 
 function blobTexture(): CanvasTexture {
   const c = document.createElement('canvas');
@@ -108,6 +118,7 @@ const Y = new Vector3(0, 1, 0), one = new Vector3(1, 1, 1);
 const turn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /** The way to look from one torus point towards another, as a turn about y. */
 const towards = (x: number, z: number, tx: number, tz: number): number => Math.atan2(wd(x, tx), wd(z, tz));
+const BESIDE = [0, -1, 1], NOBODY: Seen[] = [];
 /** A steady random number for a villager: 0..1. */
 const pick01 = (id: number, salt: number): number => {
   const s = Math.sin(id * 127.1 + salt * 311.7) * 43758.5453;
@@ -186,7 +197,7 @@ export class Villagers {
   }
 
   /** What a villager is doing, which way they face while doing it (undefined = as the game has them) and what they look at. */
-  private doing(S: State, f: Figure, time: number, wet: boolean, god: Presence | null, near: Figure[], body: number): Doing {
+  private doing(S: State, f: Seen, time: number, wet: boolean, god: Presence | null, near: Seen[], body: number): Doing {
     const v = f.v, x = f.x, z = f.z, tool = v.role !== 'settler', kid = body === CHILD, r = (k: number, every = 0) => pick01(v.id, every ? k * 31 + Math.floor(time / every + pick01(v.id, k)) : k);
     if (f.pose) return { clip: f.pose === 'fly' ? 'fly' : 'held' };
     if (wet) return { clip: 'swim' };
@@ -208,8 +219,8 @@ export class Villagers {
     // the last of a long life, and those who come to say goodbye
     if (v.end > 0 && v.end <= BALANCE.farewell && v.st === 'pray') return { clip: 'last' };
     if (v.st === 'mourn') {
-      let who: Figure | undefined, bd = 1.4;
-      for (const o of near) if (o.v.end > 0 && Math.hypot(wd(o.x, x), wd(o.z, z)) < bd) [who, bd] = [o, Math.hypot(wd(o.x, x), wd(o.z, z))];
+      let who: Seen | undefined, bd = 1.4;
+      for (const o of near) if (o.v.end > 0 && apart(o, f) < bd) [who, bd] = [o, apart(o, f)];
       const g = who ? null : S.graves.reduce<{ x: number; y: number; d: number } | null>((m, q) => { const d = Math.hypot(wd(q.x, x), wd(q.y, z)); return d < 1.6 && (!m || d < m.d) ? { x: q.x, y: q.y, d } : m; }, null);
       return { clip: r(22) < 0.2 ? 'kneel' : 'mourn', yaw: who ? towards(x, z, who.x, who.z) : g ? towards(x, z, g.x, g.y) : undefined };
     }
@@ -234,8 +245,7 @@ export class Villagers {
     if (v.love > 0 || v.rush) {
       for (const o of near) {
         if (o === f || o.pose || o.v.mv || o.v.dizzy > 0.4 || !(o.v.id === v.mate || (v.rush && related(o.v, v)))) continue;
-        const d = Math.hypot(wd(o.x, x), wd(o.z, z));
-        if (d > 0.75) continue;
+        if (apart(o, f) > 0.75) continue;
         const yaw = towards(x, z, o.x, o.z);
         if (v.rush && kid !== (years(S, o.v) < ADULT)) return kid ? { clip: 'cheer', yaw, look: o } : { clip: 'court', yaw, look: o };
         return v.rush || v.love < BALANCE.courtSeconds * 0.55 ? { clip: 'hug', yaw, look: o, near: o } : { clip: 'court', yaw, look: o };
@@ -251,7 +261,7 @@ export class Villagers {
     // people standing together pass the time of day, turn about
     for (const o of near) {
       if (o === f || o.pose || o.v.mv || o.v.st || o.v.dizzy > 0.4) continue;
-      const d = Math.hypot(wd(o.x, x), wd(o.z, z));
+      const d = apart(o, f);
       if (d < 0.12 || d > 0.95) continue;
       const yaw = towards(x, z, o.x, o.z), turnOf = (Math.floor(time / 4.7) + (v.id > o.v.id ? 1 : 0)) % 2, joke = pick01(Math.min(v.id, o.v.id), 50 + Math.floor(time / 4.7)) < 0.22;
       if (kid) return { clip: (['laugh', 'cheer', 'clap', 'danceB', 'talk', 'hips'] as const)[Math.floor(r(24, 5) * 6)]!, yaw, look: o };
@@ -264,10 +274,10 @@ export class Villagers {
   }
 
   /** Whoever comes the other way. */
-  private passing(f: Figure, near: Figure[]): Figure | undefined {
+  private passing(f: Seen, near: Seen[]): Seen | undefined {
     for (const o of near) {
       if (o === f || o.pose) continue;
-      const dx = wd(f.x, o.x), dz = wd(f.z, o.z), d = Math.hypot(dx, dz);
+      const dx = o.wx - f.wx, dz = o.wz - f.wz, d = Math.sqrt(dx * dx + dz * dz);
       if (d < 1.3 && d > 0.2 && (dx * Math.cos(f.v.face) + dz * Math.sin(f.v.face)) / d > 0.3) return o;
     }
     return undefined;
@@ -288,7 +298,7 @@ export class Villagers {
    * figures the sim isn't walking (the one in the hand); `god` is what they can see of you; `speed` is how fast the game runs.
    */
   update(S: State, fx: number, fz: number, time: number, alpha: number, radius: number, extra: Figure[], cam: Vector3, god: Presence | null = null, speed = 1): void {
-    const figs: Figure[] = [], r2 = radius * radius, dt = Math.min(0.1, Math.max(0, time - this.then));
+    const figs: Seen[] = [], r2 = radius * radius, dt = Math.min(0.1, Math.max(0, time - this.then));
     this.then = time;
     this.homes.clear();
     for (const b of S.homes) this.homes.set(b.id, b);
@@ -300,29 +310,31 @@ export class Villagers {
       if (dx * dx + dz * dz > r2) continue;
       // indoors: out of sight, rather than poking through the thatch
       const home = v.home ? this.homes.get(v.home) : undefined;
-      if (home && Math.hypot(wd(home.x + 0.5, x), wd(home.y + 0.5, z)) < INDOORS[home.lv]!) continue;
-      figs.push({ v, x, z });
+      if (home && wd(home.x + 0.5, x) ** 2 + wd(home.y + 0.5, z) ** 2 < INDOORS[home.lv]! ** 2) continue;
+      figs.push({ v, x, z, wx: fx + dx, wz: fz + dz, d: 0 });
     }
     // nearest the camera first: they get the finest models, and the cap drops the far ones
-    const far = new Map<Figure, number>();
-    for (const f of (figs.push(...extra), figs)) far.set(f, (fx + wd(fx, f.x) - cam.x) ** 2 + (fz + wd(fz, f.z) - cam.z) ** 2 + ((f.y ?? 1) - cam.y) ** 2);
-    figs.sort((a, b) => far.get(a)! - far.get(b)!);
+    for (const f of extra) figs.push({ ...f, wx: fx + wd(fx, f.x), wz: fz + wd(fz, f.z), d: 0 });
+    for (const f of figs) f.d = Math.sqrt((f.wx - cam.x) ** 2 + (f.wz - cam.z) ** 2 + ((f.y ?? 1) - cam.y) ** 2);
+    figs.sort((a, b) => a.d - b.d);
     if (figs.length > this.cap) figs.length = this.cap;
     // who stands near whom, by tile
-    const tiles = new Map<number, Figure[]>();
-    const tile = (x: number, z: number) => (((x % N) + N) % N | 0) * N + (((z % N) + N) % N | 0);
+    const tiles = new Map<number, Seen[]>(), tile = (x: number, z: number) => Math.floor(x) * 4096 + Math.floor(z);
     for (const f of figs) {
-      const k = tile(f.x, f.z), l = tiles.get(k);
+      if (f.d > CROWDED) break;
+      const k = tile(f.wx, f.wz), l = tiles.get(k);
       if (l) l.push(f);
       else tiles.set(k, [f]);
     }
+    const near: Seen[] = [];
 
     let n = 0, slot = 0;
     this.drawn = [];
     for (const f of figs) {
       const v = f.v, wet = f.y === undefined && isWater(S, Math.floor(f.x), Math.floor(f.z));
       const ground = surfaceY(S, f.x, f.z), as = this.cast?.(v), own = this.bodyOf(S, v), body = as?.body ?? own.body, size = SIZE * (as?.body === undefined ? own.tall : 1);
-      const near = [0, -1, 1].flatMap((i) => [0, -1, 1].flatMap((j) => tiles.get(tile(f.x + i, f.z + j)) ?? []));
+      near.length = 0;
+      if (f.d < CROWDED) for (const i of BESIDE) for (const j of BESIDE) for (const o of tiles.get(tile(f.wx + i, f.wz + j)) ?? NOBODY) near.push(o);
       const set = this.force?.(v), now: Doing = set ? { clip: set } : this.doing(S, f, time, wet, god, near, body), clip = now.clip;
       let a = this.acts.get(v.id);
       if (!a) this.acts.set(v.id, (a = { clip, since: time - 9, from: 0, row: 0, steps: pick01(v.id, 7), pace: 0, x: f.x, z: f.z, yaw: Math.PI / 2 - v.face, px: 0, pz: 0, seen: time, live: null, lively: -9 }));
@@ -330,16 +342,16 @@ export class Villagers {
       let px = 0, pz = 0;
       if (!f.pose) for (const o of near) {
         if (o === f || o.pose) continue;
-        const dx = wd(o.x, f.x), dz = wd(o.z, f.z), d = Math.hypot(dx, dz), room = o === now.near ? CLOSE : ROOM;
-        if (d >= room && o !== now.near) continue;
-        const an = d > 0.01 ? Math.atan2(dz, dx) : v.id * 2.4, k = (room - d) * 0.5;
+        const dx = f.wx - o.wx, dz = f.wz - o.wz, d2 = dx * dx + dz * dz, room = o === now.near ? CLOSE : ROOM;
+        if (d2 >= room * room && o !== now.near) continue;
+        const d = Math.sqrt(d2), an = d > 0.01 ? Math.atan2(dz, dx) : v.id * 2.4, k = (room - d) * 0.5;
         px += Math.cos(an) * k;
         pz += Math.sin(an) * k;
       }
       const push = Math.hypot(px, pz), hold = push > 0.26 ? 0.26 / push : 1, soft = 1 - Math.exp(-dt * 5);
       a.px += (px * hold - a.px) * soft;
       a.pz += (pz * hold - a.pz) * soft;
-      const wx = fx + wd(fx, f.x) + a.px, wz = fz + wd(fz, f.z) + a.pz;
+      const wx = f.wx + a.px, wz = f.wz + a.pz;
       if (a.clip !== clip) {
         a.from = a.row;
         // from a stand, the foot that leads is the one the weight is off
@@ -365,7 +377,7 @@ export class Villagers {
       this.drawn.push({ v, p: new Vector3(wx, y + 0.3 - bendDrop(wx, wz), wz) });
 
       if (this.folk) {
-        const d = Math.sqrt(far.get(f)!) / this.fine, gait = GAITS.has(clip), live = d < LIVELY && slot < Math.min(LIVE, this.lively);
+        const d = f.d / this.fine, gait = GAITS.has(clip), live = d < LIVELY && slot < Math.min(LIVE, this.lively);
         const from = clip === 'wave' || clip === 'bow' || clip === 'last' ? a.since : clip.startsWith('dance') || clip === 'cheer' ? (v.id % 2) * clipLen(clip) * 0.5 : -pick01(v.id, 7) * 40;
         const look: Look = {
           body, rowA: 0, rowB: 0, mix: 1, seed: pick01(v.id, 8), dye: (v.tribe === 1 ? RED : BLUE)[(v.id * 3 + v.c) % 8]!, ...(this.wears(S, v, body) as Omit<Look, 'body' | 'rowA' | 'rowB' | 'mix' | 'seed' | 'dye'>), ...this.carries(v, body, clip), ...as,

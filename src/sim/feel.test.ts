@@ -226,6 +226,24 @@ describe('village life', () => {
     expect(out(sim, 3.6)).toBeGreaterThanOrEqual(all);
   });
 
+  it('in a big village the ring round the fire fills up, and the rest dance outside their own doors', () => {
+    const { sim, b } = grown();
+    sim.S.t = 0.3 * DAY;
+    for (let i = 0; i < 40; i++) sim.tick();
+    sim.S.fest = 60;
+    const room = BALANCE.festFire, set = (n: number) => void ((BALANCE as { festFire: number }).festFire = n);
+    set(0); // as if the fire were already crowded
+    for (let i = 0; i < 160; i++) sim.tick();
+    set(room);
+    const all = sim.S.vills.filter((v) => v.type === 'resident' && v.home === b.id && !v.in && !v.mv && years(sim.S, v) > 5);
+    expect(all.length).toBeGreaterThan(1);
+    for (const v of all) {
+      const d = tdist(v.x, v.y, b.x + 0.5, b.y + 0.5);
+      expect(d).toBeLessThan(2.6);
+      expect(Math.cos(v.face - Math.atan2(b.y + 0.5 - v.y, b.x + 0.5 - v.x))).toBeGreaterThan(0.9); // facing the house
+    }
+  });
+
   it('nobody vanishes in the open at nightfall: they walk home first', () => {
     const { sim, b } = grown();
     sim.S.t = 0.3 * DAY;

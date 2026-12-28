@@ -509,12 +509,18 @@ export function fireside(c: Ctx, w: Vill, ring: boolean): [number, number] | nul
   const S = c.S, H = w.tribe === 1 ? rivalHearth(S) : hearth(S);
   if (!H) return null;
   for (let i = 0; i < 8; i++) {
-    const a = ring ? (w.id + i * 0.37) * 2.39996 : c.rng.next() * 6.3, r = sizeOf(H) / 2 + (ring ? 0.7 + (w.id % 3) * 0.6 : 0.5 + c.rng.next() * 1.1);
+    const a = ring ? (w.id + i * 0.37) * 2.39996 : c.rng.next() * 6.3, r = sizeOf(H) / 2 + (ring ? 0.7 + (w.id % 3) * 0.6 : 0.5 + c.rng.next() * (1.1 + Math.min(1.4, S.popNow / 700)));
     const x = wrap(centreX(H) + Math.cos(a) * r), y = wrap(centreY(H) + Math.sin(a) * r), X = Math.floor(x), Y = Math.floor(y);
     if (!isWater(S, X, Y) && !c.bmap[idx(X, Y)] && !S.tree[idx(X, Y)] && !S.rock[idx(X, Y)]) return [x, y];
   }
   return null;
 }
+
+/** Whether this festival a household goes to the fire, or dances outside its own door because the ring is full. */
+const toFire = (S: State, b: Home): boolean => {
+  const all = b.tribe === 1 ? BALANCE.rivalMax : S.popNow;
+  return all <= BALANCE.festFire || (hash2(b.id, 77) % 1000) / 1000 < BALANCE.festFire / all;
+};
 
 /** A place to kneel before a Shrine of theirs near (x, y), in rows facing its front. */
 function altarside(c: Ctx, w: Vill, x: number, y: number): [number, number] | null {
@@ -598,7 +604,7 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
   if (night > 0.35 && fest <= 0) return toBed(c, w, b, dt, kid ? 1.15 : 0.9);
   if (fest > 3 && (!w.spot || w.spotT < fest - 1) && hearthFar(S, w, b) < BALANCE.festRange) {
     // drop everything, there's dancing
-    const at = fireside(c, w, true);
+    const at = toFire(S, b) ? fireside(c, w, true) : workside(b, w.id * 2.39996);
     if (at) {
       w.spot = at;
       w.spotT = fest;
@@ -632,6 +638,7 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
         return;
       }
     }
+    if (fest > 0 && w.spot && !toFire(S, b)) faceHome(w, b);
     if (w.rush) w.spotT = Math.min(w.spotT, 5); // a hug and a word, then home
     if (w.grief > 0 && w.spot) return void (w.st = 'mourn');
     if (w.spot && w.st === 'pray') return; // lost in prayer until it's time to go
@@ -668,7 +675,7 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
         [w.tx, w.ty] = altar;
         return;
       }
-      if (night < 0.2 && R.next() < BALANCE.visitChance && hearthFar(S, w, b) < BALANCE.visitRange) {
+      if (night < 0.2 && R.next() < BALANCE.visitChance * Math.min(1, BALANCE.visitFull / Math.max(1, S.popNow)) && hearthFar(S, w, b) < BALANCE.visitRange) {
         const at = fireside(c, w, false);
         if (at) {
           w.spot = at;

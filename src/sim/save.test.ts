@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deserialize, serialize } from './save';
+import { LOST_KEY, OLD_KEY, SAVE_KEY, deserialize, openSave, serialize } from './save';
 import { Sim } from './sim';
 import { TICK } from './world';
 
@@ -38,6 +38,49 @@ describe('save / load', () => {
   it('rejects other saves', () => {
     expect(deserialize('nope')).toBeNull();
     expect(deserialize(JSON.stringify({ v: 2, h: [] }))).toBeNull();
+  });
+});
+
+describe('older and broken saves', () => {
+  const shelf = (raw: string | null, room = Infinity) => {
+    const m = new Map<string, string>(raw === null ? [] : [[SAVE_KEY, raw]]);
+    return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { if (m.size >= room) throw new Error('full'); m.set(k, v); } };
+  };
+  const older = (food = 5) => {
+    const o = JSON.parse(serialize(Sim.newWorld(3).S)) as Record<string, unknown>;
+    delete o.fam;
+    return JSON.stringify({ ...o, food });
+  };
+
+  it('today\'s save opens with nothing copied', () => {
+    const at = shelf(serialize(Sim.newWorld(3).S)), got = openSave(at);
+    expect(got).toMatchObject({ was: 'ours', safe: true });
+    expect(got.S).not.toBeNull();
+    expect(at.m.size).toBe(1);
+    expect(openSave(shelf(null))).toEqual({ S: null, was: 'none', safe: true });
+  });
+
+  it('an older world is copied word for word before this version saves over it, once', () => {
+    const raw = older(), at = shelf(raw), got = openSave(at);
+    expect(got).toMatchObject({ was: 'older', safe: true });
+    expect(got.S!.food).toBe(5);
+    expect(at.m.get(OLD_KEY)).toBe(raw);
+    openSave(at); // closed again before anything was saved
+    expect(at.m.size).toBe(2);
+    at.m.set(SAVE_KEY, older(9)); // another old world later: neither copy is lost
+    openSave(at);
+    expect(at.m.get(OLD_KEY)).toBe(raw);
+    expect(at.m.get(`${OLD_KEY}-2`)).toBe(older(9));
+  });
+
+  it('a save it cannot read is kept, and never written over if there was no room to copy it', () => {
+    const raw = older().slice(0, 900), at = shelf(raw);
+    expect(openSave(at)).toEqual({ S: null, was: 'unreadable', safe: true });
+    expect(at.m.get(LOST_KEY)).toBe(raw);
+    const full = shelf(raw, 1);
+    expect(openSave(full)).toEqual({ S: null, was: 'unreadable', safe: false });
+    expect(full.m.get(SAVE_KEY)).toBe(raw);
+    expect(openSave(shelf(older(), 1))).toMatchObject({ was: 'older', safe: false });
   });
 });
 

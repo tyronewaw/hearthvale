@@ -193,6 +193,10 @@ export const BALANCE = {
   shrineFlock: 140,
   visitRange: 16,
   visitChance: 0.16,
+  /** In a village bigger than this the fire is crowded, and people come to it by turns. */
+  visitFull: 260,
   visitSeconds: 16,
   festRange: 26,
+  /** About how many can dance round the fire. In a big village the rest dance outside their own doors. */
+  festFire: 110,
 } as const;

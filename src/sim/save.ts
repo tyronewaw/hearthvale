@@ -6,6 +6,41 @@ import { emptyState } from './worldgen';
 
 /** localStorage key for the 3D game (the prototype used hearthvale-v2, which is left alone). */
 export const SAVE_KEY = 'hearthvale-v3';
+/** A save as it was before a newer version of the game first changed it, and one the game could not read. */
+export const OLD_KEY = 'hearthvale-v3-before', LOST_KEY = 'hearthvale-v3-unread';
+
+/** Where saves are kept: localStorage, or a stand-in for the tests. */
+export type Shelf = Pick<Storage, 'getItem' | 'setItem'>;
+
+/** Put a save on another shelf untouched. Never over one already there: that is the older of the two. False if there is no room. */
+function shelve(at: Shelf, key: string, raw: string): boolean {
+  try {
+    for (let i = 1; i < 6; i++) {
+      const k = i > 1 ? `${key}-${i}` : key, was = at.getItem(k);
+      if (was === raw) return true;
+      if (was !== null) continue;
+      at.setItem(k, raw);
+      return at.getItem(k) === raw;
+    }
+  } catch {
+    /* storage full or blocked */
+  }
+  return false;
+}
+
+/**
+ * The saved world, if there is one. A save from an older version is copied first, because this
+ * version writes over it; one that can't be read is kept too. `safe` is false when there was no room
+ * for that copy: then the game must not save over the original.
+ */
+export function openSave(at: Shelf): { S: State | null; was: 'none' | 'ours' | 'older' | 'unreadable'; safe: boolean } {
+  const raw = at.getItem(SAVE_KEY);
+  if (!raw) return { S: null, was: 'none', safe: true };
+  const S = deserialize(raw);
+  if (!S) return { S, was: 'unreadable', safe: shelve(at, LOST_KEY, raw) };
+  if (((JSON.parse(raw) as { fam?: number }).fam ?? 0) >= 2) return { S, was: 'ours', safe: true };
+  return { S, was: 'older', safe: shelve(at, OLD_KEY, raw) };
+}
 
 function b64(a: Uint8Array | Int8Array): string {
   const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
