@@ -6,6 +6,7 @@ import type { FlyerPose } from '../physics/physics';
 import { Hand, type HandPose } from './hand';
 import type { StructKind, ToolId } from '../sim/defs';
 import type { SimEvent } from '../sim/events';
+import { petPulls } from '../sim/pet';
 import { CHUNK, CHUNKS, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
@@ -180,6 +181,8 @@ export class GameRenderer {
     }
     this.hand = new Hand(this.scene);
     this.pet = new PetView(this.scene, q.tier === 'low' ? 0 : q.tier === 'medium' ? 12 : 30);
+    this.pet.treeOn = (x, y) => this.flora.treeOn(x, y);
+    this.pet.onSpill = (what, p, n) => this.particles.emit(what, wrap(p.x), p.y, wrap(p.z), n);
     this.effects = new Effects(this.scene);
     this.miracles = new Miracles(this.scene);
     this.stroke = new LightStroke(this.scene);
@@ -405,8 +408,14 @@ export class GameRenderer {
     this.rocks.instanceMatrix.needsUpdate = true;
     const T = view.handTarget, over = T ? T.y - surfaceY(S, wrap(T.x), wrap(T.z)) : 99;
     const god = T && this.rig.dist < 26 && over < 2.4 ? { x: wrap(T.x), y: T.y, z: wrap(T.z), near: 1 - over / 2.4, miracle: !!view.miracle || this.stroke.phase === 'draw' } : null;
-    this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god, view.speed);
     this.pet.update(S, fx, fz, time, view.alpha, this.rig.dist, 1 - this.sky.night, this.rig.camera.position);
+    this.flora.pull(petPulls(S));
+    const caught = this.pet.holds === null ? undefined : S.vills.find((v) => v.id === this.pet.holds);
+    if (caught) {
+      const p = v3.set(0, -this.pet.grasp, 0).applyQuaternion(this.pet.held).add(this.pet.handAt);
+      extra.push({ v: caught, x: wrap(p.x), z: wrap(p.z), y: p.y, pose: 'held', q: this.pet.held });
+    }
+    this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god, view.speed);
     const lead = view.leash, P = S.pet, tied = !!lead && !!P && this.pet.centre.visible;
     this.stake.visible = tied && Array.isArray(lead) && tdist(lead[0], lead[1], P!.x, P!.y) < 14;
     let from: Vector3 | null = null;

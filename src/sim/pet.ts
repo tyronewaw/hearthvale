@@ -35,6 +35,9 @@ export const PETS: Record<PetKind, { name: string; def: string; speed: number; l
   chicken: { name: 'Chicken', def: 'Clucky', speed: 1.7, learn: 1, traits: ['Busy and cheerful.', 'Helps by laying golden eggs full of prayer power.', 'Mischief: pecks villagers out of their huts.'] },
 };
 
+/** How long before it throws them the monkey has a villager in its fist (seconds). */
+export const SNATCH = 1.75;
+
 export interface PetAct {
   id: PetActId;
   ph: 'go' | 'do';
@@ -48,7 +51,10 @@ export interface PetAct {
   v?: number;
   s?: number;
   b?: number;
+  /** The second part of something: carrying the tree home, laughing at its mischief, getting up after a sleep. */
   step?: number;
+  /** How near it needs to come, when that isn't an arm's length. */
+  reach?: number;
   trick?: Trick;
   /** Sleeping in the pet pen. */
   pen?: boolean;
@@ -325,7 +331,7 @@ export function startAct(c: PetCtx, id: PetActId): void {
     a.t = 3;
   } else if (id === 'plant') {
     tgt = findTile(c, cx, cy, Math.min(r, 8), (x, y) => land(x, y) && !tileFlat(S, x, y));
-    a.t = 3;
+    a.t = 3.4;
   } else if (id === 'dance') {
     let bc = 0;
     for (const b of S.homes) {
@@ -349,8 +355,10 @@ export function startAct(c: PetCtx, id: PetActId): void {
       const cand = S.homes.filter((b) => b.pop >= 2 && tdist(b.x, b.y, cx, cy) < r);
       const b = cand[R.int(Math.max(1, cand.length))];
       if (b) {
+        // up to the wall, a beak's length off
         a.b = b.id;
-        tgt = [b.x, wrap(b.y + 1)];
+        tgt = [b.x, b.y];
+        a.reach = girthOf(b)[2] + 0.42 * PET_STAGE_SCALE[petStage(P)]!;
       }
     }
     a.t = 2.5;
@@ -380,6 +388,7 @@ export function startAct(c: PetCtx, id: PetActId): void {
 /** The action is done: apply its effect (the prototype's finishAct). Returns 'keep' to continue. */
 export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
   const S = c.S, P = S.pet!, k = P.kind, n = P.need, R = c.rng, [tx, ty] = a.tile, st = petStage(P);
+  if (a.step && (a.id === 'mischief' || a.id === 'sleep')) return; // it has had its laugh, or is on its feet
   let msg: string | null = null;
   const t = idx(tx, ty);
   if (a.id === 'eat') {
@@ -507,7 +516,7 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
     } else if (k === 'monkey') {
       const v = S.vills.find((o) => o.id === a.v);
       if (v && tdist(v.x, v.y, P.x, P.y) < 2) {
-        const ang = R.next() * Math.PI * 2;
+        const ang = P.face + (R.next() - 0.5) * 0.8; // overarm, the way it's facing
         c.fling(v, Math.cos(ang) * 5, Math.sin(ang) * 5);
         msg = `${P.name} threw a villager!`;
       }
@@ -532,6 +541,9 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
   else if (a.id === 'mischief') impress(c, P.x, P.y, 6, -BALANCE.impressPet);
   if ((HABITS as readonly string[]).includes(a.id)) P.last = { id: a.id as Habit, t: S.t };
   if (msg) toast(c, msg);
+  if (a.id !== 'mischief' && a.id !== 'sleep') return;
+  P.act = { ...a, step: 1, ph: 'do', t: a.id === 'sleep' ? BALANCE.petRise : BALANCE.petGloat };
+  return 'keep';
 }
 
 /** One pet step (the prototype's stepPet). */
@@ -563,13 +575,13 @@ export function stepPet(c: PetCtx, dt: number): void {
   const a0 = P.act;
   n.food = Math.max(0, n.food - dt * 0.2);
   n.fun = Math.max(0, n.fun - dt * 0.17);
-  const asleep = !!a0 && a0.id === 'sleep' && a0.ph === 'do', inPen = asleep && !!a0.pen && penNear(S, P);
+  const asleep = !!a0 && a0.id === 'sleep' && a0.ph === 'do' && !a0.step, inPen = asleep && !!a0.pen && penNear(S, P);
   n.energy = clamp(n.energy + dt * (asleep ? 2.4 * (inPen ? BALANCE.penRest : 1) : -0.14), 0, 100);
   P.love += (50 - P.love) * dt * 0.0015;
   if (inPen) P.love = Math.min(100, P.love + BALANCE.penLove * dt);
   if (P.poop > 0 && (P.poop -= dt) <= 0 && (!a0 || a0.id === 'wander')) startAct(c, 'poop');
   const hg = c.handGround;
-  if (P.mode === 'follow' && hg && (!P.act || P.act.id === 'wander' || P.act.id === 'follow') && tdist(P.x, P.y, hg[0], hg[1]) > arm(P, 'follow') + 1.4)
+  if (P.mode === 'follow' && hg && (!P.act || P.act.id === 'wander' || P.act.id === 'follow') && tdist(P.x, P.y, hg[0], hg[1]) > arm(P, { id: 'follow' }) + 1.4)
     P.act = { id: 'follow', ph: 'go', tx: hg[0], ty: hg[1], t: 0.1, tile: [Math.floor(hg[0]), Math.floor(hg[1])], go: 0 };
   if (!P.act) {
     if (n.food < 30) startAct(c, 'eat');
@@ -605,7 +617,7 @@ export function stepPet(c: PetCtx, dt: number): void {
     A.go += dt;
     const dx = wd(P.x, A.tx), dy = wd(P.y, A.ty), d = Math.hypot(dx, dy);
     P.mv = d > 0.1;
-    if (d < arm(P, A.id) || A.go > 30) {
+    if (d < arm(P, A) || A.go > 30) {
       if (A.id === 'follow') {
         P.act = null;
         P.mv = false;
@@ -613,6 +625,8 @@ export function stepPet(c: PetCtx, dt: number): void {
       }
       A.ph = 'do';
       P.mv = false;
+      // square up to what it's about to do
+      if (d > 0.05 && (A.id === 'eat' || A.id === 'mischief' || A.id === 'help' || A.id === 'play')) P.face = Math.atan2(dy, dx);
       if (A.id === 'mischief' || A.id === 'help') petVoice(c, 'call', P.kind);
       else if (A.id === 'sleep') petVoice(c, 'sleep');
     } else {
@@ -638,7 +652,18 @@ export function stepPet(c: PetCtx, dt: number): void {
     }
   } else {
     A.t -= dt;
-    if (A.id === 'sleep') {
+    if (A.id === 'mischief' && P.kind === 'monkey' && !A.step) {
+      // whoever it has its eye on is rooted to the spot, and then in its fist
+      const v = S.vills.find((o) => o.id === A.v);
+      if (v && !v.in && tdist(v.x, v.y, P.x, P.y) < 2) {
+        v.dizzy = Math.max(v.dizzy, 0.3);
+        if (A.t <= SNATCH) {
+          v.x = v.px = P.x;
+          v.y = v.py = P.y;
+        }
+      }
+    }
+    if (A.id === 'sleep' && !A.step) {
       if (R.next() < dt * 0.8) spark(c, P.x, P.y, 'zzz', 1);
       if (n.energy >= 99 || (night < 0.3 && n.energy > 70)) A.t = 0;
     }
@@ -652,6 +677,20 @@ export function stepPet(c: PetCtx, dt: number): void {
       v.wave = 1;
       v.face = Math.atan2(wd(v.y, P.y), wd(v.x, P.x));
     }
+}
+
+/** The tile whose tree a grown monkey has its arms round, or −1. */
+export function petPulls(S: State): number {
+  const P = S.pet, A = P?.act;
+  return P?.kind === 'monkey' && A?.id === 'help' && A.ph === 'do' && !A.step && petStage(P) > 0 ? idx(A.tile[0], A.tile[1]) : -1;
+}
+
+/** The villager in the monkey's fist (its id), about to be thrown. */
+export function petHolds(S: State): number | null {
+  const P = S.pet, A = P?.act;
+  if (P?.kind !== 'monkey' || A?.id !== 'mischief' || A.ph !== 'do' || A.step || A.t > SNATCH || A.v === undefined) return null;
+  const v = S.vills.find((o) => o.id === A.v);
+  return v && !v.in && tdist(v.x, v.y, P.x, P.y) < 0.1 ? v.id : null;
 }
 
 /** The habit a stroke or scold right now would teach: what it's doing, or did in the last 20 s. */
@@ -706,7 +745,7 @@ export function teach(c: PetCtx, good: boolean, how = 1): Habit | null {
       P.last = null;
     } else toast(c, `${P.name} looks hurt. It wasn't doing anything wrong`);
   }
-  if (P.act && P.act.id === 'sleep') P.act = null;
+  if (P.act && P.act.id === 'sleep') P.act = P.act.ph === 'do' ? { ...P.act, step: 1, t: BALANCE.petRise } : null;
   return recent;
 }
 
@@ -770,7 +809,15 @@ export function stepPoos(c: Ctx, dt: number): void {
 /** Pet size by stage, for catching things dropped on it (render uses the same scales). */
 export const PET_STAGE_SCALE = [1, 1.9, 3] as const;
 /** How near it has to come: a giant stands back from your hand, and from the villagers it plays with. */
-const arm = (P: Pet, id: PetActId): number => 0.35 + (id === 'follow' ? 0.9 : id === 'play' || id === 'mischief' ? 0.25 : 0) * (PET_STAGE_SCALE[petStage(P)]! - (id === 'follow' ? 0 : 1));
+const arm = (P: Pet, { id, step, reach }: Pick<PetAct, 'id' | 'step' | 'reach'>): number => {
+  const k = PET_STAGE_SCALE[petStage(P)]!;
+  if (reach) return reach;
+  // an arm's length from the tree it pulls up, and from whoever it snatches; a snout's from what it nibbles
+  if (P.kind === 'monkey' && id === 'help' && !step && k > 1) return 0.3 * k;
+  if (id === 'mischief') return 0.45 * k;
+  if (id === 'eat' || (id === 'help' && P.kind === 'monkey' && !step)) return Math.max(0.35, 0.4 * k);
+  return 0.35 + (id === 'follow' ? 0.9 * k : id === 'play' ? 0.25 * (k - 1) : 0);
+};
 
 /** How much room its body takes, by stage. */
 const BULK = [0.24, 0.42, 0.62] as const;

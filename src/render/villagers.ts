@@ -292,8 +292,9 @@ export class Villagers {
     this.then = time;
     this.homes.clear();
     for (const b of S.homes) this.homes.set(b.id, b);
+    const out = new Set(extra.map((f) => f.v));
     for (const v of S.vills) {
-      if (v.in) continue;
+      if (v.in || out.has(v)) continue;
       const x = v.px + wd(v.px, v.x) * alpha, z = v.py + wd(v.py, v.y) * alpha;
       const dx = wd(fx, x), dz = wd(fz, z);
       if (dx * dx + dz * dz > r2) continue;

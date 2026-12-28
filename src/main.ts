@@ -416,7 +416,13 @@ function overPet(cx: number, cy: number): boolean {
 /** Launch something the sim wants flown (the monkey's mischief). */
 function launchFromSim(obj: Held, x: number, z: number, vx: number, vz: number): void {
   petFlung.add(obj);
-  const y = standY(sim.S, x, z) + 0.6;
+  let y = standY(sim.S, x, z) + 0.6;
+  if (R.pet.centre.visible) {
+    // out of its hand, wherever that has got to
+    const p = R.pet.handAt;
+    [x, z] = [wrap(p.x), wrap(p.z)];
+    y = Math.max(y, p.y);
+  }
   if (physics) physics.launch(obj, x, y, z, vx, 4, vz, true, 1);
   else {
     const l = ballisticLanding(sim.S, x, y, z, vx, 4, vz, true);

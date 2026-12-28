@@ -81,6 +81,15 @@ export class Particles {
     }
   }
 
+  /** None left in the air (the test rack winds back). */
+  clear(): void {
+    this.ps.length = 0;
+  }
+
+  dispose(): void {
+    this.sprites.dispose();
+  }
+
   /** `day` 0..1 dims the lit kinds after dark. */
   update(dt: number, fx: number, fz: number, day = 1): void {
     const S = this.sprites, out: P[] = [];

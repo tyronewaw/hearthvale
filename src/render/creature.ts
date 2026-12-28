@@ -602,8 +602,20 @@ export class Creature {
     return new Creature(name, await r.arrayBuffer(), layers);
   }
 
+  /** For the test rack: all of it, only its skin, or a ghost of its skin (to see the skeleton through). */
+  show(look: 'all' | 'skin' | 'ghost'): void {
+    if (this.fur) this.fur.visible = look === 'all';
+    if (this.locks) this.locks.visible = look === 'all';
+    const m = this.skin.material as MeshStandardMaterial, ghost = look === 'ghost';
+    m.transparent = ghost;
+    m.opacity = ghost ? 0.3 : 1;
+    m.depthWrite = !ghost;
+    m.needsUpdate = true;
+  }
+
   /** Before drawing: how big it is, how lit the day is, and fewer layers of hair when it's small on screen. */
   dress(scale: number, day: number, camDist: number, drag: Vector3, eye: Vector3): void {
+    this.worn = [scale, day, camDist, drag, eye];
     shared.uCrScale.value = scale;
     shared.uGrain.value = this.rig.grain ?? 1;
     shared.uWarm.value = this.rig.warm ?? 0;
@@ -623,6 +635,15 @@ export class Creature {
       this.root.worldToLocal(lockUniforms.uEye.value.copy(eye));
     }
     if (this.fur) (this.fur.geometry as InstancedBufferGeometry).instanceCount = Math.max(4, Math.min(this.layers, Math.round((this.layers * scale * 9) / Math.max(1, camDist))));
+  }
+
+  private worn: Parameters<Creature['dress']> | null = null;
+  /** All creatures share their settings: with several on stage at once, each must put its own back just before it's drawn. */
+  shareStage(): void {
+    const mine = () => {
+      if (this.worn) this.dress(...this.worn);
+    };
+    this.root.traverse((o) => (o.onBeforeRender = mine));
   }
 
   dispose(): void {

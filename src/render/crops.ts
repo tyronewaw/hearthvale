@@ -18,7 +18,7 @@ const SOIL = ['#7a5a3c', '#7a5a3c', '#75553a', '#75604a'];
 const NEAR = 20, m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0), col = new Color();
 
 /** A clump of wheat: stalks leaning apart, a few long leaves, and heavy bearded ears. `ear` marks the ears for the shader. */
-function wheatGeo(stalks: number, fine: boolean): BufferGeometry {
+export function wheatGeo(stalks: number, fine: boolean): BufferGeometry {
   const pos: number[] = [], shade: number[] = [], nor: number[] = [], ear: number[] = [], R = new Rng(29);
   const tri = (a: number[], b: number[], c: number[], sa: number, sb: number, sc: number, n: number[], e: number): void => {
     pos.push(...a, ...b, ...c);

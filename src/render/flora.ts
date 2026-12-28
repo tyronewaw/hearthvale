@@ -48,6 +48,19 @@ export function treeKind(S: State, x: number, y: number): number {
   return kind && h > ALPINE ? 2 : kind === 3 && h < 0.5 ? 1 : kind;
 }
 
+/** One tree: its kind and shape (as `treeShapes()`), place, turn, width and height, and the colour of its leaves. */
+export interface TreeLook {
+  k: number;
+  pick: number;
+  px: number;
+  pz: number;
+  y: number;
+  q: Quaternion;
+  sc: number;
+  tall: number;
+  leaf: Color;
+}
+
 /**
  * Trees, flowers and rocks as instanced meshes. Instances are laid out at their chunk's
  * nearest image to the camera focus (the same rule as the terrain), and only re-laid when
@@ -155,6 +168,54 @@ export class Flora {
     this.rebuild(fx, fz, vis, camX, camZ);
   }
 
+  /** The tile whose tree is out of the ground, in the pet's arms. */
+  private pulled = -1;
+  pull(tile: number): void {
+    if (tile === this.pulled) return;
+    this.pulled = tile;
+    this.dirty = true;
+  }
+
+  /** Just which tree stands on a tile, and how: its shape, place (torus x/z), size, turn and colour. */
+  treeOn(x: number, y: number): TreeLook {
+    const S = this.S, se = Math.max(0, this.season), h = hash2(x, y);
+    let px = x + 0.5 + ((h % 37) / 37 - 0.5) * 0.36, pz = y + 0.5 + (((h >>> 6) % 37) / 37 - 0.5) * 0.36, gy = surfaceY(S, px, pz);
+    // a tree whose tile runs down into the sea stands on the driest part of it
+    if (gy < WATER_Y + 0.3)
+      for (const [ax, az] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]] as const) {
+        const e = surfaceY(S, x + ax, y + az);
+        if (e > gy) {
+          gy = e;
+          px = x + ax;
+          pz = y + az;
+        }
+      }
+    let tight = 1;
+    for (const b of this.homesAt.get(idx(x, y)) ?? []) {
+      const dx = wd(b.x, px), dz = wd(b.z, pz), d = Math.hypot(dx, dz);
+      if (d >= b.r) continue;
+      // lean out of the way, and stay small if there's still not much room
+      const e = Math.min(b.r, d + 0.45), u = d > 0.01 ? e / d - 1 : 0, nx = px + dx * u, nz = pz + dz * u;
+      if (surfaceY(S, nx, nz) > WATER_Y + 0.12) {
+        px = nx;
+        pz = nz;
+        gy = surfaceY(S, px, pz);
+      }
+      tight = Math.min(tight, 0.62 + 0.38 * (e / b.r));
+    }
+    const alpine = gy > ALPINE, k = Math.max(0, treeKind(S, x, y) - 1), pick = (h >>> 21) % this.shapes[k]!.length;
+    // a few old giants, many of middling size, and saplings; stunted near the tops
+    const age = ((h >>> 12) % 97) / 97, sc = (k === 1 ? 0.72 + age * 0.62 : k === 2 ? 0.8 + age * 0.75 : 0.82 + age * age * 0.72) * tight * (alpine ? 0.8 : 1);
+    const q = new Quaternion().setFromAxisAngle(up, ((h >>> 3) % 628) / 100);
+    // on a slope a bush leans out with the ground, and a trunk goes in deep enough for its downhill side
+    const gx = (surfaceY(S, px + 0.2, pz) - surfaceY(S, px - 0.2, pz)) * 2.5, gz = (surfaceY(S, px, pz + 0.2) - surfaceY(S, px, pz - 0.2)) * 2.5;
+    if (k === 2) q.premultiply(lean.setFromUnitVectors(up, v3.set(-gx, 1, -gz).normalize()));
+    const pal = k === 1 ? PINE[se]! : LEAF[se]!;
+    // blossom (index 3 of spring) is rare
+    const ci = k !== 1 && se === 0 ? ((h >>> 9) % 23 === 0 ? 3 : (h >>> 9) % 3) : (h >>> 9) % pal.length;
+    return { k, pick, px, pz, y: gy - 0.03 - (k === 2 ? 0.075 * sc : Math.min(0.12, Math.hypot(gx, gz) * 0.09)), q, sc, tall: sc * (0.9 + ((h >>> 17) % 17) / 70), leaf: pal[ci]! };
+  }
+
   private rebuild(fx: number, fz: number, vis: Uint8Array, camX: number, camZ: number): void {
     const S = this.S, se = Math.max(0, this.season);
     const near = [[0, 0, 0], [0, 0], [0, 0]], farN = [[0, 0, 0], [0, 0], [0, 0]], nr = [0, 0, 0, 0];
@@ -169,52 +230,19 @@ export class Flora {
         const ccx = x - (x % CHUNK) + half, ccz = y - (y % CHUNK) + half;
         const ox = fx + wd(fx, ccx) - ccx, oz = fz + wd(fz, ccz) - ccz;
         const h = hash2(x, y);
-        if (tree) {
-          let px = x + 0.5 + ((h % 37) / 37 - 0.5) * 0.36, pz = y + 0.5 + (((h >>> 6) % 37) / 37 - 0.5) * 0.36, gy = surfaceY(S, px, pz);
-          // a tree whose tile runs down into the sea stands on the driest part of it
-          if (gy < WATER_Y + 0.3)
-            for (const [ax, az] of [[0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94]] as const) {
-              const e = surfaceY(S, x + ax, y + az);
-              if (e > gy) {
-                gy = e;
-                px = x + ax;
-                pz = y + az;
-              }
-            }
-          let tight = 1;
-          for (const b of this.homesAt.get(t) ?? []) {
-            const dx = wd(b.x, px), dz = wd(b.z, pz), d = Math.hypot(dx, dz);
-            if (d >= b.r) continue;
-            // lean out of the way, and stay small if there's still not much room
-            const e = Math.min(b.r, d + 0.45), u = d > 0.01 ? e / d - 1 : 0, nx = px + dx * u, nz = pz + dz * u;
-            if (surfaceY(S, nx, nz) > WATER_Y + 0.12) {
-              px = nx;
-              pz = nz;
-              gy = surfaceY(S, px, pz);
-            }
-            tight = Math.min(tight, 0.62 + 0.38 * (e / b.r));
-          }
-          const alpine = gy > ALPINE, k = treeKind(S, x, y) - 1, of = this.shapes[k]!, pick = (h >>> 21) % of.length, T = of[pick]!;
-          // a few old giants, many of middling size, and saplings; stunted near the tops
-          const age = ((h >>> 12) % 97) / 97, sc = (k === 1 ? 0.72 + age * 0.62 : k === 2 ? 0.8 + age * 0.75 : 0.82 + age * age * 0.72) * tight * (alpine ? 0.8 : 1);
-          q4.setFromAxisAngle(up, ((h >>> 3) % 628) / 100);
-          // on a slope a bush leans out with the ground, and a trunk goes in deep enough for its downhill side
-          const gx = (surfaceY(S, px + 0.2, pz) - surfaceY(S, px - 0.2, pz)) * 2.5, gz = (surfaceY(S, px, pz + 0.2) - surfaceY(S, px, pz - 0.2)) * 2.5;
-          if (k === 2) q4.premultiply(lean.setFromUnitVectors(up, v3.set(-gx, 1, -gz).normalize()));
-          m4.compose(v3.set(ox + px, gy - 0.03 - (k === 2 ? 0.075 * sc : Math.min(0.12, Math.hypot(gx, gz) * 0.09)), oz + pz), q4, s3.set(sc, sc * (0.9 + ((h >>> 17) % 17) / 70), sc));
-          const pal = k === 1 ? PINE[se]! : LEAF[se]!;
-          // blossom (index 3 of spring) is rare
-          const ci = k !== 1 && se === 0 ? ((h >>> 9) % 23 === 0 ? 3 : (h >>> 9) % 3) : (h >>> 9) % pal.length;
+        if (tree && t !== this.pulled) {
+          const L = this.treeOn(x, y), { k, pick, px, pz } = L, T = this.shapes[k]![pick]!;
+          m4.compose(v3.set(ox + px, L.y, oz + pz), L.q, s3.set(L.sc, L.tall, L.sc));
           if (Math.hypot(ox + px - camX, oz + pz - camZ) > this.q.trees || near[k]![pick]! >= T.crown.instanceMatrix.count) {
             const i = farN[k]![pick]!++;
             T.far.setMatrixAt(i, m4);
-            T.far.setColorAt(i, pal[ci]!);
+            T.far.setColorAt(i, L.leaf);
           } else {
             const i = near[k]![pick]!++;
             T.crown.setMatrixAt(i, m4);
             T.trunk.setMatrixAt(i, m4);
             T.shade.setMatrixAt(i, m4);
-            T.crown.setColorAt(i, pal[ci]!);
+            T.crown.setColorAt(i, L.leaf);
           }
         }
         if (flower && se !== 3 && (se !== 2 || h % 4 === 0) && surfaceY(S, x + 0.5, y + 0.5) < ALPINE && ((h >>> 20) % 100) / 100 < this.q.flowers && Math.hypot(ox + x - camX, oz + y - camZ) < FLOWER_DIST) {
