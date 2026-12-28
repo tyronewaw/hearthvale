@@ -311,6 +311,22 @@ const sections = {
     await snap(pg, 'blessings-night');
     const quest = await pg.evaluate(() => document.getElementById('qt').textContent);
     if (!quest) errors.push('quest panel is empty');
+    // draw Rain with the middle button, then pour it: it is in the hand, falls, and the hand is empty again
+    await pg.evaluate(() => { const hv = window.__hv; hv.setTool('hand'); hv.sim().S.rains.length = 0; });
+    const Z = [[520, 300], [760, 345], [520, 410], [760, 470], [530, 530]];
+    await pg.mouse.move(...Z[0]);
+    await pg.mouse.down({ button: 'middle' });
+    for (const p of Z.slice(1)) await pg.mouse.move(p[0], p[1], { steps: 8 });
+    await pg.mouse.up({ button: 'middle' });
+    const held = await pg.evaluate(() => window.__hv.tool());
+    await frames(pg, 4);
+    await pg.mouse.move(640, 400);
+    await pg.mouse.down();
+    await pg.mouse.up();
+    const after = await pg.evaluate(() => ({ tool: window.__hv.tool(), rains: window.__hv.sim().S.rains.length }));
+    console.log('drew', held, after);
+    if (held !== 'rain') errors.push(`drawing a zigzag gave ${held}, not rain`);
+    if (after.tool !== 'hand' || after.rains !== 1) errors.push(`the drawn rain did not pour: ${JSON.stringify(after)}`);
     await pg.close();
   },
 

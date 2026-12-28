@@ -25,6 +25,7 @@ import { isMiracle } from './render/miracle';
 import { GameRenderer, handSize } from './render/renderer';
 import { standY, surfaceY } from './render/scale';
 import { Controls } from './input/controls';
+import { pathLength, recognise, type Drawn } from './input/gesture';
 import { ballisticLanding } from './physics/ballistic';
 import { Physics, VILL_CENTRE } from './physics/physics';
 import { throwVelocity, trimTrail, type TrailPoint } from './physics/throw';
@@ -45,6 +46,7 @@ export interface HvDebug {
   rig: CameraRig;
   renderer: GameRenderer;
   setTool(id: ToolId): void;
+  tool(): ToolId;
   use(id: ToolId, vx: number, vz: number): boolean;
   /** Advance the simulation by this many in-game seconds immediately. */
   ff(seconds: number): void;
@@ -147,6 +149,8 @@ for (const ev of ['pointerdown', 'keydown'] as const)
 const listener = (): Listener => ({ fx: rig.fx, fz: rig.fz, dist: rig.dist, right: rig.axes().right, wd });
 
 let tool: ToolId = 'hand';
+/** The tool in the hand was drawn, so the hand empties once it is cast; and the shape the line looks like so far. */
+let drawn = false, likeness: Drawn | null = null, chimed = 0;
 let bsel: StructKind = 'farm';
 let paused = false;
 let speed = 1;
@@ -293,13 +297,51 @@ const controls = new Controls(canvas, rig, {
   cast: (id, hit) => {
     const v = throwVelocity(trail, performance.now()), g = R.hand.palm;
     trail.length = 0;
-    if (v.thrown && (sandbox || sim.S.faith >= TOOL[id]!.cost)) {
+    if (v.thrown && R.miracles.canThrow) {
+      // it is paid for as it leaves the hand
+      if (!sim.payFor(id)) return;
       R.miracles.throw(id, g, v.vx, v.vy, v.vz);
       sim.emit({ k: 'sfx', id: 'throw' });
+      if (drawn) pickTool('hand');
     } else if (sim.useTool(id, hit.vx, hit.vz)) {
       R.miracles.pour(id, g, new Vector3(rig.fx + wd(rig.fx, hit.vx), standY(sim.S, hit.vx, hit.vz), rig.fz + wd(rig.fz, hit.vz)));
       conscience.note('bless');
       controls.updateHover();
+      if (drawn) pickTool('hand');
+    }
+  },
+  drawStart: () => {
+    likeness = null;
+    chimed = 0;
+    R.stroke.begin();
+  },
+  drawMove: (ink, hit) => {
+    if (hit) R.stroke.add(hit.x, standY(sim.S, wrap(hit.x), wrap(hit.z)), hit.z);
+    if (pathLength(ink) > (chimed + 1) * 70) audio.scribe(chimed++);
+    if (ink.length % 3) return;
+    // it takes on the miracle's colour as soon as the shape is clear
+    likeness = recognise(ink);
+    R.stroke.tint(likeness);
+  },
+  drawEnd: (ink, cancel) => {
+    const id = cancel ? null : recognise(ink), T = id && TOOL[id];
+    if (T && (sandbox || (sim.S.best >= T.need && sim.S.faith >= T.cost))) {
+      R.stroke.end(id);
+      sendMode = false;
+      petCard.setSending(false);
+      pickTool(T.id);
+      drawn = true;
+      audio.sfx('charm');
+      conscience.note('draw');
+      return;
+    }
+    R.stroke.end(null);
+    if (cancel || pathLength(ink) < 60) return;
+    audio.sfx('fizzle');
+    if (T) ui.toast(sim.S.best < T.need ? `${T.name} unlocks at ${T.need} villagers` : 'Not enough faith yet');
+    else {
+      ui.toast('The land did not know that word');
+      conscience.note('scrawl');
     }
   },
   click: (hit) => {
@@ -492,8 +534,8 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   if (!controls.pointer) return { target: null, pose: 'open' };
   const hit = controls.hover ?? againstSky(controls.pointer.x, controls.pointer.y);
   let h = 1.45, pose: HandPose = 'open';
-  const P = sim.S.pet;
-  if (handAnim.t > 0 && P) {
+  const P = sim.S.pet, drawing = controls.drawing;
+  if (handAnim.t > 0 && P && !drawing) {
     // stroke along the pet's back, or a quick swat
     const c = R.pet.centre, sc = PET_STAGE_SCALE[petStage(P)]!, size = Math.min(handSize(rig.dist), 0.5 + sc * 0.27);
     const k = handAnim.k === 'slap' ? Math.max(0, handAnim.t / 0.45) : 0, right = rig.axes().right;
@@ -503,7 +545,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     const w = handAnim.k === 'slap' ? Math.cos((1 - k) * Math.PI) * 0.9 * size : 0;
     return { target: at.add(new Vector3(right[0] * w, 0.12 + Math.abs(w) * 0.25, right[1] * w)), pose: handAnim.k === 'slap' ? 'slap' : 'stroke', scale: size };
   }
-  if (P && tool === 'hand' && !controls.carrying && !controls.dragging && !sendMode) {
+  if (P && tool === 'hand' && !drawing && !controls.carrying && !controls.dragging && !sendMode) {
     // over the pet the hand lies along its body, and strokes where you rub
     const on = petAt(controls.pointer.x, controls.pointer.y, 0.05) ?? (controls.touching ? petAt(controls.pointer.x, controls.pointer.y, 0.3 * PET_STAGE_SCALE[petStage(P)]!) : null); // (a rub that slips off its edge stays on it)
     if (on) {
@@ -516,7 +558,10 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
       return { touch: true, target: on.p.addScaledVector(n, (controls.touching ? 0.05 : 0.3) * size), pose: controls.touching ? 'stroke' : 'open', normal: n, scale: size };
     }
   }
-  if (controls.carrying) {
+  if (drawing) {
+    h = 0.06;
+    pose = 'write';
+  } else if (controls.carrying) {
     const k = sim.S.held?.k;
     h = k === 'v' ? 1.2 : 1.3;
     pose = k === 'v' ? 'pinch' : k === 'tree' ? 'club' : 'hold';
@@ -524,7 +569,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     h = 0.35;
     pose = 'grip';
   } else if (isMiracle(tool) && !sendMode) {
-    h = controls.casting ? 1.7 : 1.35;
+    h = controls.casting ? 1.8 : 1.55;
     pose = 'cup';
   } else if (tool !== 'hand' || sendMode) {
     h = 1.0;
@@ -540,11 +585,12 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   // tip a little with the slope below
   const S = sim.S, e = 0.6, ht = (x: number, z: number) => standY(S, wrap(x), wrap(z));
   const normal = new Vector3((ht(hit.x - e, hit.z) - ht(hit.x + e, hit.z)) / (2 * e) * 0.5, 1, (ht(hit.x, hit.z - e) - ht(hit.x, hit.z + e)) / (2 * e) * 0.5).normalize();
+  if (drawing) normal.set(0, 1, 0); // it stands on its fingertip, wrist clear of the hill
   // up against the sky it shows its back
   if (hit.y !== undefined) normal.set(rig.camera.position.x - hit.x, 0, rig.camera.position.z - hit.z).normalize().multiplyScalar(0.9).setY(1).normalize();
   // reaching off towards the horizon it grows a little, so it never shrinks to a speck
   const c = rig.camera.position, scale = handSize(Math.min(Math.max(Math.hypot(c.x - hit.x, c.y - ht(hit.x, hit.z), c.z - hit.z), rig.dist), rig.dist * 1.6 + 6));
-  const lift = h * Math.max(0.72, scale / 1.35);
+  const lift = h * (drawing ? scale : Math.max(0.72, scale / 1.35));
   return { target: new Vector3(hit.x, hit.y === undefined ? ht(hit.x, hit.z) + lift : hit.y, hit.z), pose, normal, scale };
 }
 
@@ -553,6 +599,7 @@ function redrawBar(): void {
 }
 function pickTool(id: ToolId): void {
   tool = id;
+  drawn = false;
   redrawBar();
 }
 
@@ -581,7 +628,7 @@ addEventListener('pointermove', () => (restedAt = performance.now()), { passive:
 function tooltip(): string | null {
   const ptr = controls.pointer, hit = controls.hover, S = sim.S;
   overGrab = false;
-  if (!ptr || controls.dragging || controls.carrying) return null;
+  if (!ptr || controls.dragging || controls.carrying || controls.drawing) return null;
   if (sendMode) return `<b>Send ${S.pet?.name ?? ''}</b><br>Click the land where it should go and stay`;
   if (S.pet && overPet(ptr.x, ptr.y)) {
     overGrab = true;
@@ -733,7 +780,7 @@ function frame(now: number): void {
     trimTrail(trail, now);
   } else trailPrev = null;
   const hover = controls.dragging ? null : controls.hover;
-  const td = TOOL[tool], blessing = !!td && td.r > 0 && hover;
+  const td = TOOL[tool], blessing = !!td && td.r > 0 && hover && !controls.drawing;
   const bless = blessing && hover
     ? { at: { vx: hover.vx, vz: hover.vz }, r: td!.r, square: tool === 'flat', ok: (sandbox || sim.S.best >= td!.need) && (sandbox || sim.S.faith >= td!.cost) }
     : null;
@@ -743,11 +790,11 @@ function frame(now: number): void {
   R.render(now / 1000, {
     dt: rdt, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost, bless,
     handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
-    miracle: isMiracle(tool) && !sendMode ? { id: tool, ready: sandbox || (sim.S.best >= TOOL[tool]!.need && sim.S.faith >= TOOL[tool]!.cost) } : null,
+    miracle: isMiracle(tool) && !sendMode && !controls.drawing ? { id: tool, ready: sandbox || (sim.S.best >= TOOL[tool]!.need && sim.S.faith >= TOOL[tool]!.cost) } : null,
     leash: P?.mode === 'follow' ? 'hand' : P?.mode === 'stay' && P.post ? [P.post[0], P.post[1]] : null, flyers: physics?.poses() ?? [],
   });
   for (const l of R.landed.splice(0)) {
-    if (sim.useTool(l.id, wrap(Math.round(l.x)), wrap(Math.round(l.z)))) conscience.note('bless');
+    if (sim.useTool(l.id, wrap(Math.round(l.x)), wrap(Math.round(l.z)), true)) conscience.note('bless');
     rig.shake(0.35);
   }
   ui.hud(sim.S, rdt);
@@ -790,6 +837,7 @@ window.__hv = {
   ui,
   petCard,
   setTool: pickTool,
+  tool: () => tool,
   use: (id, vx, vz) => sim.useTool(id, vx, vz),
   ff: (seconds) => {
     for (let i = 0; i < seconds / TICK; i++) sim.tick();

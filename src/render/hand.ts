@@ -1,6 +1,6 @@
 import {
   BackSide, Bone, BufferAttribute, Group, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshBasicMaterial, MeshDepthMaterial, MeshStandardMaterial, Quaternion, Skeleton,
-  SkinnedMesh, TextureLoader, Vector3, type BufferGeometry, type Scene, type Texture,
+  SkinnedMesh, TextureLoader, Vector3, type BufferGeometry, type Material, type Scene, type Texture,
 } from 'three';
 import handBin from '../assets/hand/hand.bin?url';
 import handMap from '../assets/hand/hand.webp?url';
@@ -10,7 +10,7 @@ import { unpack } from './creature';
 import { groundUniforms } from './ground';
 import { extendShader, worldMat } from './materials';
 
-export type HandPose = 'open' | 'reach' | 'point' | 'grip' | 'hold' | 'pinch' | 'club' | 'stroke' | 'slap' | 'cup';
+export type HandPose = 'open' | 'reach' | 'point' | 'write' | 'grip' | 'hold' | 'pinch' | 'club' | 'stroke' | 'slap' | 'cup';
 
 /** Joint angles in radians. */
 interface Pose {
@@ -33,6 +33,8 @@ const POSES: Record<HandPose, Pose> = {
   open: { f: [[0.16, 0.26, 0.16], [0.22, 0.32, 0.2], [0.3, 0.38, 0.24], [0.38, 0.4, 0.26]], t: [0.12, 0.12, 0.2], spread: 1.15, swing: 0, opp: 0.1, pitch: 0.3, roll: -0.12, yaw: 0.16 },
   reach: { f: [[0.34, 0.52, 0.36], [0.42, 0.6, 0.4], [0.5, 0.62, 0.42], [0.56, 0.62, 0.42]], t: [0.3, 0.3, 0.35], spread: 1.7, swing: 0.05, opp: 0.55, pitch: 0.6, roll: -0.08, yaw: 0.12 },
   point: { f: [[0.02, 0.1, 0.06], [1.28, 1.62, 0.9], [1.36, 1.66, 0.95], [1.4, 1.62, 0.95]], t: [0.5, 0.65, 0.75], spread: 0.6, swing: 0.32, opp: 0.75, pitch: 0.62, roll: 0.1, yaw: 0.12 },
+  // the first finger set down on the land to draw
+  write: { f: [[0.3, 0.4, 0.22], [1.3, 1.62, 0.9], [1.38, 1.66, 0.95], [1.42, 1.62, 0.95]], t: [0.5, 0.65, 0.75], spread: 0.6, swing: 0.32, opp: 0.8, pitch: -0.2, roll: -0.1, yaw: 0.62 },
   grip: { f: [[1.36, 1.66, 0.92], [1.42, 1.7, 0.95], [1.44, 1.7, 0.95], [1.42, 1.62, 0.95]], t: [0.62, 0.72, 0.85], spread: 0.2, swing: 0.32, opp: 0.85, pitch: 0.42, roll: 0, yaw: 0.1 },
   hold: { f: [[0.72, 0.98, 0.52], [0.84, 1.04, 0.56], [0.92, 1.04, 0.56], [0.98, 0.98, 0.56]], t: [0.45, 0.4, 0.5], spread: 0.85, swing: 0.12, opp: 0.85, pitch: 0.38, roll: -0.06, yaw: 0.1 },
   // thumb and two fingers meet; what they hold hangs in plain sight below the tips
@@ -61,6 +63,19 @@ attribute vec3 made;
 varying vec3 vRest, vAxisX, vAxisZ;
 varying float vUp, vShade;
 flat varying float vKind;`;
+
+/** How far in front of the land the hand is held in depth alone: drawing on a hillside, its knuckles must not sink from sight. */
+const uClear = { value: 0 };
+function clear<T extends Material>(m: T): T {
+  return extendShader(m, 'godhand-clear', (sh) => {
+    sh.uniforms.uClear = uClear;
+    sh.vertexShader = 'uniform float uClear;\n' + sh.vertexShader.replace('#include <logdepthbuf_vertex>', `#include <logdepthbuf_vertex>
+  if (uClear > 0.0) {
+    vec4 ahead = projectionMatrix * (mvPosition + vec4(0.0, 0.0, min(uClear, -mvPosition.z * 0.5), 0.0));
+    gl_Position.z = ahead.z / ahead.w * gl_Position.w;
+  }`);
+  });
+}
 
 /** Living skin: creases, veins and prints from the relief map, a sun painted on the back of the hand
  * in the tribe's blue, and an arm that melts into golden light where it leaves the world. */
@@ -194,6 +209,8 @@ export class Hand {
   /** Inside the curled fingers, where a rope is held. */
   readonly fist = new Vector3();
   private lean = new Quaternion();
+  /** How long the finger has been down, 0..1. */
+  private writing = 0;
 
   constructor(scene: Scene) {
     const bones: Bone[] = [this.wrist];
@@ -242,10 +259,10 @@ export class Hand {
     const end = skin.clone(), at = skin.getAttribute('position'), ix = Array.from(skin.getIndex()!.array), far: number[] = [];
     for (let i = 0; i < ix.length; i += 3) if (Math.max(at.getZ(ix[i]!), at.getZ(ix[i + 1]!), at.getZ(ix[i + 2]!)) > 0.55) far.push(ix[i]!, ix[i + 1]!, ix[i + 2]!);
     end.setIndex(far);
-    add(end, innerMaterial()).renderOrder = 2.8;
-    add(end, skinMaterial(map, true)).renderOrder = 2.9;
-    add(skin, skinMaterial(map, false)).renderOrder = 3;
-    add(dress, dressMaterial()).receiveShadow = true;
+    add(end, clear(innerMaterial())).renderOrder = 2.8;
+    add(end, clear(skinMaterial(map, true))).renderOrder = 2.9;
+    add(skin, clear(skinMaterial(map, false))).renderOrder = 3;
+    add(dress, clear(dressMaterial())).receiveShadow = true;
     // a light copy that only casts the shadow
     const caster = add(shade, worldMat(new MeshBasicMaterial({ colorWrite: false, depthWrite: false })));
     caster.castShadow = true;
@@ -278,7 +295,7 @@ export class Hand {
       this.vel.set(0, 0, 0);
       this.ready = true;
     }
-    const k = 1 - Math.exp(-dt * 22);
+    const k = 1 - Math.exp(-dt * (pose === 'write' ? 60 : 22)); // (a finger that draws keeps to its line)
     const prev = this.pos.clone();
     this.pos.lerp(target, k);
     this.vel.lerp(prev.sub(this.pos).multiplyScalar(-1 / Math.max(dt, 1e-3)), 1 - Math.exp(-dt * 8));
@@ -288,6 +305,9 @@ export class Hand {
     for (let f = 0; f < 4; f++) for (let s = 0; s < 3; s++) C.f[f]![s]! += (P.f[f]![s]! - C.f[f]![s]!) * rate(17 - f * 2.2);
     for (let s = 0; s < 3; s++) C.t[s]! += (P.t[s]! - C.t[s]!) * b;
     for (const key of ['spread', 'swing', 'opp', 'pitch', 'roll', 'yaw'] as const) C[key] += (P[key] - C[key]) * b;
+
+    uClear.value += ((pose === 'write' ? 1.4 * scale : 0) - uClear.value) * b;
+    if (uClear.value < 0.01) uClear.value = 0;
 
     // no living hand is ever quite still: the fingers breathe, and trail as it moves
     const speed = Math.min(1, this.vel.length() / 14), idle = pose === 'open' || pose === 'reach' || pose === 'cup' ? 1 : 0.25;
@@ -316,7 +336,8 @@ export class Hand {
     const wob = pose === 'stroke' ? Math.sin(time * 16) * 0.12 : 0;
     this.root.position.copy(this.pos).sub(this.reachOut);
     const s = Math.sin(yaw), c = Math.cos(yaw);
-    const fwdV = -(this.vel.x * -s + this.vel.z * -c), sideV = this.vel.x * c - this.vel.z * s;
+    // (a finger drawing on the ground keeps its wrist up, however fast it goes)
+    const ease = pose === 'write' ? 0.2 : 1, fwdV = -(this.vel.x * -s + this.vel.z * -c) * ease, sideV = (this.vel.x * c - this.vel.z * s) * ease;
     // lie along whatever it's over: the slope of a hill, or the curve of a pet's back
     this.lean.slerp(tq.setFromUnitVectors(UP, normal ?? UP), 1 - Math.exp(-dt * 12));
     this.root.quaternion.setFromAxisAngle(UP, yaw).premultiply(this.lean);
@@ -331,9 +352,16 @@ export class Hand {
     else this.grip.copy(this.gripLocal).applyMatrix4(this.wrist.matrixWorld);
     this.wrist.getWorldQuaternion(this.trunk).multiply(tq.setFromAxisAngle(FWD, Math.PI / 2));
     if (pose === 'stroke' || touch) tv.set(0, -0.085, -0.2).applyMatrix4(this.wrist.matrixWorld).sub(this.root.position); // the hollow of the palm
+    else if (pose === 'write') this.tip(0, tv).sub(this.root.position); // the fingertip
     else if (pose === 'pinch' || pose === 'club') tv.copy(this.grip).sub(this.root.position).setY(0);
     else tv.set(0, 0, 0);
-    this.reachOut.lerp(tv, rate(pose === 'stroke' ? 20 : 10));
+    this.writing = pose === 'write' ? Math.min(1, this.writing + dt * 7) : 0;
+    this.reachOut.lerp(tv, this.writing === 1 ? 1 : rate(pose === 'stroke' || pose === 'write' ? 20 : 10));
+    // the fingertip is on the line exactly, once it is down
+    if (this.writing === 1) {
+      this.root.position.copy(this.pos).sub(this.reachOut);
+      this.root.updateMatrixWorld(true);
+    }
     this.palm.set(0, -0.27, -0.14).applyMatrix4(this.wrist.matrixWorld);
     this.fist.set(0.02, -0.1, -0.24).applyMatrix4(this.wrist.matrixWorld);
   }
