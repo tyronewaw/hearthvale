@@ -16,7 +16,8 @@ export interface Rig {
   /** Height of the crown. */
   top: number;
   eyes: { at: number[]; r: number; turn: number; tilt: number; iris: string; iris2: string; scale: number; white: string; bar?: number };
-  lid: string;
+  /** The colours of the upper and lower lids. */
+  lid: [string, string];
   /** Fur length (model units) where the painted length is 1, and how fine the strands are. */
   coat: number;
   strand: number;
@@ -34,6 +35,8 @@ export interface Rig {
   rings?: number;
   /** The axis its left hand's fingers close about, if they have joints of their own. */
   grip?: number[];
+  /** How big its head is: 1 for a young ape. */
+  head: number;
   /** 1 for a body of real feathers. */
   plume?: number;
 }
@@ -151,7 +154,7 @@ ${HASH}
 float crRelief(vec3 p, float kind, vec3 way) {
   float n = crNoise(p * 60.0);
   if (kind < 1.5) // skin and hide: a fine pebbled grain
-    return n * 0.32 + crNoise(p * vec3(90.0, 150.0, 90.0)) * 0.08 + smoothstep(0.0, 0.5, crCells(p * 190.0).y) * 0.05 + smoothstep(0.0, 0.35, crCells(p * 78.0).y) * 0.05;
+    return n * 0.32 + crNoise(p * vec3(90.0, 150.0, 90.0)) * 0.10 + crNoise(p * 260.0) * 0.05 + smoothstep(0.0, 0.35, crCells(p * 78.0).y) * 0.05;
   if (kind < 2.5) return n * 0.4 + crNoise(p * vec3(190.0, 40.0, 190.0)) * 0.6; // horn: long grain
   if (kind < 3.5) { // scales: broad plates that overlap down the front of a limb, pebbles everywhere else
     float w = length(way);
@@ -164,31 +167,36 @@ float crRelief(vec3 p, float kind, vec3 way) {
   }
   if (kind < 5.5) return crNoise(p * 30.0);
   return 0.0;
+}
+/** The whole surface: that grain, with the folds of the skin or the rings of a horn cut into it (fold). px, py and run are how far p and way go in a pixel. */
+float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out float fold) {
+  float h = crRelief(p, kind, way);
+  fold = 0.0;
+  if (kind < 1.5) {
+    // folds where skin bends, lying across the way it was combed: some deep, some hardly there
+    float w = min(1.0, length(way)) * (1.0 - smoothstep(0.02, 0.10, vMade.y)); // (bare skin only: under a coat this is the way the hair is combed)
+    if (w > 0.03) {
+      vec3 d = way / max(length(way), 0.001);
+      float ph = dot(p, d) * 135.0 + (crNoise(p * 24.0) - 0.5) * 4.5 + (crNoise(p * 70.0) - 0.5) * 1.2, k = floor(ph), own = crHash(vec3(k, 3.0, 7.0)).x;
+      w *= 1.0 - smoothstep(0.14, 0.36, (abs(dot(px, d)) + abs(dot(py, d))) * 170.0); // too fine to draw
+      fold = (1.0 - smoothstep(0.0, 0.40, abs(ph - k - 0.5))) * (0.35 + 0.65 * own) * w * smoothstep(0.15, 0.5, crNoise(p * 46.0 + k * 3.1));
+      h -= fold * 0.9;
+    }
+  } else if (kind < 2.5) {
+    // rings of growth round a horn (way.x: how far along it), close at the root, wide in the long middle
+    float on = smoothstep(0.2, 0.36, way.z), u = clamp((way.x + 0.9) / 1.8, 0.0, 1.0), at = (u * 24.0 - 5.0 * u * u + 1.6 * sin(u * 13.0)) * uRings;
+    at += (crNoise(p * 30.0) - 0.5) * 0.24 + (crNoise(p * 110.0) - 0.5) * 0.05;
+    float g = abs(fract(at) - 0.5) * 2.0, k = on * (1.0 - smoothstep(0.12, 0.4, clamp(run * 14.0 * uRings, 0.0, 1.0))) * (1.0 - smoothstep(0.86, 1.0, u)) * (0.55 + 0.45 * crHash(vec3(floor(at + 0.5), 2.0, 5.0)).x);
+    fold = smoothstep(0.55, 0.98, g) * k;
+    h += (1.0 - g * g) * 0.6 * k - fold * 1.1;
+  }
+  return h;
 }`).replace('#include <color_fragment>', `#include <color_fragment>
   float crKind = floor(vKind + 0.5);
   float crNear = 1.0 - smoothstep(0.0025, 0.009, length(fwidth(vRest))); // the relief fades out with distance
-  float crH = crRelief(vRest, crKind, vVane), crFold = 0.0, crFlat = crH;
   bool crScaly = crKind > 2.5 && crKind < 3.5;
-  vec3 crPx = dFdx(vRest), crPy = dFdy(vRest);
-  if (crKind < 1.5) {
-    // folds where skin bends, lying across the way it was combed: some deep, some hardly there
-    float w = min(1.0, length(vVane)) * (1.0 - smoothstep(0.02, 0.10, vMade.y)); // (bare skin only: under a coat this is the way the hair is combed)
-    if (w > 0.03) {
-      vec3 d = vVane / max(length(vVane), 0.001);
-      float ph = dot(vRest, d) * 135.0 + (crNoise(vRest * 24.0) - 0.5) * 4.5 + (crNoise(vRest * 70.0) - 0.5) * 1.2, k = floor(ph), own = crHash(vec3(k, 3.0, 7.0)).x;
-      w *= 1.0 - smoothstep(0.12, 0.34, fwidth(ph)); // too fine to draw, or two ways of folding meeting
-      crFold = (1.0 - smoothstep(0.0, 0.34, abs(ph - k - 0.5))) * (0.35 + 0.65 * own) * w * smoothstep(0.15, 0.5, crNoise(vRest * 46.0 + k * 3.1));
-      crH -= crFold * 0.9;
-    }
-  }
-  if (crKind > 1.5 && crKind < 2.5) {
-    // rings of growth round a horn (vVane.x: how far along it), close at the root, wide in the long middle
-    float on = smoothstep(0.2, 0.36, vVane.z), u = clamp((vVane.x + 0.9) / 1.8, 0.0, 1.0), at = (u * 24.0 - 5.0 * u * u + 1.6 * sin(u * 13.0)) * uRings;
-    at += (crNoise(vRest * 30.0) - 0.5) * 0.24 + (crNoise(vRest * 110.0) - 0.5) * 0.05;
-    float g = abs(fract(at) - 0.5) * 2.0, fw = clamp(fwidth(at), 0.0, 1.0), k = on * (1.0 - smoothstep(0.12, 0.4, fw)) * (1.0 - smoothstep(0.86, 1.0, u)) * (0.55 + 0.45 * crHash(vec3(floor(at + 0.5), 2.0, 5.0)).x);
-    crFold = smoothstep(0.62, 0.98, g) * k;
-    crH += (1.0 - g * g) * 0.6 * k - crFold * 1.1;
-  }
+  vec3 crPx = dFdx(vRest), crPy = dFdy(vRest), crWx = dFdx(vVane), crWy = dFdy(vVane);
+  float crFold, crRun = abs(crWx.x) + abs(crWy.x), crH = crShape(vRest, crKind, vVane, crPx, crPy, crRun, crFold), crFlat = crH;
   if (crKind > 6.5 && crKind < 7.5) {
     // the outline: a round-ended blade, or a long point for a hackle, its edge a little parted
     float av = abs(vVane.y), t = clamp(vVane.x, 0.0, 1.0), bar = (t + av * 0.2) * 46.0 + crNoise(vRest * 40.0), fb = 1.0 - smoothstep(0.06, 0.2, fwidth(bar));
@@ -230,8 +238,12 @@ float crRelief(vec3 p, float kind, vec3 way) {
     // bump from the relief (Mikkelsen's surface gradient)
     vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition), r1 = cross(dpy, normal), r2 = cross(normal, dpx);
     float det = dot(dpx, r1), amp = (crScaly ? 0.0024 * min(1.0, 0.2 + uGrain) : crKind > 6.5 ? 0.0004 : crKind > 1.5 && crKind < 2.5 ? 0.0013 : 0.0026 * uGrain) * crNear * uCrScale;
-    // (a scale's edge is sharp: step to the next pixel along the skin itself, or the grooves come out in blocks of two)
-    vec2 dH = crScaly && amp > 0.0 ? vec2(crRelief(vRest + crPx, crKind, vVane), crRelief(vRest + crPy, crKind, vVane)) - crFlat : vec2(dFdx(crH), dFdy(crH));
+    // (stepping to the next pixel along the skin itself: the screen's own differences come in blocks of two, and grooves turn into stairs)
+    vec2 dH = vec2(dFdx(crH), dFdy(crH));
+    if (crKind < 3.5 && amp > 0.0) {
+      float f;
+      dH = vec2(crShape(vRest + crPx, crKind, vVane + crWx, crPx, crPy, crRun, f), crShape(vRest + crPy, crKind, vVane + crWy, crPx, crPy, crRun, f)) - crFlat;
+    }
     vec3 g = sign(det) * (dH.x * r1 + dH.y * r2) * amp;
     normal = normalize(abs(det) * normal - g);
   }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -420,32 +432,59 @@ function eyeMaterial(E: Rig['eyes']): MeshStandardMaterial {
   });
 }
 
-/** Eyelids: thin folded skin, darker and damp along the rim. */
+/**
+ * An eyelid: half a shell over the ball, thick at its rim where it rolls over to meet the eye, and spreading
+ * where it runs back under the skin of the face, so there is no ditch between them.
+ */
+function lidGeo(r: number, up: boolean): BufferGeometry {
+  const rings = [[0, 0.985], [0.0, 1.03], [0.035, 1.055], [0.09, 1.066], [0.16, 1.060], [0.27, 1.050], [0.42, 1.052], [0.6, 1.062], [0.8, 1.078], [1.05, 1.10], [1.3, 1.12], [Math.PI / 2, 1.13]] as const;
+  const n = 32, P: number[] = [], I: number[] = [], g = new BufferGeometry(), f = up ? 1 : -1;
+  for (const [h, k] of rings) for (let i = 0; i <= n; i++) {
+    // it spreads towards the corners of the eye too
+    const a = (i / n) * Math.PI * 2, x = Math.cos(a) * Math.cos(h), wide = Math.max(0, Math.abs(x) - 0.55) / 0.45, s = Math.max(k, k < 1 ? k : 1.04 + 0.11 * wide * wide) * r;
+    P.push(x * s, f * Math.sin(h) * s, Math.sin(a) * Math.cos(h) * s);
+  }
+  for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < n; i++) {
+    const q = j * (n + 1) + i, w = q + n + 1;
+    I.push(...(up ? [q, w, q + 1, q + 1, w, w + 1] : [q, q + 1, w, q + 1, w + 1, w]));
+  }
+  g.setAttribute('position', new BufferAttribute(new Float32Array(P), 3));
+  g.setIndex(I);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Eyelids: thin folded skin of the face's own colour, damp and dark along the rim. */
 function lidMaterial(color: string, r: number, grain: number): MeshStandardMaterial {
-  return extendShader(worldMat(new MeshStandardMaterial({ color, roughness: 0.55 })), 'creature-lid', (sh) => {
+  return extendShader(worldMat(new MeshStandardMaterial({ color, roughness: 0.6 })), 'creature-lid', (sh) => {
     sh.uniforms.uLid = { value: new Vector2(r, grain) };
+    sh.uniforms.uCrScale = shared.uCrScale;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLid;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLid = position;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vLid;
 uniform vec2 uLid;
-${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
-  float ldH;
+uniform float uCrScale;
+${HASH}
+/** How deep the folds are here, 0..1: they follow the rim, and one deep one marks where the lid tucks in. */
+float ldFold(vec3 q) {
+  float h = abs(q.y) + (crNoise(q * 2.3) - 0.5) * 0.05 - q.x * q.x * 0.14;
+  float f = h * 7.0 + crNoise(q * 2.6) * 1.6, fine = 1.0 - smoothstep(0.0, 0.30, abs(fract(f) - 0.5));
+  return max(fine * smoothstep(0.14, 0.4, h) * smoothstep(0.35, 0.8, crNoise(q * vec3(3.0, 5.0, 3.0) + 7.0)) * min(0.6, uLid.y * 0.45), (1.0 - smoothstep(0.0, 0.07, abs(h - 0.46))) * 0.8 * smoothstep(1.0, 0.6, abs(q.x)));
+}
+float ldRelief(vec3 q) { return crNoise(q * vec3(9.0, 26.0, 9.0)) * 0.10 * uLid.y - ldFold(q); }`).replace('#include <color_fragment>', `#include <color_fragment>
+  vec3 ldQ = vLid / uLid.x;
+  float ldRim = 1.0 - smoothstep(0.03, 0.10, abs(ldQ.y));
   {
-    vec3 q = vLid / uLid.x;
-    float h = abs(q.y), n = crNoise(q * 3.1), fine = crNoise(q * vec3(5.0, 19.0, 5.0));
-    // folds that follow the rim, deepest where the lid tucks in
-    float f = h * 7.0 + n * 1.1 + q.x * q.x * 1.2, soft = 1.0 - smoothstep(0.08, 0.3, fwidth(f)), fold = 1.0 - smoothstep(0.0, 0.3, abs(fract(f) - 0.5));
-    fold *= smoothstep(0.10, 0.3, h) * (0.35 + 0.65 * crNoise(q * 2.2 + 7.0)) * min(1.0, 0.25 + uLid.y * 0.6) * soft;
-    ldH = fine * 0.25 * soft - fold;
-    diffuseColor.rgb *= (0.84 + 0.3 * n) * (0.92 + 0.16 * fine) * mix(vec3(1.0), vec3(0.55, 0.45, 0.46), fold * 0.7);
-    diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.34, 0.25, 0.25), diffuseColor.rgb, smoothstep(0.015, 0.13, h));
-  }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+    float fold = ldFold(ldQ), n = crNoise(ldQ * 3.1), fine = crNoise(ldQ * vec3(9.0, 26.0, 9.0));
+    diffuseColor.rgb *= (0.88 + 0.24 * n) * (0.94 + 0.12 * fine) * mix(vec3(1.0), vec3(0.42, 0.34, 0.36), fold * 0.75);
+    // the rim: a dark line of lashes over a wet pink edge
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.20, 0.14, 0.14), ldRim);
+  }`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.25, ldRim);').replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   {
     vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition), r1 = cross(dpy, normal), r2 = cross(normal, dpx);
-    float det = dot(dpx, r1);
-    normal = normalize(abs(det) * normal - sign(det) * (dFdx(ldH) * r1 + dFdy(ldH) * r2) * uLid.x * uCrScale * 0.028);
-  }`).replace('varying vec3 vLid;', 'varying vec3 vLid;\nuniform float uCrScale;');
-    sh.uniforms.uCrScale = shared.uCrScale;
+    float det = dot(dpx, r1), h0 = ldRelief(ldQ), near = 1.0 - smoothstep(0.05, 0.16, length(fwidth(ldQ)));
+    normal = normalize(abs(det) * normal - sign(det) * ((ldRelief(ldQ + dFdx(ldQ)) - h0) * r1 + (ldRelief(ldQ + dFdy(ldQ)) - h0) * r2) * uLid.x * uCrScale * 0.035 * near);
+  }`);
   });
 }
 
@@ -518,15 +557,15 @@ export class Creature {
       this.locks = add(locks, lockMaterial({ ...creatureUniforms, ...shared }, NATURE, !!rig.plume));
     }
     // eyes and lids
-    const E = rig.eyes, H = this.rest.head!, em = eyeMaterial(E), lm = lidMaterial(rig.lid, E.r, rig.grain ?? 0.6);
-    this.mats.push(em, lm);
-    const ball = new SphereGeometry(E.r, 28, 20), up = new SphereGeometry(E.r * 1.07, 24, 9, 0, Math.PI * 2, 0, Math.PI * 0.5), low = new SphereGeometry(E.r * 1.055, 24, 9, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
+    const E = rig.eyes, H = this.rest.head!, em = eyeMaterial(E), lm = rig.lid.map((c) => lidMaterial(c, E.r, rig.grain ?? 0.6));
+    this.mats.push(em, ...lm);
+    const ball = new SphereGeometry(E.r, 28, 20), up = lidGeo(E.r, true), low = lidGeo(E.r * 0.988, false);
     for (const s of [1, -1]) {
       const at3 = new Vector3(E.at[0]! * s, E.at[1]!, E.at[2]!).sub(H);
       const e = new Mesh(ball, em);
       e.position.copy(at3);
       this.eyes.push(e);
-      const pair = [new Mesh(up, lm), new Mesh(low, lm)];
+      const pair = [new Mesh(up, lm[0]!), new Mesh(low, lm[1]!)];
       for (const l of pair) {
         l.position.copy(at3);
         l.rotation.order = 'YXZ';

@@ -40,6 +40,13 @@ class Body:
         S.joint("ear", add(head, (0.05, 0.05, 0)), "head", sym=True)
 
 
+def face(S: Sculpt, cheek, corner=None):
+    """The joints a smile is made of: the round of each cheek, and the corners of the mouth, which go half as far as the jaw."""
+    S.joint("cheek", cheek, "head", sym=True)
+    if corner:
+        S.joint("grin", corner, "head", sym=True)
+
+
 def fingers(S, wrist, hand, tip, r, n, spread, thumb, k=0.012):
     """n fingers fanning from the hand joint towards `tip`, and a thumb."""
     w, h, t = map(np.array, (wrist, hand, tip))

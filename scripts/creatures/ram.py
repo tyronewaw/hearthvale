@@ -7,7 +7,7 @@ import math
 import numpy as np
 
 from ape import Hand, ball_in, unit
-from body import A3, Body, add, lerp, whip
+from body import A3, Body, add, face, lerp, whip
 from sculpt import Paint, Sculpt, d_ball, d_limb
 
 
@@ -145,6 +145,7 @@ def sheep(stage):
     below = lambda p: -above(p)
     S.ball(P_(0, 0.048, -0.016), R(0.084, 0.080, 0.088) if baby else R(0.075, 0.074, 0.086), "head", 0.03)
     S.ball(P_(0.040, 0.006, 0.030), R(0.038, 0.044, 0.048), "head", 0.026, sym=True)  # cheeks
+    S.ball(P_(0.042, 0.004, Z(0.062)), R(0.021, 0.023, 0.026 * (0.8 if baby else 1)), "cheek", 0.022, sym=True)  # and the flesh a smile bunches up
     S.ball(P_(0, 0.040, 0.044), R(0.062, 0.050, 0.056), "head", 0.026)
     wd = 1.12 if baby else 1.0
     S.ball(P_(0, 0.012, Z(0.112)), R(0.0445 * wd, 0.0475, 0.070 * (0.62 if baby else 1)), "head", 0.024, cut=above, turn=(0.24, 0, 0))
@@ -171,8 +172,16 @@ def sheep(stage):
                 o = (o[0], hd[1] + (ly(z) + dy) * hs, o[2])
             out.append(((o[0] + t * math.sin(a)) - 0.0030 * hs * math.sin(a), o[1], o[2] + (t - 0.0030 * hs) * math.cos(a)))
     S.shapes = S0
-    S.path(up_, [q * hs * lw for q in (0.0064, 0.0066, 0.0066, 0.0060, 0.0050, 0.0040, 0.0022)], "head", 0.007, sym=True)
-    S.path(lo_, [q * hs * lw for q in (0.0066, 0.0066, 0.0062, 0.0054, 0.0046, 0.0036, 0.0020)], "jaw", 0.007, sym=True)
+    # they meet at the corner, which hangs half way between skull and jaw
+    cor = (A3(up_[-1]) + A3(lo_[-1])) / 2 - [0.0010 * hs, 0, 0]
+    up_[-1] = lo_[-1] = tuple(cor)
+    face(S, P_(0.044, 0.004, Z(0.062)), tuple(cor))
+    S.ball(tuple(cor - A3(R(0.007, 0.003, 0.020))), R(0.0130, 0.021, 0.024), "grin", 0.014, sym=True)
+    part = np.array([0, 0, 0, 0, 0.06, 0.24, 0.5])
+    S.seam(up_, [q * hs * lw for q in (0.0064, 0.0066, 0.0066, 0.0060, 0.0052, 0.0044, 0.0036)], part, ["head"] * 4 + ["grin"] * 2, 0.009)
+    S.seam(lo_, [q * hs * lw for q in (0.0066, 0.0066, 0.0062, 0.0056, 0.0050, 0.0042, 0.0036)], 1 - part, ["jaw"] * 4 + ["grin"] * 2, 0.010)
+    for s in (1, -1):
+        S.crisp.append((A3(up_[3]) * [s, 1, 1], 0.040 * hs, 0.009))
     # inside: roof and floor, a gum pad above, a row of teeth below, a tongue
     zi, lz = Z(0.108), (zn - zc) * 0.5
     with S.tagged("mouth"):
@@ -395,5 +404,5 @@ def sheep(stage):
         P.crease(lips * bare, (0.35, 0, 0.2))
         P.soft = np.where(face > 0.3, [0.6, 0.9, 1.0][stage], P.soft)
     v = H.v * (1 if H.v[2] > 0 else -1)
-    return S, paint, dict(eyes=eyes, lid=("#e9cfb4", "#5d4335", "#4a3b34")[stage], coat=[0.040, 0.042, 0.046][stage], strand=1.15, rings=[1, 1.0, 1.75][stage], gape=0.42, grip=[round(float(a), 3) for a in v],
+    return S, paint, dict(eyes=eyes, lid=("#e9cfb4", "#5d4335", "#4a3b34")[stage], coat=[0.040, 0.042, 0.046][stage], strand=1.15, head=round(hs, 3), rings=[1, 1.0, 1.75][stage], gape=0.42, grip=[round(float(a), 3) for a in v],
                           skin=48000, shell=9000, grain=[0.4, 0.9, 1.1][stage], tress=dict(gap=0.135, wide=0.16, least=0.0075, wild=0.14, weight=[0.9, 1.3, 1.6][stage], curl=[1.0, 0.8, 0.85][stage], off=[(see, er * 1.15 * hs), ((-see[0], see[1], see[2]), er * 1.15 * hs)]))

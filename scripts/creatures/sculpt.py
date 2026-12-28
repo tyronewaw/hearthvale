@@ -43,8 +43,9 @@ def rot(rx=0.0, ry=0.0, rz=0.0):
 class Shape:
     """One lump of clay: `d(p)` is the distance to it, (lo, hi) its bounds."""
 
-    def __init__(self, fn, lo, hi, bone, k, op, tag=""):
+    def __init__(self, fn, lo, hi, bone, k, op, tag="", seam=None):
         self.d, self.lo, self.hi, self.bone, self.k, self.op, self.tag = fn, _v(lo), _v(hi), bone, k, op, tag
+        self.seam = seam  # for a limb that spans the hinge of the jaw: its ends and radii, and how far each end drops with it
 
 
 def d_limb(p, a, b, ra, rb):
@@ -81,6 +82,7 @@ class Sculpt:
         self.gape = 0.0  # how far the jaw is dropped while the skin is laid
         self.still: list[Shape] | None = None  # the clay as it was before either
         self.focus: list[tuple[np.ndarray, float, float]] = []  # where detail matters: centre, radius, gain (up to 2.5)
+        self.crisp: list[tuple[np.ndarray, float, float]] = []  # where skin follows its own bone closely (lips): centre, radius, softness
 
     # ---- skeleton ----
     def joint(self, name, at, parent=None, sym=False):
@@ -133,6 +135,17 @@ class Sculpt:
             return bone
         return bone + ("L" if s > 0 else "R")
 
+    def seam(self, pts, radii, drops, bones, k=0.007):
+        """A lip: a chain of limbs whose points drop with the jaw by their own share (0 with the skull, 1 with the jaw),
+        so that upper and lower meet at the corner of the mouth however far it opens. On both sides."""
+        for i in range(len(pts) - 1):
+            for s in (1, -1):
+                m = _v((s, 1, 1))
+                A_, B_, ra, rb = _v(pts[i]) * m, _v(pts[i + 1]) * m, radii[i], radii[i + 1]
+                r = max(ra, rb)
+                self.shapes.append(Shape(lambda p, A_=A_, B_=B_, ra=ra, rb=rb: d_limb(p, A_, B_, ra, rb), np.minimum(A_, B_) - r, np.maximum(A_, B_) + r,
+                                         self._b(bones[i], s, True), k, "+", self.tag, (A_, B_, ra, rb, drops[i], drops[i + 1])))
+
     # ---- arms held out while the skin is laid, so they never fuse to the flanks ----
     def lift(self, angle):
         """Hold both arms out by `angle` about the shoulder. The skin is made in this pose; `rest` brings it back."""
@@ -150,12 +163,17 @@ class Sculpt:
         """Open the mouth by `angle` while the skin is laid, so its lips, teeth and tongue are all their own; `rest` shuts it."""
         self.still = self.still or self.shapes[:]
         self.gape = angle
-        c, R = self.at("jaw"), rot(angle)
+        c = self.at("jaw")
         for i, sh in enumerate(self.shapes):
-            if sh.bone == "jaw":
+            if sh.seam:
+                A_, B_, ra, rb, da, db = sh.seam
+                A_, B_, r = c + rot(angle * da) @ (A_ - c), c + rot(angle * db) @ (B_ - c), max(ra, rb)
+                self.shapes[i] = Shape(lambda p, A_=A_, B_=B_, ra=ra, rb=rb: d_limb(p, A_, B_, ra, rb), np.minimum(A_, B_) - r, np.maximum(A_, B_) + r, sh.bone, sh.k, sh.op, sh.tag)
+            elif sh.bone == "jaw" or sh.bone[:-1] == "grin":  # the corners of the mouth go half as far
+                R = rot(angle * (1 if sh.bone == "jaw" else 0.5))
                 mid, half = (sh.lo + sh.hi) / 2, (sh.hi - sh.lo) / 2
                 mid, half = c + R @ (mid - c), np.abs(R) @ half
-                self.shapes[i] = Shape(lambda p, d=sh.d: d((p - c) @ R + c), mid - half, mid + half, sh.bone, sh.k, sh.op, sh.tag)
+                self.shapes[i] = Shape(lambda p, d=sh.d, R=R: d((p - c) @ R + c), mid - half, mid + half, sh.bone, sh.k, sh.op, sh.tag)
 
     @staticmethod
     def on_arm(bone):
@@ -182,8 +200,11 @@ class Sculpt:
         co, si = np.cos(t), np.sin(t)
         n = np.stack([co * n[:, 0] + si * n[:, 1], -si * n[:, 0] + co * n[:, 1], n[:, 2]], 1)
         if self.gape:
-            w = (bw * (bi == list(self.joints).index("jaw"))).sum(1)
-            a, b = 1 - w + w * math.cos(self.gape), w * math.sin(self.gape)
+            names = list(self.joints)
+            w = (bw * (bi == names.index("jaw"))).sum(1)
+            half = (bw * np.isin(bi, [i for i, b in enumerate(names) if b[:-1] == "grin"])).sum(1)
+            a = 1 - w - half + w * math.cos(self.gape) + half * math.cos(self.gape / 2)
+            b = w * math.sin(self.gape) + half * math.sin(self.gape / 2)
             c = self.at("jaw")
             r, m = q - c, a * a + b * b
             q = np.stack([r[:, 0], (a * r[:, 1] + b * r[:, 2]) / m, (-b * r[:, 1] + a * r[:, 2]) / m], 1) + c
@@ -332,7 +353,11 @@ class Sculpt:
         reach = np.linalg.matrix_power(adj.astype(int), hops) > 0
         near = D.argmin(1)
         D = np.where(reach[near], D, 9.0)
-        W = np.exp(-(D - D.min(1, keepdims=True)) / soft)
+        soft = np.full(len(p), soft)
+        for c, r, to in self.crisp:
+            k = np.exp(-(((p - c) / r) ** 2).sum(1))
+            soft = soft + (to - soft) * k
+        W = np.exp(-(D - D.min(1, keepdims=True)) / soft[:, None])
         if f is not None:
             from scipy.sparse import coo_matrix, diags
             W /= W.sum(1, keepdims=True)

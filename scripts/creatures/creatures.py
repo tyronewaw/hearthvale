@@ -26,6 +26,18 @@ OUT = os.path.join(ROOT, "src", "assets", "creatures")
 KINDS = {"sheep": sheep, "monkey": monkey, "chicken": chicken}
 
 
+def lids(P, info):
+    """The colours of the upper and lower lids: what the skin round the eye is painted, so they belong to the face."""
+    E, out = info["eyes"], []
+    q = np.stack([np.abs(P.p[:, 0]), P.p[:, 1], P.p[:, 2]], 1) - np.array(E["at"])
+    d = np.linalg.norm(q, axis=1) / E["r"]
+    for up in (1, -1):
+        near = (d > 1.0) & (d < 1.75) & (q[:, 1] * up > 0.55 * E["r"]) & (q[:, 2] > -0.3 * E["r"]) & (P.kind != P.KIND["horn"])
+        c = np.median(P.rgb[near], axis=0) if near.sum() > 12 else np.array([int(info["lid"][k:k + 2], 16) / 255 for k in (1, 3, 5)])
+        out.append("#" + "".join(f"{int(round(255 * min(1, max(0, x)))):02x}" for x in c))
+    return out
+
+
 def make(kind, stage, skin=28000, coat=9000):
     S, paint, info, *more = KINDS[kind](stage)
     ease = info.pop("ease", 0)
@@ -56,6 +68,8 @@ def make(kind, stage, skin=28000, coat=9000):
         paint(P, p, n)
         P.comb /= np.maximum(1, np.linalg.norm(P.comb, axis=1, keepdims=True))
         fur = np.clip(P.fur / 2, 0, 1)
+        if i == 0:
+            info["lid"] = lids(P, info)
         m = dict(p=p, n=n, f=f, bi=bi, bw=bw, rgb=np.clip(P.rgb, 0, 1), ao=1 - (1 - ao) * P.soft, fur=fur, comb=P.comb, kind=P.kind)
         if meshes:  # the shell only covers what grows hair
             f = f[(fur[f] > 0.02).any(1)]

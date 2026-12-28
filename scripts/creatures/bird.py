@@ -417,7 +417,7 @@ def chicken(stage):
     v = H.v * (1 if H.v[2] > 0 else -1)
     tress = dict(gap=0.20, wide=0.17, least=0.006, wild=0.22, weight=0.7, curl=0.35) if baby else dict(gap=0.34, wide=0.66, least=0.008, most=0.05, wild=0.05, weight=[1, 1.0, 1.2][stage], feather=True)
     tress["off"] = [(see, er * 1.1 * hs), ((-see[0], see[1], see[2]), er * 1.1 * hs)]
-    return S, paint, dict(eyes=eyes, lid=("#eec05a", "#c43a30", "#b02a24")[stage], coat=0.042, strand=1.15, gape=0.42, grip=[round(float(a), 3) for a in v], skin=46000, shell=9000 if baby else 4000, grain=[0.3, 0.8, 1.0][stage], warm=[1.0, 0.25, 0.2][stage],
+    return S, paint, dict(eyes=eyes, lid=("#eec05a", "#c43a30", "#b02a24")[stage], coat=0.042, strand=1.15, gape=0.42, head=round(hs, 3), grip=[round(float(a), 3) for a in v], skin=46000, shell=9000 if baby else 4000, grain=[0.3, 0.8, 1.0][stage], warm=[1.0, 0.25, 0.2][stage],
                           tress=tress, spread=1.2 if baby else 0.9, ease=0.03, **({} if baby else dict(plume=1))), quills
 
 

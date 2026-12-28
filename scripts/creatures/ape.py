@@ -6,7 +6,7 @@ import math
 
 import numpy as np
 
-from body import A3, Body, add, curve, lerp, whip
+from body import A3, Body, add, curve, face, lerp, whip
 from sculpt import Paint, Sculpt, d_ball
 
 
@@ -214,25 +214,38 @@ def monkey(stage):
     ly = lambda x: G["lip"] + G["up"] * x * x  # the line of the mouth: it turns up at the corners
     above = lambda p: (hd[1] + ly(np.clip(np.abs(p[..., 0]) / hs, 0, G["end"] * 1.15)) * hs) - p[..., 1]
     below = lambda p: -above(p)
+
+    def lipline(a, dy=0.0, deep=0.0):
+        """A point on the line of the mouth, `a` round the muzzle from its front, moved up by `dy` and in by `deep`."""
+        x = 0.0
+        for _ in range(4):
+            r = math.sqrt(max(0.05, 1 - ((ly(x) - mc) / my) ** 2))
+            x = (mx * r - deep) * math.sin(a)
+        return P_(x, ly(x) + dy, mz0 + (mzr * r - deep) * math.cos(a))
+
+    end = 1.40  # how far round the corners are
+    cor = [(q - o) / hs for q, o in zip(lipline(end), hd)]
+    face(S, P_(0.050, 0.008, 0.060), P_(*cor))
     if baby:
         S.ball(P_(0, 0.062, -0.012), R(0.092, 0.088, 0.098), "head", 0.03)
         S.ball(P_(0, 0.02, 0.0), R(0.086, 0.07, 0.086), "head", 0.03)
-        S.ball(P_(0.05, 0.006, 0.05), R(0.036, 0.03, 0.034), "head", 0.03, sym=True)  # round cheeks
+        S.ball(P_(0.05, 0.006, 0.05), R(0.036, 0.03, 0.034), "cheek", 0.03, sym=True)  # round cheeks
         S.path([P_(0.012, 0.076, 0.082), P_(0.036, 0.078, 0.077), P_(0.064, 0.06, 0.05)], [0.007 * hs, 0.008 * hs, 0.0055 * hs], "brow", 0.026, sym=True)
     else:
         S.ball(P_(0, 0.066, -0.016), R(0.088, 0.082, 0.098), "head", 0.03)
         S.ball(P_(0, 0.024, 0.0), R(0.084, 0.066, 0.084), "head", 0.03)
         S.ball(P_(0, 0.032, 0.046), R(0.068, 0.052, 0.046), "head", 0.03)  # the plate of the face
         S.ball(P_(0.057, 0.014, 0.046), R(0.032, 0.026, 0.034), "head", 0.026, sym=True)  # cheekbones
+        S.ball(P_(0.053, 0.006, 0.070), R(0.019, 0.017, 0.022), "cheek", 0.022, sym=True)  # and the flesh that a smile bunches up
         br = 0.0185 if not grand else 0.0225
         S.path([P_(0.004, 0.071, 0.093), P_(0.034, 0.082, 0.087), P_(0.068, 0.068, 0.052)], [br * 0.86 * hs, br * hs, br * 0.7 * hs], "brow", 0.018, sym=True)
         S.limb(P_(0, 0.062, 0.084), P_(0, 0.028, 0.110), 0.0125 * hs, 0.013 * hs, "head", 0.022)  # a low bridge
     S.ball(P_(0, mc, mz0), R(mx, my, mzr), "head", 0.026, cut=above)
-    S.ball(P_(0, -0.044, mz0 - 0.010), R(mx * 0.90, my * 0.84, mzr * 0.92), "jaw", 0.010, cut=below)
+    S.ball(P_(0, -0.044, mz0 - 0.006), R(mx * 0.95, my * 0.86, mzr * 0.94), "jaw", 0.010, cut=below)
     S.ball(P_(0, -0.034, 0.026), R(0.072, 0.042, 0.062), "jaw", 0.026, cut=below)
     S.ball(P_(0, -0.066, mz0 + 0.018), R(mx * 0.42, 0.016, 0.018), "jaw", 0.02)  # chin
-    for bone, dy in (("head", 0.010), ("jaw", -0.018)):  # the corners of the mouth, where cheek joins cheek
-        S.ball(P_(G["end"] * 0.92, ly(G["end"]) + dy, mz0 - mzr * 0.58), R(0.020, 0.024, 0.026), bone, 0.018, sym=True)
+    S.ball(P_(cor[0] * 0.90, cor[1] - 0.002, cor[2] - 0.030), R(0.0155, 0.024, 0.031), "grin", 0.016, sym=True)  # where cheek joins cheek behind the corner of the mouth
+    S.ball(P_(cor[0] * 0.86, cor[1] - 0.022, cor[2] - 0.030), R(0.018, 0.018, 0.034), "jaw", 0.022, sym=True)
     # inside: the roof and floor of the mouth, gums, teeth and tongue
     zf = mz0 + mzr  # the front of the lips
     with S.tagged("mouth"):
@@ -267,13 +280,19 @@ def monkey(stage):
     S.path(nostril, [0.0032 * nn_ * hs, 0.0042 * nn_ * hs, 0.002 * nn_ * hs], "head", 0.003, "-", sym=True)
     S.limb(P_(0, ny - 0.013, zf - 0.003), P_(0, G["lip"] + 0.010, zf + 0.004), 0.0028 * hs, 0.0034 * hs, "head", 0.006, "-")  # the furrow down the lip
     if not baby:  # folds from the wings of the nose round the muzzle
-        S.path([P_(0.030, ny + 0.004, nz_ - 0.010), P_(0.050, ny - 0.016, nz_ - 0.020), P_(0.070, G["lip"] + 0.020, mz0 - 0.002)], [0.0040 * hs, 0.0050 * hs, 0.0036 * hs], "head", 0.016, "-", sym=True)
+        S.path([P_(0.030, ny + 0.004, nz_ - 0.010), P_(0.050, ny - 0.014, nz_ - 0.020), P_(0.068, G["lip"] + 0.022, mz0 + 0.002)], [0.0030 * hs, 0.0032 * hs, 0.0010 * hs], "head", 0.018, "-", sym=True)
     # lips: a soft roll along each edge of the mouth
-    on = lambda x, y, c=mc: mz0 + mzr * math.sqrt(max(0.02, 1 - (x / mx) ** 2 - ((y - c) / my) ** 2))
-    xs = [0, 0.3 * mx, 0.58 * mx, 0.82 * mx]
     q = 0.76 if baby else 1.0
-    S.path([P_(x, ly(x) + 0.0070 * q, on(x, ly(x) + 0.008) - 0.0035 - 0.10 * x) for x in xs], [r * q * hs for r in (0.0084, 0.0080, 0.0066, 0.0042)], "head", 0.007, sym=True)
-    S.path([P_(x * 0.95, ly(x) - 0.0086 * q, on(x, ly(x) + 0.006) - 0.0085 - 0.10 * x) for x in xs], [r * q * hs for r in (0.0094, 0.0088, 0.0070, 0.0042)], "jaw", 0.008, sym=True)
+    us = np.linspace(0, 1, 9)
+    part = np.clip((us - 0.55) / 0.45, 0, 1) ** 1.5 * 0.5  # how far each point has left its own jaw for the corner's half way
+    S.seam([lipline(u * end, 0.0066 * q * (1 - 0.86 * u ** 2.5), 0.0036) for u in us], [q * hs * (0.0080 - 0.0040 * u ** 1.6) for u in us], part, ["head"] * 6 + ["grin"] * 2, 0.010)
+    S.seam([lipline(u * end, -0.0066 * q * (1 - 0.86 * u ** 2.5), 0.0062 - 0.0026 * u) for u in us], [q * hs * (0.0074 - 0.0034 * u ** 1.6) for u in us], 1 - part, ["jaw"] * 6 + ["grin"] * 2, 0.014)
+    S.limb(P_(-0.016, -0.0600, mz0 + mzr * 0.80), P_(0.016, -0.0600, mz0 + mzr * 0.80), 0.004 * hs, 0.004 * hs, "jaw", 0.016, "-")  # the dip between lip and chin
+    for s in (1, -1):
+        S.crisp.append((A3(lipline(0.5 * end)) * [s, 1, 1], 0.045 * hs, 0.009))
+    if not baby:  # the crease a smile has worn there
+        c = A3(lipline(end))
+        S.path([tuple(c + A3(R(0.004, 0.008, -0.006))), tuple(c + A3(R(0.006, 0.002, -0.011))), tuple(c + A3(R(0.004, -0.008, -0.012)))], [0.0016 * hs, 0.0030 * hs, 0.0014 * hs], "grin", 0.008, "-", sym=True)
     # ears: a cupped shell
     ea = P_(0.1, 0.03, -0.012) if baby else P_(0.096, 0.040, -0.014)
     esz = [1.28, 1.12, 0.98][stage]
@@ -344,7 +363,8 @@ def monkey(stage):
         ragged = (P.noise(70 / hs, 8) - 0.5) * 0.012 + (P.noise(150 / hs, 9) - 0.5) * 0.006  # the hairline is uneven
         face = P.mask(d_ball(z, fz, np.array([0.077, 0.070, 0.082]) if not baby else np.array([0.068, 0.068, 0.075])) + ragged, 0.007)
         lobes = P.mask(d_ball(np.abs(z) * [1, 0, 0] + z * [0, 1, 1], np.array([0.034, 0.054, 0.085]), np.array([0.044, 0.036, 0.047])) + ragged, 0.007)
-        face = np.maximum(face, lobes)
+        corners = P.mask(d_ball(np.abs(z) * [1, 0, 0] + z * [0, 1, 1], np.array(cor) - [0.004, 0.004, 0.008], np.array([0.020, 0.024, 0.024])) + ragged, 0.007)
+        face = np.maximum(np.maximum(face, lobes), corners)
         # the head's own hair: a dark cap swept back into a crest, gold ruffs down the cheeks
         hb = P.ball(P_(0, 0.03, -0.01), R(0.16, 0.15, 0.15), 0.02) * (1 - face)
         P.lie(hb, np.stack([np.sign(z[:, 0]) * np.minimum(1, np.abs(z[:, 0]) * 14) * 0.6, 0.35 - np.clip(-z[:, 1] * 12, 0, 1), np.full(len(p), -0.75)], 1))
@@ -359,9 +379,12 @@ def monkey(stage):
         P.lie(ruff, np.stack([np.sign(z[:, 0]) * 0.75, np.full(len(p), -0.6), np.full(len(p), -0.25)], 1))
         P.locks(P.ball(P_(0, -0.074, 0.05), R(0.05, 0.034, 0.05), 0.014) * (0.8 if not grand else 0), 0.024 * hs)  # short under the chin, clear of the mouth when it opens
         P.locks(np.minimum(1, face * 3), 0.0)
+        with P.lay():
+            P.locks(P.on(S, "mouth", soft=0.002, off=0.010 * hs), 0.0)  # and none on the floor of the mouth
         # the face: a blue-grey mask, a warm pale muzzle
         P.colour(face, mask)
         mm = P.mask(d_ball(z, A3((0, mc - 0.006, mz0 + 0.012)), A3((mx * 1.10, my * 1.18, mzr * 1.05))) + (P.noise(60 / hs, 12) - 0.5) * 0.008, 0.012)
+        mm = np.maximum(mm, P.mask(d_ball(np.abs(z) * [1, 0, 0] + z * [0, 1, 1], np.array(cor) + [0, 0, -0.004], np.array([0.016, 0.020, 0.018])), 0.012))  # and the corners of the mouth with it
         P.colour(mm * face, muzzle)
         P.hair(face, 0.0)
         P.colour(P.ball(P_(ex, ey, ez + 0.004), R(er * 1.8, er * 1.45, 0.03), 0.008, sym=True) * 0.42, paw)  # shadowed lids
@@ -371,7 +394,7 @@ def monkey(stage):
             P.colour(P.ball(P_(0.052, 0.004, 0.075), R(0.024, 0.02, 0.03), 0.014, sym=True) * 0.35, '#f0a890')  # rosy cheeks
         P.colour(P.noise(90, 6) ** 3 * 0.3 * face, paw)
         P.colour(P.ball(P_(0, ny + 0.0005, nz_ + 0.001), R(0.028 * nn_, 0.0125 * nn_, 0.017), 0.006) * 0.55, paw)  # nose
-        lips = P.path([P_(x, ly(x), on(x, ly(x) + 0.004)) for x in xs], 0.0135 * hs * q, 0.007)
+        lips = P.path([lipline(u * end) for u in us], 0.0125 * hs * q, 0.007)
         P.colour(lips * 0.5, ("#c9786a", "#a35d50", "#7d4a42")[stage])
         P.colour(P.path(nostril, 0.0036 * nn_ * hs, 0.0014) * 0.95, "#1d0f0d")
         P.sheen(face, 0.42)
@@ -449,5 +472,5 @@ def monkey(stage):
         P.made(wet > 0.5, "wet")
         P.made(tooth > 0.5, "tooth")
     v = H.v * (1 if H.v[2] > 0 else -1)
-    return S, paint, dict(eyes=eyes, lid=("#8ea3b3", "#64798c", "#4d6274")[stage], coat=[0.05, 0.05, 0.055][stage], strand=1.0, gape=0.5, grip=[round(float(x), 3) for x in v],
+    return S, paint, dict(eyes=eyes, lid=("#8ea3b3", "#64798c", "#4d6274")[stage], coat=[0.05, 0.05, 0.055][stage], strand=1.0, gape=0.5, head=round(hs, 3), grip=[round(float(x), 3) for x in v],
                           skin=48000, shell=7000, grain=[0.35, 1.0, 1.15][stage], tress=dict(gap=0.135, wide=0.125, least=0.0065, wild=0.10, weight=[1.0, 1.25, 1.8][stage], curl=[0.15, 0.25, 0.5][stage]))

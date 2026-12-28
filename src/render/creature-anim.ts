@@ -53,6 +53,12 @@ class Pose {
   lid = LID;
   /** Brows: raised (or lowered), and knitted in a frown (or, below 0, lifted in the middle in woe). */
   brow: [number, number] = [0, 0];
+  /** The corners of the mouth: up and back in a smile, down below 0. */
+  smile = 0;
+  /** Lower lids pushed up by the cheeks, 0..1: a laugh reaches the eyes. */
+  squint = 0;
+  /** Something in the cheek: which side it bulges on, -1..1. */
+  chew = 0;
   /** How much the head is free to look at things. */
   look = 1;
   fist = 0.35;
@@ -127,6 +133,8 @@ export class Animator {
   }
 
   private brow: [number, number] = [0, 0];
+  private smile = 0;
+  private squint = 0;
 
   update(m: Mood): void {
     const dt = m.dt, walking = m.speed > 0.05 && !m.swim;
@@ -236,7 +244,7 @@ export class Animator {
     let W = 0;
     for (const [, w] of layers) W += w;
     const sum: Record<string, V3> = {}, hip: V3 = [0, 0, 0], hipR: V3 = [0, 0, 0], F = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3, pL: 0, pR: 0 }, hand = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3, wL: 0, wR: 0 };
-    let plant = 0, jaw = 0, lid = 0, look = 0, fist = 0, raise = 0, frown = 0;
+    let plant = 0, jaw = 0, lid = 0, look = 0, fist = 0, raise = 0, frown = 0, smile = 0, squint = 0, chew = 0;
     for (const [p, w0] of layers) {
       const w = w0 / W;
       for (const k in p.r) for (let i = 0; i < 3; i++) (sum[k] ??= [0, 0, 0])[i]! += p.r[k]![i]! * w;
@@ -258,6 +266,9 @@ export class Animator {
       fist += p.fist * w;
       raise += p.brow[0] * w;
       frown += p.brow[1] * w;
+      smile += p.smile * w;
+      squint += p.squint * w;
+      chew += p.chew * w;
     }
 
     // ---- look: head and eyes turn to what matters, the eyes first ----
@@ -297,7 +308,29 @@ export class Animator {
     // a baby has no neck to drop its chin into: its head tips back instead
     const chub = bone.browL && this.stage === 0 ? 1 : 0;
     bone.head!.quaternion.multiply(q1.setFromAxisAngle(XAX, -jaw * 0.24 * chub));
-    bone.jaw!.quaternion.premultiply(q1.setFromAxisAngle(XAX, jaw * mix(0.42, 0.27, chub)));
+    const drop = jaw * mix(0.42, 0.27, chub) - 0.06 * max(0, 1 - jaw * 5); // lips pressed together when it isn't saying anything
+    bone.jaw!.quaternion.premultiply(q1.setFromAxisAngle(XAX, drop));
+
+    // ---- mouth and cheeks ----
+    smile += max(-0.5, min(0.45, m.nature * 0.3)) * (1 - abs(smile));
+    const ease = 1 - Math.exp(-m.dt * 9), hs = this.c.rig.head;
+    this.smile += (smile - this.smile) * (m.dt > 0 ? ease : 1);
+    this.squint += (squint - this.squint) * (m.dt > 0 ? ease : 1);
+    for (const s of ['L', 'R'] as const) {
+      const g = s === 'L' ? 1 : -1, k = this.smile, H = rest.head!, up = max(0, k), full = max(0, chew * g), b = bone['grin' + s], c = bone['cheek' + s];
+      if (b) {
+        // the corners hang half way between skull and jaw, and a smile draws them up and back
+        const r = rest['grin' + s]!, J = rest.jaw!;
+        v1.copy(r).sub(J).applyAxisAngle(XAX, drop * 0.5).add(J).sub(H);
+        b.position.set(v1.x + g * (0.004 * up + 0.002 * full) * hs, v1.y + (k > 0 ? 0.0135 : 0.026) * k * hs, v1.z - 0.007 * up * hs);
+        b.quaternion.setFromAxisAngle(XAX, drop * 0.5).premultiply(q1.setFromAxisAngle(ZAX, g * k * 0.35));
+      }
+      if (c) {
+        const r = rest['cheek' + s]!, lift = up + squint * 0.3;
+        c.position.set(r.x - H.x + g * (0.002 * lift + 0.004 * full) * hs, r.y - H.y + (0.0065 * lift + 0.001 * full) * hs, r.z - H.z + 0.002 * lift * hs);
+        c.scale.setScalar(1 + 0.10 * lift + 0.34 * full);
+      }
+    }
 
     // ---- tail and ears trail behind ----
     this.tailLag += (max(-1, min(1, m.turn * 0.25)) - this.tailLag) * (1 - Math.exp(-m.dt * 6));
@@ -388,10 +421,14 @@ export class Animator {
       const s = i ? -1 : 1, base = s * E.turn;
       const ly = m.look ? max(-0.42, min(0.42, (yaw - this.lookYaw * 0.9) * this.lookW - base * 0.7)) : dart - base * 0.35, lp = m.look ? max(-0.3, min(0.3, (pitch - this.lookPitch * 0.9) * this.lookW)) : dart * 0.3;
       e.rotation.set(-lp, base + ly, 0, 'YXZ');
-      const up = this.c.lids[i * 2]!, low = this.c.lids[i * 2 + 1]!;
+      const up = this.c.lids[i * 2]!, low = this.c.lids[i * 2 + 1]!, H = rest.head!;
+      // a shut eye sinks back a little under its lids
+      for (const o of [e, up, low]) o.position.z = E.at[2]! - H.z - E.r * 0.16 * smooth(0.45, 1, shut);
       // half-spheres: at 0 they cover the top and bottom halves of the ball, so they swing back out of the way
-      up.rotation.set(mix(-1.08, 0.5, shut) - lp * 0.6, base, s * E.tilt);
-      low.rotation.set(mix(0.95, 0.35, shut * 0.8 + m.joy * 0.35 * (1 - shut)), base, 0);
+      // a cheek pushes the lower one up past the middle of the eye, and then they meet in an arch: a smile, not a doze
+      const under = mix(mix(0.95, 0.35, shut * 0.8), -0.24, this.squint);
+      low.rotation.set(under, base, 0);
+      up.rotation.set(min(mix(-1.08, mix(0.5, -0.2, this.squint), shut) - lp * 0.6, under + 0.1), base, s * E.tilt * (1 - this.squint * 0.7));
     });
     eyeState.uPupil.value += ((m.joy > 0.1 ? 0.6 : m.hurt > 0.1 ? 0.3 : 0.47) - eyeState.uPupil.value) * min(1, m.dt * 5);
   }
@@ -628,18 +665,23 @@ const POSES: Record<string, PoseFn> = {
   },
   eat(m, a) {
     // reaches down, scoops something up, and munches it
-    const p = new Pose(), u = (m.t / 2.4) % 1, down = smooth(0, 0.22, u) * (1 - smooth(0.32, 0.5, u)), up = smooth(0.42, 0.55, u) * (1 - smooth(0.9, 1, u)), { head, L, shoulder } = a.at;
+    const p = new Pose(), u = (m.t / 2.4) % 1, down = smooth(0, 0.22, u) * (1 - smooth(0.32, 0.5, u)), up = smooth(0.42, 0.55, u) * (1 - smooth(0.9, 1, u)), feed = smooth(0.38, 0.48, u) * (1 - smooth(0.58, 0.72, u)), { head, L, shoulder } = a.at;
     p.hip = [0, -0.12 - down * 0.3, -down * 0.1];
     p.hipR = [0.12 + down * 0.42, 0, 0];
     p.set('spine', 0.08 + down * 0.35).set('chest', 0.05 + down * 0.22).set('neck', -down * 0.15).set('head', up * 0.14 + down * 0.1, 0, sin(m.t * 5) * 0.05 * up);
     if (up > down) {
       p.near = 'head';
-      p.reach('R', [-0.03, head.y - 0.07, head.z + 0.19], up);
+      p.reach('R', [-0.03, head.y - 0.07, head.z + 0.19], feed);
     } else p.reach('R', [-shoulder.x * 0.5, 0.05, L * 0.95 + 0.05], down);
     p.set('armL', 0.1, 0, -0.2).set('foreL', -0.6).set('armR', -0.3, 0, 0.2).set('foreR', -0.8);
-    p.jaw = up * (0.35 + 0.35 * sin(m.t * 11));
-    p.lid = LID + up * 0.35;
-    p.brow = [up * 0.6, 0];
+    // a big bite, then it chews with its mouth full, one cheek and then the other, and it's delicious
+    const bite = smooth(0.40, 0.50, u) * (1 - smooth(0.54, 0.58, u)), munch = smooth(0.56, 0.62, u) * (1 - smooth(0.94, 1, u)), ch = sin(m.t * 13);
+    p.jaw = bite * 0.9 + munch * (0.14 + 0.14 * ch);
+    p.chew = munch * (sin(m.t * 3.4) > 0 ? 1 : -1) * (0.8 + 0.2 * ch);
+    p.smile = munch * 0.55;
+    p.squint = munch * (0.55 + 0.12 * ch);
+    p.lid = LID + munch * 0.12;
+    p.brow = [bite * 1.1 + munch * (0.7 + 0.25 * ch), -0.1 * munch];
     p.fist = 0.7;
     p.look = 0;
     return p;
@@ -671,6 +713,7 @@ const POSES: Record<string, PoseFn> = {
     p.set('thighL', -1.35, 0, -0.1).set('shinL', 1.75).set('thighR', -1.1, 0, -0.05).set('shinR', 1.6).both('foot', 0.3);
     p.lid = 1.15; // quite shut, even a baby's
     p.brow = [0.3, -0.2];
+    p.smile = 0.3;
     p.jaw = max(0, br) * 0.16;
     p.fist = 0.5;
     return p;
@@ -685,8 +728,10 @@ const POSES: Record<string, PoseFn> = {
     const l = a.at.L * 0.16;
     p.foot.L = [0.02 + max(0, s) * 0.03, max(0, s) * l, max(0, s) * 0.04];
     p.foot.R = [-0.02 - max(0, -s) * 0.03, max(0, -s) * l, max(0, -s) * 0.04];
-    p.brow = [0.5 + 0.4 * beat, 0];
-    p.jaw = 0.3 + 0.2 * c;
+    p.brow = [0.6 + 0.6 * beat, -0.1];
+    p.smile = 1;
+    p.squint = 0.4 + 0.35 * beat;
+    p.jaw = 0.35 + 0.2 * c;
     p.look = 0.2;
     return p;
   },
@@ -702,8 +747,10 @@ const POSES: Record<string, PoseFn> = {
     p.foot.L = [0.02, 0, 0];
     p.foot.R = [-0.02, 0, 0];
     p.fist = 0;
-    p.brow = [0.8, 0];
-    p.jaw = 0.45;
+    p.brow = [1, -0.1];
+    p.smile = 1;
+    p.squint = 0.4 + 0.3 * (1 - open);
+    p.jaw = 0.5;
     void L;
     return p;
   },
@@ -726,11 +773,13 @@ const POSES: Record<string, PoseFn> = {
     const p = new Pose(), up = smooth(0.3, 1.5, m.t), s = sin(m.t * 18) * 0.012 * up, { chest, top, shoulder } = a.at;
     p.hip = [0, mix(-0.3, -0.02, up), 0];
     p.hipR = [mix(0.3, -0.06, up), 0, 0];
-    p.set('spine', mix(0.25, -0.12, up)).set('chest', mix(0.15, -0.14, up)).set('neck', -0.1 * up).set('head', mix(0.2, -0.35, up));
+    p.set('spine', mix(0.25, -0.12, up)).set('chest', mix(0.15, -0.14, up)).set('neck', -0.05 * up).set('head', mix(0.2, -0.12, up));
     p.reach('L', [mix(0.1, shoulder.x * 1.7, up) + s, mix(chest.y * 0.5, top * 1.12, up), mix(0.25, 0.06, up)]).reach('R', [-mix(0.1, shoulder.x * 1.7, up) + s, mix(chest.y * 0.5, top * 1.12, up), mix(0.25, 0.06, up)]);
     p.fist = 0.1;
-    p.jaw = up * 0.6;
-    p.brow = [mix(-0.5, 1.1, up), mix(0.8, 0, up)];
+    p.jaw = up * 0.62;
+    p.smile = up * 0.7;
+    p.squint = up * 0.15;
+    p.brow = [mix(-0.5, 1.4, up), mix(0.8, -0.1, up)];
     p.look = 0;
     p.lid = mix(0.5, 0, up);
     return p;
@@ -743,8 +792,10 @@ const POSES: Record<string, PoseFn> = {
     p.set('spine', mix(0.3, -0.1, go)).set('chest', 0.05, 0, s * 0.05 * go).both('clav', 0, 0, 0.12 + s * 0.05 * go).set('head', mix(-0.2, -0.3, go), 0, s * 0.04 * go);
     p.reach('L', [mix(0.05, shoulder.x * wide, go), mix(chest.y, top * 1.02, go), mix(0.24, 0.12, go)]).reach('R', [mix(-0.05, -shoulder.x * wide, go), mix(chest.y, top * 1.02, go), mix(0.24, 0.12, go)]);
     p.jaw = go * (0.5 + 0.3 * s);
-    p.brow = [mix(0, 0.3, go), 1];
-    p.lid = mix(0.45, 0.3, go);
+    p.smile = mix(0.6, 1, go);
+    p.squint = mix(0.3, 0.55, go);
+    p.brow = [mix(0, 0.5, go), 0.9];
+    p.lid = mix(0.35, 0.15, go);
     return p;
   },
   poop(m, a) {
@@ -756,7 +807,9 @@ const POSES: Record<string, PoseFn> = {
     p.foot.L = [0.03, 0, 0];
     p.foot.R = [-0.03, 0, 0];
     p.brow = [0.2, -0.9];
-    p.lid = 0.75;
+    p.smile = -0.5;
+    p.squint = 0.5;
+    p.lid = 0.4;
     p.fist = 0.9;
     p.look = 0.3;
     return p;
@@ -768,9 +821,13 @@ const POSES: Record<string, PoseFn> = {
     p.hipR = [0.02, s * 0.08, s * 0.05];
     p.set('spine', 0, 0, -s * 0.05 - to * 0.07).set('chest', -0.05, 0, -s * 0.04 - to * 0.07).set('neck', -0.08, 0, s * 0.06 - to * 0.14).set('head', -0.16, 0, s * 0.12 - to * 0.2);
     p.both('clav', 0, 0, 0.16).both('arm', -0.35, 0, -0.2 + abs(s) * 0.1).both('fore', -1.1);
-    p.brow = [0.9, -0.25];
-    p.lid = 0.82;
-    p.jaw = 0.22;
+    // eyes screwed up by its cheeks, a wide open grin; every so often they shut altogether in bliss
+    const bliss = smooth(0.2, 0.8, sin(m.time * 1.7));
+    p.brow = [1.25 + 0.2 * abs(s), -0.35];
+    p.squint = 0.72 + 0.28 * bliss;
+    p.lid = LID + 0.1 + bliss * 0.9;
+    p.smile = 1;
+    p.jaw = 0.38 - 0.16 * bliss;
     p.look = 0.1;
     return p;
   },
@@ -779,12 +836,16 @@ const POSES: Record<string, PoseFn> = {
     const p = new Pose(), s = sin(m.time * 20) * 0.01, { head } = a.at;
     p.hip = [s, -0.34, -0.1];
     p.hipR = [0.35, 0.25, 0];
-    p.set('spine', 0.32).set('chest', 0.22).set('neck', 0.25).set('head', 0.3, -0.25, 0.1);
+    // head drawn down between its shoulders and turned aside, big sorry eyes looking up over a raised arm
+    p.set('spine', 0.24).set('chest', 0.12).set('neck', 0.02).set('head', -0.02, -0.42, 0.22).both('clav', 0, 0, 0.3);
     p.near = 'head';
-    p.reach('L', [0.05, head.y - 0.02, head.z + 0.2]).reach('R', [-0.07, head.y + 0.06, head.z + 0.18]);
-    p.brow = [0.4, -1.1];
-    p.lid = 0.95;
-    p.look = 0;
+    p.reach('L', [0.17, head.y + 0.02, head.z + 0.2]).reach('R', [-0.13, head.y - 0.12, head.z + 0.17]);
+    p.brow = [1.1, -1.7];
+    p.smile = -1;
+    p.squint = 0.2;
+    p.jaw = 0.1;
+    p.lid = 0.12;
+    p.look = 0.35;
     p.fist = 0.4;
     return p;
   },

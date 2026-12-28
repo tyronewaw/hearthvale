@@ -1,5 +1,5 @@
 // Close looks at the god pet, with the clock stepped by hand: a contact sheet of poses into shots/pet-<name>.jpg.
-// Usage: npm run petlook -- monkey1 [monkey2 …] [--act idle,walk,eat@1.2] [--view front,side,back,face,head,other,hand,palm,foot] [--size 480] [--seq 8] [--al 1|-1]
+// Usage: npm run petlook -- monkey1 [monkey2 …] [--act idle,walk,eat@1.2] [--view front,side,back,face,head,mug,profile,other,hand,palm,foot] [--size 480] [--seq 8] [--al 1|-1]
 //   act@t is the pose t seconds into the act; --seq N draws N frames in a row of each act, for judging motion.
 import { writeFileSync } from 'node:fs';
 import { openStage } from './stage.mjs';
@@ -44,15 +44,15 @@ try {
         window.__settle(gap ? 1 : 14, gap || 50);
       } else P.mv = false;
       const apply = r.apply, place = () => {
-        const g = R.pet.centre.y - top * (act === 'sleep' ? 0.18 : 0.5), a = { front: 0.5, side: 1.5, back: 2.7, face: 0.32, head: 0, other: -0.7 }[view], face = view === 'face' || view === 'head';
+        const g = R.pet.centre.y - top * (act === 'sleep' ? 0.18 : 0.5), a = { front: 0.5, side: 1.5, back: 2.7, face: 0.32, head: 0, mug: 0.25, profile: 1.25, other: -0.7 }[view], mug = view === 'mug' || view === 'profile', face = view === 'face' || view === 'head' || mug;
         const x = r.fx + (P.x - r.fx), z = r.fz + (P.y - r.fz);
         const near = { hand: 'handL', foot: 'footL', palm: 'handL' }[view];
         if (near) {
           const h = R.pet.creature.bone[near].getWorldPosition(new (R.pet.headAt.constructor)()), d = top * 0.55, b = { hand: 0.7, foot: 0.5, palm: -0.9 }[view];
           cam.position.set(h.x + Math.sin(b) * d, h.y + top * (view === 'foot' ? 0.3 : 0.05), h.z + Math.cos(b) * d); cam.lookAt(h.x, h.y - top * (view === 'foot' ? -0.02 : 0.05), h.z + (view === 'foot' ? top * 0.05 : 0));
         } else if (face) {
-          const h = R.pet.headAt, d = top * 0.72;
-          cam.position.set(h.x + Math.sin(a) * d, h.y + top * 0.08, h.z + Math.cos(a) * d); cam.lookAt(h.x, h.y + top * 0.03, h.z);
+          const h = R.pet.headAt, d = mug ? R.pet.creature.rig.head * [1, 1.9, 3][stage] * 0.44 : top * 0.72;
+          cam.position.set(h.x + Math.sin(a) * d, h.y + (mug ? d * 0.12 : top * 0.08), h.z + Math.cos(a) * d); cam.lookAt(h.x, h.y + (mug ? 0 : top * 0.03), h.z);
         } else { const d = top * 2.15; cam.position.set(x + Math.sin(a) * d, g + top * 0.85, z + Math.cos(a) * d); cam.lookAt(x, g + top * (act === 'trick' ? 0.6 : 0.48), z); }
         R.particles.points && 0; cam.near = 0.05; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
       };
