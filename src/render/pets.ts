@@ -286,7 +286,7 @@ export class PetView {
       const d = p.distanceToSquared(ray.origin);
       if (d < bd) {
         bd = d;
-        best = { p: p.clone(), n: p.clone().sub(at).normalize(), head: l.head ? this.skull() : undefined };
+        best = { p: p.clone().sub(at).setLength(l.r * k).add(at), n: p.clone().sub(at).normalize(), head: l.head ? this.skull() : undefined };
       }
     }
     if (best) best.p.y += drop;
