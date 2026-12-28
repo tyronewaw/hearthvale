@@ -423,7 +423,7 @@ export class Animator {
       e.rotation.set(-lp, base + ly, 0, 'YXZ');
       const up = this.c.lids[i * 2]!, low = this.c.lids[i * 2 + 1]!, H = rest.head!;
       // a shut eye sinks back a little under its lids
-      for (const o of [e, up, low]) o.position.z = E.at[2]! - H.z - E.r * 0.16 * smooth(0.45, 1, shut);
+      for (const o of [e, up, low]) o.position.z = E.at[2]! - H.z - E.r * 0.34 * smooth(0.45, 1, shut);
       // half-spheres: at 0 they cover the top and bottom halves of the ball, so they swing back out of the way
       // a cheek pushes the lower one up past the middle of the eye, and then they meet in an arch: a smile, not a doze
       const under = mix(mix(0.95, 0.35, shut * 0.8), -0.24, this.squint);
@@ -775,7 +775,7 @@ const POSES: Record<string, PoseFn> = {
     return p;
   },
   sleep(m, a) {
-    const p = new Pose(), br = sin(m.time * 1.1), { shoulder, kind, stage } = a.at;
+    const p = new Pose(), br = sin(m.time * 1.1), { kind, stage } = a.at;
     if (kind === 'chicken') {
       // birds roost: down on folded legs like a hen on eggs, the head laid back under a wing (a chick's just sinks into its fluff)
       const chick = stage === 0 ? 1 : 0;
@@ -791,19 +791,24 @@ const POSES: Record<string, PoseFn> = {
       p.fist = 0;
       return p;
     }
-    // curled on its side, one hand under its head
+    // flat out on its front, knees tucked up under it and bottom in the air, head down on folded arms
+    const wool = kind === 'sheep', L = a.at.L, seat = [0.15, 0.185, 0.2][stage]!, back = -[0.2, 0.3, 0.32][stage]!;
+    const g0 = m.ground(0, back * L), g1 = m.ground(0, back * L + 0.4), lean = [1.32, 1.36, 1.34][stage]! - Math.atan2(g1 - g0, 0.4);
     p.plant = 0;
     p.look = 0;
-    p.hip = [0, (shoulder.x * 0.78 + 0.02 - a.at.hipY) / a.at.L, 0];
-    p.hipR = [0.1, 0, 1.38];
-    p.set('spine', 0.3 + br * 0.02, 0, 0.03).set('chest', 0.2 - br * 0.03, 0, 0.05).set('neck', 0.18, 0, 0.12).set('head', 0.15, 0, 0.2);
-    p.set('armR', -1.5, 0, 0.35).set('foreR', -1.9).set('armL', -1.0, 0, -0.42).set('foreL', -1.25).both('fing', 0);
-    p.set('thighL', -1.35, 0, -0.1).set('shinL', 1.75).set('thighR', -1.1, 0, -0.05).set('shinR', 1.6).both('foot', 0.3);
+    p.hip = [0, (seat + g0 - a.at.hipY) / L, back];
+    p.hipR = [lean, 0, 0];
+    p.set('spine', 0.1 - br * 0.02).set('chest', 0.06 - br * 0.035).set('neck', wool ? -0.7 : -0.6, 0.1, 0.06).set('head', (wool ? -0.8 : -0.6) + br * 0.015, 0.22, wool ? 0.12 : 0.34);
+    // elbows out on the ground, hands one over the other beneath its chin
+    p.both('clav', 0, 0, 0.12 + br * 0.02).both('arm', 0, -0.4, 1.2).both('fore', 0.55, 0, 2.6).both('hand', 0, -1.2, 0.2);
+    p.r.foreR![2] += 0.2;
+    p.both('thigh', -2.25, 0, 0.12).both('shin', wool ? 2.0 : 2.4).both('foot', wool ? 0.5 : 0.75);
+    for (let i = 0; i < 5; i++) p.set('tail' + i, wool ? 0 : [-1.5, -0.75, -0.35, 0.05, 0.1][i]!, wool ? 0 : 0.35);
     p.lid = 1.15; // quite shut, even a baby's
     p.brow = [0.3, -0.2];
     p.smile = 0.3;
     p.jaw = max(0, br) * 0.16;
-    p.fist = 0.5;
+    p.fist = 0.25;
     return p;
   },
   dance(m, a) {

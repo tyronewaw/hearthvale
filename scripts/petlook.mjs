@@ -30,6 +30,7 @@ try {
       }
       const P = S.pet, walk = act === 'walk' || act === 'run', cam = r.camera, top = R.pet.creature.rig.top * [1, 1.9, 3][stage];
       const upd = R.pet.update;
+      if (window.__act !== act + at + stage + kind) { P.x = P.px = sx + 0.5; P.y = P.py = sy + 5.5; P.face = Math.PI / 2; } // each act starts from the same spot, facing us
       P.act = walk || act === 'idle' || act === 'joy' || act === 'hurt' ? null : P.act?.id === act && window.__act === act + at + stage + kind ? P.act : { id: act, ph: 'do', t: 0, tx: P.x, ty: P.y }; // (the same act keeps its clock)
       if (window.__act !== act + at + stage + kind) { window.__act = act + at + stage + kind; window.__settle(1); if (act !== 'idle') window.__settle(Math.max(1, Math.round((at || 1) / 0.05)), 50); else window.__settle(12); }
       R.pet.touch.joy = act === 'joy' ? 1 : 0; R.pet.touch.hurt = act === 'hurt' ? 1 : 0;
@@ -38,7 +39,7 @@ try {
         const v = act === 'run' ? 2.6 * [1, 1.9, 3][stage] : 0.95 * [1, 1.9, 3][stage];
         R.pet.update = function (S2, fx, fz, time, alpha, ...rest) {
           const dt = Math.min(0.1, time - (this.pt ?? time)); this.pt = time;
-          P.y -= v * dt; P.py = P.y; P.face = -Math.PI / 2; P.mv = true;
+          P.y += v * dt; P.py = P.y; P.face = Math.PI / 2; P.mv = true;
           return upd.call(this, S2, fx, fz, time, alpha, ...rest);
         };
         window.__settle(gap ? 1 : 14, gap || 50);

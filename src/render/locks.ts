@@ -133,7 +133,7 @@ varying float vCurl; // how curly, or how slim a feather is`).replace('#include 
     vec3 way = rel / max(far, 0.0001);
     fall -= way * min(0.0, dot(fall, way)) * 0.5; // held up against its fall, it leans over sideways rather than folding double
     rel += fall * far * (0.25 + 0.75 * t);
-    rel += N * max(0.0, off * ${feather ? '0.85' : 'mix(0.45, 0.6, press)'} - dot(rel, N)); // but it never falls into the body
+    rel += N * max(0.0, ${feather ? 'off * 0.85' : 'max(off * mix(0.45, 0.6, press), min(off, 0.018))'} - dot(rel, N)); // but it never falls into the body
     rel *= far / max(length(rel), 0.0001);
     transformed = root + rel;
     T += fall * lkLen * (0.25 + 0.75 * t);
