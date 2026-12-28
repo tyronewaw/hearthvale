@@ -390,6 +390,7 @@ class Paint:
         self.comb = np.zeros((m, 3))
         self.gloss = np.full(m, 0.2)
         self.kind = np.zeros(m, int)
+        self.soft = np.ones(m)  # how much of the baked shade to keep
         self.long = np.zeros(m)  # how long the loose locks growing here are (model units), 0 for none
         self.tip = np.zeros((m, 3))  # and the colour they fade to
         self.rise = np.zeros(m)  # how far they stand up before they fall, 0..1

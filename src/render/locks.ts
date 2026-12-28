@@ -4,7 +4,7 @@ import { extendShader, worldMat } from './materials';
 /** Colour painted by the sculptor (sRGB bytes) to linear floats. */
 const LINEAR = Float32Array.from({ length: 256 }, (_, i) => new Color().setRGB(i / 255, 0, 0, SRGBColorSpace).r);
 /** Points along each ribbon. */
-const ROWS = 6;
+const ROWS = 7;
 
 /**
  * Loose locks of hair, one instance each: a curve worked out by scripts/creatures/hair.py, drawn as a ribbon that the
@@ -84,21 +84,30 @@ varying vec3 vTan;`).replace('#include <begin_vertex>', `
   vec3 transformed = lk0 * (o * o * o) + lk1 * (3.0 * o * o * t) + lk2 * (3.0 * o * t * t) + lk3 * (t * t * t);
   vec3 lkT = (lk1 - lk0) * (o * o) + (lk2 - lk1) * (2.0 * o * t) + (lk3 - lk2) * (t * t);
   float lkLen = distance(lk0, lk1) + distance(lk1, lk2) + distance(lk2, lk3);
+  vec3 lkRel = transformed - lk0;
   vLk = vec3(position.x, t, lkOwn.x);
   vTip = lkTip;`).replace('#include <skinning_vertex>', `#include <skinning_vertex>
   {
-    mat3 M = mat3(skinWeight.x * boneMatX + skinWeight.y * boneMatY + skinWeight.z * boneMatZ + skinWeight.w * boneMatW);
+    // bones are placed in the world: bring their turn back into the creature's own space
+    mat3 M = mat3(bindMatrixInverse) * mat3(skinWeight.x * boneMatX + skinWeight.y * boneMatY + skinWeight.z * boneMatZ + skinWeight.w * boneMatW) * mat3(bindMatrix);
     vec3 N = normalize(M * normal), T = M * lkT, down = vec3(0.0, -1.0, 0.0);
-    // it hung straight down when it was combed; wherever down is now, it falls that way, but never into the body
-    vec3 fall = (down - M * down) * 0.8 + uDrag * 0.9 + vec3(sin(uTime * 1.9 + lk0.y * 11.0 + lkOwn.x * 3.0), 0.0, cos(uTime * 1.4 + lk0.x * 13.0 + lkOwn.x * 2.0)) * 0.07;
-    fall += N * max(0.0, -dot(fall, N)) * 1.15;
-    transformed += fall * lkLen * t * t * 0.8;
-    T = normalize(T + fall * lkLen * t * 1.0);
+    // it hung straight down when it was combed; wherever down is now, it swings that way
+    vec3 sway = uDrag * 0.9 + vec3(sin(uTime * 1.9 + lk0.y * 11.0 + lkOwn.x * 3.0), 0.0, cos(uTime * 1.4 + lk0.x * 13.0 + lkOwn.x * 2.0)) * 0.07;
+    vec3 fall = (down - M * down) * 1.5 + sway, rel = M * lkRel, root = transformed - rel;
+    float far = length(rel), off = dot(rel, N), press = smoothstep(0.1, 0.9, N.y);
+    rel -= N * max(0.0, off - 0.012) * 0.62 * press; // on top of a shoulder it is pressed flat by its own weight
+    rel += fall * far * (0.25 + 0.75 * t);
+    rel += N * max(0.0, off * mix(0.45, 0.3, press) - dot(rel, N)); // but it never falls into the body
+    rel *= far / max(length(rel), 0.0001);
+    transformed = root + rel;
+    T += fall * lkLen * (0.25 + 0.75 * t);
+    T = normalize(T - N * min(0.0, dot(T, N)) * 0.8);
     // a ribbon lies on the coat, half turned to the eye so it never vanishes edge on
     vec3 own = normalize(M * lkSide.xyz), eye = normalize(uEye - transformed), see = cross(T, eye);
     see *= sign(dot(see, own) + 0.0001) / max(length(see), 0.05);
     vec3 S = mix(own, see, 0.6);
     S = normalize(S - T * dot(S, T));
+    transformed += S * sin(t * 8.0 + lkOwn.x * 40.0) * lkOwn.y * lkLen * 0.07 * t;
     float wide = lkSide.w * uFat * mix(0.7, 1.0, smoothstep(0.0, 0.25, t)) * (1.0 - 0.8 * pow(t, 1.6)) * (1.0 - 0.35 * uWet);
     transformed += S * position.x * wide * 0.5;
     vNormal = normalize(normalMatrix * normalize(N + S * position.x * 0.5 + eye * 0.12));

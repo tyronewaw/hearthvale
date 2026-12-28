@@ -208,7 +208,7 @@ def monkey(stage):
     whip(S, [(0, ty, tz + 0.04)] + tail[1:] + [end], rr, [f"tail{min(i, 4)}" for i in range(5)])
 
     # ---- the head: a domed skull, a heavy brow, a broad muzzle with a mouth that opens ----
-    G = dict(mz=(0.049, 0.036, 0.046, -0.01, 0.079), lip=-0.0285, up=5.6, end=0.050, eye=(0.0365, 0.036, 0.0735, 0.0212), nose=(0.0135, 0.1175, 0.82)) if baby else \
+    G = dict(mz=(0.049, 0.036, 0.046, -0.01, 0.079), lip=-0.0285, up=5.6, end=0.050, eye=(0.0355, 0.036, 0.0735, 0.0192), nose=(0.0135, 0.1175, 0.82)) if baby else \
         dict(mz=(0.063, 0.046, 0.060, -0.010, 0.086), lip=-0.0345, up=4.2, end=0.066, eye=(0.0345, 0.0430, 0.0775, 0.0182), nose=(0.0165, 0.1300, 1.10 if not grand else 1.3))
     mx, my, mzr, mc, mz0 = G["mz"]
     ly = lambda x: G["lip"] + G["up"] * x * x  # the line of the mouth: it turns up at the corners
@@ -218,7 +218,7 @@ def monkey(stage):
         S.ball(P_(0, 0.062, -0.012), R(0.092, 0.088, 0.098), "head", 0.03)
         S.ball(P_(0, 0.02, 0.0), R(0.086, 0.07, 0.086), "head", 0.03)
         S.ball(P_(0.05, 0.006, 0.05), R(0.036, 0.03, 0.034), "head", 0.03, sym=True)  # round cheeks
-        S.path([P_(0.012, 0.076, 0.082), P_(0.036, 0.078, 0.077), P_(0.064, 0.06, 0.05)], [0.0095 * hs, 0.0105 * hs, 0.007 * hs], "brow", 0.024, sym=True)
+        S.path([P_(0.012, 0.076, 0.082), P_(0.036, 0.078, 0.077), P_(0.064, 0.06, 0.05)], [0.007 * hs, 0.008 * hs, 0.0055 * hs], "brow", 0.026, sym=True)
     else:
         S.ball(P_(0, 0.066, -0.016), R(0.088, 0.082, 0.098), "head", 0.03)
         S.ball(P_(0, 0.024, 0.0), R(0.084, 0.066, 0.084), "head", 0.03)
@@ -284,13 +284,13 @@ def monkey(stage):
     hc = H(0.75, 0.05, -0.04)
     S.focus = [(A3(P_(0, 0.004, 0.09)), 0.09 * hs, 2.3)] + [(A3((hc[0] * s, hc[1], hc[2])), 0.085 * hq["size"] / 0.118, 1.7) for s in (1, -1)] + [(A3(((an[0] + 0.01) * s, 0.02, an[2] + fl * 0.75)), 0.07 * fl / 0.172, 1.6) for s in (1, -1)]
 
-    eyes = dict(at=P_(ex, ey, ez), r=er * hs, turn=0.2, tilt=[0.0, 0.04, 0.10][stage], iris="#8a4a14" if not grand else "#9a6a24", iris2="#eaa63c", scale=[0.94, 0.90, 0.84][stage], white="#e8d8be")
+    eyes = dict(at=P_(ex, ey, ez), r=er * hs, turn=0.1, tilt=[0.0, 0.04, 0.10][stage], iris="#8a4a14" if not grand else "#9a6a24", iris2="#eaa63c", scale=[0.94, 0.90, 0.84][stage], white="#e8d8be")
 
     def paint(P: Paint, p, n):
         base, dark, copper, gold = (("#a8683a", "#6e4128", "#cf8444", "#ffdca0"), ("#8f4b22", "#3d2217", "#b5622a", "#ffd488"), ("#5e3a28", "#33211b", "#94582c", "#f3d9a4"))[stage]
-        mask, muzzle, skin, paw, pad = (("#a9bccb", "#f2ccac", "#e2b296", "#a07a6c", "#d09c88"), ("#7f97ad", "#e6b894", "#cfa48c", "#7d625a", "#b98c7a"), ("#6a849b", "#d2a588", "#947469", "#5b4845", "#8e695e"))[stage]
+        mask, muzzle, skin, paw, pad = (("#b9c6d2", "#f6d2b6", "#ecc0a6", "#b08878", "#dca894"), ("#7f97ad", "#e6b894", "#cfa48c", "#7d625a", "#b98c7a"), ("#6a849b", "#d2a588", "#947469", "#5b4845", "#8e695e"))[stage]
         P.colour(1, base)
-        P.hair(1, [0.5, 0.40, 0.42][stage])
+        P.hair(1, [0.42, 0.28, 0.28][stage])
         P.gloss[:] = 0.16
         P.colour(P.noise(9, 1) * 0.5, dark)
         P.lie(1, (0, -0.85, -0.18))
@@ -352,7 +352,7 @@ def monkey(stage):
         P.locks(hb, 0.062 * k * hs, gold, 0.10)
         cap = P.ball(P_(0, 0.135, -0.035), R(0.062, 0.07, 0.115), 0.03) * (1 - face)
         P.colour(cap * 0.85, dark)
-        P.locks(cap, [0.055, 0.088, 0.09][stage] * hs, copper, [0.5, 0.30, 0.3][stage])
+        P.locks(cap, [0.055, 0.088, 0.105][stage] * hs, copper, [0.5, 0.26, 0.12][stage])
         ruff = P.ball(P_(0.088, -0.016, 0.018), R(0.04, 0.062, 0.05), 0.018, sym=True) * (1 - face)
         P.colour(ruff * 0.7, gold)
         P.locks(ruff, [0.045, 0.08, 0.11][stage] * hs, gold, 0.14)
@@ -365,7 +365,9 @@ def monkey(stage):
         P.hair(face, 0.0)
         P.colour(P.ball(P_(ex, ey, ez + 0.004), R(er * 1.8, er * 1.45, 0.03), 0.008, sym=True) * 0.42, paw)  # shadowed lids
         P.colour(P.path([P_(0.006, 0.074, 0.105), P_(0.034, 0.086, 0.1), P_(0.066, 0.07, 0.06)], 0.013 * hs, 0.01) * 0.5, muzzle)
-        P.colour(P.noise(26, 5) * 0.25 * face, paw)
+        P.colour(P.noise(26, 5) * [0.08, 0.22, 0.28][stage] * face, paw)
+        if baby:
+            P.colour(P.ball(P_(0.052, 0.004, 0.075), R(0.024, 0.02, 0.03), 0.014, sym=True) * 0.35, '#f0a890')  # rosy cheeks
         P.colour(P.noise(90, 6) ** 3 * 0.3 * face, paw)
         P.colour(P.ball(P_(0, ny + 0.0005, nz_ + 0.001), R(0.028 * nn_, 0.0125 * nn_, 0.017), 0.006) * 0.55, paw)  # nose
         lips = P.path([P_(x, ly(x), on(x, ly(x) + 0.004)) for x in xs], 0.0135 * hs * q, 0.007)
@@ -394,28 +396,31 @@ def monkey(stage):
         P.hair(ft_, 0.0)
         P.locks(ft_, 0.0)
         if grand:  # a king's beard and white brows
-            beard = np.maximum(P.path([P_(0, -0.066, 0.09), P_(0, -0.088, 0.062), P_(0, -0.09, 0.03)], 0.034 * hs, 0.012), P.path([P_(0.066, -0.026, 0.045), P_(0.056, -0.062, 0.052), P_(0.028, -0.078, 0.07)], 0.028 * hs, 0.012)) * (1 - mm * 0.9)
-            P.colour(beard, "#b9ab96")
-            P.hair(beard, 0.5)
-            P.locks(beard, 0.125 * hs, "#fff6e2", 0.15)
+            beard = np.maximum(P.path([P_(0, -0.066, 0.09), P_(0, -0.088, 0.062), P_(0, -0.09, 0.03)], 0.034 * hs, 0.012), P.path([P_(0.066, -0.026, 0.045), P_(0.056, -0.062, 0.052), P_(0.028, -0.078, 0.07)], 0.028 * hs, 0.012)) * P.mask((z[:, 1] + 0.054) * hs, 0.008)
+            P.colour(beard, "#d9ccb6")
+            P.hair(beard, 0.6)
+            P.locks(beard, 0.10 * hs, "#fff6e2", 0.10)
             P.lie(beard, (0, -1, 0.25))
         if not baby:
             bw_ = P.path([P_(0.014, 0.088, 0.108), P_(0.036, 0.097, 0.1), P_(0.066, 0.081, 0.064)], 0.0085 * hs, 0.006)
             P.colour(bw_ * 0.5, dark if not grand else "#cfc4b0")
             P.hair(bw_, 0.25)
             P.locks(bw_ > 0.4, 0.024 if not grand else 0.036, copper if not grand else "#fff6e2", 0.5)
+        edge_ = 0.03 if P.coat else 0.3
+        P.fur[(face > edge_) | (hm > edge_) | (ft_ > edge_) | (cs > edge_)] = 0  # no stubble
+        P.soft = np.where(face > 0.3, [0.55, 0.85, 0.95][stage], P.soft)
         P.made(P.fur < 0.05, "skin")
         # where the bare skin folds
         P.crease((P.fur < 0.05) & (P.long < 0.012), np.zeros(3))
         each = lambda v: np.stack([side * v[0], np.full(len(p), v[1]), np.full(len(p), v[2])], 1)
-        old = [0.2, 0.42, 0.85][stage]
+        old = [0.0, 0.42, 0.8][stage]
         P.crease(cs * P.ball((0, ch[1] - 0.055, sp[2] + 0.14 * m), (0.12 * m, 0.035, 0.08), 0.03), (0, 0.55 * old, 0.1))
         P.crease(P.ball(P_(0, 0.088, 0.09), R(0.07, 0.022, 0.05), 0.012), (0, 0.6 * old, 0))
         for s_ in (1, -1):
             e = p - A3((ex * hs * s_, hd[1] + ey * hs, hd[2] + ez * hs))
             r_ = np.linalg.norm(e, axis=1)
             ring = P.mask(np.abs(r_ - er * hs * 1.75) - er * hs * 0.55, 0.004) * np.clip(0.75 - e[:, 1] / (er * hs), 0, 1)
-            P.crease(ring, e / np.maximum(r_, 1e-6)[:, None] * 0.75 * old)
+            P.crease(ring, (0, 0.75 * old, 0))
         P.crease(P.ball(P_(0.058, 0.0, mz0 + 0.002), R(0.02, 0.026, 0.03), 0.012, sym=True), each((0.75 * 0.8 * old, 0.1, 0.4 * old)))
         P.crease(lips, np.stack([np.full(len(p), 0.35), np.zeros(len(p)), np.zeros(len(p))], 1))
         hu = each(H.u)
@@ -444,4 +449,4 @@ def monkey(stage):
         P.made(tooth > 0.5, "tooth")
     v = H.v * (1 if H.v[2] > 0 else -1)
     return S, paint, dict(eyes=eyes, lid=("#8ea3b3", "#64798c", "#4d6274")[stage], coat=[0.05, 0.05, 0.055][stage], strand=1.0, gape=0.5, grip=[round(float(x), 3) for x in v],
-                          skin=48000, shell=7000, tress=dict(gap=0.135, wide=0.125, least=0.0065, wild=0.10))
+                          skin=48000, shell=7000, grain=[0.35, 1.0, 1.15][stage], tress=dict(gap=0.135, wide=0.125, least=0.0065, wild=0.10, weight=[1.0, 1.25, 1.8][stage], curl=[0.15, 0.25, 0.5][stage]))

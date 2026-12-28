@@ -345,7 +345,7 @@ export class Animator {
     // ---- eyes and lids ----
     if ((this.blink -= m.dt) < -0.16) this.blink = 1.6 + hash(Math.floor(m.time * 3)) * 4;
     const blinkShut = this.blink < 0 ? sin((-this.blink / 0.16) * PI) : 0;
-    const shut = max(blinkShut, min(1, lid + (this.stage === 0 ? -0.12 : this.kind === 'monkey' ? 0.1 : 0) + m.sleepy * 0.3)), E = this.c.rig.eyes;
+    const shut = max(blinkShut, min(1, lid + (this.kind === 'monkey' ? [0, 0.1, 0.16][this.stage]! : this.stage === 0 ? -0.12 : 0) + m.sleepy * 0.3)), E = this.c.rig.eyes;
     const dart = (hash(Math.floor(m.time * 0.7)) - 0.5) * 0.3 * (1 - this.lookW);
     this.c.eyes.forEach((e, i) => {
       const s = i ? -1 : 1, base = s * E.turn;

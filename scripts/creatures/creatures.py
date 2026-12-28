@@ -677,7 +677,7 @@ def make(kind, stage, skin=28000, coat=9000):
         paint(P, p, n)
         P.comb /= np.maximum(1, np.linalg.norm(P.comb, axis=1, keepdims=True))
         fur = np.clip(P.fur / 2, 0, 1)
-        m = dict(p=p, n=n, f=f, bi=bi, bw=bw, rgb=np.clip(P.rgb, 0, 1), ao=ao, fur=fur, comb=P.comb, kind=P.kind)
+        m = dict(p=p, n=n, f=f, bi=bi, bw=bw, rgb=np.clip(P.rgb, 0, 1), ao=1 - (1 - ao) * P.soft, fur=fur, comb=P.comb, kind=P.kind)
         if meshes:  # the shell only covers what grows hair
             f = f[(fur[f] > 0.02).any(1)]
             idx, inv = np.unique(f, return_inverse=True)

@@ -26,6 +26,8 @@ export interface Rig {
   lock?: number;
   /** How far the arms were held out while the skin was laid (radians); its fleece is laid out in that pose too. */
   spread?: number;
+  /** How rough and creased its bare skin is (1 if not said). */
+  grain?: number;
   /** The axis its left hand's fingers close about, if they have joints of their own. */
   grip?: number[];
   /** 1 for a body of real feathers. */
@@ -156,6 +158,7 @@ float crRelief(vec3 p, float kind) {
     if (w > 0.03) {
       vec3 d = vVane / max(length(vVane), 0.001);
       float ph = dot(vRest, d) * 135.0 + (crNoise(vRest * 24.0) - 0.5) * 4.5 + (crNoise(vRest * 70.0) - 0.5) * 1.2, k = floor(ph), own = crHash(vec3(k, 3.0, 7.0)).x;
+      w *= 1.0 - smoothstep(0.35, 0.8, fwidth(ph)); // too fine to draw, or two ways of folding meeting
       crFold = (1.0 - smoothstep(0.0, 0.34, abs(ph - k - 0.5))) * (0.35 + 0.65 * own) * w * smoothstep(0.15, 0.5, crNoise(vRest * 46.0 + k * 3.1));
       crH -= crFold * 0.9;
     }
@@ -196,7 +199,7 @@ float crRelief(vec3 p, float kind) {
   {
     // bump from the relief (Mikkelsen's surface gradient)
     vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition), r1 = cross(dpy, normal), r2 = cross(normal, dpx);
-    float det = dot(dpx, r1), amp = (crKind > 2.5 && crKind < 3.5 ? 0.0045 : crKind > 6.5 ? 0.0004 : 0.0026) * crNear * uCrScale;
+    float det = dot(dpx, r1), amp = (crKind > 2.5 && crKind < 3.5 ? 0.0045 : crKind > 6.5 ? 0.0004 : 0.0026 * uGrain) * crNear * uCrScale;
     vec3 g = sign(det) * (dFdx(crH) * r1 + dFdy(crH) * r2) * amp;
     normal = normalize(abs(det) * normal - g);
   }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -206,8 +209,9 @@ float crRelief(vec3 p, float kind) {
     totalEmissiveRadiance += mix(vec3(0.16, 0.05, 0.30), vec3(0.02, 0.24, 0.17), smoothstep(0.25, 0.75, nv)) * pow(nv, 1.5) * dark * (0.03 + 0.13 * smoothstep(0.35, 0.95, vVane.x)) * crLight;
   }
   if (crKind < 0.5) totalEmissiveRadiance += diffuseColor.rgb * vec3(0.55, 0.16, 0.10) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 2.5) * 0.4 * crLight;`)
-      .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float crLight;');
+      .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float uGrain;\nuniform float crLight;');
     sh.uniforms.uCrScale = shared.uCrScale;
+    sh.uniforms.uGrain = shared.uGrain;
     sh.uniforms.crLight = shared.crLight;
   });
 }
@@ -215,6 +219,7 @@ float crRelief(vec3 p, float kind) {
 const shared = {
   /** World units per model unit, so relief keeps its depth as the pet grows. */
   uCrScale: { value: 1 },
+  uGrain: { value: 1 },
   /** Daylight, 0..1, for the light that glows through skin and fuzz. */
   crLight: { value: 1 },
   /** Coat length in model units, and strand density. */
@@ -482,6 +487,7 @@ export class Creature {
   /** Before drawing: how big it is, how lit the day is, and fewer layers of hair when it's small on screen. */
   dress(scale: number, day: number, camDist: number, drag: Vector3, eye: Vector3): void {
     shared.uCrScale.value = scale;
+    shared.uGrain.value = this.rig.grain ?? 1;
     shared.crLight.value = 0.12 + 0.88 * day;
     shared.uCoat.value = this.rig.coat;
     shared.uStrand.value = 190 * this.rig.strand;

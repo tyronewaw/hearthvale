@@ -39,10 +39,10 @@ def scatter(mesh, long, gap, rng):
     return f[pick[keep]], w[keep]
 
 
-def grow(S, mesh, P, gap=0.3, wide=0.34, weight=1.0, wild=0.16, curl=0.0, least=0.011, seed=5, share=1.0):
+def grow(S, mesh, P, gap=0.3, wide=0.34, weight=1.0, wild=0.16, curl=0.0, least=0.011, most=0.0125, seed=5, share=1.0):
     """The locks for a painted skin (`P`, a Paint over `mesh`), lying over the clay `S` as it is at rest."""
     rng = np.random.default_rng(seed)
-    tri, w = scatter(mesh, P.long, lambda ln: np.maximum(least, ln * gap), rng)
+    tri, w = scatter(mesh, P.long, lambda ln: np.clip(ln * gap, least, most), rng)
     if share < 1:
         k = rng.random(len(tri)) < share
         tri, w = tri[k], w[k]
@@ -64,7 +64,7 @@ def grow(S, mesh, P, gap=0.3, wide=0.34, weight=1.0, wild=0.16, curl=0.0, least=
         d = unit(d + comb * (0.22 * (1 - rise * 0.7))[:, None] + np.array([0, -1.0, 0]) * sink[:, None])
         d = unit(d + np.cross(n, d) * sway[:, None])
         q = q + d * ds[:, None]
-        clear = 0.004 + long * (0.04 + 0.15 * t * (1 - 0.5 * t)) * lay * (0.8 + rise * 1.4)
+        clear = 0.007 * min(1, t * 3) + long * (0.04 + 0.15 * t * (1 - 0.5 * t)) * lay * (0.8 + rise * 1.4)
         for _ in range(2):
             gap_ = clear - S.field(q, NEAR)
             q = q + S.grad(q) * np.clip(gap_, 0, 0.03)[:, None]
