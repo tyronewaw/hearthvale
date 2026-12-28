@@ -4,6 +4,7 @@ import { G, GROUND_GLSL, groundUniforms, type GroundMaps } from './ground';
 import { MARKS_GLSL, markUniforms } from './border';
 import { extendShader, worldMat } from './materials';
 import { SUB, WATER_Y } from './scale';
+import { TURF, turfTexture } from './turf';
 
 const Q = CHUNK * SUB, V = Q + 1;
 
@@ -14,17 +15,25 @@ const Q = CHUNK * SUB, V = Q + 1;
  * nothing shimmers far away.
  */
 function groundMaterial(): MeshLambertMaterial {
+  const uTurf = { value: turfTexture(1024) };
   return extendShader(worldMat(new MeshLambertMaterial()), 'ground', (sh) => {
-    Object.assign(sh.uniforms, groundUniforms, markUniforms);
+    Object.assign(sh.uniforms, groundUniforms, markUniforms, { uTurf });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float level;\nvarying vec3 vGP;\nvarying vec2 vGN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGP = (modelMatrix * vec4(position, 1.0)).xyz;\nvGN = vec2(normal.y, level);');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vGP;\nvarying vec2 vGN;\n${GROUND_GLSL}\n${MARKS_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vGP;\nvarying vec2 vGN;\nuniform sampler2D uTurf;\n${GROUND_GLSL}\n${MARKS_GLSL}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
   vec4 gBig = texture2D(uNoise, vGP.xz / 32.0), gMid = texture2D(uNoise, vGP.xz / 8.0), gFine = texture2D(uNoise, vGP.xz / 2.0);
   vec2 gMask;
-  diffuseColor.rgb = groundColour(vGP.xz, vGP.y, vGN.x, vGN.y, gBig, gMid, gFine, gMask);`)
+  diffuseColor.rgb = groundColour(vGP.xz, vGP.y, vGN.x, vGN.y, gBig, gMid, gFine, gMask);
+  // the painted turf, laid twice at different sizes so it never looks like tiles: matted blades on grass, grit on bare earth
+  {
+    vec2 tA = texture2D(uTurf, vGP.xz / ${TURF.toFixed(1)}).rg, tB = texture2D(uTurf, vGP.zx / ${(TURF * 1.6).toFixed(1)} + 0.31).rg;
+    vec2 turf = mix(tA, tB, smoothstep(0.35, 0.65, gMid.r)) - 0.5;
+    float lush = clamp(gMask.x, 0.0, 1.0), bare = (1.0 - lush) * smoothstep(0.2, 0.5, vGP.y) * (1.0 - uCover * 0.7);
+    diffuseColor.rgb *= 1.0 + turf.r * lush * vec3(1.2, 1.12, 1.0) + turf.g * bare * 1.1;
+  }`)
       .replace('#include <opaque_fragment>', `{ vec4 marks = groundMarks(vGP.xz, length(vViewPosition), 1.0); outgoingLight = mix(outgoingLight, marks.rgb, marks.a * smoothstep(${(WATER_Y - 0.03).toFixed(3)}, ${(WATER_Y + 0.01).toFixed(3)}, vGP.y)); }\n#include <opaque_fragment>`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
   {

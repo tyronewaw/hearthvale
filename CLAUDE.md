@@ -110,6 +110,7 @@ src/render/   three.js only, and it reads sim state
   materials.ts worldMat() = CSM hookup + bend, extendShader(), castsShadow() (bent depth material)
   quality.ts  tiers: low / medium (one shadow map) and high (CSM); auto-detected, ?q= overrides
   ground.ts   the maps every ground shader reads (heights, shore distance, paths and yards, seasons, snow cover) and the ground's GLSL
+  turf.ts     the ground up close: painted blades and grit, drawn on a canvas at start; the terrain lays it twice at two sizes so it never tiles
   grass.ts    grass round the camera: tufts on a planet-fixed grid, placed and bent entirely in the vertex shader
   skycolour.ts the sky's colour as GLSL, shared by the dome, the sea's reflections and the haze on things past the planet's edge
   sky.ts      day/night: sun/moon key light, hemisphere fill, sky and fog colours, stars, shadows
