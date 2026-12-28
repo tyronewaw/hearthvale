@@ -178,18 +178,17 @@ const SCENES = {
       await settle(30);
     }
   },
-  // hold to gather: --what tree,rock,grain,wood  --best 200 (how many people you've had)  --zoom
+  // hold to gather: --what tree,rock,grain,wood  --day 8 (1 spring, 4 summer, 7 autumn, 10 winter)  --best 200 (how many people you've had)  --zoom
   async gather() {
-    await page.evaluate(() => {
+    await page.evaluate((day) => {
       const hv = window.__hv, sim = hv.sim(), [sx, sy] = sim.S.start;
       sim.sandbox = true;
       out: for (let r = 5; r < 16; r++) for (let a = 0; a < 16; a++) if (sim.build('farm', sx + Math.round(Math.cos(a * 0.3927) * r), sy + Math.round(Math.sin(a * 0.3927) * r))) break out;
       for (const s of sim.S.structs) if (s.k === 'farm') s.prog = 0.999;
       hv.ff(60);
-      sim.S.t = Math.floor(sim.S.t / 150) * 150 + 0.42 * 150;
       sim.S.cut = {};
-      sim.S.t = 7.42 * 150; // early autumn, when the wheat is ripe
-    });
+      sim.S.t = (day - 0.58) * 150; // early autumn, when the wheat is ripe
+    }, Number(opts.day ?? 8));
     for (const what of (opts.what ?? 'tree,rock,grain,wood').split(',')) {
       await page.evaluate((b) => { window.__hv.sim().S.best = b; }, Number(opts.best ?? 250));
       const t = await page.evaluate((what) => {

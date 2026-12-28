@@ -60,6 +60,15 @@ const BORN: Partial<Record<ParticleKind, Partial<typeof BASE>>> = {
  * A small pooled particle system: chimney smoke and embers, plus the sim's sparks (hearts, stars,
  * leaves, splashes …). Positions live on the torus and are drawn at their nearest image.
  */
+/** Loose leaves by season: green, summer green, turned, and in winter snow, needles and a dead leaf. */
+const FALL = [['#9ccb4e', '#c9dd6a', '#76a83e', '#f2b3c8'], ['#9ccb4e', '#c9dd6a', '#76a83e', '#e0c25a'], ['#dda544', '#d08a35', '#b95a2c', '#e8c65e'], ['#f4f8ff', '#e3ecf8', '#5f8064', '#8a7460']];
+export const leafColours = FALL[1]!.map((c) => new Color(c));
+/** The season has turned: so have the leaves blowing about. */
+export function turnLeaves(season: number): void {
+  leafColours.forEach((c, i) => c.set(FALL[season]![i]!));
+  LOOK.leaf.col.set(season === 0 || season === 1 ? '#7fa844' : FALL[season]![0]!);
+}
+
 export class Particles {
   private sprites: Sprites;
   private ps: P[] = [];

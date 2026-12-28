@@ -1,7 +1,8 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Mesh, MeshBasicMaterial, Quaternion, Vector3, type Scene } from 'three';
 import type { LoadKind, Taken } from '../sim/gather';
 import { Rng, hash2 } from '../sim/rng';
-import { wd, wrap } from '../sim/world';
+import { idx, wd, wrap } from '../sim/world';
+import { leafColours } from './particles';
 import { bent } from './bend';
 import { CELL, Sprites } from './sprites';
 
@@ -42,7 +43,7 @@ const LIFT: Record<LoadKind, { cell: number; cols: Color[]; s: number; a: number
     { cell: CELL.puff, cols: [new Color('#e2c98c')], s: 0.13, a: 0.3 },
   ],
   tree: [
-    { cell: CELL.leaf, cols: ['#9ccb4e', '#c9dd6a', '#76a83e', '#e0c25a'].map((c) => new Color(c)), s: 0.07, a: 1 },
+    { cell: CELL.leaf, cols: leafColours, s: 0.07, a: 1 },
     { cell: CELL.puff, cols: [new Color('#b89a72')], s: 0.12, a: 0.28 },
   ],
   rock: [
@@ -59,10 +60,15 @@ const p = new Vector3(), q = new Vector3(), side = new Vector3(), dir = new Vect
 export const SHEAVES = 3;
 const ease = (u: number): number => u * u * (3 - 2 * u);
 
-/** Where one piece of an armful is drawn. */
-export interface Piece {
-  k: LoadKind;
+/** One thing in the hand: its kind, and the tile it came from. */
+export interface Kept {
   v: number;
+  at?: number;
+}
+
+/** Where one piece of an armful is drawn. */
+export interface Piece extends Kept {
+  k: LoadKind;
   p: Vector3;
   q: Quaternion;
   s: number;
@@ -134,10 +140,10 @@ export class Whirl {
   }
 
   /**
-   * One frame. `kinds` is what the hand holds (the things' kinds, oldest first), or null; `on` is the wind,
+   * One frame. `kinds` is what the hand holds (oldest first), or null; `on` is the wind,
    * blowing over a circle of radius r round (x, z). `from` is where a single held thing hangs. Fills `pieces`.
    */
-  update(dt: number, time: number, fx: number, fz: number, cam: Vector3, palm: Vector3, size: number, k: LoadKind | null, kinds: readonly number[], on: { x: number; z: number; r: number } | null, ground: (x: number, z: number) => number, from: { p: Vector3; q: Quaternion } | null, day: number, nature: number, dust: (f: Taken, y: number) => void): void {
+  update(dt: number, time: number, fx: number, fz: number, cam: Vector3, palm: Vector3, size: number, k: LoadKind | null, kinds: readonly Kept[], on: { x: number; z: number; r: number } | null, ground: (x: number, z: number) => number, from: { p: Vector3; q: Quaternion } | null, day: number, nature: number, dust: (f: Taken, y: number) => void): void {
     if (k) this.k = k;
     this.power += ((on ? 1 : 0) - this.power) * (1 - Math.exp(-dt * (on ? 9 : 4.5)));
     if (!this.live || this.mid.distanceTo(palm) > 14) {
@@ -154,7 +160,7 @@ export class Whirl {
     this.drawAir(time, on, fx, fz, cam, ground, size, day);
   }
 
-  private heapUp(dt: number, time: number, fx: number, fz: number, size: number, k: LoadKind | null, kinds: readonly number[], from: { p: Vector3; q: Quaternion } | null, dust: (f: Taken, y: number) => void): void {
+  private heapUp(dt: number, time: number, fx: number, fz: number, size: number, k: LoadKind | null, kinds: readonly Kept[], from: { p: Vector3; q: Quaternion } | null, dust: (f: Taken, y: number) => void): void {
     const F = this.flights, out = this.pieces;
     out.length = 0;
     for (const f of F) {
@@ -173,7 +179,8 @@ export class Whirl {
     lean4.setFromAxisAngle(side.set(-this.vel.z, 0, this.vel.x).normalize(), side.lengthSq() ? tilt : 0);
     for (let i = 0; i < still; i++) {
       const P = this.spot(k, i, still, small, time);
-      P.v = kinds[i]!;
+      P.v = kinds[i]!.v;
+      P.at = kinds[i]!.at;
       P.p.applyQuaternion(lean4).add(this.mid);
       P.q.premultiply(lean4);
       if (i === 0 && from && this.heap < 1) {
@@ -186,7 +193,7 @@ export class Whirl {
     }
     for (const f of this.flights.slice(-flying || this.flights.length)) {
       if (!flying) break;
-      const u = Math.max(0, f.t / f.len), x = fx + wd(fx, f.x), z = fz + wd(fz, f.y), P: Piece = { k, v: f.v, p: new Vector3(), q: new Quaternion(), s: 1 + (small - 1) * ease(Math.max(0, (u - 0.5) / 0.5)), air: true, u };
+      const u = Math.max(0, f.t / f.len), x = fx + wd(fx, f.x), z = fz + wd(fz, f.y), P: Piece = { k, v: f.v, at: idx(Math.floor(f.x), Math.floor(f.y)), p: new Vector3(), q: new Quaternion(), s: 1 + (small - 1) * ease(Math.max(0, (u - 0.5) / 0.5)), air: true, u };
       this.path(x, f.h, z, u, f.turn, 0.45, P.p);
       // it strains and shivers before it comes free
       if (f.t < 0.14 && k !== 'grain') P.p.x += Math.sin(f.t * 90) * 0.03;

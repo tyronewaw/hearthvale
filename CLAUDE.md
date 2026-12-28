@@ -264,6 +264,8 @@ legacy/       the 2D prototype (design reference; do not edit)
       Villagers are still press, drag, release.
     - Trees and rocks are kept one by one (`Held.more`, each with the tile it came from, so a save puts it back); landed ones take the nearest free tile (`freeTile`).
       Trees that land in the sea or by the Hearth become wood, as before. Wheat is a sheaf a tile, worth `grainFood`, and grows back in `regrow` seconds (`S.cut`).
+    - What the hand takes keeps its colours: `crownColour`/`rockColour` by the tile it came from (`at`), and loose leaves turn with the season (`turnLeaves`).
+      Wheat is ripe only in summer and autumn (`harvest`).
     - Snow on trees and rocks belongs to the ground beneath them, or a tree thrown over a green valley would turn white in the air.
   - **A thrown blessing is paid for as it leaves the hand** (`sim.payFor`, then `useTool(…, paid)` where it lands), and at most three are in the air.
   - **Camera:** drags with momentum, zooms to the pointer, and comes right down to the pet's nose.
