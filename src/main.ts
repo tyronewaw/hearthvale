@@ -769,7 +769,7 @@ function frame(now: number): void {
     ? { kind: bsel, tile: buildAnchor(hover), ok: validSite(sim, bsel, ...buildAnchor(hover)) && (sandbox || sim.S.wood >= STRUCTS[bsel].wood) }
     : null;
   R.render(now / 1000, {
-    dt: rdt, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost, bless,
+    dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost, bless,
     handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
     miracle: isMiracle(tool) && !sendMode ? { id: tool, ready: sandbox || (sim.S.best >= TOOL[tool]!.need && sim.S.faith >= TOOL[tool]!.cost) } : null,
     leash: P?.mode === 'follow' ? 'hand' : P?.mode === 'stay' && P.post ? [P.post[0], P.post[1]] : null, flyers: physics?.poses() ?? [],

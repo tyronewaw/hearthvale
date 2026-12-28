@@ -37,6 +37,8 @@ import { Water } from './water';
 /** Per-frame UI state the renderer needs (what the player is pointing at and doing). */
 export interface ViewState {
   dt: number;
+  /** How fast the game runs (×1, 2, 4). */
+  speed: number;
   /** Interpolation between the last two sim ticks, 0..1. */
   alpha: number;
   hover: GroundHit | null;
@@ -396,8 +398,8 @@ export class GameRenderer {
     this.rocks.visible = nr > 0;
     this.rocks.instanceMatrix.needsUpdate = true;
     const T = view.handTarget, over = T ? T.y - surfaceY(S, wrap(T.x), wrap(T.z)) : 99;
-    const god = T && this.rig.dist < 26 && over < 2.4 ? { x: wrap(T.x), z: wrap(T.z), near: 1 - over / 2.4, miracle: !!view.miracle } : null;
-    this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god);
+    const god = T && this.rig.dist < 26 && over < 2.4 ? { x: wrap(T.x), y: T.y, z: wrap(T.z), near: 1 - over / 2.4, miracle: !!view.miracle } : null;
+    this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god, view.speed);
     this.pet.update(S, fx, fz, time, view.alpha, this.rig.dist, 1 - this.sky.night, this.rig.camera.position);
     const lead = view.leash, P = S.pet, tied = !!lead && !!P && this.pet.centre.visible;
     this.stake.visible = tied && Array.isArray(lead) && tdist(lead[0], lead[1], P!.x, P!.y) < 14;

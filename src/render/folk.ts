@@ -1,254 +1,363 @@
+/**
+ * The villagers' bodies on the graphics card: skinned from a texture of poses, painted from textures up
+ * close and from their vertices further off, each in their own skin, hair, clothes and tribe's dye.
+ * The models are made by scripts/creatures/folk.py (people.py, wardrobe.py, tresses.py, gear.py).
+ */
 import {
-  BufferAttribute, BufferGeometry, Color, InstancedBufferAttribute, InstancedMesh, MeshDepthMaterial, MeshLambertMaterial, SRGBColorSpace, Vector2, Vector3, Vector4,
-  type Matrix4, type Scene, type WebGLProgramParametersWithUniforms,
+  BufferAttribute, BufferGeometry, Color, DataTexture, FloatType, InstancedBufferAttribute, InstancedMesh, LinearMipmapLinearFilter, MeshDepthMaterial, MeshLambertMaterial, NearestFilter,
+  DoubleSide, FrontSide, RGBAFormat, SRGBColorSpace, Texture, UnsignedByteType, Vector4, type Matrix4, type Scene, type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import rigFile from '../assets/folk/rig.json';
 import { bent } from './bend';
-import { bake, strideOf, type ClipId, type FolkBone } from './folk-anim';
-import { groundUniforms } from './ground';
+import { bakeAll, rowWidth, type Baked, type BakedId } from './folk-bake';
+import type { Mover } from './folk-clips';
+import { Rig, type FolkBone } from './folk-rig';
 import { extendShader, worldMat } from './materials';
 
-/** The four bodies, and the trades' hats and tools (scripts/creatures/folk.py). */
-export const BODIES = ['man', 'woman', 'elder', 'child'] as const;
-export const TRADES = ['farmer', 'forester', 'fisher', 'builder', 'priest', 'planks'] as const;
-const RIGS = rigFile as unknown as Record<string, { bones: FolkBone[]; head: number[] }>;
-const FILES = import.meta.glob<string>('../assets/folk/*.bin', { query: '?url', import: 'default', eager: true });
-const LINEAR = Float32Array.from({ length: 256 }, (_, i) => new Color().setRGB(i / 255, 0, 0, SRGBColorSpace).r);
+export const BODIES = ['man', 'woman', 'elder', 'granny', 'child'] as const;
+export const MAN = 0, WOMAN = 1, ELDER = 2, GRANNY = 3, CHILD = 4;
+/** How each body moves (folk-clips.ts). */
+export const MOVERS: Mover[] = [{ v: 1, kid: 0, old: 0, fem: 0 }, { v: 1, kid: 0, old: 0, fem: 1 }, { v: 1, kid: 0, old: 1, fem: 0 }, { v: 1, kid: 0, old: 0.85, fem: 0.6 }, { v: 1, kid: 1, old: 0, fem: 0.3 }];
+
+/** What someone may or may not have on: one bit each (`folk.py` has the same list). */
+export const PART = { outfitA: 2, outfitB: 4, hairA: 8, hairB: 16, beard: 32, wrap: 64, trinket: 128 } as const;
+
+interface RigFile { bones: FolkBone[]; head: [number, number, number, number]; eyes: [number, number, number, number][]; morph: number }
+const RIGS = import.meta.glob<RigFile>('../assets/folk/*.rig.json', { import: 'default', eager: true });
+const BINS = import.meta.glob<string>('../assets/folk/*.bin', { query: '?url', import: 'default', eager: true });
+const SKIN = import.meta.glob<string>('../assets/folk/*.webp', { query: '?url', import: 'default', eager: true });
 
 const c = (l: string[]) => l.map((s) => new Color(s));
-export const SKINS = c(['#d8a07a', '#b57c52', '#ecc3a0', '#8f5c3c', '#c78d62', '#744a30']);
-export const HAIRS = c(['#2b1c16', '#6b3c20', '#1c1a22', '#93602f', '#4a2c1c', '#b9b2a8']);
+export const SKINS = c(['#dfa57d', '#b97b50', '#e9ba95', '#8d5a3a', '#cb9064', '#6d4329']);
+export const HAIRS = c(['#33211a', '#74421f', '#211d22', '#a56c33', '#523020', '#cfc8be', '#8f8a86']);
 /** The older villagers' hair and beards. */
-export const GREY = 5;
+export const GREYS = [5, 6];
 /** Sashes: undyed for most, a colour of its own for each trade. */
-export const SASHES = c(['#8a6238', '#d9b25a', '#5b9a44', '#46a8a4', '#e2843c', '#f2eee2', '#b8563c']);
+export const SASHES = c(['#9a7044', '#e2b84f', '#5fa046', '#3fb0aa', '#ea8338', '#f4eedc', '#c25638']);
 
-const PLANKS = TRADES.indexOf('planks');
-type Xyz = [number, number, number];
-/** Ways of walking (their pace follows the ground covered). */
-export type Gait = 'walk' | 'haul' | 'tote' | 'staff';
-
-/** Read one file: its three levels of detail (see `pack` in folk.py). `look` renumbers the two looks. */
-function unpack(buf: ArrayBuffer, look?: number, hem = true): BufferGeometry[] {
-  const D = new DataView(buf), out: BufferGeometry[] = [];
-  let at = 4;
-  for (let l = D.getUint32(0, true); l > 0; l--) {
-    const nv = D.getUint32(at, true), ni = D.getUint32(at + 4, true), g = new BufferGeometry();
-    at += 8;
-    const pw = new Int16Array(buf, at, nv * 4), n4 = new Int8Array(buf, at + nv * 8, nv * 4), c4 = new Uint8Array(buf, at + nv * 12, nv * 4), b4 = new Uint8Array(buf, at + nv * 16, nv * 4);
-    at += nv * 20;
-    const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), C = new Float32Array(nv * 3), R = new Float32Array(nv * 4), T = new Float32Array(nv * 2);
-    for (let i = 0; i < nv; i++) {
-      const tint = n4[i * 4 + 3]!;
-      for (let k = 0; k < 3; k++) {
-        P[i * 3 + k] = pw[i * 4 + k]! / 16384;
-        N[i * 3 + k] = n4[i * 4 + k]! / 127;
-        // dyed cloth carries its height above the hem instead of a colour
-        C[i * 3 + k] = tint === 2 && hem ? c4[i * 4 + k]! / 255 : LINEAR[c4[i * 4 + k]!]!;
-      }
-      R.set([b4[i * 4]!, b4[i * 4 + 1]!, pw[i * 4 + 3]! / 16384, look ?? b4[i * 4 + 2]!], i * 4);
-      T.set([tint, c4[i * 4 + 3]! / 255], i * 2);
-    }
-    g.setAttribute('position', new BufferAttribute(P, 3));
-    g.setAttribute('normal', new BufferAttribute(N, 3));
-    g.setAttribute('color', new BufferAttribute(C, 3));
-    g.setAttribute('rig', new BufferAttribute(R, 4));
-    g.setAttribute('made', new BufferAttribute(T, 2));
-    g.setIndex(new BufferAttribute(new Uint16Array(buf, at, ni), 1));
-    at += (ni + (ni % 2)) * 2;
-    out.push(g);
-  }
-  return out;
-}
-
-/** Bones, two poses blended, hidden looks folded away. `hat` moves a man's gear onto the other bodies. */
-const RIGGED = /* glsl */ `
-attribute vec4 rig;
-attribute vec2 made;
+const COMMON = /* glsl */ `
+attribute vec4 skinB;
+attribute vec4 skinW;
+attribute vec4 made;
+attribute vec4 tone;
 attribute vec4 aAnim;
 attribute vec4 aLook;
-uniform sampler2D uBones;
-mat4 folkBone(float b) {
-  vec3 u = (vec3(0.5, 1.5, 2.5) + b * 3.0) / BONEW;
-  vec4 x = mix(texture2D(uBones, vec2(u.x, aAnim.y)), texture2D(uBones, vec2(u.x, aAnim.x)), aAnim.z);
-  vec4 y = mix(texture2D(uBones, vec2(u.y, aAnim.y)), texture2D(uBones, vec2(u.y, aAnim.x)), aAnim.z);
-  vec4 z = mix(texture2D(uBones, vec2(u.z, aAnim.y)), texture2D(uBones, vec2(u.z, aAnim.x)), aAnim.z);
-  return mat4(vec4(x.x, y.x, z.x, 0.0), vec4(x.y, y.y, z.y, 0.0), vec4(x.z, y.z, z.z, 0.0), vec4(x.w, y.w, z.w, 1.0));
+uniform sampler2D uBones, uLive;
+/** One texel of someone's pose: worked out this frame (rows below zero), or between two of the baked ones. */
+vec4 folkTexel(int x, float row) {
+  if (row < 0.0) return texelFetch(uLive, ivec2(x, int(-row) - 1), 0);
+  float f = floor(row);
+  int at = x + BODYCOL;
+  return mix(texelFetch(uBones, ivec2(at, int(f)), 0), texelFetch(uBones, ivec2(at, int(f) + 1), 0), row - f);
 }
-mat4 folkPose() { return folkBone(rig.x) * rig.z + folkBone(rig.y) * (1.0 - rig.z); }
-bool folkHidden() { return rig.w > 0.5 && abs(rig.w - aLook.x) > 0.5; }
+vec4 folkLine(int x) {
+  vec4 t = folkTexel(x, aAnim.x);
+  return aAnim.z < 0.999 ? mix(folkTexel(x, aAnim.y), t, aAnim.z) : t;
+}
+mat4 folkM;
+void folkPose() {
+  vec4 x = vec4(0.0), y = vec4(0.0), z = vec4(0.0);
+  for (int i = 0; i < BONESPER; i++) {
+    float w = skinW[i];
+    if (w < 0.004) continue;
+    #ifdef GEAR
+      int b = (aLook.x > 63.5 ? CHESTBONE : int(skinB[i] + 0.5)) * 3;
+    #else
+      int b = int(skinB[i] + 0.5) * 3;
+    #endif
+    x += folkLine(b) * w; y += folkLine(b + 1) * w; z += folkLine(b + 2) * w;
+  }
+  #if BONESPER < 4
+    float all = skinW.x + skinW.y;
+    x /= all; y /= all; z /= all;
+  #endif
+  folkM = mat4(vec4(x.x, y.x, z.x, 0.0), vec4(x.y, y.y, z.y, 0.0), vec4(x.z, y.z, z.z, 0.0), vec4(x.w, y.w, z.w, 1.0));
+}
 #ifdef GEAR
-uniform vec3 uShift[12];
-vec3 folkRest() { return position + uShift[int(aLook.y) * 3 + (rig.x < 1.5 ? 0 : rig.x < 2.5 ? 1 : 2)]; }
+  uniform vec4 uAnchor[25];
+  // hats sit on the head, tools in the fist, timber on the shoulder: each made about its own place, moved to this body's
+  // (a tool not in use is slung across the back, its handle slanting down to the left)
+  vec3 folkSlung(vec3 p) { return aLook.x > 63.5 ? vec3(0.62 * p.y - 0.785 * p.z, 0.785 * p.y + 0.62 * p.z, -p.x) : p; }
+  vec3 folkRest() { vec4 a = uAnchor[(int(aLook.y + 0.5) & 7) * 5 + (aLook.x > 63.5 ? 4 : int(made.y + 0.5))]; vec3 at = position * SCALE; if (abs(aLook.x - STAFF) < 0.5) at.y -= 0.4; return folkSlung(at) * a.w + a.xyz; }
+  bool folkHidden() { return abs(made.z - mod(aLook.x + 0.01, 64.0)) > 0.5; }
 #else
-uniform vec4 uHead;
-vec3 folkRest() {
-  vec3 p = position;
-  float thigh = rig.x > 8.5 && rig.x < 10.5 ? rig.x : rig.y > 8.5 && rig.y < 10.5 ? rig.y : 0.0;
-  if (made.x < 0.5 || made.x > 1.5) {
-    // skirts and aprons lie along the thighs when the legs come up, instead of standing off them
-    if (thigh > 0.0) {
-      float up = smoothstep(0.35, 1.0, -folkBone(thigh)[1].z);
-      p.z = p.z * (1.0 - 0.62 * up) + (made.x < 0.5 ? 0.014 * up : 0.0); // an apron stays on top
-    }
-    // hair is pressed flat under a hat (farmers', foresters' and fishers')
-    float hat = mod(aLook.w, 8.0);
-    if (made.x > 2.5 && made.x < 3.5 && hat > 0.5 && hat < 3.5) {
+  vec3 folkSlung(vec3 p) { return p; }
+  uniform vec4 uHead;
+  #ifdef FACED
+    uniform sampler2D uMorph;
+    uniform vec3 uMorphs;
+  #endif
+  bool folkHidden() { return made.y > 0.5 && ((int(aLook.x + 0.5) >> int(made.y + 0.5)) & 1) == 0; }
+  vec3 folkRest() {
+    vec3 p = position * SCALE;
+    #ifdef FACED
+      // the face: blink, smile, jaw, brows, frown
+      if (gl_VertexID < int(uMorphs.x)) {
+        vec4 f = folkLine(FACEAT), g = folkLine(FACEAT + 1);
+        float w[5] = float[5](f.x, f.y, f.z, f.w, g.x);
+        ivec2 at = ivec2(gl_VertexID % 256, gl_VertexID / 256);
+        for (int i = 0; i < 5; i++) if (abs(w[i]) > 0.004) p += (texelFetch(uMorph, at + ivec2(0, i * int(uMorphs.z)), 0).xyz * 255.0 - 128.0) / 127.0 * (uMorphs.y * w[i]);
+      }
+    #endif
+    // hair is pressed flat under a hat
+    float hat = floor(aLook.w / 8.0 + 0.01);
+    if (hat > 0.5 && abs(made.x - 3.0) < 0.5 && made.y > 2.5 && made.y < 4.5) {
       vec3 q = (p - uHead.xyz) / uHead.w;
-      q.xz *= mix(1.0, 0.8, smoothstep(0.0, 0.07, q.y));
-      q.y = min(q.y, 0.05 + 0.3 * max(0.0, q.y - 0.05));
+      if (hat < 1.5) {
+        q.xz *= mix(1.0, 0.80, smoothstep(0.08, 0.42, q.y)) * mix(1.0, 0.72, smoothstep(0.42, 0.66, q.y));
+        q.y = min(q.y, 0.75 + 0.3 * max(0.0, q.y - 0.75));
+      } else q.xz *= 1.0 - 0.10 * exp(-pow((q.y - 0.52 - 0.10 * q.z) / 0.16, 2.0)); // only a band: drawn in under it
       p = uHead.xyz + q * uHead.w;
     }
+    return p;
   }
-  return p;
-}
 #endif`;
 
-/** Per body: how childlike the face is, and how soft. */
-const FACES = [new Vector2(0, 0), new Vector2(0, 1), new Vector2(0, 0), new Vector2(1, 0.5)];
-
 interface Shared {
-  uBones: { value: unknown };
-  uShift: { value: Vector3[] };
+  uBones: { value: DataTexture };
+  uLive: { value: DataTexture };
+  uAnchor: { value: Vector4[] };
   width: number;
-  /** Per body: the middle of the head, and its size. */
-  heads: Vector4[];
+  rigs: RigFile[];
+}
+/** A body's pictures, and close up the shapes its face can make. */
+interface Painted { map: Texture; bump: Texture; morph?: DataTexture; morphs?: { x: number; y: number; z: number } }
+/** Strands of hair and the finer relief only at `near` and `mid`. */
+type Lod = 'near' | 'mid' | 'far';
+
+function rigged(sh: WebGLProgramParametersWithUniforms, S: Shared, body: number, lod: Lod, gear: boolean, paint?: Painted): void {
+  const r = S.rigs[body]!;
+  Object.assign(sh.uniforms, { uBones: S.uBones, uLive: S.uLive, uAnchor: S.uAnchor, uCol: { value: body * S.width }, uHead: { value: new Vector4(...r.head) } });
+  if (paint?.morph) Object.assign(sh.uniforms, { uMorph: { value: paint.morph }, uMorphs: { value: paint.morphs } });
+  const defs = `#define BODYCOL ${gear ? `((int(aLook.y + 0.5) & 7) * ${S.width})` : 'uCol'}\n#define FACEAT ${S.width - 2}\n#define BONESPER ${gear ? 1 : lod === 'far' ? 2 : 4}\n#define SCALE ${(32767 / 24000).toFixed(7)}\n${gear ? `#define GEAR\n#define STAFF ${gearId('staff') + SLUNG}.0\n#define CHESTBONE ${r.bones.findIndex((b) => b[0] === 'chest')}\n` : ''}${paint ? '#define NEAR\n' : ''}${paint?.morph ? '#define FACED\n' : ''}${lod !== 'far' && !gear ? '#define STRANDS\n' : ''}uniform int uCol;`;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${defs}\n${COMMON}\n//FOLK`);
 }
 
-function rigged(sh: WebGLProgramParametersWithUniforms, S: Shared, body: number, gear: boolean): void {
-  sh.uniforms.uHead = { value: S.heads[body] };
-  sh.uniforms.uFace = { value: FACES[body] };
-  sh.uniforms.uBones = S.uBones;
-  sh.uniforms.uShift = S.uShift;
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n#define BONEW ${S.width.toFixed(1)}\n${gear ? '#define GEAR' : ''}\n${RIGGED}`);
-}
-
-/** Skin, cloth, hair and hide in one material, with a face drawn on wherever there's a head. */
-function folkMaterial(S: Shared, body: number, gear = false): MeshLambertMaterial {
-  return extendShader(worldMat(new MeshLambertMaterial({ vertexColors: true })), gear ? 'folkgear' : 'folk', (sh) => {
-    rigged(sh, S, body, gear);
-    Object.assign(sh.uniforms, { uTime: groundUniforms.uTime, uSkin: { value: SKINS }, uHair: { value: HAIRS }, uSash: { value: SASHES } });
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+/** Skin, cloth, hair, leather and eyes in one material. */
+function folkMaterial(S: Shared, body: number, lod: Lod, gear = false, paint?: Painted): MeshLambertMaterial {
+  const strands = lod !== 'far' && !gear;
+  return extendShader(worldMat(new MeshLambertMaterial({ side: strands ? DoubleSide : FrontSide, alphaToCoverage: strands })), `folk-${gear ? 'gear' : lod}${paint ? '-painted' : ''}`, (sh) => {
+    rigged(sh, S, body, lod, gear, paint);
+    Object.assign(sh.uniforms, { uSkin: { value: SKINS }, uHair: { value: HAIRS }, uSash: { value: SASHES } });
+    if (paint) Object.assign(sh.uniforms, { uMap: { value: paint.map }, uBump: { value: paint.bump }, uEyes: { value: S.rigs[body]!.eyes.map((e) => new Vector4(...e)) } });
+    sh.vertexShader = sh.vertexShader.replace('//FOLK', `
 uniform vec3 uSkin[${SKINS.length}], uHair[${HAIRS.length}], uSash[${SASHES.length}];
-varying vec3 vRest;
-varying vec4 vMade;
-varying vec3 vDye;
-varying vec3 vLock;`)
+flat varying float vKind;
+varying vec4 vTone;
+varying vec3 vOwn;
+#if defined(STRANDS) || defined(NEAR)
+  varying vec2 vAt;
+#endif
+#ifdef NEAR
+  uniform vec4 uEyes[2];
+  varying vec3 vEye;
+  flat varying vec2 vGaze;
+#endif`)
       .replace('#include <color_vertex>', `
-  vColor = vec4(color, 1.0);
-  vDye = instanceColor.rgb;
-  vLock = uHair[int(aLook.z)];
-  if (made.x > 3.5) vColor.rgb *= uSash[int(mod(aLook.w, 8.0))];
-  else if (made.x > 2.5) vColor.rgb *= vLock;
-  else if (made.x > 1.5) vColor.rgb = instanceColor.rgb;
-  else if (made.x > 0.5) vColor.rgb *= uSkin[int(aLook.y)];
-  vColor.rgb *= 0.22 + 0.78 * made.y;
-  vRest = position;
-  vMade = vec4(made.x, color.g, floor(aLook.w / 8.0), aAnim.w);`)
-      .replace('#include <beginnormal_vertex>', 'mat4 folkM = folkPose();\nvec3 objectNormal = mat3(folkM) * normal;')
+  vKind = made.x;
+  int kind = int(made.x + 0.5);
+  vOwn = kind == 1 ? uSkin[int(aLook.y + 0.5)] : kind == 2 ? instanceColor.rgb : kind == 3 ? uHair[int(aLook.z + 0.5)] : kind == 4 ? uSash[int(mod(aLook.w + 0.01, 8.0))] : vec3(1.0);
+  #ifdef GEAR
+    if (kind == 1) vOwn = uSkin[int(aLook.y + 0.5) >> 3];
+  #endif
+  vTone = tone;
+  #if defined(STRANDS) || defined(NEAR)
+    vAt = uv;
+  #endif
+  #ifdef NEAR
+    vec4 eye = uEyes[position.x > 0.0 ? 0 : 1];
+    vEye = (position * SCALE - eye.xyz) / eye.w;
+    vec4 g = folkLine(FACEAT + 1);
+    vGaze = g.yz;
+  #endif`)
+      .replace('#include <beginnormal_vertex>', 'folkPose();\nvec3 objectNormal = mat3(folkM) * folkSlung(normal);')
       .replace('#include <begin_vertex>', 'vec3 transformed = (folkM * vec4(folkRest(), 1.0)).xyz;\n  if (folkHidden()) transformed = vec3(0.0, -90.0, 0.0);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vRest;
-varying vec4 vMade;
-varying vec3 vDye;
-varying vec3 vLock;
-uniform vec4 uHead;
-uniform vec2 uFace;
-uniform float uTime;
-float inkLine(float d, float w, float aa) { return 1.0 - smoothstep(w - aa, w + aa, abs(d)); }
-/** Coverage of a rounded blob: centre c, radii r. */
-float blob(vec2 p, vec2 c, vec2 r, float aa) { return 1.0 - smoothstep(-aa, aa, (length((p - c) / r) - 1.0) * min(r.x, r.y)); }`)
-      .replace('#include <color_fragment>', gear ? '#include <color_fragment>' : `#include <color_fragment>
-  if (vMade.x > 1.5 && vMade.x < 2.5) {
-    // a woven border above the hem, undyed on dyed
-    float h = vMade.y * 2.5, a = atan(vRest.x, vRest.z) * 11.0, aa = fwidth(h) + 1e-4;
-    float zig = abs(fract(a / 6.2832 * 2.0) - 0.5) * 2.0;
-    float band = inkLine(h - 0.10, 0.035, aa) + inkLine(h - 0.66, 0.025, aa) + inkLine(h - 0.24 - zig * 0.28, 0.05, aa);
-    float fade = clamp(1.4 - fwidth(a) * 0.5, 0.0, 1.0);
-    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.80, 0.70, 0.52), diffuseColor.rgb, 0.12), clamp(band, 0.0, 1.0) * 0.85 * fade * step(h, 0.95));
-    // homespun: washed and sun-faded in patches, paler on the shoulders, with the weave showing close up
-    float worn = sin(vRest.x * 31.0 + vMade.w * 20.0) * sin(vRest.y * 27.0 + vMade.w * 9.0) + 0.6 * sin(vRest.z * 43.0 - vRest.y * 19.0 + vMade.w * 5.0);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2))) + 0.05, 0.1 + 0.07 * worn + 0.2 * smoothstep(0.62, 0.74, vRest.y));
-    float yarn = clamp(1.5 - fwidth(vRest.y) * 330.0, 0.0, 1.0);
-    diffuseColor.rgb *= 1.0 + 0.1 * yarn * sin(vRest.x * 620.0 + vRest.z * 620.0) * sin(vRest.y * 620.0);
-  }
-  if (vMade.x > 2.5 && vMade.x < 3.5) {
-    // strands along the locks, sun-lightened towards the ends
-    vec3 q = (vRest - uHead.xyz) / uHead.w;
-    float a = atan(q.x, q.z + 0.012) * 26.0 + sin(q.y * 38.0) * 0.8, see = clamp(1.5 - fwidth(a) * 0.45, 0.0, 1.0);
-    diffuseColor.rgb *= 1.0 + see * (0.16 * sin(a * 2.0) + 0.12 * sin(a * 4.7 + q.y * 30.0));
-    diffuseColor.rgb *= 1.0 + 0.35 * smoothstep(0.03, -0.14, q.y);
-  }
-  if (vMade.x > 0.5 && vMade.x < 1.5) {
-    vec3 q = (vRest - uHead.xyz) / uHead.w;
-    if (q.y > -0.11 && q.z > 0.025) {
-      float aa = fwidth(q.x) + fwidth(q.y) * 0.5 + 1e-4, mood = vMade.z, seed = vMade.w, side = sign(q.x);
-      vec2 f = vec2(abs(q.x), q.y);
-      // war-paint worn for show: a stripe on the cheeks, over the nose, or dots
-      float paint = 0.0;
-      if (seed < 0.3) paint = inkLine(q.y + 0.018 + (f.x - 0.05) * 0.25, 0.0042, aa) * smoothstep(0.024, 0.03, f.x) * smoothstep(0.08, 0.07, f.x) + inkLine(q.y + 0.032 + (f.x - 0.05) * 0.25, 0.0036, aa) * smoothstep(0.03, 0.036, f.x) * smoothstep(0.076, 0.066, f.x);
-      else if (seed < 0.45) paint = inkLine(q.y + 0.008, 0.006, aa) * smoothstep(0.07, 0.06, f.x);
-      else if (seed < 0.6) paint = blob(q.xy, vec2(0.0, 0.058), vec2(0.0075), aa);
-      diffuseColor.rgb = mix(diffuseColor.rgb, seed < 0.45 ? vDye * 0.9 : vec3(0.75, 0.66, 0.5), paint * 0.75);
-      // warm cheeks
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 0.72, 0.64), 0.55 * smoothstep(0.03, 0.0, length((f - vec2(0.05, -0.022)) * vec2(1.0, 1.25))));
-      // eyes: lids that blink, open wide in fright, curl up when happy
-      vec2 e = f - mix(vec2(0.0345, 0.0085), vec2(0.0375, 0.002), uFace.x);
-      float blink = step(0.972, fract(uTime * 0.21 + seed * 7.0)), wide = mood > 1.5 && mood < 2.5 ? 1.22 : 1.0;
-      float shut = mood > 2.5 ? 0.52 : mood > 0.5 && mood < 1.5 ? 0.2 : mood > 1.5 ? -0.05 : 0.15 - 0.06 * uFace.x;
-      shut = max(shut, blink);
-      vec2 r = vec2(0.0182, 0.0162 * wide) * (1.0 + 0.1 * uFace.x);
-      float ball = blob(e, vec2(0.0), r, aa), lid = r.y * (1.0 - 2.0 * shut) - e.x * e.x * 9.0;
-      float open = ball * smoothstep(-aa, aa, lid - e.y);
-      vec2 g = vec2(sin(uTime * 0.7 + seed * 40.0) * 0.003 * side, -0.0008);
-      // white in the lid's shade, a warm iris with a dark rim, a wide pupil and the sky in it
-      float iris = blob(e, g, vec2(0.0118 / sqrt(wide)), aa), in2 = blob(e, g, vec2(0.0098 / sqrt(wide)), aa);
-      vec3 eye = vec3(0.88, 0.85, 0.80) * (0.72 + 0.28 * smoothstep(0.004, -0.006, e.y - lid + 0.006));
-      eye = mix(eye, vec3(0.028, 0.014, 0.010), iris);
-      eye = mix(eye, seed > 0.8 ? vec3(0.10, 0.16, 0.12) : vec3(0.19, 0.085, 0.030), in2 * smoothstep(0.006, -0.008, e.y - g.y));
-      eye = mix(eye, vec3(0.012, 0.007, 0.006), blob(e, g, vec2(0.0062), aa));
-      eye = mix(eye, vec3(1.0), blob(e, g + vec2(0.0038 * side, 0.0046), vec2(0.0032), aa));
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.58, 0.55), ball * 0.7);
-      diffuseColor.rgb = mix(diffuseColor.rgb, eye, open);
-      float lash = inkLine(e.y - min(lid, r.y * sqrt(max(0.0, 1.0 - (e.x * e.x) / (r.x * r.x)))), 0.0021 + 0.0009 * uFace.y, aa) * smoothstep(r.x + 0.003, r.x - 0.001, abs(e.x));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.026, 0.02), lash * 0.9 * step(-r.y, lid));
-      // brows, raised by surprise
-      float by = mix(0.0385, 0.0335, uFace.x) + (mood > 1.5 && mood < 2.5 ? 0.009 - (f.x - 0.02) * 0.22 : mood > 0.5 && mood < 1.5 ? 0.004 : 0.0) - pow(f.x - 0.034, 2.0) * 7.0;
-      diffuseColor.rgb = mix(diffuseColor.rgb, vLock * 0.75, inkLine(q.y - by, 0.0042 - 0.0016 * max(uFace.x, uFace.y), aa) * smoothstep(0.013, 0.018, f.x) * smoothstep(0.062, 0.052, f.x) * 0.85);
-      // mouth: a line, a smile, or an O
-      float m = q.y + 0.0475;
-      if (mood > 1.5 && mood < 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.03, 0.03), blob(q.xy, vec2(0.0, -0.0495), vec2(0.0105, 0.0135), aa));
-      else {
-        float curl = mood > 0.5 && mood < 1.5 ? 16.0 : 7.0, top = f.x * f.x * curl * 0.5, w = (mood > 0.5 && mood < 1.5 ? 0.024 : 0.0185) * (1.0 - 0.2 * uFace.x);
-        float gape = mood > 0.5 && mood < 1.5 ? 0.0085 * (1.0 - (f.x * f.x) / (w * w)) : 0.0;
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.86, 0.50, 0.46), blob(q.xy, vec2(0.0, -0.048), vec2(w, 0.0085), aa) * 0.6);
-        float in1 = smoothstep(-aa, aa, m - top + 0.0016 + gape) * smoothstep(-aa, aa, top + 0.0016 - m) * smoothstep(w + aa, w - aa, f.x);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.045, 0.04), in1 * 0.9);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.82, 0.76), in1 * smoothstep(0.0045, 0.006, gape) * smoothstep(-aa, aa, m - top + gape * 0.5));
-      }
-    }
-  }`)
-      // the sky catches their edges, hair most of all, so they stand out from the grass
-      .replace('#include <opaque_fragment>', `
-#if NUM_HEMI_LIGHTS > 0
-  float edge = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.5) * (0.45 + 0.55 * dot(normal, hemisphereLights[0].direction));
-  outgoingLight += hemisphereLights[0].skyColor * edge * (vMade.x > 2.5 && vMade.x < 3.5 ? 0.02 + 0.8 * diffuseColor.rgb : 0.03 + 0.55 * diffuseColor.rgb);
+${paint ? '#define NEAR' : ''}
+${strands ? '#define STRANDS' : ''}
+flat varying float vKind;
+varying vec4 vTone;
+varying vec3 vOwn;
+#if defined(STRANDS) || defined(NEAR)
+  varying vec2 vAt;
 #endif
+#ifdef STRANDS
+  float hairHash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+  /** A lock cut into n strands, each ending at its own length and thinning to a point: how solid it is here, and the strand's own number. */
+  vec2 hairStrands(float n, float own, float edge, float point) {
+    float at = vAt.y, x = vAt.x * n + (sin(at * 4.0 + own) * 0.5 + sin(at * 11.0 + own * 1.7) * 0.14) * at * n / 5.0, i = floor(x), fw = fwidth(x);
+    float h = hairHash(vec2(i + 31.0, own + n)), u = min(1.0, at / (mix(0.66, 1.0, h) * edge));
+    float w = 0.56 * sqrt(max(0.0, 1.0 - pow(u, point))) * smoothstep(-0.02, 0.05 + 0.08 * h, at), d = abs(x - i - 0.5), e = max(fw, 0.04);
+    return vec2(min(1.0, clamp((w - d) / e + 0.5, 0.0, 1.0) + clamp((w - 1.0 + d) / e + 0.5, 0.0, 1.0)), hairHash(vec2(i + 3.0, own + n)));
+  }
+  vec3 hairWay = vec3(0.0);
+  float hairOwn = 0.5;
+#endif
+#ifdef NEAR
+  uniform sampler2D uMap, uBump;
+  varying vec3 vEye;
+  flat varying vec2 vGaze;
+#endif`)
+      .replace('#include <color_fragment>', `
+  float folkHair = step(2.5, vKind) * step(vKind, 3.5), folkSkin = step(0.5, vKind) * step(vKind, 1.5);
+  #ifdef NEAR
+    vec4 folkTone = texture2D(uMap, vAt);
+    #ifndef STRANDS
+      if (folkHair > 0.5) folkTone = vec4(pow(vTone.rgb, vec3(2.2)), vTone.a);
+    #endif
+  #else
+    vec4 folkTone = vec4(pow(vTone.rgb, vec3(2.2)), vTone.a);
+  #endif
+  #ifdef STRANDS
+  {
+    // hair: a few broad strands, and from close by each of those is many fine ones
+    float own = floor(vTone.g * 255.0 + 0.5), edge = 1.0 - pow(abs(vAt.x * 2.0 - 1.0), 3.0) * 0.4, px = fwidth(vAt.x) * 14.0;
+    vec2 broad = hairStrands(5.0, own, edge, 2.6), fine = hairStrands(15.0, own, edge, 6.0);
+    float near = 1.0 - smoothstep(0.35, 0.9, px), solid = step(vTone.b, 0.5);
+    float a = mix(broad.x, max(fine.x, broad.x * 0.3), near), h = mix(broad.y, broad.y * 0.4 + fine.y * 0.6, near);
+    a = mix(a, clamp(1.3 - pow(vAt.y / edge, 2.0) * 1.1, 0.0, 1.0), smoothstep(1.5, 4.0, px));
+    if (folkHair > 0.5) {
+      diffuseColor.a = max(a, solid);
+      if (diffuseColor.a < 0.06) discard;
+      hairOwn = mix(h, 0.5, solid);
+      // darker at the roots and in between, lighter towards the ends, no two strands alike
+      folkTone = vec4(vec3(pow(vTone.r, 2.2)) * mix(0.62, (0.62 + 0.5 * h) * mix(0.72, 1.12, smoothstep(0.0, 0.65, vAt.y)), 1.0 - solid), 1.0);
+    }
+  }
+  #endif
+  // the paint is kept at four fifths, to leave room for the lightest cloth
+  diffuseColor.rgb = folkTone.rgb * 1.634 * mix(vec3(1.0), vOwn, folkTone.a);
+  #ifdef NEAR
+    if (vKind > 4.5) {
+      vec3 d = normalize(vEye), look = normalize(vec3(sin(vGaze.x) * cos(vGaze.y), sin(vGaze.y), cos(vGaze.x) * cos(vGaze.y)));
+      float a = acos(clamp(dot(d, look), -1.0, 1.0)), aa = fwidth(a) + 1e-3, iris = 1.0 - smoothstep(0.60 - aa, 0.60 + aa, a), hole = 1.0 - smoothstep(0.27 - aa, 0.27 + aa, a);
+      vec3 rel = d - look * dot(d, look);
+      float ray = 0.85 + 0.3 * sin(atan(rel.y, rel.x) * 17.0) * smoothstep(0.2, 0.45, a);
+      vec3 warm = mix(vec3(0.20, 0.095, 0.035), vec3(0.10, 0.045, 0.02), step(0.5, fract(vOwn.r * 7.0)));
+      vec3 eye = vec3(0.74, 0.69, 0.63) * mix(vec3(1.0), vec3(1.0, 0.78, 0.72), smoothstep(0.75, 1.15, a));
+      vec3 lens = warm * ray * (1.0 + 1.3 * smoothstep(0.2, -0.6, rel.y / 0.6)) * (1.0 - 0.75 * smoothstep(0.44, 0.60, a));
+      eye = mix(eye, lens, iris);
+      eye = mix(eye, vec3(0.006), hole);
+      diffuseColor.rgb = eye * (folkTone.r * 1.634);
+    }
+  #endif`)
+      .replace('#include <normal_fragment_maps>', `
+  #ifdef STRANDS
+    vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
+    vec2 s0 = dFdx(vAt), s1 = dFdy(vAt);
+    vec3 q1p = cross(q1, normal), q0p = cross(normal, q0);
+    vec3 T = q1p * s0.x + q0p * s1.x, B = q1p * s0.y + q0p * s1.y;
+    if (folkHair > 0.5) {
+      // which way the strand runs; its light is worked out below. Hair is lit by the way it lies on the head, on both its faces
+      hairWay = B / max(length(B), 1e-6) * step(0.5, vTone.b);
+      normal *= faceDirection;
+    }
+  #endif
+  #if defined(NEAR) && defined(STRANDS)
+    vec4 b = texture2D(uBump, vAt);
+    if (vKind < 4.5 && folkHair < 0.5) {
+      vec2 t = vec2(b.g, b.a) * 2.0 - 1.0;
+      float det = max(dot(T, T), dot(B, B));
+      normal = normalize(det == 0.0 ? normal : (T * t.x + B * t.y) * inversesqrt(det) * faceDirection + normal * sqrt(max(0.05, 1.0 - dot(t, t))));
+    }
+  #endif`)
+      .replace('#include <opaque_fragment>', `
+  {
+    vec3 eyeWay = normalize(vViewPosition);
+    #if NUM_DIR_LIGHTS > 0
+      // a sheen on hair and skin, a wet glint in the eye
+      vec3 sun = directionalLights[0].direction, halfway = normalize(sun + eyeWay);
+      float lit = max(0.0, dot(normal, sun)), shine = max(0.0, dot(normal, halfway));
+      outgoingLight += reflectedLight.directDiffuse * folkSkin * 0.22 * pow(shine, 22.0);
+      #ifdef STRANDS
+        if (folkHair > 0.5) {
+          // two bands of light across the strands: a pale one, and one in the hair's own colour a little further down
+          float lift = (hairOwn - 0.5) * 0.35, b1 = dot(normalize(hairWay + normal * (0.10 + lift)), halfway), b2 = dot(normalize(hairWay + normal * (lift - 0.16)), halfway), has = dot(hairWay, hairWay);
+          vec3 light = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(0.02));
+          outgoingLight += has * light * (0.035 * pow(max(0.0, 1.0 - b1 * b1), 60.0) + diffuseColor.rgb * 0.75 * pow(max(0.0, 1.0 - b2 * b2), 14.0)) * smoothstep(-0.1, 0.5, dot(normal, sun));
+        }
+      #else
+        outgoingLight += reflectedLight.directDiffuse * folkHair * 0.5 * pow(shine, 14.0);
+      #endif
+      // light through skin: the shadow's edge glows warm
+      outgoingLight += folkSkin * diffuseColor.rgb * vec3(0.34, 0.10, 0.04) * directionalLights[0].color * 0.2 * smoothstep(-0.35, 0.1, dot(normal, sun)) * (1.0 - smoothstep(0.05, 0.5, lit));
+    #endif
+    #ifdef NEAR
+      if (vKind > 4.5) outgoingLight += vec3(0.85) * smoothstep(0.978, 0.988, dot(normal, normalize(vec3(-0.34, 0.42, 0.84)))) + 0.10 * smoothstep(0.93, 0.98, dot(normal, normalize(vec3(0.40, -0.30, 0.86))));
+    #endif
+    #if NUM_HEMI_LIGHTS > 0
+      // the sky catches their edges, hair most of all, so they stand out from the grass
+      float edge = pow(1.0 - abs(dot(normal, eyeWay)), 2.5) * (0.45 + 0.55 * dot(normal, hemisphereLights[0].direction));
+      outgoingLight += hemisphereLights[0].skyColor * edge * (folkHair > 0.5 ? 0.02 + 0.6 * diffuseColor.rgb : 0.02 + 0.45 * diffuseColor.rgb);
+    #endif
+  }
 #include <opaque_fragment>`);
   });
 }
 
 function folkDepth(S: Shared, body: number, gear = false): MeshDepthMaterial {
   return extendShader(bent(new MeshDepthMaterial()), gear ? 'folkgeardepth' : 'folkdepth', (sh) => {
-    rigged(sh, S, body, gear);
-    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = (folkPose() * vec4(folkRest(), 1.0)).xyz;\n  if (folkHidden()) transformed = vec3(0.0, -90.0, 0.0);');
+    rigged(sh, S, body, 'far', gear);
+    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'folkPose();\n  vec3 transformed = (folkM * vec4(folkRest(), 1.0)).xyz;\n  if (folkHidden()) transformed = vec3(0.0, -90.0, 0.0);');
   });
+}
+
+interface Model { levels: BufferGeometry[]; morph: DataTexture; morphs: { x: number; y: number; z: number } }
+
+/** Read one file: its levels of detail and the face's shapes (see `pack` in folk.py). `id` numbers a piece of gear, `bones` the bone each of its places is tied to. */
+function unpack(buf: ArrayBuffer, scale = 0, id = 0, bones?: number[]): Model {
+  const D = new DataView(buf), levels: BufferGeometry[] = [];
+  let at = 4;
+  for (let l = D.getUint32(0, true); l > 0; l--) {
+    const nv = D.getUint32(at, true), ni = D.getUint32(at + 4, true), mapped = D.getUint32(at + 8, true), g = new BufferGeometry();
+    at += 12;
+    const pos = new Int16Array(buf, at, nv * 4), made = new Uint8Array(nv * 4);
+    for (let i = 0; i < nv; i++) {
+      made[i * 4] = pos[i * 4 + 3]! & 7;
+      made[i * 4 + 1] = pos[i * 4 + 3]! >> 3;
+      made[i * 4 + 2] = id;
+    }
+    g.setAttribute('position', new BufferAttribute(pos, 4, true));
+    g.setAttribute('normal', new BufferAttribute(new Int8Array(buf, at + nv * 8, nv * 4), 4, true));
+    g.setAttribute('tone', new BufferAttribute(new Uint8Array(buf, at + nv * 12, nv * 4), 4, true));
+    g.setAttribute('skinB', new BufferAttribute(new Uint8Array(buf, at + nv * 16, nv * 4), 4));
+    g.setAttribute('skinW', new BufferAttribute(new Uint8Array(buf, at + nv * 20, nv * 4), 4, true));
+    g.setAttribute('made', new BufferAttribute(made, 4));
+    if (bones) for (let i = 0; i < nv; i++) (g.attributes.skinB as BufferAttribute).setX(i, bones[made[i * 4 + 1]!]!);
+    at += nv * 24;
+    if (mapped) {
+      g.setAttribute('uv', new BufferAttribute(new Uint16Array(buf, at, nv * 2), 2, true));
+      at += nv * 4;
+    }
+    g.setIndex(new BufferAttribute(new Uint16Array(buf, at, ni), 1));
+    at += (ni + (ni % 2)) * 2;
+    levels.push(g);
+  }
+  const k = D.getUint32(at, true), shapes = D.getUint32(at + 4, true), h = Math.max(1, Math.ceil(k / 256)), px = new Uint8Array(256 * h * Math.max(1, shapes) * 4).fill(128), from = new Uint8Array(buf, at + 8, k * shapes * 4);
+  for (let i = 0; i < k; i++) for (let s = 0; s < shapes; s++) for (let j = 0; j < 4; j++) px[(s * h * 256 + i) * 4 + j] = from[(i * shapes + s) * 4 + j]!;
+  const morph = new DataTexture(px, 256, h * Math.max(1, shapes), RGBAFormat, UnsignedByteType);
+  morph.needsUpdate = true;
+  return { levels, morph, morphs: { x: k, y: scale, z: h } };
+}
+
+/** A picture whose see-through channel carries a number of its own, so it mustn't be multiplied in. */
+async function picture(name: string, colour: boolean): Promise<Texture> {
+  const blob = await (await fetch(SKIN[`../assets/folk/${name}.webp`]!)).blob(), t = new Texture(await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+  t.flipY = false;
+  if (colour) t.colorSpace = SRGBColorSpace;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
 }
 
 /**
  * One model drawn many times, each with its own pose, look and colours. With a `depth` material it
- * only casts shadows (the simplest bodies cast for everyone near, whatever they're drawn with).
+ * only casts shadows (the simpler bodies cast for everyone near, whatever they're drawn with).
  */
 export class Crowd {
   readonly mesh: InstancedMesh;
@@ -282,12 +391,12 @@ export class Crowd {
     return this.n >= this.cap;
   }
 
-  add(at: Matrix4, f: Look, look = f.look): void {
+  add(at: Matrix4, f: Look, x: number, y: number): void {
     if (this.full) return;
     const i = this.n++;
     at.toArray(this.mesh.instanceMatrix.array, i * 16);
     this.anim.setXYZW(i, f.rowA, f.rowB, f.mix, f.seed);
-    this.look.setXYZW(i, look, f.skin, f.hair, f.sash + 8 * f.face);
+    this.look.setXYZW(i, x, y, f.hair, f.sash + 8 * f.hat);
     f.dye.toArray(this.mesh.instanceColor!.array, i * 3);
   }
 
@@ -304,85 +413,113 @@ export class Crowd {
   }
 }
 
-/** How one villager looks and moves this frame. `skin` is the body's index on gear (see uShift). */
+/** How one villager looks and moves this frame. */
 export interface Look {
   body: number;
-  /** Rows of the movement texture for the new pose and the one it's leaving, and how far between. */
+  /** Rows of the pose texture for the pose now and the one it's leaving, and how far between; below zero, a live row. */
   rowA: number;
   rowB: number;
   mix: number;
   seed: number;
-  look: number;
+  /** What they have on (PART bits). */
+  parts: number;
   skin: number;
   hair: number;
   sash: number;
-  face: number;
   dye: Color;
-  /** Index into TRADES, or -1. */
-  trade: number;
-  planks: boolean;
+  /** Whether a hat presses the hair down (1), or a band draws it in (2). */
+  hat: number;
+  /** Indices into GEAR: hat, tool, load, bundle. */
+  gear: number[];
 }
 
-const HEAD_SIZE = { man: 1.2, woman: 1.18, elder: 1.19, child: 1.2 };
+/** Things worn on the head, held or carried (scripts/creatures/gear.py), and where each belongs. */
+export const GEAR = ['strawhat', 'cap', 'reedhat', 'headband', 'headdress', 'hoe', 'axe', 'rod', 'mallet', 'staff', 'planks', 'baby'] as const;
+export const gearId = (g: (typeof GEAR)[number]): number => GEAR.indexOf(g);
+/** Added to a tool's number while it is slung across the back. */
+export const SLUNG = 64;
 
-/** Everything needed to draw the tribe: bodies at three levels of detail, their gear, and their baked movements. */
+/** How many villagers can be worked out afresh each frame. */
+export const LIVE = 64;
+
+/** Everything needed to draw the tribe: bodies at four levels of detail, their gear, and their movements. */
 export class Folk {
   private body: Crowd[][];
   private cast: Crowd[];
-  /** Close up every trade's gear is its own model; further off they share one. */
-  private gearNear: Crowd[];
-  private gearFar: Crowd[];
-  private gearCast: Crowd | null;
-  /** How far one walking cycle carries each body, in model units. */
-  readonly stride: Record<Gait, number[]>;
-  private baked = bake(BODIES.map((b) => RIGS[b]!.bones));
+  /** Close up every piece of gear is its own model; further off they share one. */
+  private gearNear: Crowd[] = [];
+  private gearFar: Crowd | null = null;
+  private gearCast: Crowd | null = null;
+  readonly rigs: Rig[];
+  readonly heads: Vector4[];
+  readonly baked: Baked;
+  private live: DataTexture;
+  private rows: Float32Array;
+  readonly width: number;
 
-  /** `caps`: how many can be drawn close up, in the middle distance and far away. */
-  static async load(scene: Scene, caps: [number, number, number], shadows: boolean): Promise<Folk> {
-    const get = async (n: string) => (await fetch(FILES[`../assets/folk/${n}.bin`]!)).arrayBuffer();
-    const [bodies, trades] = await Promise.all([Promise.all(BODIES.map(get)), Promise.all(TRADES.map(get))]);
-    return new Folk(scene, bodies.map((b) => unpack(b)), trades.map((b, i) => unpack(b, i + 1, false)), caps, shadows);
+  /** `caps`: how many can be drawn at each level of detail, finest first. */
+  static async load(scene: Scene, caps: number[], shadows: boolean): Promise<Folk> {
+    const get = async (n: string) => (await fetch(BINS[`../assets/folk/${n}.bin`]!)).arrayBuffer();
+    const rigs = BODIES.map((b) => RIGS[`../assets/folk/${b}.rig.json`]!);
+    const [bodies, gear, maps, bumps, fars] = await Promise.all([
+      Promise.all(BODIES.map(get)), Promise.all(GEAR.map(get)), Promise.all(BODIES.map((b) => picture(b, true))), Promise.all(BODIES.map((b) => picture(b + '-n', false))), Promise.all(BODIES.map((b) => picture(b + '-far', true))),
+    ]);
+    return new Folk(scene, rigs, bodies.map((b, i) => unpack(b, rigs[i]!.morph)), gear.map((b, i) => unpack(b, 0, i, ['head', 'tool', 'clavR', 'chest'].map((n) => (n === 'tool' ? rigs[0]!.bones.length : rigs[0]!.bones.findIndex((q) => q[0] === n))))), maps, bumps, fars, caps, shadows);
   }
 
-  private constructor(scene: Scene, bodies: BufferGeometry[][], trades: BufferGeometry[][], caps: [number, number, number], shadows: boolean) {
-    const joint = (b: string, n: string) => (n === 'head' ? new Vector3(...(RIGS[b]!.head as Xyz)) : new Vector3(...(RIGS[b]!.bones.find((x) => x[0] === n)!.slice(2) as Xyz)));
+  private constructor(scene: Scene, files: RigFile[], bodies: Model[], gear: Model[], maps: Texture[], bumps: Texture[], fars: Texture[], caps: number[], shadows: boolean) {
+    this.rigs = files.map((r) => new Rig(r.bones));
+    this.heads = files.map((r) => new Vector4(...r.head));
+    this.width = rowWidth(this.rigs[0]!);
+    this.baked = bakeAll(this.rigs, MOVERS);
+    this.rows = new Float32Array(this.width * LIVE * 4);
+    this.live = new DataTexture(this.rows, this.width, LIVE, RGBAFormat, FloatType);
+    this.live.minFilter = this.live.magFilter = NearestFilter;
     const S: Shared = {
-      uBones: { value: this.baked.map }, width: RIGS.man!.bones.length * 3,
-      uShift: { value: BODIES.flatMap((b) => ['chest', 'head', 'handR'].map((n) => joint(b, n).sub(joint('man', n)))) },
-      heads: BODIES.map((b) => new Vector4(...(RIGS[b]!.head as Xyz), HEAD_SIZE[b])),
+      uBones: { value: this.baked.map }, uLive: { value: this.live }, width: this.width, rigs: files,
+      // hats: the skull; tools: the fist's own frame; loads: the right shoulder; bundles: the breastbone; tools at rest: between the shoulder blades
+      uAnchor: { value: files.flatMap((r) => { const at = (n: string) => r.bones.find((b) => b[0] === n)!, k = at('hips')[3] / 0.509, [x, y, z, s] = r.head, a = at('armR'), h = at('chest'); return [new Vector4(x, y, z, 2 * s), new Vector4(0, 0, 0, k), new Vector4(a[2], a[3], a[4], k), new Vector4(h[2], h[3], h[4], k), new Vector4(h[2], h[3] + 0.02 * k, h[4] - 0.098 * k, k)]; }) },
     };
-    const mats = BODIES.map((_, i) => folkMaterial(S, i)), gearMat = folkMaterial(S, 0, true);
-    const near = caps[0] + caps[1];
-    this.body = [0, 1, 2].map((l) => (caps[l] ? BODIES.map((_, i) => new Crowd(scene, bodies[i]![l]!, mats[i]!, caps[l]!)) : []));
-    this.gearNear = caps[0] ? trades.map((t) => new Crowd(scene, t[0]!, gearMat, caps[0])) : [];
-    const [mid, far] = [1, 2].map((l) => mergeGeometries(trades.map((t) => t[l]!))) as [BufferGeometry, BufferGeometry];
-    this.gearFar = [new Crowd(scene, mid, gearMat, caps[1] * 2), new Crowd(scene, far, gearMat, caps[2] * 2)];
-    this.cast = shadows ? BODIES.map((_, i) => new Crowd(scene, bodies[i]![2]!, mats[i]!, near, folkDepth(S, i))) : [];
-    this.gearCast = shadows ? new Crowd(scene, far, gearMat, near * 2, folkDepth(S, 0, true)) : null;
-    const strides = (g: Gait) => BODIES.map((b) => strideOf(RIGS[b]!.bones, g));
-    this.stride = { walk: strides('walk'), haul: strides('haul'), tote: strides('tote'), staff: strides('staff') };
+    this.body = caps.map((cap, l) => (cap ? BODIES.map((_, i) => {
+      const paint: Painted | undefined = l > 2 ? undefined : { map: (l > 1 ? fars : maps)[i]!, bump: bumps[i]!, ...(l ? {} : { morph: bodies[i]!.morph, morphs: bodies[i]!.morphs }) };
+      return new Crowd(scene, bodies[i]!.levels[l]!, folkMaterial(S, i, l === 0 ? 'near' : l === 1 ? 'mid' : 'far', false, paint), cap);
+    }) : []));
+    const near = caps[0]! + caps[1]!;
+    this.cast = shadows ? BODIES.map((_, i) => new Crowd(scene, bodies[i]!.levels[2]!, folkMaterial(S, i, 'far'), near, folkDepth(S, i))) : [];
+    if (!gear.length) return;
+    const mat = folkMaterial(S, 0, 'near', true), far = mergeGeometries(gear.map((g) => g.levels[1]!));
+    this.gearNear = caps[0] ? gear.map((g) => new Crowd(scene, g.levels[0]!, mat, caps[0]! + 24)) : [];
+    this.gearFar = new Crowd(scene, far, mat, 500);
+    this.gearCast = shadows ? new Crowd(scene, far, mat, near * 2, folkDepth(S, 0, true)) : null;
   }
 
-  row(body: number, clip: ClipId, u: number): number {
-    return this.baked.row(body, clip, u);
+  row(clip: BakedId, u: number): number {
+    return this.baked.row(clip, u);
+  }
+
+  /** The numbers of live row `i`, to be written by folk-live.ts; its row to draw with is −1 − i. */
+  slot(i: number): Float32Array {
+    return this.rows.subarray(i * this.width * 4, (i + 1) * this.width * 4);
   }
 
   /** Draw one villager. Level 0 is the finest; if that crowd is full the next one takes them. */
   add(at: Matrix4, f: Look, level: number): void {
-    while (level < 2 && (!this.body[level]!.length || this.body[level]![f.body]!.full)) level++;
-    this.body[level]![f.body]!.add(at, f);
-    if (level < 2) this.cast[f.body]?.add(at, f);
-    if (f.trade < 0 && !f.planks) return;
-    const g = { ...f, skin: f.body };
-    for (const t of [f.trade, f.planks ? PLANKS : -1]) {
-      if (t < 0) continue;
-      (level ? this.gearFar[level - 1]! : this.gearNear[t]!).add(at, g, t + 1);
-      if (level < 2) this.gearCast?.add(at, g, t + 1);
+    const last = this.body.length - 1;
+    while (level < last && (!this.body[level]!.length || this.body[level]![f.body]!.full)) level++;
+    this.body[level]![f.body]!.add(at, f, f.parts, f.skin);
+    if (level < 2) this.cast[f.body]?.add(at, f, f.parts, f.skin);
+    const who = f.body + 8 * f.skin;
+    for (const g of f.gear) {
+      if (level === 0) this.gearNear[g % SLUNG]?.add(at, f, g, who);
+      else this.gearFar?.add(at, f, g, who);
+      if (level < 2) this.gearCast?.add(at, f, g, who);
     }
   }
 
   flush(): void {
-    for (const c of [...this.body.flat(), ...this.cast, ...this.gearNear, ...this.gearFar]) c.flush();
+    this.live.needsUpdate = true;
+    for (const c of [...this.body.flat(), ...this.cast, ...this.gearNear]) c.flush();
+    this.gearFar?.flush();
     this.gearCast?.flush();
   }
 }
