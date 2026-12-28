@@ -36,7 +36,7 @@ describe('the Red tribe arrives', () => {
     expect(S.vills.some((v) => v.tribe === 1)).toBe(true);
     expect(tribePop(S, 1)).toBeGreaterThan(0);
     // they don't count as ours
-    expect(popCount(S)).toBe(5);
+    expect(popCount(S)).toBe(6);
   });
 
   it('they grow on their own, only round their own Hearth, and never move into our homes', () => {
@@ -139,10 +139,10 @@ describe('winning them over', () => {
 
   it('they stop growing at rivalMax', () => {
     const sim = redSim(), S = sim.S, red = S.homes.find((b) => b.tribe === 1)!;
-    red.pop = 2;
-    S.homes.push({ kind: 'home', id: S.uid++, x: 90, y: 90, lv: 5, pop: BALANCE.rivalMax, tb: 1, tribe: 1, bel: 0 });
+    for (let i = 0; i < BALANCE.rivalMax; i++) S.vills.push(mkV(sim, 'worker', 90, 90, { tribe: 1, sex: 0, dizzy: 1e9 }));
+    red.grow = 0;
     run(sim, 20);
-    expect(red.pop).toBe(2);
+    expect(red.grow).toBe(0);
   });
 });
 

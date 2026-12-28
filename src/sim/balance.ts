@@ -10,9 +10,9 @@ export const BALANCE = {
   /** Chance a sampled tree seeds a neighbour (proto). */
   treeSpreadChance: 0.4,
 
-  /** Faith per second: base + per villager (proto). */
+  /** Prayer power per second: a trickle, and more for every full believer (the prototype gave 0.025 per villager). */
   faithBase: 0.15,
-  faithPerPop: 0.025,
+  faithPerBelief: 0.042,
   /** Food per second: base + per home − eaten per villager (proto). */
   foodBase: 0.1,
   foodPerHome: 0.002,
@@ -120,6 +120,54 @@ export const BALANCE = {
   kindImpress: 0.3,
   cheekyBuild: 0.4,
   // --- village life (new in phase 20): people off work visit the Hearth from this far, for so long; festivals draw them from further
+  // --- life and families (phase 22, after Black & White 2)
+  /** Seconds in a year of someone's life: grown at 16 (just over a day and a half), old at 60, and they begin again at about 80. */
+  year: 15,
+  /** Seconds from the first sign of a baby to its birth, and of courting. */
+  carrySeconds: 24,
+  courtSeconds: 14,
+  /** How far apart people can fall in love (tiles). */
+  courtRange: 26,
+  /** A match made by the hand: how long the couple hope for a child, and how much faster their home grows meanwhile. */
+  keenSeconds: 150,
+  keenGrowth: 0.8,
+  /** How long the very old take over beginning again: the walk to the Hearth, then the light. */
+  againSeconds: 30,
+  /** Seconds between families arriving from over the sea, for a god who is half believed in. */
+  newcomersEvery: 150,
+  /** A Nursery: homes this near it grow this much faster, and it has room for this many children. */
+  nurseryR: 9,
+  nurseryGrowth: 1.35,
+  nurseryKids: 40,
+  /** Carried further than this from home (tiles), someone settles where you put them down, and their partner follows. */
+  moveFar: 10,
+  // --- belief and prayer power (phase 22)
+  /** Belief (0..100) of the first people, and of newcomers. */
+  belStart: 45,
+  belNew: 35,
+  /** Belief lost or regained a second towards how they feel day to day, and gained a second at prayer. */
+  belFade: 0.06,
+  prayBelief: 0.5,
+  /** Belief gained by each wonder in everyone who sees it (belief already held takes its share off). */
+  awe: { bless: 20, fest: 24, gift: 14, pet: 8, trick: 12, hand: 9, throw: 10, fright: 4, site: 6 },
+  /** The same wonder again impresses 1 / (1 + times × this) as much; each time is forgotten after this many seconds. */
+  staleness: 0.55,
+  staleSeconds: 50,
+  /** Belief everyone gains when something they wanted is put right. */
+  thanks: 14,
+  /** Prayer power a second from each person at prayer (a priest gives priestFaith). */
+  prayFaith: 0.1,
+  /** How much prayer power can gather: with no believers, and for each one. */
+  powerBase: 90,
+  powerPerBelief: 1.25,
+  /** Miracles reach up to this much further and last that much longer, once this many fully believe. */
+  might: 0.6,
+  mightFull: 500,
+  /** Fright from a throw, and how fast it fades. */
+  scareThrow: 0.14,
+  scareFade: 0.006,
+  /** People each Shrine can serve before they want another. */
+  shrineFlock: 140,
   visitRange: 16,
   visitChance: 0.16,
   visitSeconds: 16,

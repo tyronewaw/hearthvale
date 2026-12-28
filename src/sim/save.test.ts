@@ -17,8 +17,7 @@ describe('save / load', () => {
     expect(Buffer.from(S2.tree).equals(Buffer.from(sim.S.tree))).toBe(true);
     expect(S2.homes).toEqual(sim.S.homes);
     expect(S2.structs).toEqual(sim.S.structs);
-    // residents are recreated from homes, everyone else is kept
-    expect(S2.vills.map((v) => v.id)).toEqual(sim.S.vills.filter((v) => v.type !== 'resident').map((v) => v.id));
+    expect(S2.vills.map((v) => v.id)).toEqual(sim.S.vills.map((v) => v.id));
     expect(S2.t).toBe(sim.S.t);
     expect(S2.rngState).toBe(sim.S.rngState);
     // and it plays on

@@ -6,6 +6,8 @@
 import { BALANCE } from './balance';
 import { BMAX, BN, BTH, STRUCTS, ROLE_NAME, UNIQUE, type StructKind } from './defs';
 import type { SimEvent, SparkKind } from './events';
+import { awe, gainPower } from './belief';
+import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, reborn, reunion, years } from './people';
 import { hash2, type Rng } from './rng';
 import { isWater, tileFlat } from './terrain';
 import {
@@ -21,6 +23,8 @@ export interface Ctx {
   bmap: (Home | Struct | null)[];
   /** Crop tiles around finished farms (derived; rebuilt by calcCrops). */
   crops: Set<number>;
+  /** Everyone by id, those in the hand and the air too (derived; refreshed once a second). */
+  who: Map<number, Vill>;
   emit(e: SimEvent): void;
 }
 
@@ -156,26 +160,38 @@ export function canSettle(c: Ctx, x: number, y: number): boolean {
   return tileFlat(c.S, x, y) && !c.S.tree[t] && !c.S.rock[t] && !c.crops.has(t) && spaced(c, x, y);
 }
 
+/** Someone about whom nothing is known yet (saves leave out whatever is still like this). */
+export const BLANK = {
+  type: 'resident' as VillType, role: 'settler' as Vill['role'], job: null, home: null, think: 0, blocked: 0, tribe: 0 as Tribe, c: 0, sk: 0, face: 0, st: '' as Vill['st'], t: 0, dizzy: 0,
+  wave: 0, mv: false, spot: null, spotT: 0, carry: 0, goal: null, chop: null, plant: null,
+  ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, again: 0, lives: 0, bel: BALANCE.belStart as number, in: false, rush: 0,
+};
+
+/** Someone new: a grown-up unless told otherwise. */
 export function mkV(c: Ctx, type: VillType, x: number, y: number, o: Partial<Vill> = {}): Vill {
-  const R = c.rng, S = c.S;
+  const R = c.rng, S = c.S, id = S.uid++;
   x = wrap(x);
   y = wrap(y);
   return {
-    id: S.uid++, type, role: 'settler', job: null, home: null, x, y, px: x, py: y, tx: x, ty: y,
-    think: R.next() * 0.5, blocked: 0, tribe: 0, c: R.int(4), sk: R.int(4), face: R.next() * 6.28, st: '', t: 0, dizzy: 0,
-    wave: 0, mv: false, spot: null, spotT: 0, carry: 0, goal: null, chop: null, plant: null, ...o,
+    ...BLANK, id, type, x, y, px: x, py: y, tx: x, ty: y,
+    think: R.next() * 0.5, c: R.int(4), sk: R.int(4), face: R.next() * 6.28, ...grownUp(S, id), ...o,
   };
 }
 
-function settlersOut(c: Ctx, x: number, y: number, n: number, tribe: Tribe = 0): void {
-  for (let k = 0; k < n; k++) c.S.vills.push(mkV(c, 'settler', x + 0.5 + (c.rng.next() - 0.5) * 0.6, y + 0.5 + (c.rng.next() - 0.5) * 0.6, { tribe }));
+/** Someone comes out of a home's door. */
+export function stepOut(v: Vill, b: Home): void {
+  v.in = false;
+  [v.x, v.y] = doorstep(b);
+  [v.px, v.py] = [v.tx, v.ty] = [v.x, v.y];
 }
 
+/** A home founded here, with a family of `pop` people (0: whoever founds it moves in next). */
 export function newHome(c: Ctx, x: number, y: number, pop: number, tribe: Tribe = 0): Home {
   const S = c.S, lv = levelFor(fields(c, x, y));
-  const b: Home = { kind: 'home', id: S.uid++, x: wrap(x), y: wrap(y), lv, pop: Math.min(pop, BMAX[lv]!), tb: 1, tribe, bel: 0 };
+  const b: Home = { kind: 'home', id: S.uid++, x: wrap(x), y: wrap(y), lv, pop: 0, grow: 0, nest: 0, tb: 1, tribe, bel: 0 };
   S.homes.push(b);
   c.bmap[idx(x, y)] = b;
+  household(c, b, Math.min(Math.floor(pop), BMAX[lv]!));
   if (tribe === 0) {
     if (lv > S.maxLv) S.maxLv = lv;
     if (blueHomes(S) === 1) toast(c, 'Your first home!');
@@ -189,8 +205,17 @@ export function destroyHome(c: Ctx, b: Home): void {
   const S = c.S;
   S.homes = S.homes.filter((h) => h !== b);
   c.bmap[idx(b.x, b.y)] = null;
-  S.vills = S.vills.filter((v) => v.home !== b.id);
-  settlersOut(c, b.x, b.y, Math.max(1, Math.floor(b.pop)), b.tribe);
+  // everyone comes out, and goes to look for somewhere new
+  for (const v of S.vills) if (v.home === b.id) {
+    if (v.in) {
+      v.x = v.px = v.tx = wrap(b.x + 0.5 + (c.rng.next() - 0.5) * 0.6);
+      v.y = v.py = v.ty = wrap(b.y + 0.5 + (c.rng.next() - 0.5) * 0.6);
+    }
+    v.home = null;
+    v.in = false;
+    v.goal = v.spot = null;
+    if (v.type === 'resident') v.type = 'settler';
+  }
 }
 
 export function destroyStruct(c: Ctx, s: Struct): void {
@@ -227,9 +252,13 @@ export function recheck(c: Ctx): void {
       }
       b.lv = l;
       if (b.pop > BMAX[l]!) {
-        const ex = Math.floor(b.pop - BMAX[l]!);
-        b.pop = BMAX[l]!;
-        settlersOut(c, b.x, b.y, ex, b.tribe);
+        // too many for the smaller house: the youngest grown-ups go, the family stays
+        const age = (v: Vill) => (isGrown(S, v) ? 0 : 1e6) - v.born, go = S.vills.filter((v) => v.home === b.id).sort((p, q) => age(p) - age(q)).slice(0, b.pop - BMAX[l]!);
+        for (const v of go) {
+          const inside = v.in;
+          moveOut(c, v);
+          if (inside) stepOut(v, b);
+        }
       }
     }
     b.tb = 1 + 0.1 * Math.min(6, countTrees(S, b.x, b.y, 2));
@@ -259,7 +288,7 @@ export function findSpot(c: Ctx, ox: number, oy: number, r: number, w: Vill): [n
       } else {
         const b = c.bmap[idx(tx, ty)];
         if (b && b.kind === 'home' && b.tribe === w.tribe && b.pop + 1 <= BMAX[b.lv]!) {
-          const s = (BMAX[b.lv]! - b.pop) * 0.4 - 1 - d;
+          const s = (b.pop ? (BMAX[b.lv]! - b.pop) * 0.4 - 1 : 16) - d; // an empty house is a find
           if (s > bs) {
             bs = s;
             best = [tx, ty];
@@ -373,6 +402,16 @@ function planSettler(c: Ctx, w: Vill, cx: number, cy: number): void {
     return;
   }
   const RH = w.tribe === 1 ? rivalHearth(S) : null;
+  // children go with their parents, and one of a couple with the other
+  const kid = isChild(S, w), lead = kid ? [c.who.get(w.ma), c.who.get(w.pa)].find((o) => o && o.home === null && !isChild(S, o)) : c.who.get(w.mate);
+  if (lead && lead.type === 'settler' && lead.tribe === w.tribe && (kid || lead.id < w.id) && tdist(lead.x, lead.y, w.x, w.y) < 30) {
+    w.think = 0.5;
+    const a = w.id * 2.4;
+    w.tx = wrap(lead.x + Math.cos(a) * 0.5);
+    w.ty = wrap(lead.y + Math.sin(a) * 0.5);
+    return;
+  }
+  if (kid) return wander(c, w, 3);
   if (RH && tdist(RH.x, RH.y, w.x, w.y) > BALANCE.rivalRange - 2) {
     // wandered off: head home to the Red village
     w.tx = wrap(RH.x + 0.5 + (c.rng.next() - 0.5) * 6);
@@ -402,36 +441,42 @@ function planSettler(c: Ctx, w: Vill, cx: number, cy: number): void {
   } else wander(c, w);
 }
 
-/** Returns true if the villager settled (and should be removed). */
-function stepSettler(c: Ctx, w: Vill, dt: number, cx: number, cy: number): boolean {
+/** They build a home of their own at (x, y), and their partner moves in with them. */
+function found(c: Ctx, w: Vill, x: number, y: number): void {
+  const own = newHome(c, x, y, 0, w.tribe);
+  moveIn(c, w, own);
+  const mate = c.who.get(w.mate);
+  if (mate && mate.home === null && mate.tribe === w.tribe && c.S.vills.includes(mate)) moveIn(c, mate, own);
+  recheck(c);
+}
+
+/** Someone with a trade and no roof puts one up near where they are, after work. */
+export function foundNear(c: Ctx, w: Vill, r: number): void {
+  const g = findSpot(c, Math.floor(w.x), Math.floor(w.y), r, w);
+  if (g && canSettle(c, ...g)) found(c, w, ...g);
+}
+
+/** Someone with nowhere to live looks for land, or for a house with room. */
+function stepSettler(c: Ctx, w: Vill, dt: number, cx: number, cy: number): void {
   if (w.goal && cx === w.goal[0] && cy === w.goal[1] && tdist(w.x, w.y, cx + 0.5, cy + 0.5) < 0.25) {
     const [gx, gy] = w.goal;
     w.goal = null;
     w.think = 0;
     const b = c.bmap[idx(gx, gy)];
     if (b && b.kind === 'home' && b.tribe === w.tribe && b.pop + 1 <= BMAX[b.lv]!) {
-      b.pop += 1;
-      return true;
+      return moveIn(c, w, b);
     }
-    if (canSettle(c, gx, gy)) {
-      newHome(c, gx, gy, 1, w.tribe);
-      recheck(c);
-      return true;
-    }
+    if (canSettle(c, gx, gy)) return found(c, w, gx, gy);
   }
   if ((w.think -= dt) <= 0) {
     w.think = 1.2 + c.rng.next() * 1.5;
     planSettler(c, w, cx, cy);
   }
   moveTo(c, w, dt, 1.1, false);
-  return false;
 }
 
-/** One in six of the people without a trade are children (always the same ones). */
-export const isChild = (v: Vill): boolean => v.role === 'settler' && hash2(v.id, 911) % 6 === 0;
-
 /** A clear place to stand round a tribe's Hearth: in a ring for dancing (by id), or anywhere near the fire. */
-function fireside(c: Ctx, w: Vill, ring: boolean): [number, number] | null {
+export function fireside(c: Ctx, w: Vill, ring: boolean): [number, number] | null {
   const S = c.S, H = w.tribe === 1 ? rivalHearth(S) : hearth(S);
   if (!H) return null;
   for (let i = 0; i < 8; i++) {
@@ -442,28 +487,92 @@ function fireside(c: Ctx, w: Vill, ring: boolean): [number, number] | null {
   return null;
 }
 
+/** A place to kneel before a Shrine of theirs near (x, y), in rows facing its front. */
+function altarside(c: Ctx, w: Vill, x: number, y: number): [number, number] | null {
+  const S = c.S;
+  let best: Struct | null = null, bd: number = BALANCE.visitRange;
+  for (const s of S.structs) {
+    if (s.k !== 'shrine' || s.tribe !== w.tribe || s.prog < 1) continue;
+    const d = tdist(centreX(s), centreY(s), x, y);
+    if (d < bd) {
+      bd = d;
+      best = s;
+    }
+  }
+  if (!best) return null;
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI / 2 + (c.rng.next() - 0.5) * 2.6, r = sizeOf(best) / 2 + 0.55 + c.rng.int(3) * 0.5, px = wrap(centreX(best) + Math.cos(a) * r), py = wrap(centreY(best) + Math.sin(a) * r), X = Math.floor(px), Y = Math.floor(py);
+    if (!isWater(S, X, Y) && !c.bmap[idx(X, Y)] && !S.tree[idx(X, Y)] && !S.rock[idx(X, Y)]) return [px, py];
+  }
+  return null;
+}
+
 /** How far a villager's home is from their Hearth. */
 function hearthFar(S: State, w: Vill, b: Home): number {
   const H = w.tribe === 1 ? rivalHearth(S) : hearth(S);
   return H ? tdist(centreX(H), centreY(H), b.x + 0.5, b.y + 0.5) : 1e9;
 }
 
+/** It's getting dark: home to bed. */
+function toBed(c: Ctx, w: Vill, b: Home, dt: number, sp: number): void {
+  w.spot = null;
+  w.st = '';
+  [w.tx, w.ty] = doorstep(b);
+  if (moveTo(c, w, dt, sp, false)) {
+    w.mv = false;
+    w.in = true;
+  }
+}
+
+/** A nursery of theirs with children's games near a home. */
+function playground(c: Ctx, w: Vill, b: Home): [number, number] | null {
+  for (const s of c.S.structs)
+    if (s.k === 'nursery' && s.tribe === w.tribe && s.prog >= 1 && tdist(centreX(s), centreY(s), b.x + 0.5, b.y + 0.5) < BALANCE.visitRange) {
+      const a = c.rng.next() * 6.3, r = 0.5 + c.rng.next() * 1.2;
+      return [wrap(centreX(s) + Math.cos(a) * r), wrap(centreY(s) + Math.sin(a) * r)];
+    }
+  return null;
+}
+
+/** The very old walk to the Hearth, and there they begin again. */
+function stepAgain(c: Ctx, w: Vill, dt: number): void {
+  const b = homeById(c.S, w.home);
+  if (w.in && b) stepOut(w, b);
+  if (!w.spot || w.st === 'pray') {
+    if (w.st !== 'pray') w.spot = fireside(c, w, false) ?? [w.x, w.y];
+  }
+  if (w.spot) [w.tx, w.ty] = w.spot;
+  if (moveTo(c, w, dt, 0.8, false)) {
+    w.mv = false;
+    w.st = 'pray';
+    if (w.again > 8) w.again = 8;
+  }
+}
+
 /**
- * Residents potter about near home and sometimes sit. By day they also wander over to the Hearth
- * for a while, and to every festival; children run instead of walking, often after the pet.
- * Returns true if their home is gone.
+ * People off work potter about near home and sometimes sit. By day they also go to the Hearth or a
+ * Shrine for a while, some of them to pray, and to every festival. Children run instead of walking,
+ * play at the Nursery, and are often after the pet.
  */
-function stepRes(c: Ctx, w: Vill, dt: number, night: number): boolean {
+function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
   const S = c.S, R = c.rng, b = homeById(S, w.home);
-  if (!b) return true;
-  const fest = w.tribe === 1 ? (S.rival?.fest ?? 0) : S.fest, kid = isChild(w);
-  if (night > 0.35 && fest <= 0) {
-    // it's getting dark: home to bed
-    w.spot = null;
-    w.st = '';
-    [w.tx, w.ty] = doorstep(b);
-    if (moveTo(c, w, dt, kid ? 1.15 : 0.9, false)) w.mv = false;
-    return false;
+  if (!b) {
+    w.home = null;
+    w.type = 'settler';
+    return;
+  }
+  const fest = w.tribe === 1 ? (S.rival?.fest ?? 0) : S.fest, kid = isChild(S, w), old = years(S, w) >= 60;
+  if (night > 0.35 && fest <= 0) return toBed(c, w, b, dt, kid ? 1.15 : 0.9);
+  if (fest > 3 && (!w.spot || w.spotT < fest - 1) && hearthFar(S, w, b) < BALANCE.festRange) {
+    // drop everything, there's dancing
+    const at = fireside(c, w, true);
+    if (at) {
+      w.spot = at;
+      w.spotT = fest;
+      w.goal = null;
+      w.st = '';
+      [w.tx, w.ty] = at;
+    }
   }
   if (w.spot) {
     // out visiting: until they've had enough or the dancing ends
@@ -471,30 +580,50 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): boolean {
     if (w.spotT <= 0) {
       w.spot = null;
       w.t = 0;
+      w.rush = 0;
+      w.goal = null;
       [w.tx, w.ty] = doorstep(b);
       w.st = '';
     }
-  } else if (fest > 3 && hearthFar(S, w, b) < BALANCE.festRange) {
-    const at = fireside(c, w, true);
-    if (at) {
-      w.spot = at;
-      w.spotT = fest;
-      [w.tx, w.ty] = at;
-    }
   }
-  if (moveTo(c, w, dt, w.spot && fest > 0 ? 1.2 : kid ? 1.15 : 0.7, false)) {
+  if (moveTo(c, w, dt, w.rush ? 1.7 : w.spot && fest > 0 ? 1.2 : kid ? 1.15 : old ? 0.55 : 0.7, false)) {
     w.mv = false;
+    if (w.rush) w.spotT = Math.min(w.spotT, 5); // a hug and a word, then home
+    if (w.spot && w.st === 'pray') return; // lost in prayer until it's time to go
     if ((w.t -= dt) <= 0) {
       w.t = kid ? 0.4 + R.next() * 2.2 : 2 + R.next() * 4;
       w.st = R.next() < (kid ? 0.12 : 0.3) && fest <= 0 ? 'sit' : '';
-      if (w.spot) return false;
+      if (w.spot) {
+        // at the fire some pray, at an altar everyone does
+        if (!kid && !w.rush && fest <= 0 && (w.goal || R.next() < 0.35)) {
+          w.st = 'pray';
+          w.goal = null;
+          const at = nearStruct(S, w.x, w.y, 3.5, w.tribe);
+          if (at) w.face = Math.atan2(wd(w.y, centreY(at)), wd(w.x, centreX(at)));
+        }
+        return;
+      }
+      const play = kid && night < 0.2 && R.next() < 0.5 ? playground(c, w, b) : null;
+      if (play) {
+        w.spot = play;
+        w.spotT = 8 + R.next() * 14;
+        [w.tx, w.ty] = play;
+        return;
+      }
+      const altar = !kid && night < 0.2 && R.next() < BALANCE.visitChance ? altarside(c, w, b.x + 0.5, b.y + 0.5) : null;
+      if (altar) {
+        w.spot = w.goal = altar;
+        w.spotT = tdist(altar[0], altar[1], w.x, w.y) / 0.6 + BALANCE.visitSeconds * (0.8 + R.next());
+        [w.tx, w.ty] = altar;
+        return;
+      }
       if (night < 0.2 && R.next() < BALANCE.visitChance && hearthFar(S, w, b) < BALANCE.visitRange) {
         const at = fireside(c, w, false);
         if (at) {
           w.spot = at;
           w.spotT = hearthFar(S, w, b) / 0.7 + BALANCE.visitSeconds * (0.6 + R.next());
           [w.tx, w.ty] = at;
-          return false;
+          return;
         }
       }
       const P = S.pet, chase = kid && !!P && tdist(P.x, P.y, w.x, w.y) < 8 && tdist(P.x, P.y, b.x, b.y) < 10 && R.next() < 0.5;
@@ -507,7 +636,6 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): boolean {
       }
     }
   } else w.st = '';
-  return false;
 }
 
 function workSpot(c: Ctx, w: Vill, j: Struct): [number, number] {
@@ -554,7 +682,8 @@ function stepWorker(c: Ctx, w: Vill, dt: number, night: number): void {
     w.role = 'settler';
     return;
   }
-  const H = hearth(S);
+  const H = hearth(S), own = night > 0.6 ? homeById(S, w.home) : undefined;
+  if (own) return toBed(c, w, own, dt, 1);
   if (night > 0.6 && H) {
     if (w.st !== 'rest') {
       const a = R.next() * 6.3;
@@ -617,10 +746,10 @@ function stepWorker(c: Ctx, w: Vill, dt: number, night: number): void {
   }
   w.mv = false;
   w.st = 'work';
-  const se = season(S.t), rainy = S.rains.some((r) => tdist(r.x, r.y, j.x, j.y) < 5) ? 2.5 : 1;
+  const se = season(S.t), rainy = S.rains.some((r) => tdist(r.x, r.y, j.x, j.y) < (r.r ?? 5)) ? 2.5 : 1;
   if (w.role === 'farmer') S.food += dt * BALANCE.farmerFood * BALANCE.farmSeason[se]! * (j.fert > 0 ? 2 : 1) * rainy;
   else if (w.role === 'fisher') S.food += dt * BALANCE.fisherFood * (se === 3 ? 0.7 : 1);
-  else if (w.role === 'priest') S.faith += dt * BALANCE.priestFaith;
+  else if (w.role === 'priest') gainPower(S, dt * BALANCE.priestFaith * (0.5 + w.bel / 100));
   else if (w.role === 'forester') {
     w.t += dt;
     if (w.t > 6) {
@@ -653,15 +782,30 @@ export function finish(c: Ctx, s: Struct): void {
   if (s.k === 'farm') calcCrops(c);
 }
 
-/** One villager step. Returns true when the villager should be removed from the list. */
-export function stepV(c: Ctx, v: Vill, dt: number, night: number): boolean {
+/** One villager step. */
+export function stepV(c: Ctx, v: Vill, dt: number, night: number): void {
   v.px = v.x;
   v.py = v.y;
+  if (v.love > 0) v.love -= dt;
+  if (v.again > 0) {
+    if ((v.again -= dt) <= 0) return reborn(c, v);
+    if (v.dizzy <= 0 && !isWater(c.S, Math.floor(v.x), Math.floor(v.y))) return stepAgain(c, v, dt);
+  }
+  if (v.in) {
+    v.mv = false;
+    // off to work in the morning
+    if (v.type === 'worker' && night < 0.3) {
+      const b = homeById(c.S, v.home);
+      if (b) stepOut(v, b);
+      else v.in = false;
+    }
+    return;
+  }
   if (v.wave > 0) v.wave -= dt;
   if (v.dizzy > 0) {
     v.dizzy -= dt;
     v.mv = false;
-    return false;
+    return;
   }
   const cx = Math.floor(v.x), cy = Math.floor(v.y);
   if (isWater(c.S, cx, cy)) {
@@ -670,32 +814,41 @@ export function stepV(c: Ctx, v: Vill, dt: number, night: number): boolean {
       swimPlan(c, v);
     }
     moveTo(c, v, dt, 0.5, true);
-    return false;
+    return;
   }
-  if (v.type === 'settler') return stepSettler(c, v, dt, cx, cy);
-  if (v.type === 'resident') return stepRes(c, v, dt, night);
-  stepWorker(c, v, dt, night);
-  return false;
+  if (v.type === 'settler') stepSettler(c, v, dt, cx, cy);
+  else if (v.type === 'resident') stepRes(c, v, dt, night);
+  else stepWorker(c, v, dt, night);
 }
 
-/** Keep a few residents outside each home by day (they are the home's pop out for a walk). */
-export function syncResidents(c: Ctx, night: number): void {
-  const S = c.S, cnt = new Map<number, number>();
-  for (const v of S.vills) if (v.type === 'resident' && v.home !== null) cnt.set(v.home, (cnt.get(v.home) ?? 0) + 1);
+/** How many of a home's people are out at once by day. */
+const OUT = [2, 3, 3, 4, 5, 6];
+/** By day some of each household are out of doors, by turns. Babies stay in, or in their mother's arms. */
+export function goOut(c: Ctx, night: number): void {
+  const S = c.S, at = new Map<number, Vill[]>();
+  for (const v of S.vills) if (v.type === 'resident' && v.home !== null && !v.again && (!v.in || years(S, v) >= TODDLER)) {
+    const l = at.get(v.home);
+    if (l) l.push(v);
+    else at.set(v.home, [v]);
+  }
   for (const b of S.homes) {
     // a festival empties the houses near the fire, whatever the hour
     const fest = b.tribe === 1 ? (S.rival?.fest ?? 0) : S.fest, H = fest > 3 ? (b.tribe === 1 ? rivalHearth(S) : hearth(S)) : null, party = !!H && tdist(H.x, H.y, b.x, b.y) < BALANCE.festRange;
-    const want = party ? Math.min(5, Math.floor(b.pop / 2)) : night > 0.5 ? 0 : Math.min(b.lv >= 3 ? 3 : 2, Math.floor(b.pop / 2)), have = cnt.get(b.id) ?? 0;
-    if (have < want) S.vills.push(mkV(c, 'resident', ...doorstep(b), { home: b.id, tribe: b.tribe, t: c.rng.next() * 2 }));
-    else if (have > want) {
-      // they slip in at the door; anyone further off walks home first
-      const i = S.vills.findIndex((v) => v.home === b.id && v.type === 'resident' && ((night > 0.95 && !v.mv) || tdist(v.x, v.y, b.x + 0.5, b.y + 0.5) < HOME_GIRTH[b.lv]! + 0.4));
-      if (i >= 0) S.vills.splice(i, 1);
+    const folk = at.get(b.id) ?? [], home = folk.filter((v) => v.in), have = folk.length - home.length;
+    const want = party ? Math.min(8, folk.length) : night > 0.35 ? 0 : Math.min(OUT[b.lv]!, Math.ceil(folk.length * 0.6));
+    if (have < want && home.length) {
+      const v = home[c.rng.int(home.length)]!;
+      stepOut(v, b);
+      v.t = c.rng.next() * 2;
+    } else if (night <= 0.35 && !party && home.length && (have > want || c.rng.next() < 0.06)) {
+      // someone by the door goes in, and before long somebody else comes out
+      const v = folk.find((o) => !o.in && !o.spot && o.dizzy <= 0 && tdist(o.x, o.y, b.x + 0.5, b.y + 0.5) < HOME_GIRTH[b.lv]! + 0.4);
+      if (v) v.in = true;
     }
   }
 }
 
-/** Our population: everyone in our homes plus everyone of ours out and about (held and flying too). */
+/** Our population: every one of our people, indoors or out (held and flying too). */
 export function popCount(S: State): number {
   return tribePop(S, 0);
 }
@@ -703,8 +856,7 @@ export function popCount(S: State): number {
 /** A tribe's population. Villagers in the hand or in the air count for the tribe they belong to. */
 export function tribePop(S: State, t: Tribe): number {
   let p = 0;
-  for (const b of S.homes) if (b.tribe === t) p += Math.floor(b.pop);
-  for (const v of S.vills) if (v.type !== 'resident' && v.tribe === t) p++;
+  for (const v of S.vills) if (v.tribe === t) p++;
   if (S.held?.k === 'v' && S.held.v.tribe === t) p++;
   for (const f of S.flying) if (f.k === 'v' && f.v.tribe === t) p++;
   return p;
@@ -754,7 +906,7 @@ export function nearStruct(S: State, x: number, y: number, r: number, tribe?: Tr
   return best;
 }
 
-/** Pick up a villager. Residents leave their home (its pop drops by one). */
+/** Pick up a villager. Their home stays their home. */
 export function grabVillager(c: Ctx, v: Vill): boolean {
   const S = c.S, i = S.vills.indexOf(v);
   if (i < 0 || S.held) return false;
@@ -764,14 +916,11 @@ export function grabVillager(c: Ctx, v: Vill): boolean {
     return false;
   }
   S.vills.splice(i, 1);
-  if (v.type === 'resident') {
-    v.type = 'settler';
-    const h = homeById(S, v.home);
-    if (h) h.pop = Math.max(0, h.pop - 1);
-    v.home = null;
-  }
-  v.goal = null;
+  v.goal = v.spot = null;
+  v.st = '';
+  v.in = false;
   v.dizzy = 0;
+  v.again = 0;
   S.held = { k: 'v', v };
   sfx(c, 'grab');
   voice(c, v.tribe === 1 ? 'red_pickup' : 'pickup', v.x, v.y, v.id);
@@ -810,13 +959,15 @@ export function storeSpots(S: State): { k: 'food' | 'wood'; x: number; y: number
 export function startle(c: Ctx, x: number, y: number, r: number): void {
   let n = 0;
   for (const v of c.S.vills) {
-    if (v.dizzy > 0 || tdist(v.x, v.y, x, y) > r) continue;
+    if (v.in || v.dizzy > 0 || tdist(v.x, v.y, x, y) > r) continue;
     v.dizzy = 0.5;
     v.st = '';
     if (n++ < 4) spark(c, v.x, v.y, 'bang', 1);
   }
   if (n) {
     nudgeNature(c.S, -BALANCE.natureCheeky * 0.4);
+    c.S.scare = Math.min(1, c.S.scare + BALANCE.scareThrow * 0.4);
+    awe(c, 'fright', x, y, r + 5, BALANCE.awe.fright);
     voice(c, 'splash', x, y, 0);
   }
 }
@@ -853,6 +1004,7 @@ function feedSite(c: Ctx, x: number, y: number, wood: number): boolean {
   spark(c, centreX(best), centreY(best), 'puff', 6);
   spark(c, centreX(best), centreY(best), 'spark', 6);
   toast(c, `The wood goes into the ${STRUCTS[best.k].name}: ${Math.floor(best.prog * 100)}% built`);
+  awe(c, 'site', x, y, 7, BALANCE.awe.site);
   sfx(c, 'settle');
   marvel(c, x, y, 4);
   return true;
@@ -861,7 +1013,7 @@ function feedSite(c: Ctx, x: number, y: number, wood: number): boolean {
 /** Folk near a wonder stop, turn to it and wave. */
 export function marvel(c: Ctx, x: number, y: number, r: number): void {
   for (const v of c.S.vills) {
-    if (v.dizzy > 0 || v.st === 'work' || tdist(v.x, v.y, x, y) > r) continue;
+    if (v.in || v.dizzy > 0 || v.st === 'work' || v.st === 'pray' || tdist(v.x, v.y, x, y) > r) continue;
     v.wave = 1.2 + (v.id % 5) * 0.25;
     if (!v.mv) v.face = Math.atan2(wd(v.y, y), wd(v.x, x));
   }
@@ -887,9 +1039,10 @@ function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number):
     if (home) {
       const red = home.tribe === 1;
       if (red) impress(c, home.x + 0.5, home.y + 0.5, 0.3, n * BALANCE.foodBelief);
-      else home.pop = Math.min(BMAX[home.lv]!, home.pop + n * BALANCE.foodGrow);
+      else home.grow = Math.min(3, home.grow + n * BALANCE.foodGrow);
+      awe(c, 'gift', x, y, 7, BALANCE.awe.gift);
       spark(c, home.x + 0.5, home.y + 0.5, 'heart', 7);
-      toast(c, red ? 'The Red family is touched by your gift' : 'A feast! The family grows');
+      toast(c, red ? 'The Red family is touched by your gift' : home.nest ? 'A feast! There will be a baby before long' : 'A feast! The whole house is singing your praises');
       c.emit({ k: 'gift', to: red ? 'red' : 'home' });
       voice(c, 'grow', x, y, home.id);
       marvel(c, x, y, 4);
@@ -966,8 +1119,22 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
       toast(c, 'Put Red villagers down inside your own land to win them over');
     }
   }
+  if (!quiet && v.tribe === 0) {
+    // being picked up by a god is something to tell the grandchildren
+    if (thrown) S.scare = Math.min(1, S.scare + BALANCE.scareThrow);
+    v.bel = Math.min(100, v.bel + BALANCE.awe.hand * (1 - v.bel / 100));
+    awe(c, thrown ? 'throw' : 'hand', x, y, 5, thrown ? BALANCE.awe.throw : BALANCE.awe.hand * 0.5);
+  }
   const s = v.tribe === 0 ? nearStruct(S, x, y, 1.3, 0) : null;
-  if (s && STRUCTS[s.k].cap > 0) {
+  if (s && STRUCTS[s.k].cap > 0 && isChild(S, v)) toast(c, `${nameOf(v)} is too young for a trade, and would rather play`);
+  else if (s?.k === 'nursery' && s.prog >= 1 && !isChild(S, v)) {
+    const mate = familyOf(S, v).mate;
+    if (mate && years(S, v) < 60) {
+      v.keen = mate.keen = S.t + BALANCE.keenSeconds;
+      spark(c, x, y, 'heart', 6);
+      toast(c, `${nameOf(v)} and ${nameOf(mate)} are hoping for a baby`);
+    } else toast(c, `${nameOf(v)} has no partner yet. Put them down beside someone`);
+  } else if (s && STRUCTS[s.k].cap > 0) {
     const def = STRUCTS[s.k];
     if (v.job === s.id) {
       /* already works here */
@@ -976,21 +1143,43 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
       v.role = def.role;
       v.job = s.id;
       v.dizzy = Math.min(v.dizzy, 0.5);
-      toast(c, `Now a ${ROLE_NAME[def.role]}`);
+      toast(c, `${nameOf(v)} is now a ${ROLE_NAME[def.role]}`);
       sfx(c, 'settle');
       voice(c, 'job', x, y, v.id);
       spark(c, x, y, 'spark', 4);
     } else toast(c, `${def.name} is full (${def.cap} workers)`);
   } else {
     const b = c.bmap[t];
-    if (b && b.kind === 'home' && b.tribe === v.tribe && b.pop + 1 <= BMAX[b.lv]! && !thrown) {
-      b.pop += 1;
+    if (b && b.kind === 'home' && b.tribe === v.tribe && !thrown && (b.id === v.home || b.pop + 1 <= BMAX[b.lv]!)) {
+      moveIn(c, v, b);
+      v.in = v.type === 'resident';
+      v.dizzy = 0;
       spark(c, x, y, 'heart', 1);
+      S.vills.push(v);
       return;
+    }
+    // carried a long way from home, a grown-up takes it that you want them to settle there
+    const own = homeById(S, v.home);
+    if (own && !thrown && v.type === 'resident' && isGrown(S, v) && tdist(own.x, own.y, x, y) > BALANCE.moveFar && canFound(c, v, tx, ty)) {
+      moveOut(c, v);
+      const mate = c.who.get(v.mate);
+      if (mate && mate.type === 'resident' && mate.tribe === v.tribe && S.vills.includes(mate)) {
+        const inside = mate.in;
+        moveOut(c, mate);
+        if (inside) stepOut(mate, own);
+      }
+      toast(c, `${nameOf(v)} will look for a home here`);
     }
   }
   S.vills.push(v);
+  if (!thrown && !quiet && !isWater(S, tx, ty) && v.type !== 'worker') {
+    match(c, v);
+    reunion(c, v);
+  }
 }
+
+/** Is there land for a home near here? */
+const canFound = (c: Ctx, v: Vill, x: number, y: number): boolean => !!findSpot(c, x, y, 5, v);
 
 
 // ---------------------------------------------------------------- the Red tribe
@@ -1032,6 +1221,8 @@ export function influenceField(S: State, tribe: Tribe): Float32Array {
 export function convertVill(c: Ctx, v: Vill): void {
   if (v.tribe === 0) return;
   v.tribe = 0;
+  if (v.home !== null && homeById(c.S, v.home)?.tribe === 1) moveOut(c, v);
+  v.bel = Math.max(v.bel, 60);
   if (c.S.rival) c.S.rival.joined++;
   spark(c, v.x, v.y, 'heart', 3);
   sfx(c, 'settle');
@@ -1045,7 +1236,10 @@ export function convertHome(c: Ctx, b: Home): void {
   if (b.tribe === 0) return;
   b.tribe = 0;
   b.bel = 0;
-  for (const v of S.vills) if (v.home === b.id) v.tribe = 0;
+  for (const v of S.vills) if (v.home === b.id) {
+    v.tribe = 0;
+    v.bel = Math.max(v.bel, 60); // you have just won them over
+  }
   const n = Math.max(1, Math.floor(b.pop));
   if (S.rival) S.rival.joined += n;
   if (b.lv > S.maxLv) S.maxLv = b.lv;

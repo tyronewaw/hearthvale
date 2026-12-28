@@ -1,6 +1,7 @@
 import { QUEST_VERSION } from './defs';
 import { remapQuest } from './quests';
-import { N, type State } from './world';
+import { BLANK } from './village';
+import { N, type State, type Vill } from './world';
 import { emptyState } from './worldgen';
 
 /** localStorage key for the 3D game (the prototype used hearthvale-v2, which is left alone). */
@@ -18,15 +19,25 @@ function unb64(s: string): Uint8Array {
   return u;
 }
 
+/** A person without whatever is still blank about them, and with numbers to two decimals: a thousand of them fit easily. */
+function packV(v: Vill): Record<string, unknown> {
+  const out: Record<string, unknown> = {}, blank = BLANK as Record<string, unknown>;
+  for (const [k, x] of Object.entries(v)) {
+    if (k === 'px' || k === 'py' || (k in blank && blank[k] === x) || ((k === 'tx' || k === 'ty') && v.in)) continue;
+    out[k] = typeof x === 'number' ? Math.round(x * 100) / 100 : x;
+  }
+  return out;
+}
+
 /**
  * Serialise the world. The height and flora maps go in as base64 bytes. Anything in the
  * hand is put down first: a held villager returns to where they were picked up.
  */
 export function serialize(S: State): string {
-  const vills = S.vills.filter((v) => v.type !== 'resident').slice();
+  const vills = S.vills.slice();
   if (S.held?.k === 'v') vills.push({ ...S.held.v });
   // Anyone mid-air is put back where they were picked up.
-  for (const f of S.flying) if (f.k === 'v') vills.push({ ...f.v, type: f.v.job !== null ? 'worker' : 'settler' });
+  for (const f of S.flying) if (f.k === 'v') vills.push({ ...f.v });
   // Food and wood in the hand or the air go back in the store.
   const loose = (k: 'food' | 'wood') => [S.held, ...S.flying].reduce((n, o) => n + (o?.k === k ? o.n : 0), 0);
   const { h, tree, flower, rock, held, flying, ...rest } = S;
@@ -36,7 +47,7 @@ export function serialize(S: State): string {
     ...rest,
     food: S.food + loose('food'),
     wood: S.wood + loose('wood'),
-    vills,
+    vills: vills.map(packV),
     held: null,
     n: N,
     h: b64(h),
@@ -63,10 +74,8 @@ export function deserialize(json: string): State | null {
     S.qv = QUEST_VERSION;
     S.held = null;
     S.flying = [];
-    for (const v of S.vills) {
-      v.px = v.x;
-      v.py = v.y;
-    }
+    S.fam = o.fam ?? 0; // (older saves only had a number of people in each home: people.ts gives them families)
+    S.vills = S.vills.map((v) => ({ ...(S.fam ? BLANK : {}), ...v, tx: v.tx ?? v.x, ty: v.ty ?? v.y, px: v.x, py: v.y }));
     return S;
   } catch {
     return null;

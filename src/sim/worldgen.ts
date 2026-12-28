@@ -1,3 +1,4 @@
+import { BALANCE } from './balance';
 import { QUEST_VERSION } from './defs';
 import { Rng } from './rng';
 import { isWater, setVertices, tileFlat } from './terrain';
@@ -55,7 +56,7 @@ export function emptyState(seed: number): State {
     rains: [],
     fest: 0,
     cheers: [],
-    stat: { strokes: 0, drops: 0, throws: 0, woodIn: 0, taught: 0 },
+    stat: { strokes: 0, drops: 0, throws: 0, woodIn: 0, taught: 0, born: 0, weds: 0, again: 0 },
     hinted: {},
     pet: null,
     poos: [],
@@ -63,6 +64,15 @@ export function emptyState(seed: number): State {
     qv: QUEST_VERSION,
     nature: 0,
     rival: null,
+    fam: 1,
+    belief: 0,
+    praying: 0,
+    mood: 1,
+    wants: {},
+    asked: {},
+    scare: 0,
+    stale: {},
+    newIn: BALANCE.newcomersEvery,
   };
 }
 

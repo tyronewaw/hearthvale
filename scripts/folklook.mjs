@@ -1,0 +1,76 @@
+// Close looks at the villagers, with the clock stepped by hand: a contact sheet into shots/folk-<tag>.jpg.
+// Usage: npm run folklook -- man1 woman2 elder1:priest child2@walk … [--view front,side,back,face,mug] [--act stand] [--size 420x640] [--tag x]
+//   name = body, look (1..), then optionally :trade, @act, /skin,hair,dye,seed
+//   --seq N draws N frames in a row of one view (for judging motion), --gap ms between them; --level 0..2 forces a level of detail
+//   --far 3 stands back by that much, --tod 0.42, --grass, --red, --q high
+import { writeFileSync } from 'node:fs';
+import { openStage } from './stage.mjs';
+
+const argv = process.argv.slice(2), flags = ['--grass', '--red'], opt = (k, d) => (argv.includes('--' + k) ? argv[argv.indexOf('--' + k) + 1] : d);
+const names = argv.filter((a, i) => !a.startsWith('--') && (!argv[i - 1]?.startsWith('--') || flags.includes(argv[i - 1])));
+const [w, h] = opt('size', '420x640').split('x').map(Number), views = opt('view', 'front,side,back,face').split(','), seq = +opt('seq', 0), gap = +opt('gap', 80), across = +opt('cols', 0);
+const BODIES = ['man', 'woman', 'elder', 'child'], TRADES = ['farmer', 'forester', 'fisher', 'builder', 'priest', 'planks'];
+const cast = names.map((n, i) => {
+  const [, body, look, trade, act, spec] = /^([a-z]+)(\d?)(?::([a-z]+))?(?:@([A-Za-z]+))?(?:\/([\d.,]+))?$/.exec(n), s = (spec ?? '').split(',').map(Number);
+  return { body: BODIES.indexOf(body), look: +look || 1, trade: TRADES.indexOf(trade ?? ''), act: act ?? opt('act', 'stand'), skin: spec ? s[0] : [0, 1, 4, 2, 3, 5][i % 6], hair: s[1] ?? [1, 0, 3, 4, 2][i % 5], dye: s[2] ?? i, seed: s[3] ?? 0.65 };
+});
+const { page, finish } = await openStage({ width: w, height: h, query: '&seed=42&q=' + opt('q', 'high') });
+try {
+  await page.evaluate(async ([cast, o]) => {
+    const hv = window.__hv, sim = hv.sim(), S = sim.S, R = hv.renderer, V = R.villagers, N = 128, [sx, sy] = S.start, proto = S.vills[0];
+    S.t = 150 * (3 + o.tod);
+    const flat = [], h0 = S.h[sy * N + sx], x0 = sx, y0 = sy + 7;
+    for (let j = -5; j <= 6; j++) for (let i = -9; i <= 9; i++) { const k = ((y0 + j + N) % N) * N + ((x0 + i + N) % N); S.h[k] = h0; S.tree[k] = 0; S.rock[k] = 0; flat.push(k); }
+    sim.emit({ k: 'terrain', tiles: flat }); sim.emit({ k: 'flora', tiles: flat });
+    S.vills.length = 0;
+    await V.ready;
+    const trades = ['farmer', 'forester', 'fisher', 'builder', 'priest'];
+    cast.forEach((c, i) => {
+      const x = x0 + 0.5 + (i - (cast.length - 1) / 2) * 1.6, y = y0 + 0.5;
+      S.vills.push({ ...proto, id: 101 + i, type: 'settler', role: trades[c.trade] ?? 'settler', job: null, home: null, x, y, px: x, py: y, tx: x, ty: y, think: 1e9, face: Math.PI / 2, st: '', mv: false, wave: 0, dizzy: 0, carry: 0, sk: 0, c: 0, tribe: o.red ? 1 : 0 });
+    });
+    V.force = (v) => cast[v.id - 101]?.act;
+    V.cast = (v) => { const { act, dye, ...c } = cast[v.id - 101]; void act; return { ...c, planks: c.trade === 5, trade: c.trade === 5 ? -1 : c.trade }; };
+    const gait = ['walk', 'haul', 'tote', 'staff', 'run'];
+    let march = 0;
+    sim.tick = () => { for (const v of S.vills) { const c = cast[v.id - 101]; if (gait.includes(c.act)) { v.px = v.x; v.py = v.y; v.y += 0.085; v.mv = true; } } march++; };
+    hv.rig.fx = x0 + 0.5; hv.rig.fz = y0 + 0.5; hv.rig.yaw = 0; hv.rig.zoom = 0; hv.rig.apply();
+    if (!o.grass) for (const k of ['near', 'mesh', 'meshes', 'far']) { const g = R.grass?.[k]; for (const m of [g].flat()) if (m?.isObject3D) m.visible = false; }
+    if (!o.grass && R.grass) R.grass.update = () => {};
+    if (o.level >= 0 && V.folk) { const add = V.folk.add.bind(V.folk); V.folk.add = (m, f) => add(m, f, o.level); }
+    window.__settle(30);
+    window.__folk = (i, view, far) => {
+      const r = hv.rig, cam = r.camera, d = V.drawn.find((q) => q.v.id === 101 + i), b = cast[i].body, tall = [1.05, 1, 0.97, 0.74][b] * 0.6, headY = [0.9, 0.876, 0.836, 0.602][b] * 0.6;
+      const a = { front: 0.35, side: 1.45, back: 2.8, face: 0.3, mug: 0.25, head: 0, profile: 1.4, other: -0.7, hand: 1.1, foot: 0.5 }[view], close = { face: 0.62, mug: 0.4, head: 0.4, profile: 0.4 }[view];
+      const { x, z } = d.p, y = d.p.y - 0.3, k = 1 / Math.tan((10 * Math.PI) / 180), dist = (close ? close * 0.5 * 0.6 * 1.05 : view === 'foot' || view === 'hand' ? 0.11 : tall * 0.62) * k * far;
+      const at = close ? y + headY : view === 'foot' ? y + 0.05 : view === 'hand' ? y + 0.28 : y + tall * (cast[i].trade >= 0 ? 0.56 : 0.5);
+      r.apply = () => { cam.fov = 20; cam.near = 0.05; cam.position.set(x + Math.sin(a) * dist, at + dist * (close ? 0.06 : 0.16), z + Math.cos(a) * dist); cam.lookAt(x, at, z); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); };
+      r.update = r.apply;
+    };
+    window.__sheet = async (rows, w, h) => {
+      const out = document.createElement('canvas'), c = out.getContext('2d');
+      out.width = w * Math.max(...rows.map((r) => r.length)); out.height = h * rows.length;
+      for (let j = 0; j < rows.length; j++) for (let i = 0; i < rows[j].length; i++) { const im = new Image(); im.src = rows[j][i]; await im.decode(); c.drawImage(im, i * w, j * h, w, h); }
+      return out.toDataURL('image/jpeg', 0.92).split(',')[1];
+    };
+  }, [cast, { tod: +opt('tod', 0.42), grass: argv.includes('--grass'), red: argv.includes('--red'), level: +opt('level', -1) }]);
+  let rows = [];
+  for (let i = 0; i < cast.length; i++) {
+    const row = [];
+    for (const v of views) for (let k = 0; k < Math.max(1, seq); k++) {
+      if (k) await page.evaluate((ms) => window.__settle(Math.ceil(ms / 34), ms / Math.ceil(ms / 34)), gap);
+      row.push(await page.evaluate(([i, v, far]) => {
+        window.__folk(i, v, far); window.__settle(1, 1); window.__folk(i, v, far); window.__step(1);
+        return document.getElementById('cv').toDataURL('image/jpeg', 0.93);
+      }, [i, v, +opt('far', 1)]));
+    }
+    rows.push(row);
+  }
+  const wide = across || (views.length === 1 && !seq ? Math.min(rows.length, 4) : 0);
+  if (wide) { const all = rows.flat(); rows = []; while (all.length) rows.push(all.splice(0, wide)); }
+  const file = `shots/folk-${opt('tag', 'look')}.jpg`;
+  writeFileSync(file, Buffer.from(await page.evaluate(([r, w, h]) => window.__sheet(r, w, h), [rows, w, h]), 'base64'));
+  console.log('wrote ' + file);
+} finally {
+  await finish();
+}

@@ -4,7 +4,8 @@ import {
 import type { RoleId } from '../sim/defs';
 import { isWater } from '../sim/terrain';
 import { alignment } from '../sim/pet';
-import { centreX, centreY, hearth, isChild, rivalHearth } from '../sim/village';
+import { ADULT, ELDER as OLD, years } from '../sim/people';
+import { centreX, centreY, hearth, rivalHearth } from '../sim/village';
 import { N, wd, type Home, type State, type Struct, type Vill } from '../sim/world';
 import { bendDrop, bent } from './bend';
 import { BODIES, Folk, GREY, HAIRS, SKINS, TRADES, type Gait, type Look } from './folk';
@@ -113,6 +114,8 @@ export class Villagers {
   readonly ready: Promise<void>;
   /** For looking at one movement at a time (scripts/playlook.mjs). */
   force: ((v: Vill) => ClipId | undefined) | null = null;
+  /** The same for bodies and looks (scripts/folklook.mjs). */
+  cast: ((v: Vill) => Partial<Look> | undefined) | null = null;
 
   constructor(scene: Scene, q: Quality) {
     const caps: [number, number, number] = q.tier === 'high' ? [36, 150, 900] : q.tier === 'medium' ? [14, 90, 800] : [0, 40, 500];
@@ -126,12 +129,12 @@ export class Villagers {
     this.blobs.count = 0;
     scene.add(this.blobs);
   }
-  /** Which body a villager has. Children who take up a trade are grown. */
-  private bodyOf(v: Vill): number {
-    const r = pick01(v.id, 1);
-    if (isChild(v)) return CHILD;
-    if (r > 0.87 || (v.role === 'priest' && r > 0.6)) return ELDER;
-    return pick01(v.id, 2) < 0.5 ? MAN : WOMAN;
+  /** The body a villager has at their age, and how big they are: children grow year by year. */
+  private bodyOf(S: State, v: Vill): { body: number; tall: number } {
+    const age = years(S, v), own = 0.95 + pick01(v.id, 4) * 0.11;
+    if (age < ADULT) return { body: CHILD, tall: own * (0.62 + 0.46 * (Math.max(0, age) / ADULT)) };
+    if (age >= OLD) return { body: ELDER, tall: own * 0.97 };
+    return { body: v.sex ? WOMAN : MAN, tall: own * Math.min(1, 0.9 + (age - ADULT) * 0.04) };
   }
 
   /** What a villager is doing, and which way they face while doing it (undefined = as the game has them). */
@@ -209,6 +212,7 @@ export class Villagers {
     this.homes.clear();
     for (const b of S.homes) this.homes.set(b.id, b);
     for (const v of S.vills) {
+      if (v.in) continue;
       const x = v.px + wd(v.px, v.x) * alpha, z = v.py + wd(v.py, v.y) * alpha;
       const dx = wd(fx, x), dz = wd(fz, z);
       if (dx * dx + dz * dz > r2) continue;
@@ -235,7 +239,7 @@ export class Villagers {
     this.drawn = [];
     for (const f of figs) {
       const v = f.v, wet = f.y === undefined && isWater(S, Math.floor(f.x), Math.floor(f.z));
-      const ground = surfaceY(S, f.x, f.z), body = this.bodyOf(v), size = SIZE * (0.95 + pick01(v.id, 4) * 0.11);
+      const ground = surfaceY(S, f.x, f.z), as = this.cast?.(v), own = this.bodyOf(S, v), body = as?.body ?? own.body, size = SIZE * (as?.body === undefined ? own.tall : 1);
       const near = [0, -1, 1].flatMap((i) => [0, -1, 1].flatMap((j) => tiles.get(tile(f.x + i, f.z + j)) ?? []));
       // nobody stands inside anybody else
       let px = 0, pz = 0;
@@ -285,7 +289,7 @@ export class Villagers {
           look: v.role !== 'settler' ? 2 : pick01(v.id, 9) < 0.5 ? 1 : 2,
           skin: (v.sk + (v.id % 3 === 0 ? 2 : 0)) % SKINS.length, hair: elder ? GREY : Math.floor(pick01(v.id, 10) * (HAIRS.length - 1)),
           sash: v.role === 'settler' && pick01(v.id, 11) < 0.35 ? 6 : SASH[v.role], face: v.dizzy > 0.4 ? FACE.sleepy : (now.face ?? clipFace(clip)),
-          trade: TRADES.indexOf(v.role as (typeof TRADES)[number]), planks: v.carry > 0 && !f.pose,
+          trade: TRADES.indexOf(v.role as (typeof TRADES)[number]), planks: v.carry > 0 && !f.pose, ...as,
         };
         const d = Math.sqrt(far.get(f)!) / this.fine;
         this.folk.add(B, look, d < NEAR ? 0 : d < MID ? 1 : 2);

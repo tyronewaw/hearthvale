@@ -1,8 +1,10 @@
 import { BALANCE } from './balance';
 import { BMAX, STRUCTS, TOOL, TOOLS, type StructKind, type ToolId } from './defs';
 import type { SimEvent } from './events';
+import { awe, dailyPower, gainPower, givePower, might, prayerPower, reach, stepBelief } from './belief';
 import { bloom, festival, rain } from './blessings';
 import { spreadTrees } from './flora';
+import { fixPeople, stepPeople } from './people';
 import { QUESTS } from './quests';
 import {
   PETS, feedPet, fixPet, mkPet, petCatch, stepPet, stepPoos, teach, watchLearn, type Habit, type Leash, type PetCtx, type PetKind,
@@ -12,7 +14,7 @@ import { festivalImpress, fixTribes, spawnRival, stepRival } from './rival';
 import { bump, level, rise } from './terrain';
 import {
   blueHomes, builtPen, calcCrops, centreX, centreY, sizeOf, voice, destroyHome, grabFlora, grabVillager, impress, land, marvel, nudgeNature, scoop, mkV, placeStruct, popCount, rebuildMap, recheck,
-  roleCount, spark, stepV, syncResidents, tribePop, validSite, finish, type Ctx,
+  roleCount, spark, stepV, goOut, tribePop, validSite, finish, type Ctx,
 } from './village';
 import { generateWorld } from './worldgen';
 import {
@@ -21,7 +23,7 @@ import {
 
 export type { SimEvent } from './events';
 
-const B_IMPRESS = BALANCE.impressBless, B_KIND = BALANCE.natureKind;
+const B_IMPRESS = BALANCE.impressBless, B_AWE = BALANCE.awe, B_KIND = BALANCE.natureKind;
 export { TOOLS, type ToolId } from './defs';
 
 /**
@@ -34,6 +36,7 @@ export class Sim implements Ctx, PetCtx {
   events: SimEvent[] = [];
   bmap: (Home | Struct | null)[] = new Array(N * N).fill(null);
   crops = new Set<number>();
+  who = new Map<number, Vill>();
   /** Sandbox mode (URL ?sandbox): tools cost nothing. */
   sandbox = false;
   /** Where the hand points on the ground (torus), set by the game each frame; the pet's Follow uses it. */
@@ -41,7 +44,7 @@ export class Sim implements Ctx, PetCtx {
   petting = 0;
   private lastSeason: number;
   /** Countdown timers (not saved, as in the prototype's `tm`). */
-  private tm = { spread: 0, re: 0, res: 0, q: 0, rival: 0 };
+  private tm = { spread: 0, re: 0, res: 0, q: 0, rival: 0, life: 0 };
 
   constructor(S: State) {
     fixTribes(S);
@@ -54,17 +57,27 @@ export class Sim implements Ctx, PetCtx {
     }
     this.lastSeason = season(S.t);
     rebuildMap(this);
+    fixPeople(this);
     recheck(this);
+    stepPeople(this, 0);
+    stepBelief(this, 0);
   }
 
-  /** A fresh planet with a Hearth and five settlers at the start site (as in the prototype). */
+  /** A fresh planet with a Hearth and three young couples at the start site. */
   static newWorld(seed: number): Sim {
     const sim = new Sim(generateWorld(seed));
     const [sx, sy] = sim.S.start;
     placeStruct(sim, 'hearth', sx, sy, 1);
-    for (let i = 0; i < 5; i++) sim.S.vills.push(mkV(sim, 'settler', sx + 0.5 + Math.cos(i * 1.3) * 1.6, sy + 0.5 + Math.sin(i * 1.3) * 1.6));
+    for (let i = 0; i < 6; i++) {
+      const a = (i >> 1) * 2.1 + (i % 2) * 0.35 + 0.6;
+      sim.S.vills.push(mkV(sim, 'settler', sx + 1 + Math.cos(a) * 1.9, sy + 1 + Math.sin(a) * 1.9, { sex: (i % 2) as 0 | 1, born: sim.S.t - (19 + (i >> 1) * 2.5) * BALANCE.year }));
+      const [p, q] = sim.S.vills.slice(-2) as [Vill, Vill];
+      if (i % 2) [p.mate, q.mate] = [q.id, p.id];
+    }
     recheck(sim);
     spawnRival(sim, false);
+    stepPeople(sim, 0);
+    stepBelief(sim, 0);
     sim.drain();
     return sim;
   }
@@ -104,7 +117,7 @@ export class Sim implements Ctx, PetCtx {
     // Economy
     const pop = popCount(S);
     S.popNow = pop;
-    S.faith = clamp(S.faith + (B.faithBase + pop * B.faithPerPop) * dt, 0, 999);
+    gainPower(S, (dailyPower(S) + prayerPower(S)) * dt);
     S.food = clamp(S.food + (B.foodBase + B.foodPerHome * blueHomes(S) - B.foodEatPerPop * pop) * dt, 0, 999);
     S.wood = Math.min(999, S.wood);
     for (const r of S.rains) r.t -= dt;
@@ -125,33 +138,23 @@ export class Sim implements Ctx, PetCtx {
     }
     if ((this.tm.res -= dt) <= 0) {
       this.tm.res = 1;
-      syncResidents(this, night);
+      goOut(this, night);
+    }
+    if ((this.tm.life -= dt) <= 0) {
+      this.tm.life = 1;
+      stepPeople(this, 1);
+      stepBelief(this, 1);
     }
 
-    // Homes grow; full homes send out settlers to found new ones.
+    // Homes with a couple and room to spare grow: every so often one has a baby on the way (people.ts).
     const sm = growthMultiplier(S);
     if (S.food < 10 && !S.hinted.food) {
       S.hinted.food = 1;
-      this.emit({ k: 'toast', msg: 'Food is running low, so homes grow slowly. Build a Farm or Fishing hut' });
+      this.emit({ k: 'toast', msg: 'Food is running low, so families grow slowly. Build a Farm or Fishing hut' });
     }
     // (the Red tribe never goes hungry, grows a little slower and stops at rivalMax people)
-    const wand = [0, 0], cap = [B.maxSettlers, B.rivalSettlers];
-    for (const v of S.vills) if (v.type === 'settler') wand[v.tribe]!++;
     const smRed = B.growSeason[se]! * B.rivalGrowth * (S.rival && S.rival.fest > 0 ? B.rivalFestGrowth : 1), redFull = S.rival && !S.rival.united ? tribePop(S, 1) >= B.rivalMax : true;
-    for (const b of S.homes) {
-      if (b.tribe === 1 && redFull) continue;
-      b.pop += homeGrowth(S, b, b.tribe === 1 ? smRed : sm) * dt;
-      if (b.pop >= BMAX[b.lv]!) {
-        const out = Math.max(1, Math.floor(BMAX[b.lv]! / 2));
-        if (wand[b.tribe]! + out <= cap[b.tribe]!) {
-          wand[b.tribe]! += out;
-          b.pop -= out;
-          for (let k = 0; k < out; k++)
-            S.vills.push(mkV(this, 'settler', b.x + 0.5 + (this.rng.next() - 0.5) * 0.6, b.y + 0.8 + (this.rng.next() - 0.5) * 0.3, { tribe: b.tribe }));
-        } else b.pop = BMAX[b.lv]!;
-      }
-    }
-    const settlers = wand[0]!;
+    for (const b of S.homes) if (b.nest > 0 && b.grow < 3 && b.pop < BMAX[b.lv]! && !(b.tribe === 1 && redFull)) b.grow += homeGrowth(S, b, b.tribe === 1 ? smRed : sm) * b.nest * dt;
 
     // The Red tribe (once a second)
     if ((this.tm.rival -= dt) <= 0) {
@@ -164,9 +167,7 @@ export class Sim implements Ctx, PetCtx {
     stepPoos(this, dt);
 
     // Villagers
-    const gone = new Set<Vill>();
-    for (const v of S.vills) if (stepV(this, v, dt, night)) gone.add(v);
-    if (gone.size) S.vills = S.vills.filter((v) => !gone.has(v));
+    for (const v of S.vills) stepV(this, v, dt, night);
 
     if ((this.tm.spread -= dt) <= 0) {
       this.tm.spread = B.treeSpreadEvery;
@@ -189,8 +190,8 @@ export class Sim implements Ctx, PetCtx {
       this.tm.q = 0.5;
       while (S.q < QUESTS.length && QUESTS[S.q]!.ok(S)) {
         const Q = QUESTS[S.q]!;
-        S.faith = Math.min(999, S.faith + Q.r);
-        this.emit({ k: 'toast', msg: `Quest done: ${Q.t}` + (Q.r ? ` (+${Q.r} faith)` : '') });
+        givePower(S, Q.r);
+        this.emit({ k: 'toast', msg: `Quest done: ${Q.t}` + (Q.r ? ` (+${Q.r} prayer power)` : '') });
         this.emit({ k: 'sfx', id: 'magic' });
         S.q++;
         this.emit({ k: 'ui' });
@@ -200,7 +201,7 @@ export class Sim implements Ctx, PetCtx {
         }
       }
     }
-    if (!S.hinted.flat && settlers >= 5 && blueHomes(S) <= 2 && S.t > 150 * 0.5) {
+    if (!S.hinted.flat && S.t > 150 * 0.5 && S.vills.filter((v) => v.type === 'settler' && v.tribe === 0).length >= 5 && blueHomes(S) <= 2) {
       S.hinted.flat = 1;
       this.emit({ k: 'toast', msg: 'Wanderers need flat land. Raise or lower ground into level patches' });
     }
@@ -214,7 +215,7 @@ export class Sim implements Ctx, PetCtx {
       if (!this.sandbox) this.S.faith -= cost;
       return true;
     }
-    this.emit({ k: 'toast', msg: 'Not enough faith yet' });
+    this.emit({ k: 'toast', msg: 'Not enough prayer power yet' });
     this.emit({ k: 'sfx', id: 'no' });
     return false;
   }
@@ -238,18 +239,21 @@ export class Sim implements Ctx, PetCtx {
     if (!this.sandbox && S.faith < def.cost) return this.pay(def.cost);
     if (id === 'bloom' || id === 'rain' || id === 'fest') {
       this.pay(def.cost);
-      if (id === 'bloom') bloom(this, vx, vy, def.r, true);
-      else if (id === 'rain') rain(this, vx, vy);
+      const r = reach(S, id), m = might(S);
+      if (id === 'bloom') bloom(this, vx, vy, r, true);
+      else if (id === 'rain') rain(this, vx, vy, BALANCE.rainSeconds * m, r);
       else {
-        festival(this);
-        this.emit({ k: 'toast', msg: 'Festival! Every home grows twice as fast' });
+        festival(this, BALANCE.festSeconds * m);
+        this.emit({ k: 'toast', msg: 'Festival! Every family grows twice as fast' });
         const H = this.S.structs.find((s) => s.k === 'hearth' && s.tribe === 0);
         if (H) voice(this, 'festival', centreX(H), centreY(H));
       }
-      marvel(this, vx, vy, def.r + 5);
+      if (id === 'fest') awe(this, id, S.start[0], S.start[1], 1e9, B_AWE.fest);
+      else awe(this, id, vx, vy, r + 7, B_AWE.bless);
+      marvel(this, vx, vy, r + 5);
       // blessings near the Red tribe impress them
       if (id === 'fest') festivalImpress(this);
-      else impress(this, vx, vy, def.r + 4, B_IMPRESS);
+      else impress(this, vx, vy, r + 4, B_IMPRESS);
       nudgeNature(S, B_KIND);
       this.emit({ k: 'sfx', id: 'magic' });
       // the pet watches and learns
@@ -269,6 +273,7 @@ export class Sim implements Ctx, PetCtx {
     // the pet watches Level and Rise too, and so do the Red tribe
     if (id === 'flat' || id === 'isle') {
       if (S.pet) watchLearn(this, id, vx, vy);
+      awe(this, id, vx, vy, def.r + 7, B_AWE.bless);
       impress(this, vx, vy, def.r + 4, B_IMPRESS);
     }
     return true;
@@ -440,6 +445,7 @@ export class Sim implements Ctx, PetCtx {
   villagerNear(x: number, y: number, r: number): Vill | null {
     let best: Vill | null = null, bd = r;
     for (const v of this.S.vills) {
+      if (v.in) continue;
       const d = tdist(v.x, v.y, x, y);
       if (d < bd) {
         bd = d;
@@ -465,11 +471,12 @@ export function growthMultiplier(S: State): number {
   return B.growSeason[season(S.t)]! * (S.fest > 0 ? B.festGrowth : 1) * clamp(S.food / B.foodFull, B.hungerFloor, 1);
 }
 
-/** Villagers per second a home gains (before the time step). */
+/** Children a second a home with a couple in it is growing towards (before the time step). */
 export function homeGrowth(S: State, b: Home, sm: number): number {
   const B = BALANCE;
   let m = (B.growBase + B.growPerLevel * b.lv) * b.tb * sm;
-  if (S.rains.some((r) => tdist(b.x + 0.5, b.y + 0.5, r.x, r.y) < 5)) m *= B.rainGrowth;
+  if (S.rains.some((r) => tdist(b.x + 0.5, b.y + 0.5, r.x, r.y) < (r.r ?? 5))) m *= B.rainGrowth;
+  if (S.structs.some((s) => s.k === 'nursery' && s.tribe === b.tribe && s.prog >= 1 && tdist(b.x + 0.5, b.y + 0.5, centreX(s), centreY(s)) < B.nurseryR)) m *= B.nurseryGrowth;
   if (S.cheers.some((c) => tdist(b.x, b.y, c.x, c.y) < 4)) m *= B.cheerGrowth;
   return m;
 }

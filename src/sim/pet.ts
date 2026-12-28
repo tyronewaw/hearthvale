@@ -5,10 +5,12 @@
  * blessings, grows from baby to young to grand, and follows a leash.
  */
 import { BALANCE } from './balance';
+import { awe, givePower } from './belief';
 import { bloom, festival, rain } from './blessings';
-import { BMAX, STRUCTS } from './defs';
+import { STRUCTS } from './defs';
+import { TODDLER, years } from './people';
 import { isWater, setVertices, tileFlat } from './terrain';
-import { builtPen, centreX, centreY, findTile, finish, girthOf, hearth, homeById, impress, mkV, sizeOf, spark, structById, structOk, nudgeNature, voice, type Ctx } from './village';
+import { builtPen, centreX, centreY, findTile, finish, girthOf, hearth, homeById, impress, sizeOf, spark, stepOut, structById, structOk, nudgeNature, voice, type Ctx } from './village';
 import { clamp, idx, nightF, tdist, wd, wrap, type Held, type State, type Vill } from './world';
 
 export type PetKind = 'sheep' | 'monkey' | 'chicken';
@@ -135,7 +137,7 @@ function petCentre(c: PetCtx, P: Pet): [number, number, number] {
 function nearestV(S: State, x: number, y: number, r: number, f?: (v: Vill) => boolean): Vill | null {
   let best: Vill | null = null, bd = r;
   for (const v of S.vills) {
-    if (f && !f(v)) continue;
+    if (v.in || (f && !f(v))) continue;
     const d = tdist(v.x, v.y, x, y);
     if (d < bd) {
       bd = d;
@@ -394,9 +396,10 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
     n.fun = Math.min(100, n.fun + 45);
     voice(c, 'petplay', P.x, P.y, a.v ?? 0);
     petVoice(c, 'play');
-    S.faith += 2;
+    givePower(S, 2);
+    awe(c, 'petplay', P.x, P.y, 6, BALANCE.awe.pet);
     for (const v of S.vills)
-      if (tdist(v.x, v.y, P.x, P.y) < 2) {
+      if (!v.in && tdist(v.x, v.y, P.x, P.y) < 2) {
         v.wave = 1.5;
         spark(c, v.x, v.y, 'heart', 1);
       }
@@ -407,8 +410,8 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
         s.fert = BALANCE.fertSeconds;
         msg = `${P.name} fertilised the farm`;
       } else if (b) {
-        b.pop = Math.min(BMAX[b.lv]!, b.pop + 1);
-        msg = `${P.name} cheered up a hut`;
+        b.grow = Math.min(3, b.grow + 1);
+        msg = `${P.name} cheered up a family`;
       }
       spark(c, P.x, P.y, 'spark', 6);
     } else if (k === 'monkey' && st === 0) {
@@ -438,7 +441,7 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
       }
     } else {
       const g = st === 2 ? 1.5 : st === 0 ? 0.5 : 1;
-      S.faith += 12 * g;
+      givePower(S, 12 * g);
       S.food += 4 * g;
       msg = st === 0 ? `${P.name} laid a tiny egg` : `${P.name} laid a golden egg`;
       spark(c, P.x, P.y, 'spark', 8);
@@ -487,7 +490,8 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
   } else if (a.id === 'dance') {
     S.cheers.push({ x: tx, y: ty, t: 25 });
     petVoice(c, 'play');
-    S.faith += 3;
+    givePower(S, 3);
+    awe(c, 'petdance', P.x, P.y, 9, BALANCE.awe.pet);
     msg = `${P.name} danced for the village`;
   } else if (a.id === 'mischief') {
     if (k === 'sheep') {
@@ -503,12 +507,6 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
     } else if (k === 'monkey') {
       const v = S.vills.find((o) => o.id === a.v);
       if (v && tdist(v.x, v.y, P.x, P.y) < 2) {
-        if (v.type === 'resident') {
-          v.type = 'settler';
-          const h = homeById(S, v.home);
-          if (h) h.pop = Math.max(0, h.pop - 1);
-          v.home = null;
-        }
         const ang = R.next() * Math.PI * 2;
         c.fling(v, Math.cos(ang) * 5, Math.sin(ang) * 5);
         msg = `${P.name} threw a villager!`;
@@ -516,8 +514,10 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
     } else {
       const b = homeById(S, a.b ?? null);
       if (b && b.pop >= 2) {
-        b.pop -= 2;
-        for (let i = 0; i < 2; i++) S.vills.push(mkV(c, 'settler', b.x + 0.5, b.y + 1, { dizzy: 1.5 }));
+        for (const v of S.vills.filter((o) => o.home === b.id && o.in && years(S, o) >= TODDLER).slice(0, 2)) {
+          stepOut(v, b);
+          v.dizzy = 1.5;
+        }
         msg = `${P.name} pecked villagers out of a hut!`;
       }
     }
@@ -525,6 +525,8 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
     spark(c, P.x, P.y, 'bang', 1);
   } else if (a.id === 'poop') S.poos.push({ x: P.x, y: P.y, t: 30 });
   P.xp += a.id === 'eat' ? 3 : 2;
+  if (a.id === 'trick' && P.trickCD === BALANCE.trickCooldown) awe(c, 'trick', P.x, P.y, 10, BALANCE.awe.trick);
+  else if (a.id === 'help' || a.id === 'mischief') awe(c, 'pet' + a.id, P.x, P.y, 6, BALANCE.awe.pet * 0.7);
   // the Red tribe notice: a kind pet impresses them, a naughty one puts them off
   if (a.id === 'dance' || a.id === 'play' || (a.id === 'trick' && P.trickCD === BALANCE.trickCooldown)) impress(c, P.x, P.y, 6, BALANCE.impressPet);
   else if (a.id === 'mischief') impress(c, P.x, P.y, 6, -BALANCE.impressPet);
@@ -646,7 +648,7 @@ export function stepPet(c: PetCtx, dt: number): void {
   }
   // villagers wave at the pet as it passes
   for (const v of S.vills)
-    if (v.type !== 'worker' && v.dizzy <= 0 && tdist(v.x, v.y, P.x, P.y) < 1.6 && R.next() < dt * 0.5) {
+    if (!v.in && v.type !== 'worker' && v.dizzy <= 0 && tdist(v.x, v.y, P.x, P.y) < 1.6 && R.next() < dt * 0.5) {
       v.wave = 1;
       v.face = Math.atan2(wd(v.y, P.y), wd(v.x, P.x));
     }

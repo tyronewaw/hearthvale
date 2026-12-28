@@ -78,10 +78,10 @@ describe('home growth', () => {
   it('a full home sends settlers out to found new homes', () => {
     const sim = flatSim(), S = sim.S;
     S.food = 200;
-    const b = newHome(sim, 30, 30, BMAX[5] - 0.01);
-    const before = S.vills.length;
+    const b = newHome(sim, 30, 30, BMAX[5]);
+    expect(b.pop).toBe(BMAX[5]);
     run(sim, 2);
-    expect(S.vills.filter((v) => v.type === 'settler').length).toBeGreaterThan(before);
+    expect(S.vills.filter((v) => v.type === 'settler').length).toBeGreaterThan(0);
     expect(b.pop).toBeLessThan(BMAX[5]);
   });
 });
@@ -184,13 +184,13 @@ describe('jobs and production', () => {
 });
 
 describe('a fresh world', () => {
-  it('starts with a Hearth and five settlers, who found homes on their own', () => {
+  it('starts with a Hearth and three young couples, who found homes on their own', () => {
     const sim = Sim.newWorld(42);
     expect(sim.S.structs.filter((s) => s.k === 'hearth' && s.tribe === 0)).toHaveLength(1);
-    expect(sim.S.vills.filter((v) => v.tribe === 0)).toHaveLength(5);
+    expect(sim.S.vills.filter((v) => v.tribe === 0 && v.mate > 0)).toHaveLength(6);
     run(sim, DAY * 2);
     expect(sim.S.homes.length).toBeGreaterThan(0);
-    expect(sim.S.popNow).toBeGreaterThanOrEqual(5);
+    expect(sim.S.popNow).toBeGreaterThanOrEqual(8);
   });
 
   it('is deterministic: the same seed and ticks give the same village', () => {
