@@ -12,7 +12,7 @@ import { Audio } from './audio/audio';
 import { Voices, type Listener } from './audio/voices';
 import { TOOL } from './sim/defs';
 import { Sim } from './sim/sim';
-import { armfulMax, gatherEvery, gatherRadius, isLoad, loadSize, reapable } from './sim/gather';
+import { armfulMax, gatherEvery, gatherRadius, harvest, isLoad, loadSize, reapable } from './sim/gather';
 import { beliefRate, rivalMood } from './sim/rival';
 import { NEW_SIZE, centreX, centreY, fields, inInfluence, rivalHearth, sizeOf, startle, storeSpots, validSite, workersAt } from './sim/village';
 import { isWater } from './sim/terrain';
@@ -754,6 +754,8 @@ function tooltip(): string | null {
     const f = pickFlora(ptr.x, ptr.y, hit);
     if (f?.k === 'tree') return '<b>Tree</b><br>Click to pull it up, or hold to gather all those around it';
     if (f?.k === 'rock') return '<b>Rock</b><br>Click to pick it up, or hold to gather all those around it';
+    if (hit && sim.crops.has(idx(hit.tx, hit.tz)) && !reapable(sim, idx(hit.tx, hit.tz)))
+      return `<b>Wheat</b><br>${harvest(S) ? 'Cut a little while ago, and growing back' : season(S.t) === 0 ? 'Still green. It will be ripe in summer' : 'Only stubble now. It will be ripe again in summer'}`;
     if (hit && reapable(sim, idx(hit.tx, hit.tz))) {
       overGrab = true;
       return '<b>Ripe wheat</b><br>Hold to gather it in, then give it to a family, your pet or the store';

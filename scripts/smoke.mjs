@@ -372,6 +372,16 @@ const sections = {
     const held = await load();
     if (held.k !== 'tree' || held.n < 4) errors.push(`gather: holding the button took ${JSON.stringify(held)}`);
     if (held.trees > before.trees - 4 || held.trees < before.trees - held.n - 3) errors.push(`gather: ${before.trees} trees became ${held.trees} with ${held.n} in the hand`);
+    // a quick move, then holding still, pours some out; letting go keeps the rest
+    await pg.mouse.down();
+    await pg.mouse.move(p.x + 60, p.y);
+    await pg.waitForFunction((n) => 1 + (window.__hv.sim().S.held?.more?.length ?? -1) < n, held.n, { timeout: 15000, polling: 16 }).catch(() => errors.push('gather: holding still poured nothing'));
+    const pouring = await load();
+    await pg.mouse.up();
+    await frames(pg, 3);
+    const kept = await load();
+    console.log('poured', held.n, 'down to', pouring.n, 'and kept', kept.n);
+    if (pouring.n > 2 && !kept.n) errors.push(`gather: letting go after pouring dropped all ${pouring.n} left`);
     // one click puts them all down, and they grow again where they land
     await pg.waitForTimeout(100);
     await pg.mouse.down();

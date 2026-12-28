@@ -169,7 +169,7 @@ export class GameRenderer {
     // without multisampling, soft leaf edges would leave holes in the canvas: cut them hard instead
     if (!q.antialias) for (const m of [F.leaf, F.pine, F.held.leaf, F.held.pine]) m.alphaToCoverage = false;
     this.trees = treeShapes().map(([t]) => {
-      const crown = new InstancedMesh(t!.crown, t!.pine ? F.held.pine : F.held.leaf, 48), trunk = new InstancedMesh(t!.trunk, F.held.bark, HELD_CAP);
+      const crown = new InstancedMesh(t!.crown, t!.pine ? F.held.pine : F.held.leaf, HELD_CAP), trunk = new InstancedMesh(t!.trunk, F.held.bark, HELD_CAP);
       castsLeafShadow(crown, t!.pine);
       castsShadow(trunk);
       for (let i = 0; i < HELD_CAP; i++) crown.setColorAt(i, HELD_LEAF[t!.pine ? 1 : 0]!);
@@ -425,7 +425,11 @@ export class GameRenderer {
       else if (f.obj.k !== 'rock') this.goods.armful(f.obj.k, fx + wd(fx, f.x), f.y, fz + wd(fz, f.z), q4);
       else putRock(f.obj.rock, f.x, f.y, f.z, q4, sc);
     }
+    // in an armful the crowns' shadows hide those of the trunks and the earth on their roots
+    const few = nt[0]! + nt[1]! + nt[2]! <= 2;
+    this.clods.castShadow = few;
     this.trees.forEach((T, i) => {
+      T.trunk.castShadow = few;
       for (const m of [T.crown, T.trunk]) {
         m.count = nt[i]!;
         m.visible = nt[i]! > 0;

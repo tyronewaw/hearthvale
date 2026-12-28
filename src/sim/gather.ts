@@ -34,8 +34,10 @@ export function ripeness(S: State, t: number): number {
   const at = S.cut[t];
   return at === undefined ? 1 : clamp(1 - (at - S.t) / G.regrow, 0, 1);
 }
-/** Can this tile be reaped? Ripe wheat, and not in winter, when there is only stubble. */
-export const reapable = (c: Ctx, t: number): boolean => c.crops.has(t) && season(c.S.t) !== 3 && ripeness(c.S, t) >= 1;
+/** Is it the time of year for ripe wheat? In spring it is green shoots, and in winter only stubble. */
+export const harvest = (S: State): boolean => season(S.t) === 1 || season(S.t) === 2;
+/** Can this tile be reaped? */
+export const reapable = (c: Ctx, t: number): boolean => c.crops.has(t) && harvest(c.S) && ripeness(c.S, t) >= 1;
 
 /** One thing leaving the ground (or the store) for the hand. */
 export interface Taken {

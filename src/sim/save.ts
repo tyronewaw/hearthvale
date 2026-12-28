@@ -1,7 +1,10 @@
 import { BALANCE } from './balance';
 import { QUEST_VERSION } from './defs';
+import { freeTile } from './gather';
 import { remapQuest } from './quests';
-import { N, type Held, type State } from './world';
+import { isWater } from './terrain';
+import { footprint } from './village';
+import { N, idx, type Held, type State } from './world';
 import { emptyState } from './worldgen';
 
 /** localStorage key for the 3D game (the prototype used hearthvale-v2, which is left alone). */
@@ -33,12 +36,16 @@ export function serialize(S: State): string {
   const { h, tree, flower, rock, held, flying, ...rest } = S;
   void held;
   void flying;
-  // Trees and rocks go back where they stood.
+  // Trees and rocks go back where they stood, or beside it if something has been built or grown there since.
+  const built = new Set([...S.homes.map((b) => idx(b.x, b.y)), ...S.structs.flatMap((s) => footprint(s).map(([x, y]) => idx(x, y)))]);
   const stand = { tree: tree.slice(), rock: rock.slice() };
   for (const o of hand)
     if (o?.k === 'tree' || o?.k === 'rock')
       for (const e of [{ v: o.k === 'tree' ? o.tree : o.rock, at: o.at }, ...(o.more ?? [])])
-        if (e.at !== undefined && !stand.tree[e.at] && !stand.rock[e.at]) stand[o.k][e.at] = e.v;
+        if (e.at !== undefined) {
+          const t = freeTile((e.at % N) + 0.5, ((e.at / N) | 0) + 0.5, (i, x, y) => !stand.tree[i] && !stand.rock[i] && !built.has(i) && (i === e.at || !isWater(S, x, y)));
+          if (t !== null) stand[o.k][t] = e.v;
+        }
   return JSON.stringify({
     ...rest,
     food: S.food + loose('food') + loose('grain') * BALANCE.gather.grainFood,

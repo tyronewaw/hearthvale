@@ -365,7 +365,7 @@ export class Controls {
       this.pointer = { x: e.clientX, y: e.clientY };
       this.updateHover();
       // a click puts everything down and a flick throws it; after pouring, what's left stays in the hand
-      if (!cancel && (touch || (d.mode === 'load' && (quick || d.v >= 0.45)))) this.host.unload(false);
+      if (!cancel && (touch || (d.mode === 'load' && (quick || (d.v >= 0.45 && performance.now() - d.vt <= 60))))) this.host.unload(false);
       return;
     }
     if (d?.mode === 'cast') {

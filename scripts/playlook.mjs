@@ -188,6 +188,7 @@ const SCENES = {
       hv.ff(60);
       sim.S.t = Math.floor(sim.S.t / 150) * 150 + 0.42 * 150;
       sim.S.cut = {};
+      sim.S.t = 7.42 * 150; // early autumn, when the wheat is ripe
     });
     for (const what of (opts.what ?? 'tree,rock,grain,wood').split(',')) {
       await page.evaluate((b) => { window.__hv.sim().S.best = b; }, Number(opts.best ?? 250));

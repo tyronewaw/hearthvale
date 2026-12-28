@@ -83,6 +83,9 @@ describe('gathering with the hand', () => {
 
   it('wheat is reaped, feeds people, and grows back', () => {
     const sim = land(1000), S = sim.S, field = [...sim.crops][0]!, x = field % 128, y = (field / 128) | 0;
+    S.t = DAY + 1; // spring: green shoots
+    expect(sim.grabGrain(x, y)).toBe(false);
+    S.t = DAY * 4; // summer
     expect(sim.grabGrain(x, y)).toBe(true);
     expect(ripeness(S, field)).toBe(0);
     expect(sim.grabGrain(x, y)).toBe(false);
@@ -118,6 +121,15 @@ describe('gathering with the hand', () => {
     a.landed({ k: 'food', n: 20 }, 80.5, 80.5, false);
     for (let i = 0; i < 10; i++) b.landed({ k: 'food', n: 2 }, 80.5, 80.5, false);
     expect(b.S.nature).toBeCloseTo(a.S.nature);
+  });
+
+  it('a save made with a full hand never puts a tree inside a building', () => {
+    const sim = land(1000), S = sim.S, count = () => S.tree.reduce((a, t) => a + (t ? 1 : 0), 0), trees = count();
+    sim.grabTree(92, 95);
+    newHome(sim, 92, 95, 1);
+    const T = deserialize(serialize(S))!;
+    expect(T.tree[95 * 128 + 92]).toBe(0);
+    expect(T.tree.reduce((a, t) => a + (t ? 1 : 0), 0)).toBe(trees);
   });
 
   it('a save made with a full hand puts everything back', () => {
