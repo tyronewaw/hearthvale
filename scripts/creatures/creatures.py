@@ -11,6 +11,7 @@ import os
 import sys
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hair  # noqa: E402
@@ -24,6 +25,23 @@ OUT = os.path.join(ROOT, "src", "assets", "creatures")
 
 
 KINDS = {"sheep": sheep, "monkey": monkey, "chicken": chicken}
+
+
+def relief(p, n, laid, r=0.042):
+    """Where the body swells (up to 1) and where it is hollow (down to -1), at the size of a muscle."""
+    pick = np.random.default_rng(3).permutation(len(p))[:9000]  # evenly enough spread to stand for the whole skin
+    tree = cKDTree(laid[pick])
+    out = np.zeros(len(p))
+    near = tree.query(laid, k=48, distance_upper_bound=r * 1.6)
+    d, i = near
+    ok = np.isfinite(d)
+    w = np.where(ok, np.exp(-((np.where(ok, d, 9) / r) ** 2) * 1.5), 0)
+    at = p[pick[np.where(ok, i, 0)]]
+    side = np.einsum("ijk,ik->ij", n[pick[np.where(ok, i, 0)]], n) > -0.2  # not the far side of a thin limb
+    w = w * side
+    mid = (at * w[..., None]).sum(1) / np.maximum(w.sum(1), 1e-9)[:, None]
+    out = np.einsum("ij,ij->i", p - mid, n) / r
+    return np.clip((out - np.median(out)) * 4.5, -1, 1)
 
 
 def lids(P, info):
@@ -66,6 +84,11 @@ def make(kind, stage, skin=28000, coat=9000):
         P.arm, P.laid, P.bones, P.bi, P.bw = arm, laid, list(S.joints), bi, bw
         P.coat = i == 1
         paint(P, p, n)
+        # the body reads through its coat: hair is sun-bleached over a muscle and darker in the hollow beside it
+        turn = relief(p, n, laid)[:, None]
+        tone = np.where(turn < 0, 1 + turn * np.array([0.40, 0.46, 0.48]), 1 + turn * np.array([0.30, 0.26, 0.20]))
+        tone = 1 + (tone - 1) * np.clip(P.fur * 3, 0.25, 1)[:, None]
+        P.rgb, P.tip = P.rgb * tone, P.tip * tone
         P.comb /= np.maximum(1, np.linalg.norm(P.comb, axis=1, keepdims=True))
         fur = np.clip(P.fur / 2, 0, 1)
         shade = 1 - (1 - ao) * P.soft
