@@ -155,7 +155,7 @@ export class Animator {
         this.tip += this.tipV * h;
       }
     }
-    const stride = this.legL * (this.stage === 0 ? 1.25 : 1.32);
+    const stride = this.legL * [1.35, 1.62, 1.6][this.stage]!;
     const was = this.phase;
     this.phase = (this.phase + (m.speed * dt) / (stride * m.scale)) % 1;
     // a foot comes down at the start of each half stride
@@ -179,12 +179,12 @@ export class Animator {
       }
       const u = (ph - 0.6) / 0.4;
       // the foot leaves slowly, hangs, and comes down flat and sure
-      return [[0, lift * sin(PI * u ** 0.85), S * (-0.5 + u * u * (3 - 2 * u))], mix(G.toe, -G.heel, smooth(0, 0.8, u))];
+      return [[0, lift * sin(PI * u ** 0.85), S * (-0.5 + u * u * (3 - 2 * u))], mix(G.toe, -G.heel, smooth(0, 0.6, u))];
     };
     if (this.kind === 'monkey' && this.stage === 1) {
       // it straightens up a little to get along
-      p.hip[1] += 0.06;
-      p.hipR[0] -= 0.06;
+      p.hip[1] += 0.075;
+      p.hipR[0] -= 0.04;
       p.r.armL![0] *= 0.35;
       p.r.armR![0] *= 0.35;
     }
@@ -195,12 +195,14 @@ export class Animator {
     p.foot.R[0] -= wide;
     // each part of the body follows the one below it a little late, so the weight travels up through it
     const c1 = cos(a), s1 = sin(a), late = (d: number) => cos(a * 2 - 0.9 - d), roll = (d: number) => sin(a - d), twist = (d: number) => cos(a - d), B = [0.75, 0.95, 1.25][this.stage]!;
-    p.hip = [p.hip[0] + s1 * 0.055 * B * G.sway, p.hip[1] - 0.035 - G.drop * B * late(0), p.hip[2] + 0.02 + run * 0.05];
-    p.hipR = [p.hipR[0] + 0.04 + run * 0.14 + 0.02 * late(0.2), -c1 * 0.19 * G.twist, s1 * 0.085 * B * G.sway];
-    p.add('spine', 0.02 * late(0.5), twist(0.2) * 0.13 * G.twist, -roll(0.2) * 0.06 * B * G.sway);
-    p.add('chest', 0.03 * late(0.8), twist(0.35) * 0.2 * G.twist, -roll(0.4) * 0.075 * B * G.sway);
-    p.add('neck', -0.03 * late(1.1), -twist(0.5) * 0.09 * G.twist, roll(0.7) * 0.02);
-    p.add('head', -0.05 * late(1.5) - run * 0.08, -twist(0.6) * 0.07 * G.twist, roll(0.9) * 0.05 * G.sway);
+    p.hip = [p.hip[0] + s1 * 0.055 * B * G.sway, p.hip[1] - 0.032 - G.drop * B * late(0), p.hip[2] + 0.02 + run * 0.05];
+    p.hipR = [p.hipR[0] + G.lean + run * 0.14 + 0.035 * late(0.2), -c1 * 0.19 * G.twist, s1 * 0.085 * B * G.sway];
+    p.add('spine', 0.04 * late(0.5), twist(0.2) * 0.13 * G.twist, -roll(0.2) * 0.06 * B * G.sway);
+    p.add('chest', 0.055 * late(0.8), twist(0.35) * 0.2 * G.twist, -roll(0.4) * 0.075 * B * G.sway);
+    // the head nods along behind, and turns to see where it is and who is about
+    const gaze = this.calm ? 0 : dart(m.time * 0.45, 3) * 0.32, peer = this.calm ? 0 : dart(m.time * 0.45, 8) * 0.1;
+    p.add('neck', 0.05 * late(1.4) - G.lean * 0.5, -twist(0.5) * 0.09 * G.twist + gaze * 0.4, roll(0.7) * 0.02);
+    p.add('head', 0.075 * late(1.9) - run * 0.08 - G.lean * 0.5 + peer, -twist(0.6) * 0.07 * G.twist + gaze * 0.6, roll(0.9) * 0.06 * G.sway - gaze * 0.12);
     p.both('clav', 0, 0, 0.05 * late(0.6));
     const sw = (G.swing + run * 0.35) * (heavy ? 0.85 : 1), al = twist(0.25), be = (x: number) => max(0, x);
     if (this.kind === 'monkey' && heavy && !m.carry) {
@@ -220,8 +222,11 @@ export class Animator {
       for (const f of ['L', 'R'] as const) p.set('toes' + f, min(1, (p.foot[f][1] / lift) * 1.1) * 0.8);
     } else {
       p.set('armL', al * sw + p.r.armL![0], 0, p.r.armL![2]).set('armR', -al * sw + p.r.armR![0], 0, p.r.armR![2]);
-      p.set('foreL', G.elbow - be(-al) * 0.42 - run * 0.5).set('foreR', G.elbow - be(al) * 0.42 - run * 0.5);
-      p.set('handL', 0.12 * al, 0, -0.08).set('handR', -0.12 * al, 0, 0.08);
+      // the forearm swings through after the upper arm, and the hand after that
+      const af = twist(0.75), ah = twist(1.25);
+      p.set('foreL', G.elbow - be(-af) * 0.5 - run * 0.5).set('foreR', G.elbow - be(af) * 0.5 - run * 0.5);
+      p.set('handL', 0.1 + 0.3 * ah, 0, -0.08).set('handR', 0.1 - 0.3 * ah, 0, 0.08);
+      p.fist = max(p.fist, 0.5);
       p.hand.wL = p.hand.wR = 0;
     }
     if (m.carry) shoulderLoad(p, this);
@@ -467,11 +472,11 @@ export class Animator {
 
 type PoseFn = (m: Mood, a: Animator) => Pose;
 
-/** How each kind goes: how high it lifts its feet, how it rolls, sinks and swings. */
-const GAIT: Record<PetKind, { lift: number; heel: number; toe: number; sway: number; twist: number; drop: number; swing: number; elbow: number }> = {
-  monkey: { lift: 0.12, heel: 0.26, toe: 0.6, sway: 1.25, twist: 1.1, drop: 0.034, swing: 0.5, elbow: -0.35 },
-  sheep: { lift: 0.15, heel: 0.05, toe: 0.5, sway: 0.8, twist: 0.75, drop: 0.026, swing: 0.42, elbow: -0.5 },
-  chicken: { lift: 0.26, heel: 0.1, toe: 0.7, sway: 0.9, twist: 0.5, drop: 0.02, swing: 0, elbow: 0 },
+/** How each kind goes: how far it leans into it, how high it lifts its feet, how it rolls, sinks and swings. */
+const GAIT: Record<PetKind, { lean: number; lift: number; heel: number; toe: number; sway: number; twist: number; drop: number; swing: number; elbow: number }> = {
+  monkey: { lean: 0.1, lift: 0.12, heel: 0.36, toe: 0.65, sway: 1.35, twist: 1.35, drop: 0.052, swing: 0.55, elbow: -0.3 },
+  sheep: { lean: 0.12, lift: 0.16, heel: 0.08, toe: 0.55, sway: 0.95, twist: 1.0, drop: 0.045, swing: 0.55, elbow: -0.42 },
+  chicken: { lean: 0.05, lift: 0.26, heel: 0.1, toe: 0.7, sway: 1.0, twist: 0.6, drop: 0.026, swing: 0, elbow: 0 },
 };
 /** How high the wrist rides when a big ape leans on its knuckles. */
 const KNUCKLE = 0.1;

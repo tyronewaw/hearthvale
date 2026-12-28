@@ -15,8 +15,15 @@ try {
     const gone = [];
     for (let j = -9; j <= 14; j++) for (let i = -9; i <= 9; i++) { const k = ((S.start[1] + 5 + j + 128) % 128) * 128 + ((S.start[0] + i + 128) % 128); if (S.tree[k]) { S.tree[k] = 0; gone.push(k); } }
     sim.emit({ k: 'flora', tiles: gone });
+    window.__plain = () => {
+      // a level field to walk across
+      const tiles = [], at = (x, y) => ((y + 128) % 128) * 128 + ((x + 128) % 128), h = S.h[at(...S.start)];
+      for (let j = 3; j <= 30; j++) for (let i = -11; i <= 11; i++) { const k = at(S.start[0] + i, S.start[1] + j); S.h[k] = h; S.tree[k] = 0; tiles.push(k); }
+      sim.emit({ k: 'terrain', tiles }); sim.emit({ k: 'flora', tiles });
+    };
     window.__pose = async ({ kind, stage, act, at, view, al, tod, calm, first, gap }) => {
       const [sx, sy] = S.start, r = hv.rig, R = hv.renderer;
+      if (act === 'walk' || act === 'run') window.__plain();
       if (first) {
         S.t = 150 * 3 + tod * 150;
         sim.choosePet(kind, kind, sx + 0.5, sy + 5.5);
