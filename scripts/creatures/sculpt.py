@@ -102,8 +102,11 @@ class Sculpt:
         self.tag = ""  # what the clay being added is, where that matters later: teeth, nails, horns
         self.angle = 0.0  # how far the arms are held out while the skin is laid
         self.gape = 0.0  # how far the jaw is dropped while the skin is laid
+        self.up = None  # how far the head is held up while the skin is laid
         self.still: list[Shape] | None = None  # the clay as it was before either
         self.focus: list[tuple[np.ndarray, float, float]] = []  # where detail matters: centre, radius, gain (up to 2.5)
+        self.zip = 0.0  # how far around the lips the skin goes exactly as they do, so that they meet all along when the mouth shuts
+        self.lips: list[tuple] = []  # the lips as they were laid: two ends, and how far each goes with the jaw
         self.crisp: list[tuple[np.ndarray, float, float]] = []  # where skin follows its own bone closely (lips): centre, radius, softness
 
     # ---- skeleton ----
@@ -181,6 +184,12 @@ class Sculpt:
         """Hold both arms out by `angle` about the shoulder. The skin is made in this pose; `rest` brings it back."""
         self.still = self.still or self.shapes[:]
         self.angle = angle
+        for i, (c, r, gain) in enumerate(self.focus):  # (a hand takes its detail with it)
+            near = min((sh for sh in self.shapes if sh.op == "+" and np.all((c > sh.lo - 0.02) & (c < sh.hi + 0.02))), key=lambda sh: float(sh.d(c[None])[0]), default=None)
+            side = self.on_arm(near.bone) if near else 0
+            if side:
+                o = self.at("arm" + ("L" if side > 0 else "R"))
+                self.focus[i] = (o + rot(0, 0, angle * side) @ (c - o), r, gain)
         for i, sh in enumerate(self.shapes):
             side = self.on_arm(sh.bone)
             if side:
@@ -198,6 +207,7 @@ class Sculpt:
             if sh.seam:
                 A_, B_, ra, rb, da, db = sh.seam
                 A_, B_, r = c + rot(angle * da) @ (A_ - c), c + rot(angle * db) @ (B_ - c), max(ra, rb)
+                self.lips.append((A_, B_, ra, rb, da, db))
                 self.shapes[i] = Shape(lambda p, A_=A_, B_=B_, ra=ra, rb=rb: d_limb(p, A_, B_, ra, rb), np.minimum(A_, B_) - r, np.maximum(A_, B_) + r, sh.bone, sh.k, sh.op, sh.tag)
             elif sh.bone in self.on_jaw() or sh.bone[:-1] == "grin":  # the corners of the mouth go half as far
                 R = rot(angle * (0.5 if sh.bone[:-1] == "grin" else 1))
@@ -205,13 +215,36 @@ class Sculpt:
                 mid, half = c + R @ (mid - c), np.abs(R) @ half
                 self.shapes[i] = Shape(lambda p, d=sh.d, R=R: d((p - c) @ R + c), mid - half, mid + half, sh.bone, sh.k, sh.op, sh.tag)
 
+    def crane(self, by):
+        """Hold the head up off the chest by `by` while the skin is laid, so that there is a throat under a low chin; `rest` lets it down."""
+        self.still = self.still or self.shapes[:]
+        self.up = v = _v(by)
+        top = self.on_head()
+        for i, (c, r, gain) in enumerate(self.focus):
+            near = min((sh for sh in self.shapes if sh.op == "+" and np.all((c > sh.lo - 0.02) & (c < sh.hi + 0.02))), key=lambda sh: float(sh.d(c[None])[0]), default=None)
+            if near and near.bone in top:
+                self.focus[i] = (c + v, r, gain)
+        self.crisp = [(c + v, r, to) for c, r, to in self.crisp]
+        self.lips = [(a + v, b + v, *rest) for a, b, *rest in self.lips]
+        for i, sh in enumerate(self.shapes):
+            if sh.bone in top:
+                self.shapes[i] = Shape(lambda p, d=sh.d: d(p - v), sh.lo + v, sh.hi + v, sh.bone, sh.k, sh.op, sh.tag)
+
+    def on_head(self):
+        """The head and all it carries."""
+        out = {"head"}
+        for b, (_, up) in self.joints.items():
+            if up in out:
+                out.add(b)
+        return out
+
     def on_jaw(self):
         """The jaw and whatever hangs from it (a cock's wattles)."""
         return [b for b, (_, up) in self.joints.items() if b == "jaw" or up == "jaw"]
 
     @staticmethod
     def on_arm(bone):
-        return (1 if bone[-1] == "L" else -1) if bone[:-1] in ("arm", "fore", "hand", "fing") else 0
+        return (1 if bone[-1] == "L" else -1) if bone[:-1] in ("arm", "fore", "hand", "fing", "tips", "thumb") else 0
 
     def lowered(self, p, w=1.0):
         """Points of the lifted pose let down to rest, each by its arm's share `w` of the weight; and the turn that did it."""
@@ -229,6 +262,9 @@ class Sculpt:
 
     def rest(self, p, n, bi, bw):
         """The skin as it hangs at rest (the inverse of the game's own skinning)."""
+        if self.up is not None:
+            top = self.on_head()
+            p = p - self.up * (bw * np.isin(bi, [i for i, b in enumerate(self.joints) if b in top])).sum(1)[:, None]
         share = np.isin(bi, [i for i, b in enumerate(self.joints) if self.on_arm(b)])
         q, t = self.lowered(p, (bw * share).sum(1))
         co, si = np.cos(t), np.sin(t)
@@ -403,6 +439,20 @@ class Sculpt:
             near = np.clip(1.6 - far / (ease * 3), 0, 1)[:, None]
             for _ in range(int((ease / step) ** 2)):
                 W += (G @ W - W) * near
+        if self.zip and self.lips:
+            best, go = np.full(len(p), 9.0), np.zeros(len(p))
+            for a, b, ra, rb, da, db in self.lips:
+                t = np.clip((p - a) @ (b - a) / max(1e-9, (b - a) @ (b - a)), 0, 1)
+                d = np.linalg.norm(p - a - t[:, None] * (b - a), axis=1) - (ra + (rb - ra) * t)
+                go = np.where(d < best, da + (db - da) * t, go)
+                best = np.minimum(best, d)
+            k = np.clip(1.5 - best / (self.zip * (1 + 0.5 * (1 - np.abs(2 * go - 1)))), 0, 1)  # (further round the corners, where cheek and jaw part ways)
+            k = (k * k * (3 - 2 * k))[:, None]
+            T = np.zeros_like(W)
+            T[:, ids["head"]], T[:, ids["jaw"]] = np.clip(1 - 2 * go, 0, 1), np.clip(2 * go - 1, 0, 1)
+            for s, g in (("L", 1), ("R", -1)):
+                T[:, ids["grin" + s]] = np.where(p[:, 0] * g > 0, 1 - np.abs(2 * go - 1), 0)
+            W = W / W.sum(1, keepdims=True) * (1 - k) + T * k
         order = np.argsort(-W, axis=1)[:, :4]
         W4 = np.take_along_axis(W, order, 1)
         W4[W4 < 0.02] = 0
@@ -412,6 +462,8 @@ class Sculpt:
 
 def split(v, f, pick):
     """Cut the picked triangles in four at the middles of their edges, and their neighbours to match."""
+    if not pick.any():
+        return v, f
     e = np.sort(np.stack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]], 1), axis=2)  # (faces, 3 edges, 2)
     key = e[..., 0].astype(np.int64) * (len(v) + 1) + e[..., 1]
     cut = np.unique(key[pick])

@@ -378,7 +378,7 @@ export class Animator {
     bone.jaw!.quaternion.premultiply(q1.setFromAxisAngle(XAX, drop));
 
     // ---- mouth and cheeks ----
-    smile += (max(-0.5, min(0.45, m.nature * 0.3)) + (this.stage === 0 ? (this.kind === 'sheep' ? 0.18 : 0.35) * (m.act === 'sleep' ? 0 : 1 - m.sleepy) : 0)) * (1 - abs(smile)); // (the young are easily pleased)
+    smile += (max(-0.5, min(0.45, m.nature * 0.3)) + (this.stage === 0 ? ({ sheep: 0.18, monkey: 0.1, chicken: 0.35 }[this.kind]) * (m.act === 'sleep' ? 0 : 1 - m.sleepy) : 0)) * (1 - abs(smile)); // (the young are easily pleased)
     const ease = 1 - Math.exp(-m.dt * 9), hs = this.c.rig.head;
     this.smile += (smile - this.smile) * (m.dt > 0 ? ease : 1);
     this.squint += (squint - this.squint) * (m.dt > 0 ? ease : 1);
@@ -388,7 +388,7 @@ export class Animator {
         // the corners hang half way between skull and jaw, and a smile draws them up and back
         const r = rest['grin' + s]!, J = rest.jaw!;
         v1.copy(r).sub(J).applyAxisAngle(XAX, drop * 0.5).add(J).sub(H);
-        b.position.set(v1.x + g * (0.006 * up + 0.002 * full) * hs, v1.y + (k > 0 ? 0.0125 : 0.026) * k * hs, v1.z - 0.007 * up * hs);
+        b.position.set(v1.x + g * (0.006 * up + 0.002 * full) * hs, v1.y + (k > 0 ? 0.0125 : this.kind === 'monkey' && this.stage < 2 ? 0.012 : 0.026) * k * hs, v1.z - 0.007 * up * hs);
         b.quaternion.setFromAxisAngle(XAX, drop * 0.5).premultiply(q1.setFromAxisAngle(ZAX, g * k * 0.35));
       }
       if (c) {
@@ -510,7 +510,7 @@ export class Animator {
     // ---- eyes and lids ----
     if ((this.blink -= m.dt) < -0.16) this.blink = 1.6 + hash(Math.floor(m.time * 3)) * 4;
     const blinkShut = this.blink < 0 ? sin((-this.blink / 0.16) * PI) : 0;
-    const shut = max(blinkShut, min(1, lid + ({ monkey: [0, 0.1, 0.16], sheep: [-0.1, 0.12, 0.13], chicken: [-0.17, 0, 0] }[this.kind][this.stage]!) + m.sleepy * 0.3)), E = this.c.rig.eyes;
+    const shut = max(blinkShut, min(1, lid + ({ monkey: [0, 0.03, 0.16], sheep: [-0.1, 0.12, 0.13], chicken: [-0.17, 0, 0] }[this.kind][this.stage]!) + m.sleepy * 0.3)), E = this.c.rig.eyes;
     const dart = (hash(Math.floor(m.time * 0.7)) - 0.5) * 0.3 * (1 - this.lookW);
     const far = this.kind === 'sheep' && this.stage === 0 ? 0.27 : 0.42;
     this.c.eyes.forEach((e, i) => {
@@ -519,7 +519,7 @@ export class Animator {
       e.rotation.set(-lp, base + ly, 0, 'YXZ');
       const up = this.c.lids[i * 2]!, low = this.c.lids[i * 2 + 1]!, H = rest.head!;
       // a shut eye sinks back a little under its lids
-      const sunk = E.r * (this.kind === 'chicken' || this.stage === 0 ? 0.68 : 0.40) * smooth(0.45, 1, shut);
+      const sunk = E.r * (this.kind === 'monkey' && this.stage < 2 ? 0.3 : this.kind === 'chicken' || this.stage === 0 ? 0.68 : 0.40) * smooth(0.45, 1, shut);
       for (const o of [e, up, low]) {
         o.position.x = s * E.at[0]! - H.x - sin(base) * sunk;
         o.position.z = E.at[2]! - H.z - cos(base) * sunk;

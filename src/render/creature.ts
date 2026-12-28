@@ -31,6 +31,10 @@ export interface Rig {
   grain?: number;
   /** How golden its shade is, 0..1. */
   warm?: number;
+  /** How far its hair gathers into broad pointed clumps, like leaves, 0..1. */
+  clump?: number;
+  /** How dark its hair is at the roots, 0..1 (1: no darker than the rest). */
+  root?: number;
   /** How closely its horns are ringed (1 if not said). */
   rings?: number;
   /** Its row of teeth (see `uTeeth`). */
@@ -287,6 +291,8 @@ const shared = {
   uStrand: { value: 150 },
   uCurl: { value: 0 },
   uLock: { value: 0 },
+  uClump: { value: 0 },
+  uRoot: { value: 0.62 },
   /** The way the pet leans into its movement: hair trails behind. */
   uDrag: { value: new Vector3() },
 };
@@ -487,7 +493,7 @@ float ldFold(vec3 q) {
 }
 float ldRelief(vec3 q) { return crNoise(q * vec3(9.0, 26.0, 9.0)) * 0.10 * uLid.y - ldFold(q); }`).replace('#include <color_fragment>', `#include <color_fragment>
   vec3 ldQ = vLid / uLid.x;
-  float ldRim = 1.0 - smoothstep(0.03, 0.10, abs(ldQ.y));
+  float ldRim = 1.0 - smoothstep(0.05, 0.13, abs(ldQ.y));
   {
     float fold = ldFold(ldQ), n = crNoise(ldQ * 3.1), fine = crNoise(ldQ * vec3(9.0, 26.0, 9.0));
     diffuseColor.rgb *= (0.88 + 0.24 * n) * (0.94 + 0.12 * fine) * mix(vec3(1.0), vec3(0.42, 0.34, 0.36), fold * 0.75);
@@ -626,6 +632,8 @@ export class Creature {
     shared.uStrand.value = 190 * this.rig.strand;
     shared.uCurl.value = this.rig.curl ?? 0;
     shared.uLock.value = this.rig.lock ?? 0;
+    shared.uClump.value = this.rig.clump ?? 0;
+    shared.uRoot.value = this.rig.root ?? 0.62;
     shared.uDrag.value.copy(drag);
     if (this.locks) {
       const g = this.locks.geometry as InstancedBufferGeometry, all = g.userData.locks as number, k = Math.max(0.22, Math.min(1, (scale * 11) / Math.max(1, camDist)));

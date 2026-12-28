@@ -27,7 +27,9 @@ type Light = keyof typeof LIGHTS;
 
 // ---- the stage ----
 const q = detectQuality(), canvas = $<HTMLCanvasElement>('cv');
-const gl = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// (a canvas with no alpha of its own: the fine hair is drawn with partial cover, and the page's colour would shine through it)
+const context = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' })!;
+const gl = new WebGLRenderer({ canvas, context, antialias: true });
 gl.setPixelRatio(q.pixelRatio);
 gl.toneMapping = NeutralToneMapping;
 gl.shadowMap.enabled = true;
