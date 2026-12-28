@@ -7,7 +7,7 @@ import { openStage } from './stage.mjs';
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const size = Number(arg('--size', 256)), only = arg('--only', '').split(',').filter(Boolean);
 const ITEMS = [
-  ...['hearth', 'farm', 'lumber', 'fish', 'shrine', 'pen'].map((k) => ({ name: k, struct: k })),
+  ...['hearth', 'farm', 'lumber', 'fish', 'shrine', 'nursery', 'pen'].map((k) => ({ name: k, struct: k })),
   // (each growth stage has its own look: 0 baby, 1 young, 2 grand; the menus use 1)
   ...['sheep', 'monkey', 'chicken'].flatMap((k) => [0, 1, 2].map((stage) => ({ name: stage === 1 ? k : k + stage, pet: k, stage }))),
   { name: 'hut', home: 2, size: 512 }, // for the app icon (scripts/icons.mjs)

@@ -28,7 +28,7 @@ try {
   await page.evaluate((days) => {
     const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start;
     sim.sandbox = true;
-    S.t = 150 * 0.3;
+    window.__hv.setTime(150 * 0.3);
     hv.ff(150 * 3);
     for (const [k, dx, dy] of [['farm', 5, 0], ['lumber', -5, 2], ['shrine', 0, 6]]) {
       outer: for (let r = 0; r < 12; r++) for (let a = 0; a < 16; a++)
@@ -64,7 +64,7 @@ try {
         x = h.x; y = h.y;
       } else { x += ox; y += oy; }
       r.fx = x + 0.5; r.fz = y + 0.5; r.zoom = Math.max(0, zoom); r.yaw = yaw; r.apply();
-      S.t = (day - 1) * 150 + tod * 150;
+      window.__hv.setTime((day - 1) * 150 + tod * 150);
       S.rains = []; S.fest = 0; S.rival.fest = 0; hv.setTool('hand');
       if (name === 'rain') { hv.sim().useTool('rain', x, y); hv.setTool('rain'); }
       if (name === 'bloom') hv.sim().useTool('bloom', x, y);

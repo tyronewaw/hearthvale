@@ -15,12 +15,14 @@
 <div id="left">
  <div id="hud" class="cloth">
   <div id="when"><div id="dial" aria-hidden="true"><i></i></div><div><b id="hs">Spring</b><span id="hd">Day 1</span></div></div>
+  <div id="power" data-g="faith" title=""><div><p><b id="hf">0</b> <span>prayer power</span><em id="hfr"></em></p><div class="meter"><i id="hfb"></i></div></div></div>
   <div id="stores">
-   <div class="res" data-g="faith" title="Faith, given by your people. It pays for blessings."><b id="hf">0</b><span>faith</span></div>
+   <div class="res" data-g="belief" id="hbel" title=""><b id="hb">0</b><span>belief</span></div>
    <div class="res" data-g="food" title="Food from farms and fishing. Homes grow slowly without it."><b id="hfo">0</b><span>food</span></div>
    <div class="res" data-g="wood" title="Wood for building."><b id="hwo">0</b><span>wood</span></div>
   </div>
-  <div id="folk" data-g="folk"><div><p><b id="hp">0</b> villagers <span id="hpg"></span></p><div class="meter" id="hpm"><i id="hpb"></i></div><p class="opt"><span id="hh"></span>, <span id="hw"></span></p></div></div>
+  <div id="folk" data-g="folk"><div><p><b id="hp">0</b> villagers <span id="hpg"></span></p><div class="meter" id="hpm"><i id="hpb"></i></div><p class="opt"><span id="hh"></span>, <span id="hw"></span></p><p class="opt" id="hfam"></p></div></div>
+  <div id="wants" hidden><span>They ask for</span><div id="wantl"></div></div>
   <button id="hrr" hidden title="The Red tribe. Win them over with big homes and Shrines near them, festivals, blessings and a kind pet. Click to go and look."><span id="hrl">Red tribe</span><b id="hr">0</b></button>
  </div>
  <div id="quest" class="cloth"><small id="qn">Quest 1</small><b id="qt"></b><p id="qx"></p></div>
@@ -68,7 +70,7 @@
  <div class="steps">
   <div><i class="stone" data-g="raise"></i><b>Flatten some land</b><span>Click to raise, right-click to lower, hold to keep going. The more flat, open land round a home, the bigger it grows.</span></div>
   <div><i class="stone" data-g="hand"></i><b>Put people to work</b><span>Pick a villager up and drop them on a building to give them that job. Pull up trees and drop them on a building site, or scoop food and wood from the stores by the Hearth.</span></div>
-  <div><i class="stone" data-g="bloom"></i><b>Bless and befriend</b><span>Your people give you faith for blessings. Hold one in your hand, then pour it out or throw it. Rub your pet when it does something you like, and it will do it more.</span></div>
+  <div><i class="stone" data-g="bloom"></i><b>Be believed in</b><span>Every villager who believes in you gives you prayer power, and that pays for miracles. Hold one in your hand, then pour it out or throw it. Rub your pet when it does something you like, and it will do it more.</span></div>
  </div>
  <dl class="keys">
   <div><dt><kbd>1</kbd> to <kbd>0</kbd></dt><dd>pick a tool</dd></div>
@@ -80,7 +82,10 @@
  </dl>
  <details><summary>Building and blessings</summary>
   <p>Farms, lumber camps, fishing huts, shrines and a pet pen cost wood and take a 2×2 patch of flat land. Builders from the Hearth put them up faster. Place the Totem to show wanderers where to look for land.</p>
-  <p>Bloom, Level, Rain, Rise and Festival unlock as your tribe grows and cost faith. Priests at a Shrine bring in more of it. Your pet learns a blessing after watching you cast it twice.</p></details>
+  <p>Bloom, Level, Rain, Rise and Festival unlock as your tribe grows and cost prayer power. Your pet learns a blessing after watching you cast it twice.</p></details>
+ <details><summary>Families and belief</summary>
+  <p>Your people have names, ages and families. Couples with room at home have children, who grow up and leave to found homes of their own. Put a grown-up down beside another and you make a match; put a couple side by side and they hope for a baby. A Nursery brings more children to the homes near it. The very old walk to the Hearth and begin again as a baby in the family.</p>
+  <p>Each of them believes in you a little or a lot. Miracles, gifts and prayer raise it, though the same wonder over and over impresses them less, and it fades if you do nothing. All their belief together decides how fast prayer power gathers, how much you can hold, and how far your miracles reach. The flags under the villagers show what they are asking for: answer, and they thank you.</p></details>
  <details><summary>Your pet</summary>
   <p>It has its own needs and habits. Hold the left button on it with the Hand and rub to stroke it; right-click to slap it. Do either straight after it acts, and it learns to do that more or less. Feed it food from the stores, or a whole tree. Tell it to roam Free, Follow your hand on its leash, Stay, or Send it somewhere.</p>
   <p>You both have a nature. Kind deeds make your hand pale and golden and your pet bright; slaps and mischief turn them dark. Two small voices will tell you what they think.</p></details>

@@ -1393,6 +1393,77 @@ def pen(lod):
     return m
 
 
+def nursery(lod):
+    """Where the village's children play: a low, droopy-hatted hut, a swing, a rocking ram, a see-saw and small clothes drying."""
+    m = Model(lod)
+    with m.at((-0.40, 0, -0.40), ry=0.45):
+        cottage(m, 0, 0.44, 0.44, 0.60, 5, 131, over=0.27, windows=((0, 0.95), (0, -0.95)), posts=9, pattern=3, lean=(0.06, -0.05), flag=True, pole=0.26)
+    if lod < 2:
+        flagstones(m, ((1, 0.0, 0.10), (5, 0.17, 0.08)), 133, y=0.004)
+    # the swing: two lashed A-frames, a branch across, a plank on ropes
+    with m.at((0.50, 0, -0.42), ry=-0.62):
+        for s in (-1, 1):
+            for z in (-1, 1):
+                m.tube([(s * 0.44, -0.03, z * 0.25), (s * 0.375, 0.42, z * 0.115), (s * 0.33, 0.90, -z * 0.045)], [0.030, 0.026, 0.021], BARK if z > 0 else OAK, seg(m, 8, 5, 3), caps="round", lump=0.13, seed=s * 3 + z)
+            m.tube([(s * 0.335, 0.835, 0), (s * 0.332, 0.885, 0)], 0.044, ROPE, seg(m, 8, 5, 3), caps=None)
+        m.tube([(-0.50, 0.835, 0), (-0.1, 0.862, 0.004), (0.2, 0.858, 0), (0.52, 0.845, 0)], [0.024, 0.031, 0.030, 0.022], ASH, seg(m, 9, 5, 3), caps="rings", lump=0.12, seed=6)
+        tilt = 0.20
+        seat = A([0, 0.30, tilt])
+        for s in (-1, 1):
+            m.tube([(s * 0.135, 0.845, 0.0), (s * 0.13, 0.31, tilt)], 0.0075, "#d8c08c", seg(m, 5, 4, 3), caps=None)
+        m.box((0.32, 0.024, 0.115), PALE, seat, (0.35, 0, 0), seed=7, wob=0.004)
+        # rags tied along the branch
+        for i, x in enumerate((-0.27, -0.21, 0.24, 0.29)):
+            for fl in (False, True):
+                m.grid(A([[(x - 0.02, 0.835, 0.03), (x + 0.02, 0.835, 0.03)], [(x - 0.026, 0.76, 0.045), (x + 0.012, 0.755, 0.036)], [(x - 0.012, 0.69, 0.034), (x + 0.018, 0.70, 0.044)]]), A([[(0, 0), (0.1, 0)], [(0, 0.2), (0.1, 0.2)], [(0, 0.4), (0.1, 0.4)]]), WHITE if i % 2 else CREAM, K_CLOTH, i % 2, flip=fl)
+    # a carved ram on rockers
+    with m.at((0.42, 0, 0.42), ry=0.55):
+        for s in (-1, 1):
+            m.tube([(s * 0.085, 0.085, -0.25), (s * 0.085, 0.022, -0.10), (s * 0.085, 0.022, 0.10), (s * 0.085, 0.085, 0.25)], 0.017, OAK, seg(m, 7, 5, 3), caps="round")
+            for z in (-0.105, 0.105):
+                m.tube([(s * 0.085, 0.035, z * 1.05), (s * 0.052, 0.21, z)], [0.017, 0.021], PALE, seg(m, 7, 5, 3), caps=None)
+        m.tube([(0, 0.225, -0.175), (0, 0.250, -0.06), (0, 0.248, 0.07), (0, 0.262, 0.16)], [0.054, 0.080, 0.078, 0.058], PALE, seg(m, 13, 8, 5), caps="round")
+        m.lathe([(0.0865, -0.07), (0.0905, -0.055), (0.0905, 0.055), (0.0865, 0.07)], WHITE, seg(m, 14, 8, 5), K_CLOTH, 1, warp=lambda P: np.stack([P[..., 0], P[..., 2] * 0.97 + 0.250, P[..., 1]], -1))
+        head(m, "ram", (0, 0.255, 0.175), 0.18)
+        m.tube([(-0.105, 0.36, 0.165), (0.105, 0.36, 0.165)], 0.010, OAK, 6, caps="round")
+    # a see-saw over a log
+    with m.at((-0.34, 0, 0.66), ry=-0.35):
+        m.tube([(0, 0.07, -0.15), (0, 0.07, 0.15)], 0.078, BARK, seg(m, 12, 7, 4), caps="rings", lump=0.12, seed=4)
+        m.box((0.92, 0.028, 0.115), ASH, (0, 0.166, 0), (0, 0, 0.17), seed=9, wob=0.005)
+        for s in (-1, 1):
+            m.tube([(s * 0.325 , 0.18 + s * 0.055, -0.05), (s * 0.325, 0.27 + s * 0.055, -0.05), (s * 0.325, 0.27 + s * 0.055, 0.05), (s * 0.325, 0.18 + s * 0.055, 0.05)], 0.009, OAK, 5, caps=None)
+    if lod < 2:
+        # little shirts on a line
+        a, b = A([-0.98, 0.50, 0.02]), A([-0.86, 0.50, 0.74])
+        for p in (a, b):
+            m.tube([(p[0], -0.03, p[2]), (p[0] * 1.01, 0.53, p[2])], [0.017, 0.013], BARK, seg(m, 6, 4, 3), caps="round", seed=3)
+        m.tube(arc(a, b, 7, (0, -0.03, 0)), 0.004, ROPE, 4, caps=None)
+        d = (b - a) / np.linalg.norm(b - a)
+        for i, (t, k) in enumerate(((0.22, 1), (0.50, 0), (0.77, 1))):
+            c = a + (b - a) * t - [0, 0.03 * 4 * t * (1 - t) + 0.004, 0]
+            q = A([(-0.055, 0), (-0.115, 0.045), (-0.092, 0.085), (-0.056, 0.055), (-0.064, 0.165), (0.064, 0.165), (0.056, 0.055), (0.092, 0.085), (0.115, 0.045), (0.055, 0)])
+            P = c + d * q[:, :1] - A([0, 1, 0]) * q[:, 1:] + A([-d[2], 0, d[0]]) * (np.sin(q[:, 1:] * 22 + i) * 0.010)
+            F = A([(0, 1, 2), (0, 2, 3), (0, 3, 6), (0, 6, 9), (9, 6, 7), (9, 7, 8), (3, 4, 5), (3, 5, 6)]).astype(int)
+            for f in (F, F[:, ::-1]):
+                m.add(P, f, q * 2, WHITE if k else CREAM, K_CLOTH, k)
+        plants(m, 0.02, 0.02 - 0.12, 0.08, 7, 6, bloom="#e9d28a")
+        plants(m, 0.86, -0.02, 0.10, 9, 8, bloom="#e88a7a")
+        pot(m, -0.78, -0.86 + 1.02, 0.55, CLAY2, seed=5, pattern=2)
+        drum(m, 0.02, 0.86, 0.62, seed=2)
+        stool(m, -0.02, 0.40, h=0.085, r=0.055, seed=3)
+        stool(m, 0.80, 0.30, h=0.10, r=0.06, seed=5)
+        # a ball, and hoops against the wall
+        V, F = icosphere(3 if lod == 0 else 1)
+        stripe = np.floor((np.arctan2(V[F].mean(1)[:, 0], V[F].mean(1)[:, 2]) / TAU + 0.5) * 6).astype(int) % 2
+        with m.at((0.12, 0.062, 0.62), rz=0.5, rx=0.4):
+            for s in (0, 1):
+                m.add(V * 0.062, F[stripe == s], V[:, :2] * 0.4, WHITE if s else CREAM, K_CLOTH, s, N=V)
+        rail(m, [(-0.98, -0.30), (-0.96, -0.94), (-0.30, -1.0)], 0.20, 4, gap=0.34)
+        rail(m, [(0.50, -0.99), (0.98, -0.92), (1.0, -0.34)], 0.20, 6, gap=0.34)
+    m.meta = dict(smoke=None, fire=None, r=1.0, h=1.45)
+    return m
+
+
 def totem(lod):
     """The totem wanderers gather round: the ape, the ram and the cock, one on another, spreading painted wings."""
     m = Model(lod)
@@ -1507,7 +1578,7 @@ def scaffold(lod):
     return m
 
 
-BUILD = dict(home0=tent, home1=hut, home2=round_hut, home3=big_hut, home4=longhouse, home5=lodge, hearth=hearth, farm=farm, lumber=lumber, fish=fish, shrine=shrine, pen=pen, totem=totem, site=site, scaffold=scaffold, log=log, pannier=pannier)
+BUILD = dict(home0=tent, home1=hut, home2=round_hut, home3=big_hut, home4=longhouse, home5=lodge, hearth=hearth, farm=farm, lumber=lumber, fish=fish, shrine=shrine, nursery=nursery, pen=pen, totem=totem, site=site, scaffold=scaffold, log=log, pannier=pannier)
 
 
 def main():

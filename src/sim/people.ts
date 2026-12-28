@@ -114,7 +114,10 @@ export function household(c: Ctx, b: Home, n: number): Vill[] {
       i++;
     } else if (!ma) add(hash2(b.id, 4) % 2, 19 + r(1) * 10);
     else if (n > 8 && i === n - 1) add(hash2(b.id, 5) % 2, 62 + r(1) * 12);
-    else add(hash2(b.id * 7 + i, 6) % 2, Math.min(years(S, ma) - ADULT - 2, 1 + kids++ * 3.4 + r(2) * 2), { ma: ma.id, pa: pa!.id });
+    else {
+      add(hash2(b.id * 7 + i, 6) % 2, Math.min(years(S, ma) - ADULT - 2, 1 + kids++ * 3.4 + r(2) * 2), { ma: ma.id, pa: pa!.id });
+      ma.kids++;
+    }
   }
   return out;
 }
@@ -172,6 +175,7 @@ function birth(c: Ctx, ma: Vill, b: Home): void {
   const S = c.S, pa = ma.mate, kid = mkV(c, 'resident', b.x + 0.5, b.y + 0.5, { ma: ma.id, pa, born: S.t, tribe: b.tribe, home: b.id, in: true, bel: ma.bel * 0.9 });
   kid.sk = c.rng.next() < 0.5 ? ma.sk : (c.who.get(pa)?.sk ?? ma.sk);
   b.pop++;
+  ma.kids++;
   S.vills.push(kid);
   c.who.set(kid.id, kid);
   if (b.tribe !== 0) return;
@@ -213,7 +217,7 @@ export function reborn(c: Ctx, v: Vill): void {
       ma = o;
     }
   }
-  Object.assign(v, { type: v.home === null ? 'settler' : 'resident', role: 'settler', job: null, mate: 0, ma: ma?.id ?? 0, pa: ma?.mate ?? 0, born: S.t, baby: 0, again: 0, love: 0, carry: 0, spot: null, goal: null, st: '', lives: v.lives + 1 });
+  Object.assign(v, { type: v.home === null ? 'settler' : 'resident', role: 'settler', job: null, mate: 0, ma: ma?.id ?? 0, pa: ma?.mate ?? 0, born: S.t, baby: 0, again: 0, love: 0, carry: 0, spot: null, goal: null, st: '', lives: v.lives + 1, kids: 0 });
   const b = homeById(S, ma?.home ?? null) ?? old;
   if (b) {
     moveIn(c, v, b);
@@ -249,7 +253,7 @@ function newcomers(c: Ctx): void {
 
 /** How many couples in a home could have a child. */
 const nestIn = (S: State, folk: Vill[]): Vill[] =>
-  folk.filter((v) => v.sex === 1 && v.mate > 0 && years(S, v) >= ADULT && years(S, v) < LAST_CHILD && folk.some((o) => o.id === v.mate));
+  folk.filter((v) => v.sex === 1 && v.mate > 0 && years(S, v) >= ADULT && years(S, v) < LAST_CHILD && v.kids < B.mostKids + (v.keen > S.t ? 2 : 0) && folk.some((o) => o.id === v.mate));
 
 /** The full house: its young ones, singles first, set out to find homes of their own. */
 function leaveHome(c: Ctx, b: Home, folk: Vill[], room: number): void {

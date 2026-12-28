@@ -14,7 +14,7 @@ await Promise.all(only.map(async (q) => {
     const rows = await page.evaluate(({ parts }) => {
       const hv = window.__hv, S = hv.sim().S, r = hv.rig, out = [];
       hv.ff(150 * 6);
-      S.t = Math.floor(S.t / 150) * 150 + 0.45 * 150;
+      window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.45 * 150);
       for (const zoom of [0.2, 0.45, 1]) {
         r.fx = S.start[0]; r.fz = S.start[1]; r.zoom = zoom; r.apply();
         window.__settle(20);

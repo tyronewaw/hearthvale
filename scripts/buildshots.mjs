@@ -7,7 +7,7 @@ import { openStage } from './stage.mjs';
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; }, size = Number(arg('--size', 340)), only = arg('--only', '');
 const ITEMS = [
   ...[0, 1, 2, 3, 4, 5].map((lv) => ({ label: ['Tepee', 'Hut', 'Round hut', 'Big hut', 'Longhouse', 'Great lodge'][lv], home: { lv, tribe: 0, bel: 0 } })),
-  ...['hearth', 'farm', 'lumber', 'fish', 'shrine', 'pen'].map((k) => ({ label: k[0].toUpperCase() + k.slice(1), struct: { k, prog: 1, tribe: 0, sz: 2 } })),
+  ...['hearth', 'farm', 'lumber', 'fish', 'shrine', 'nursery', 'pen'].map((k) => ({ label: k[0].toUpperCase() + k.slice(1), struct: { k, prog: 1, tribe: 0, sz: 2 } })),
   ...[0.1, 0.4, 0.6, 0.75, 0.9].map((p) => ({ label: `Site ${Math.round(p * 100)}%`, struct: { k: 'farm', prog: p, tribe: 0, sz: 2 } })),
   { label: 'Totem', totem: true },
   { label: 'Red round hut', home: { lv: 2, tribe: 1, bel: 0 } },

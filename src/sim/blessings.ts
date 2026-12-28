@@ -28,7 +28,7 @@ export function bloom(c: Ctx, vx: number, vy: number, r: number, plantTrees: boo
 
 /** Rain: a soft cloud that makes homes and farms beneath it grow faster, and flowers bloom. */
 export function rain(c: Ctx, vx: number, vy: number, seconds: number = BALANCE.rainSeconds, r = 5): void {
-  c.S.rains.push({ x: wrap(vx), y: wrap(vy), t: seconds, r });
+  c.S.rains.push({ x: wrap(vx), y: wrap(vy), t: seconds, r, d: seconds });
   bloom(c, vx, vy, r * 0.8, false);
 }
 

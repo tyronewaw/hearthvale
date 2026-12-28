@@ -164,7 +164,7 @@ export function canSettle(c: Ctx, x: number, y: number): boolean {
 export const BLANK = {
   type: 'resident' as VillType, role: 'settler' as Vill['role'], job: null, home: null, think: 0, blocked: 0, tribe: 0 as Tribe, c: 0, sk: 0, face: 0, st: '' as Vill['st'], t: 0, dizzy: 0,
   wave: 0, mv: false, spot: null, spotT: 0, carry: 0, goal: null, chop: null, plant: null,
-  ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, again: 0, lives: 0, bel: BALANCE.belStart as number, in: false, rush: 0,
+  ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, again: 0, lives: 0, kids: 0, bel: BALANCE.belStart as number, in: false, rush: 0,
 };
 
 /** Someone new: a grown-up unless told otherwise. */

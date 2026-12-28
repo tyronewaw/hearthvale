@@ -33,7 +33,7 @@ export const QUESTS: readonly Quest[] = [
   { id: 'belief', t: 'Believers', x: 'Every villager who believes in you adds to your prayer power. Reach 50 belief with blessings, gifts and a helpful pet.', ok: (S) => S.belief >= 50, r: 30 },
   { id: 'village', t: 'A real village', x: `Reach ${BALANCE.goal / 5} villagers.`, ok: (S) => S.popNow >= BALANCE.goal / 5, r: 40 },
   { id: 'welcome', t: 'A warm welcome', x: 'Win over someone from the Red tribe: build big homes near them, bless their land, or carry a wanderer into your land.', ok: (S) => !S.rival || S.rival.joined > 0 || S.rival.united, r: 30 },
-  { id: 'shrine', t: 'Quiet faith', x: 'Build a Shrine and give it a priest. Your people will come and pray there too.', ok: (S) => roleCount(S, 'priest') > 0, r: 40 },
+  { id: 'shrine', t: 'A place to pray', x: 'Build a Shrine and give it a priest. Your people will come and pray there too.', ok: (S) => roleCount(S, 'priest') > 0, r: 40 },
   { id: 'nursery', t: 'A place to play', x: 'Build a Nursery near your homes. Children play there, and couples nearby have more of them.', ok: (S) => has(S, 'nursery'), r: 30 },
   { id: 'tricks', t: 'Clever pet', x: 'Teach your pet 3 tricks. It learns by watching you bless the land or place buildings nearby, twice each.', ok: (S) => (S.pet?.tricks.length ?? 0) >= 3, r: 40 },
   { id: 'lodge', t: 'Great lodge', x: 'Grow a home into a great lodge: it needs a full 5×5 of flat, open land.', ok: (S) => S.maxLv >= 5, r: 60 },

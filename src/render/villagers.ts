@@ -179,6 +179,7 @@ export class Villagers {
     }
     // round the fire people turn to it
     const H = v.tribe === 1 ? rivalHearth(S) : hearth(S), fire = H && Math.hypot(wd(centreX(H), x), wd(centreY(H), z)) < 4 ? towards(x, z, centreX(H), centreY(H)) : undefined;
+    if (v.st === 'pray') return { clip: v.id % 5 < 3 ? 'bow' : 'pray', yaw: v.mv ? undefined : Math.PI / 2 - v.face };
     if (v.st === 'rest') return { clip: 'warm', yaw: fire };
     if (S.fest > 0 || (v.tribe === 1 && (S.rival?.fest ?? 0) > 0)) return { clip: ['danceA', 'danceB', 'cheer', 'danceA'][v.id % 4] as ClipId, yaw: fire };
     if (v.st === 'sit') return { clip: v.id % 3 && fire !== undefined ? 'warm' : 'sit', yaw: fire, face: FACE.calm };

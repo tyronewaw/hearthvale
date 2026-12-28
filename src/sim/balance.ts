@@ -125,6 +125,8 @@ export const BALANCE = {
   year: 15,
   /** Seconds from the first sign of a baby to its birth, and of courting. */
   carrySeconds: 24,
+  /** Most children one couple has; a match made by the hand allows two more. */
+  mostKids: 6,
   courtSeconds: 14,
   /** How far apart people can fall in love (tiles). */
   courtRange: 26,

@@ -161,6 +161,8 @@ export interface Vill {
   /** Seconds until they begin again (0: not yet), and how many times they have. */
   again: number;
   lives: number;
+  /** Children she has had (in this life). */
+  kids: number;
   /** How much they believe in you (0..100). */
   bel: number;
   /** Indoors, out of sight. */
@@ -219,7 +221,7 @@ export interface State {
   popNow: number;
   won: boolean;
   /** Rain clouds: r is how far each reaches (5 when absent, in older saves). */
-  rains: { x: number; y: number; t: number; r?: number }[];
+  rains: { x: number; y: number; t: number; r?: number; d?: number }[];
   /** Festival seconds left. */
   fest: number;
   cheers: { x: number; y: number; t: number }[];

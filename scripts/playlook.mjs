@@ -31,13 +31,13 @@ const look = (x, z, zoom, yaw) => page.evaluate(([x, z, zoom, yaw]) => { const r
 
 const [sx, sy] = await page.evaluate(({ grow, kind, stage, tod }) => {
   const hv = window.__hv, sim = hv.sim(), S = sim.S;
-  S.t = 45;
+  window.__hv.setTime(45);
   hv.ff(150 * 2);
   S.wood = 160; S.food = 200;
   hv.ff(grow);
   sim.choosePet(kind, 'Pip', S.start[0] + 4, S.start[1] - 3);
   S.pet.xp = [0, 60, 200][stage];
-  S.t = Math.floor(S.t / 150) * 150 + tod * 150;
+  window.__hv.setTime(Math.floor(S.t / 150) * 150 + tod * 150);
   sim.drain();
   return S.start;
 }, { grow: 90, kind: opts.pet ?? 'monkey', stage: Number(opts.stage ?? 1), tod: Number(opts.tod ?? 0.42) });

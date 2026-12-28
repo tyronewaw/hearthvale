@@ -359,7 +359,7 @@ export class PetView {
       }
       const al = alignment(P);
       creatureUniforms.uNature.value += (Math.max(-1, Math.min(1, al / 1.6)) - creatureUniforms.uNature.value) * Math.min(1, dt * 0.5);
-      creatureUniforms.uWet.value += ((wet ? 1 : S.rains.some((r) => Math.hypot(wd(r.x, x), wd(r.y, z)) < 3.5) ? 0.8 : 0) - creatureUniforms.uWet.value) * Math.min(1, dt * (wet ? 3 : 0.4));
+      creatureUniforms.uWet.value += ((wet ? 1 : S.rains.some((r) => Math.hypot(wd(r.x, x), wd(r.y, z)) < 0.7 * (r.r ?? 5)) ? 0.8 : 0) - creatureUniforms.uWet.value) * Math.min(1, dt * (wet ? 3 : 0.4));
       c.dress(sc, day, camDist, this.drag, eye);
       c.bone.head!.getWorldPosition(this.headAt);
       c.bone.handR!.getWorldPosition(this.handAt);

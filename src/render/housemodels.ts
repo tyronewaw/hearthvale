@@ -25,7 +25,7 @@ export type HouseName = 'home0' | 'home1' | 'home2' | 'home3' | 'home4' | 'home5
 const model = (name: HouseName): Model => ({ ...(meta as unknown as Record<string, Omit<Model, 'geo'>>)[name]!, geo: [new BufferGeometry(), new BufferGeometry(), new BufferGeometry()] });
 
 export const HOMES = ([0, 1, 2, 3, 4, 5] as const).map((lv) => model(`home${lv}`));
-export const STRUCT_MODELS = Object.fromEntries((['hearth', 'farm', 'lumber', 'fish', 'shrine', 'pen'] as const).map((k) => [k, model(k)])) as Record<StructKind, Model>;
+export const STRUCT_MODELS = Object.fromEntries((['hearth', 'farm', 'lumber', 'fish', 'shrine', 'nursery', 'pen'] as const).map((k) => [k, model(k)])) as Record<StructKind, Model>;
 export const TOTEM = model('totem');
 /** What stands on the ground while something is built: pegs, rope and materials, then poles and planks (one unit across, stretched to fit). */
 export const SITE = model('site');

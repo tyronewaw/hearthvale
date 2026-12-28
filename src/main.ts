@@ -12,6 +12,8 @@ import { Audio } from './audio/audio';
 import { Voices, type Listener } from './audio/voices';
 import { TOOL } from './sim/defs';
 import { Sim } from './sim/sim';
+import { reach } from './sim/belief';
+import { ADULT, ELDER, TODDLER, familyOf, nameOf, years } from './sim/people';
 import { beliefRate, rivalMood } from './sim/rival';
 import { NEW_SIZE, centreX, centreY, fields, inInfluence, rivalHearth, sizeOf, startle, storeSpots, validSite, workersAt } from './sim/village';
 import { isWater } from './sim/terrain';
@@ -34,7 +36,7 @@ import { Ui } from './ui/hud';
 import { Conscience } from './ui/conscience';
 import { PetCard } from './ui/petcard';
 import { HNAME, PET_STAGE_SCALE, keen, lesson, petStage, taught, type Habit } from './sim/pet';
-import type { Held } from './sim/world';
+import type { Held, Vill } from './sim/world';
 
 /** Debug and test hook used by scripts/smoke.mjs. */
 export interface HvDebug {
@@ -60,6 +62,7 @@ export interface HvDebug {
   throwHeld(vx: number, vz: number): { x: number; z: number } | null;
   /** Jump the clock to a time of day (0..1) on the current day, for screenshots. */
   timeOfDay(t: number): void;
+  setTime(t: number): void;
   save(): void;
   /** Villager voice clips: how many are bundled, decoded and failed, and how many lines have played. */
   voices(): Promise<{ count: number; decoded: number; failed: string[]; said: number; spoken: string[]; on: boolean; running: boolean }>;
@@ -475,7 +478,7 @@ function chatter(rdt: number): void {
   if ((chatT -= rdt) > 0) return;
   chatT = 2.5 + Math.random() * 4;
   if (!voices.count || rig.dist > 30) return;
-  const S = sim.S, near = S.vills.filter((v) => v.dizzy <= 0 && Math.hypot(wd(rig.fx, v.x), wd(rig.fz, v.y)) < 10);
+  const S = sim.S, near = S.vills.filter((v) => !v.in && v.dizzy <= 0 && years(S, v) >= TODDLER && Math.hypot(wd(rig.fx, v.x), wd(rig.fz, v.y)) < 10);
   const v = near[Math.floor(Math.random() * near.length)];
   if (v) voices.say(v.tribe === 1 ? 'red_chatter' : 'chatter', v.x, v.y, v.id, listener(), 0.55);
 }
@@ -577,6 +580,20 @@ else if (!sim.S.pet && !params.has('nopet')) setTimeout(() => petCard.openChoose
 let restedAt = 0;
 addEventListener('pointermove', () => (restedAt = performance.now()), { passive: true });
 
+/** Who a villager is: their name and age, what they do, their family and what they think of you. */
+function aboutVill(v: Vill): string {
+  const S = sim.S, age = Math.max(0, Math.floor(years(S, v))), f = familyOf(S, v), at = v.home !== null;
+  const what = age < TODDLER ? 'a baby' : age < ADULT ? 'a child' : v.role !== 'settler' ? (/^[aeiou]/.test(ROLE_NAME[v.role]) ? 'an ' : 'a ') + ROLE_NAME[v.role] : age >= ELDER ? 'an elder' : at ? '' : 'looking for a home';
+  const list = (l: string[]) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`);
+  const kin: string[] = [];
+  if (f.mate) kin.push(`Together with ${nameOf(f.mate)}`);
+  if (v.baby > 0) kin.push('Expecting a baby');
+  if (age < ADULT && (f.ma || f.pa)) kin.push(`Child of ${list([f.ma, f.pa].filter((o) => !!o).map((o) => nameOf(o)))}`);
+  if (f.kids.length) kin.push(f.kids.length > 4 ? `${f.kids.length} children` : `Children: ${list(f.kids.map(nameOf))}`);
+  const faith = v.bel < 25 ? 'Hardly believes in you' : v.bel < 45 ? 'Half believes in you' : v.bel < 65 ? 'Believes in you' : v.bel < 85 ? 'Believes in you deeply' : 'Would follow you anywhere';
+  return `<b>${nameOf(v)}</b>, ${age}${what ? `, ${what}` : ''}${kin.length ? `<br>${kin.join('<br>')}` : ''}<br><i>${v.again ? 'Going to the Hearth to begin again' : faith}</i>`;
+}
+
 /** Tooltip for whatever is under the pointer (the prototype's hover()). */
 function tooltip(): string | null {
   const ptr = controls.pointer, hit = controls.hover, S = sim.S;
@@ -596,8 +613,7 @@ function tooltip(): string | null {
       if (v.tribe === 1)
         return `<b>Red tribe ${v.type === 'resident' ? 'villager' : 'wanderer'}</b><br>` +
           (inInfluence(S, v.x, v.y) ? 'Grab them and put them down in your land: they will join you' : 'Outside your land. Build homes nearer to win them over');
-      const what = v.role === 'settler' ? (v.type === 'resident' ? 'Villager at home' : 'Wanderer') : ROLE_NAME[v.role][0]!.toUpperCase() + ROLE_NAME[v.role].slice(1);
-      return `<b>${what}</b><br>Grab to carry. Drop on a building to give a job.`;
+      return aboutVill(v) + (S.stat.drops + S.stat.throws < 6 ? '<br>Grab to carry. Drop on a building to give a job, or beside somebody to make a match' : '');
     }
     const s = pickStore(ptr.x, ptr.y);
     if (s) {
@@ -618,7 +634,11 @@ function tooltip(): string | null {
   }
   if (b?.kind === 'home') {
     const f = fields(sim, b.x, b.y);
-    return `<b>${BN[b.lv]}</b><br>${Math.floor(b.pop)} of ${BMAX[b.lv]} villagers<br>Open fields ${f} of 25` +
+    const folk = S.vills.filter((v) => v.home === b.id).sort((p, q) => p.born - q.born), kids = folk.filter((v) => years(S, v) < ADULT).length, due = folk.filter((v) => v.baby > 0);
+    const heads = folk.filter((v) => v.mate && years(S, v) < ELDER).slice(0, 2);
+    return `<b>${heads.length ? `${heads.map(nameOf).join(' and ')}'s ${BN[b.lv]!.toLowerCase()}` : BN[b.lv]}</b><br>${b.pop} of ${BMAX[b.lv]} live here${kids ? `, ${kids} of them ${kids === 1 ? 'a child' : 'children'}` : ''}` +
+      (due.length ? `<br>${due.map(nameOf).join(' and ')} ${due.length > 1 ? 'are' : 'is'} expecting` : b.pop >= BMAX[b.lv]! ? '<br>Full: the young ones will leave to find homes' : '') +
+      `<br>Open fields ${f} of 25` +
       (b.lv < 5 ? `<br>${BTH[b.lv + 1]} fields to become a ${BN[b.lv + 1]!.toLowerCase()}` : '') +
       (b.tb > 1 ? `<br>Trees nearby: growth +${Math.round((b.tb - 1) * 100)}%` : '');
   }
@@ -632,7 +652,11 @@ function tooltip(): string | null {
     if (b.k === 'pen')
       return `<b>${S.pet ? S.pet.name + "'s pen" : D.name}</b>${building}<br>Sleeps here and rests twice as fast` +
         `<br>Bedding fertilises farms within ${BALANCE.penFertR} tiles`;
+    if (b.k === 'nursery')
+      return `<b>${D.name}</b>${building}<br>Homes within ${BALANCE.nurseryR} tiles have more children, and children come to play` +
+        '<br>Put a couple down here and they will hope for a baby';
     return `<b>${D.name}</b>${building}<br>${n} of ${D.cap} ${D.role}s` +
+      (b.k === 'shrine' && b.prog >= 1 ? `<br>${S.praying ? `${S.praying} of your people are praying now` : 'People off work come here to pray by day'}` : '') +
       (b.k === 'hearth' ? `<br>Store: ${Math.floor(S.food)} food, ${Math.floor(S.wood)} wood` : '') +
       (b.fert > 0 ? '<br>Fertilised: double harvest' : '');
   }
@@ -735,7 +759,7 @@ function frame(now: number): void {
   const hover = controls.dragging ? null : controls.hover;
   const td = TOOL[tool], blessing = !!td && td.r > 0 && hover;
   const bless = blessing && hover
-    ? { at: { vx: hover.vx, vz: hover.vz }, r: td!.r, square: tool === 'flat', ok: (sandbox || sim.S.best >= td!.need) && (sandbox || sim.S.faith >= td!.cost) }
+    ? { at: { vx: hover.vx, vz: hover.vz }, r: reach(sim.S, tool), square: tool === 'flat', ok: (sandbox || sim.S.best >= td!.need) && (sandbox || sim.S.faith >= td!.cost) }
     : null;
   const ghost = tool === 'build' && hover
     ? { kind: bsel, tile: buildAnchor(hover), ok: validSite(sim, bsel, ...buildAnchor(hover)) && (sandbox || sim.S.wood >= STRUCTS[bsel].wood) }
@@ -795,10 +819,16 @@ window.__hv = {
     for (let i = 0; i < seconds / TICK; i++) sim.tick();
   },
   info: () => ({ calls: R.gl.info.render.calls, triangles: R.gl.info.render.triangles, fps, tier: R.q.tier }),
-  timeOfDay: (t) => {
-    const S = sim.S;
-    S.t = Math.floor(S.t / DAY) * DAY + t * DAY;
+  /** Jump to a moment. Everyone keeps the age they were. */
+  setTime: (t) => {
+    const S = sim.S, d = t - S.t;
+    S.t = t;
+    for (const v of [...S.vills, ...[S.held, ...S.flying].flatMap((o) => (o?.k === 'v' ? [o.v] : []))]) {
+      v.born += d;
+      v.keen += d;
+    }
   },
+  timeOfDay: (t) => window.__hv!.setTime(Math.floor(sim.S.t / DAY) * DAY + t * DAY),
   save,
   physicsReady: () => !!physics,
   lastThrow: () => lastThrow,

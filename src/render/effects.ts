@@ -116,18 +116,18 @@ export class Effects {
     this.clouds.begin();
     this.rain.begin();
     for (const r of S.rains) {
-      const k = Math.min(1, r.t / 2, (25 - r.t + 0.5) / 1.5 + 0.2);
+      const k = Math.min(1, r.t / 2, ((r.d ?? 25) - r.t + 0.5) / 1.5 + 0.2), wide = RAIN_R * ((r.r ?? 5) / 5), more = wide / RAIN_R;
       const x = fx + wd(fx, r.x + 0.5), z = fz + wd(fz, r.y + 0.5), base = standY(S, wrap(r.x + 0.5), wrap(r.y + 0.5));
       const top = base + 5.2 + Math.sin(time * 1.3 + r.x) * 0.1;
-      for (let i = 0; i < PUFFS; i++) {
+      for (let i = 0; i < PUFFS * more; i++) {
         const h = hash2(i, r.x * 17 + r.y), a = (h % 628) / 100, d = Math.sqrt(((h >>> 10) % 100) / 100), e = 1 - d;
         rainCol.copy(RAIN_LO).lerp(RAIN_HI, 0.2 + e * 0.6).multiplyScalar(1 - night * 0.7);
-        this.clouds.put(CELL.puff, x + Math.cos(a) * d * RAIN_R, top + e * ((h >>> 17) % 100) / 130, z + Math.sin(a) * d * RAIN_R * 0.85, (1 + e * 0.7) * Math.max(0.05, k), rainCol, 0.8 * Math.min(1, k + 0.1), a * 0.1);
+        this.clouds.put(CELL.puff, x + Math.cos(a) * d * wide, top + e * ((h >>> 17) % 100) / 130, z + Math.sin(a) * d * wide * 0.85, (1 + e * 0.7) * Math.max(0.05, k), rainCol, 0.8 * Math.min(1, k + 0.1), a * 0.1);
       }
       if (k <= 0.3) continue;
       dropCol.copy(DROP).multiplyScalar(1 - night * 0.6);
       for (let i = 0; i < STREAKS + SPLASHES; i++) {
-        const h = hash2(i, r.x * 31 + r.y), a = (h % 6283) / 1000, d = Math.sqrt(((h >>> 13) % 1000) / 1000) * RAIN_R, off = ((h >>> 23) % 100) / 100;
+        const h = hash2(i, r.x * 31 + r.y), a = (h % 6283) / 1000, d = Math.sqrt(((h >>> 13) % 1000) / 1000) * wide, off = ((h >>> 23) % 100) / 100;
         const dx = x + Math.cos(a) * d, dz = z + Math.sin(a) * d * 0.9;
         if (i < STREAKS) {
           const f = (time * 1.7 + off) % 1, drop = top - 0.3 - base;

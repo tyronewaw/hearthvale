@@ -32,7 +32,7 @@ export const STAGES = ['Baby', 'Young', 'Grand'] as const;
 export const PETS: Record<PetKind, { name: string; def: string; speed: number; learn: number; traits: string[] }> = {
   sheep: { name: 'Sheep', def: 'Wooly', speed: 1.1, learn: 1, traits: ['Gentle and sleepy.', 'Helps by fertilising farms so they yield double.', 'Mischief: nibbles the crops.'] },
   monkey: { name: 'Monkey', def: 'Pip', speed: 1.5, learn: 1.5, traits: ['Clever: learns 50% faster.', 'Helps by hauling trees to the Hearth for wood.', 'Mischief: throws villagers about.'] },
-  chicken: { name: 'Chicken', def: 'Clucky', speed: 1.7, learn: 1, traits: ['Busy and cheerful.', 'Helps by laying golden eggs full of faith.', 'Mischief: pecks villagers out of their huts.'] },
+  chicken: { name: 'Chicken', def: 'Clucky', speed: 1.7, learn: 1, traits: ['Busy and cheerful.', 'Helps by laying golden eggs full of prayer power.', 'Mischief: pecks villagers out of their huts.'] },
 };
 
 export interface PetAct {
