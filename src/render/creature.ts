@@ -183,12 +183,12 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
       h -= fold * 0.9;
     }
   } else if (kind < 2.5) {
-    // rings of growth round a horn (way.x: how far along it), close at the root, wide in the long middle
-    float on = smoothstep(0.2, 0.36, way.z), u = clamp((way.x + 0.9) / 1.8, 0.0, 1.0), at = (u * 24.0 - 5.0 * u * u + 1.6 * sin(u * 13.0)) * uRings;
+    // rings of growth round a horn (way.x: how far along it, way.y: the rest of that number), close at the root, wide in the long middle
+    float on = smoothstep(0.2, 0.36, way.z), u = clamp((way.x + way.y / 76.2 + 0.7) / 1.4, 0.0, 1.0), at = (u * 24.0 - 5.0 * u * u + 1.6 * sin(u * 13.0)) * uRings + 0.5; // (the root starts on a ridge)
     at += (crNoise(p * 30.0) - 0.5) * 0.24 + (crNoise(p * 110.0) - 0.5) * 0.05;
-    float g = abs(fract(at) - 0.5) * 2.0, k = on * (1.0 - smoothstep(0.12, 0.4, clamp(run * 14.0 * uRings, 0.0, 1.0))) * (1.0 - smoothstep(0.86, 1.0, u)) * (0.55 + 0.45 * crHash(vec3(floor(at + 0.5), 2.0, 5.0)).x);
-    fold = smoothstep(0.55, 0.98, g) * k;
-    h += (1.0 - g * g) * 0.6 * k - fold * 1.1;
+    float g = abs(fract(at) - 0.5) * 2.0, k = on * (1.0 - smoothstep(0.18, 0.5, clamp(run * 14.0 * uRings, 0.0, 1.0))) * (1.0 - smoothstep(0.86, 1.0, u));
+    fold = smoothstep(0.42, 0.98, g) * k * (0.55 + 0.45 * crHash(vec3(floor(at + 0.5), 2.0, 5.0)).x); // (its number changes at the top of a ridge, where there is no groove)
+    h += (1.0 - g * g) * 0.8 * k - fold * 1.3; // deep, rounded ridges
   }
   else if (kind > 7.5) {
     // teeth, side by side along the gum (way.x: how far along, way.z: how many), each rounded into the gap to the next
@@ -202,7 +202,7 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
   float crNear = 1.0 - smoothstep(0.0025, 0.009, length(fwidth(vRest))); // the relief fades out with distance
   bool crScaly = crKind > 2.5 && crKind < 3.5;
   vec3 crPx = dFdx(vRest), crPy = dFdy(vRest), crWx = dFdx(vVane), crWy = dFdy(vVane);
-  float crFold, crRun = crKind < 1.5 ? (length(crWx) + length(crWy)) / max(0.05, length(vVane)) : abs(crWx.x) + abs(crWy.x), crH = crShape(vRest, crKind, vVane, crPx, crPy, crRun, crFold), crFlat = crH;
+  float crFold, crRun = crKind < 1.5 ? (length(crWx) + length(crWy)) / max(0.05, length(vVane)) : abs(crWx.x + crWx.y / 76.2) + abs(crWy.x + crWy.y / 76.2), crH = crShape(vRest, crKind, vVane, crPx, crPy, crRun, crFold), crFlat = crH;
   if (crKind > 6.5 && crKind < 7.5) {
     // the outline: a round-ended blade, or a long point for a hackle, its edge a little parted
     float av = abs(vVane.y), t = clamp(vVane.x, 0.0, 1.0), bar = (t + av * 0.2) * 46.0 + crNoise(vRest * 40.0), fb = 1.0 - smoothstep(0.06, 0.2, fwidth(bar));
@@ -238,7 +238,7 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
     if (crKind > 7.5) diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.80, 0.62, 0.40), diffuseColor.rgb, smoothstep(-0.45, 0.2, vVane.y)) * mix(vec3(1.0), vec3(0.34, 0.20, 0.16), crFold); // yellower at the root, dark between
     diffuseColor.rgb *= 0.94 + 0.12 * crNoise(vRest * 14.0);
   }`).replace('#include <roughnessmap_fragment>', `
-  float roughnessFactor = crKind < 0.5 ? 0.56 : crKind < 1.5 ? 0.78 : crKind < 2.5 ? 0.42 : crKind < 3.5 ? 0.5 : crKind < 4.5 ? 0.18 : crKind < 5.5 ? 0.9 : crKind < 6.5 ? 0.3 : crKind < 7.5 ? 0.5 : 0.36;
+  float roughnessFactor = crKind < 0.5 ? 0.56 : crKind < 1.5 ? 0.78 : crKind < 2.5 ? 0.58 : crKind < 3.5 ? 0.5 : crKind < 4.5 ? 0.18 : crKind < 5.5 ? 0.9 : crKind < 6.5 ? 0.3 : crKind < 7.5 ? 0.5 : 0.36;
   roughnessFactor = mix(roughnessFactor + (1.0 - crH) * 0.2 * crNear, 0.25, uWet * 0.7);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   {
@@ -477,7 +477,8 @@ ${HASH}
 float ldFold(vec3 q) {
   float h = abs(q.y) + (crNoise(q * 2.3) - 0.5) * 0.05 - q.x * q.x * 0.14;
   float f = h * 7.0 + crNoise(q * 2.6) * 1.6, fine = 1.0 - smoothstep(0.0, 0.30, abs(fract(f) - 0.5));
-  return 0.8 * max(fine * smoothstep(0.14, 0.4, h) * smoothstep(0.35, 0.8, crNoise(q * vec3(3.0, 5.0, 3.0) + 7.0)) * min(0.6, uLid.y * 0.45), (1.0 - smoothstep(0.0, 0.07, abs(h - 0.46))) * 0.8 * smoothstep(1.0, 0.6, abs(q.x)));
+  float deep = (q.y > 0.0 ? 1.0 : 0.35) * min(1.0, 0.15 + uLid.y * 0.6); // hardly there in the young, or under the eye
+  return 0.8 * max(fine * smoothstep(0.14, 0.4, h) * smoothstep(0.35, 0.8, crNoise(q * vec3(3.0, 5.0, 3.0) + 7.0)) * min(0.6, max(0.0, uLid.y - 0.2) * 0.55), (1.0 - smoothstep(0.0, 0.07, abs(h - 0.46))) * 0.8 * deep * smoothstep(1.0, 0.6, abs(q.x)));
 }
 float ldRelief(vec3 q) { return crNoise(q * vec3(9.0, 26.0, 9.0)) * 0.10 * uLid.y - ldFold(q); }`).replace('#include <color_fragment>', `#include <color_fragment>
   vec3 ldQ = vLid / uLid.x;

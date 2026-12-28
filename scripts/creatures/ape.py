@@ -328,6 +328,9 @@ def monkey(stage):
         fore = P.limb(lerp(el, wr, 0.05), wr, 0.10, 0.075, 0.03, sym=True)
         P.colour(fore * 0.85, dark)
         P.locks(fore, 0.084 * k, base, 0.05)
+        if grand:  # worn short above the knuckles it walks on
+            for t, long in ((0.62, 0.055), (0.80, 0.036), (0.96, 0.020)):
+                P.locks(P.ball(lerp(el, wr, t), (0.095, 0.050, 0.095), 0.02, sym=True), long * k, base, 0.05)
         P.colour(fore * P.noise(16, 3) * 0.3, copper)
         # the mantle: long gold over the shoulders, nape and upper back
         man = np.maximum(P.ball((0, sh[1] + 0.004, sh[2] - 0.03), (sh[0] + 0.075 * m, 0.105 * m, 0.13 * m), 0.045), P.ball((0, ch[1] + 0.05, ch[2] - 0.1), (0.17 * m, 0.13, 0.1), 0.04))

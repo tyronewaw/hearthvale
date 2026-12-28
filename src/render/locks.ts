@@ -166,15 +166,22 @@ float lkHash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
   q += dot(q, q.yzx + 33.33);
   return fract((q.x + q.y) * q.z);
-}`).replace('#include <color_fragment>', `#include <color_fragment>
+}
+${feather ? '' : `float lkTone = 0.5;
+/** A lock cut into n strands, each ending at its own length and thinning to a point: how solid it is here, its two numbers, and how much of one a pixel covers. */
+vec4 lkStrands(float n, float at, float own, float edge) {
+  float x = (vLk.x * 0.5 + 0.5) * n + (sin(at * 5.0 + own) * 0.55 + sin(at * 13.0 + own * 1.7) * 0.16) * at * n / 5.0, i = floor(x), fw = fwidth(x);
+  float h2 = lkHash(vec2(i + 31.0, own + n)), u = at / (mix(0.58, 1.0, h2) * edge);
+  return vec4(clamp((0.56 * sqrt(max(0.0, 1.0 - pow(u, 2.4))) - abs(x - i - 0.5)) / max(fw, 0.04) + 0.5, 0.0, 1.0), lkHash(vec2(i + 3.0, own + n)), h2, fw);
+}`}`).replace('#include <color_fragment>', `#include <color_fragment>
   float lkAt = clamp(vLk.y, 0.0, 1.0);
   {${feather ? FEATHER.replace('__NATURE__', nature) : `
-    float own = floor(vLk.z * 255.0 + 0.5), n = 5.0;
-    float x = (vLk.x * 0.5 + 0.5) * n + sin(lkAt * 5.0 + own) * 0.55 * lkAt + sin(lkAt * 13.0 + own * 1.7) * 0.16 * lkAt, i = floor(x), f = abs(x - i - 0.5), fw = fwidth(x);
-    float h = lkHash(vec2(i + 3.0, own)), h2 = lkHash(vec2(i + 31.0, own + 7.0)), far = smoothstep(0.45, 1.1, fw);
-    // every strand ends at its own length and thins to a point
-    float edge = 1.0 - pow(abs(vLk.x), 3.0) * 0.35, end = mix(0.58, 1.0, h2) * edge, u = lkAt / end, half_ = 0.56 * sqrt(max(0.0, 1.0 - pow(u, 2.4)));
-    float a = clamp((half_ - f) / max(fw, 0.04) + 0.5, 0.0, 1.0);
+    // a few broad strands, and from close by each of those is many fine ones
+    float own = floor(vLk.z * 255.0 + 0.5), edge = 1.0 - pow(abs(vLk.x), 3.0) * 0.35;
+    vec4 broad = lkStrands(5.0, lkAt, own, edge), fine = lkStrands(16.0, lkAt, own, edge);
+    float near = 1.0 - smoothstep(0.10, 0.24, broad.w), far = smoothstep(0.45, 1.1, broad.w), h2 = mix(broad.z, fine.z, near * 0.6);
+    float h = mix(broad.y, broad.y * 0.45 + fine.y * 0.55, 1.0 - smoothstep(0.5, 1.2, fine.w)), a = mix(broad.x, max(fine.x, broad.x * 0.35), near);
+    lkTone = h;
     a = mix(a, clamp(1.25 - pow(lkAt / edge, 1.5) * 1.1, 0.0, 1.0), far);
     #ifdef ALPHA_TO_COVERAGE
       if (a < 0.06) discard;
@@ -194,7 +201,7 @@ float lkHash(vec2 p) {
   {
     // hair shines in a band across its length
     vec3 H = normalize(directionalLights[0].direction + normalize(vViewPosition));
-    float th = dot(normalize(vTan), H), band = pow(max(0.0, 1.0 - th * th), 24.0);
+    float th = dot(normalize(vTan), H)${feather ? '' : ' + (lkTone - 0.5) * 0.3'}, band = pow(max(0.0, 1.0 - th * th), 24.0);
     reflectedLight.directDiffuse *= 1.0 + band * vec3(0.85, 0.75, 0.6)${feather ? ' * 0.3' : ''} * smoothstep(0.1, 0.6, lkAt);
   }
 #endif`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>

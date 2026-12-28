@@ -33,12 +33,12 @@ def hoof_hand(S, H, r, long):
         S.limb(H(-0.10, v * 0.35, 0.075), H(0.50, v, 0.115), 0.050 * H.k, 0.072 * H.k, "hand", 0.013, sym=True)  # the tendon over the back of the hand
         a, b, c = (0.50, v, 0.02), (0.50 + ln * 0.34, v * 1.24, 0.0), (0.50 + ln * 0.60, v * 1.36, -0.05)
         ball_in(S, H, (0.51, v, 0.055), (r * 1.10, r * 1.10, r * 1.05), "hand", 0.010)
-        S.limb(H(*a), H(*b), r * 0.98 * H.k, r * 0.90 * H.k, "fing", 0.010, sym=True)
-        S.ball(H(*b), r * 1.02 * H.k, "fing", 0.006, sym=True)
-        S.limb(H(*b), H(*c), r * 0.90 * H.k, r * 0.92 * H.k, "tips", 0.005, sym=True)
+        S.limb(H(*a), H(*b), r * 0.92 * H.k, r * 0.76 * H.k, "fing", 0.010, sym=True)
+        ball_in(S, H, (b[0], b[1], b[2] + 0.030), (r * 0.94, r * 1.02, r * 0.98), "fing", 0.006)  # a big square knuckle
+        S.limb(H(*b), H(*c), r * 0.78 * H.k, r * 0.80 * H.k, "tips", 0.005, sym=True)
         with S.tagged("hoof"):  # a horn cap: flat where the two face each other, round outside, coming to a point
-            ball_in(S, H, (0.50 + ln * 0.80, v * 1.36, -0.095), (r * 1.08, ln * 0.27, r * 1.12), "tips", 0.003, bend=0.26)
-            ball_in(S, H, (0.50 + ln * 1.00, v * 1.22, -0.160), (r * 0.70, ln * 0.18, r * 0.66), "tips", 0.014, bend=0.38)
+            ball_in(S, H, (0.50 + ln * 0.79, v * 1.36, -0.090), (r * 1.10, ln * 0.24, r * 1.14), "tips", 0.0024, bend=0.26)
+            ball_in(S, H, (0.50 + ln * 1.02, v * 1.18, -0.170), (r * 0.66, ln * 0.24, r * 0.58), "tips", 0.020, bend=0.38)
     t0, t1, t2 = (0.12, 0.24, -0.05), (0.36, 0.45, -0.13), (0.52, 0.53, -0.20)
     S.limb(H(*t0), H(*t1), r * 0.92 * H.k, r * 0.84 * H.k, "thumb", 0.02, sym=True)
     S.limb(H(*t1), H(*t2), r * 0.84 * H.k, r * 0.80 * H.k, "thumb", 0.008, sym=True)
@@ -119,8 +119,9 @@ def sheep(stage):
         S.ball(add(lerp(sh, el, 0.52), (-0.006, 0, 0.012)), (ua * 0.78, 0.070, ua * 0.86), "arm", 0.018, sym=True, turn=(0.15, 0, 0.58))
         S.ball(add(lerp(sh, el, 0.5), (0.004, 0.004, -0.020 * m)), (ua * 0.7, 0.074, ua * 0.74), "arm", 0.018, sym=True, turn=(0, 0, 0.58))
     S.ball(add(lerp(el, wr, 0.28), (0.004, 0, 0)), (0.052 * m, 0.080 * b7, 0.054 * m), "fore", 0.028, sym=True, turn=(-0.32, 0, 0.38))
-    S.limb(el, wr, 0.043 * m, 0.031 * m, "fore", 0.025, sym=True)
-    S.ball(wr, (0.036 * m, 0.032 * m, 0.036 * m), "fore", 0.016, sym=True)
+    S.limb(el, wr, 0.043 * m, 0.027 * m, "fore", 0.025, sym=True)
+    S.ball(wr, (0.031 * m, 0.028 * m, 0.032 * m), "fore", 0.016, sym=True)
+    S.ball(H(-0.06, -0.20, 0.10), 0.013 * m, "fore", 0.010, sym=True)  # the knob of the wrist
     hoof_hand(S, H, hq["r"], hq["long"])
     # legs: great haunches, a clear hock, stout shanks
     S.ball(add(hp, (0.012, -0.018, -0.012)), (0.080 * m, 0.098 * m, 0.092 * m), "thigh", 0.05, sym=True)
@@ -202,8 +203,8 @@ def sheep(stage):
         S.limb(P_(0, lipy - 0.0005, zi - lz * 0.4), P_(0, lipy - 0.0015, zi + lz * 0.6), 0.0015 * hs, 0.0011 * hs, "jaw", 0.006, "-")
     # eyes under a strong shelf of brow
     bg = [0.0036, 0.0118, 0.0150][stage]
-    b0, b1, b2 = (1.62, 1.44, 0.62) if baby else (1.18, 1.32, 0.86)  # a lamb's brows are lifted in the middle: it wonders at everything
-    S.path([P_(ex - 0.026, ey + er * b0, ez + 0.026), P_(ex + 0.002, ey + er * b1, ez + 0.017), P_(ex + 0.024, ey + er * b2, ez - 0.012)], [bg * hs, bg * 1.04 * hs, bg * 0.72 * hs], "brow", 0.030 if baby else 0.017, sym=True)
+    b0, b1, b2 = (1.50, 1.40, 0.62) if baby else (1.18, 1.32, 0.86)  # a lamb's brows are lifted in the middle: it wonders at everything
+    S.path([P_(ex - 0.026, ey + er * b0, ez + (0.012 if baby else 0.026)), P_(ex + 0.002, ey + er * b1, ez + (0.010 if baby else 0.017)), P_(ex + 0.024, ey + er * b2, ez - 0.012)], [bg * hs, bg * 1.04 * hs, bg * 0.72 * hs], "brow", 0.030 if baby else 0.017, sym=True)
     S.ball(P_(ex + 0.006, ey, ez + 0.010), R(er * 1.10, er * 0.98, er * 1.08), "head", 0.009, "-", sym=True, turn=(0, 0.5, 0))
     S.ball(P_(ex + 0.003, ey - er * 1.16, ez + 0.003), R(er * 1.05, er * 0.36, er * 0.7), "head", 0.008, sym=True, turn=(0.2, 0.6, 0))
     # the nose: a dark damp wedge between two comma nostrils
@@ -278,7 +279,7 @@ def sheep(stage):
         A, B = A3(el), A3(wr)
         q = np.abs(p) * [1, 0, 0] + p * [0, 1, 1]
         along = ((q - A) @ (B - A)) / ((B - A) @ (B - A))
-        low = low * np.clip((along + rag * 5 - [0.30, 0.10, 0.22][stage]) * 5, 0, 1)
+        low = low * np.clip((along + rag * 5 - [0.52, 0.50, 0.50][stage]) * 5, 0, 1)
         shank = np.clip((lerp(kn, an, [0.42, 0.22, 0.36][stage])[1] - p[:, 1] + rag * 0.9) / (0.03 * m), 0, 1) * (np.linalg.norm(p[:, [0, 2]] - [0, tz], axis=1) > 0.05)
         df = np.minimum(np.minimum(d_ball(z, np.array([0, 0.036, 0.074]), np.array([0.090, 0.066, 0.075])), d_limb(z, np.array([0, 0.016, 0.03]), np.array([0, -0.020, zn]), 0.080, 0.066)), d_ball(np.abs(z) * [1, 0, 0] + z * [0, 1, 1], np.array([0.05, -0.002, 0.036]), np.array([0.05, 0.05, 0.05]))) + rag * 0.22
         face = P.mask(df, 0.010)
@@ -359,7 +360,7 @@ def sheep(stage):
         P.colour(hv, ("#dcc6a4", "#d6bd94", "#c4aa84")[stage])
         P.colour(hv * P.noise(24, 3) * 0.6, ("#a5825f", "#94714f", "#7d6148")[stage])
         tipward = np.maximum(P.mask(p[:, 1] - 0.012, 0.012) * P.of("toes", "foot"), np.clip(((np.abs(p) * [1, 0, 0] + p * [0, 1, 1] - A3(H(0.95, 0, 0))) @ H.u) / (0.25 * H.k), 0, 1) * P.of("tips"))
-        P.colour(hv * tipward * 0.5, ("#6a4d3a", "#2e221c", "#241c18")[stage])
+        P.colour(hv * tipward * 0.85, ("#6a4d3a", "#2e221c", "#241c18")[stage])
         P.hair(hv, 0)
         P.locks(hv, 0)
         P.made(hv > 0.5, "horn")
@@ -381,7 +382,8 @@ def sheep(stage):
             tan /= np.linalg.norm(tan, axis=1, keepdims=True)
             here = s[i] + np.einsum("ij,ij->i", q - pts[i], tan)
             u = here / s[-1]
-            P.lie(hw > 0.5, np.stack([np.clip(u, 0, 1) * 1.8 - 0.9, np.zeros(len(p)), np.full(len(p), 0.4)], 1))  # (the shader cuts the rings)
+            v = np.clip(u, 0, 1) * 1.4 - 0.7  # (the shader cuts the rings; saved as bytes, so what is left over goes in the second number)
+            P.lie(hw > 0.5, np.stack([np.round(v * 127) / 127, (v * 127 - np.round(v * 127)) * 0.6, np.full(len(p), 0.4)], 1))
             P.colour(hw * np.clip(1 - u * 5, 0, 1) * 0.7, H2)
             P.colour(hw * np.clip(u * 1.7 - 0.95, 0, 1), H3)
             P.colour(hw * P.noise(9, 7) * 0.4, H2)
@@ -408,5 +410,5 @@ def sheep(stage):
         P.crease(lips * bare, (0.35, 0, 0.2))
         P.soft = np.where(face > 0.3, [0.6, 0.9, 1.0][stage], P.soft)
     v = H.v * (1 if H.v[2] > 0 else -1)
-    return S, paint, dict(eyes=eyes, lid=("#e9cfb4", "#5d4335", "#4a3b34")[stage], coat=[0.040, 0.042, 0.046][stage], strand=1.15, head=round(hs, 3), rings=[1, 1.0, 1.75][stage], gape=0.42, grip=[round(float(a), 3) for a in v],
+    return S, paint, dict(eyes=eyes, lid=("#e9cfb4", "#5d4335", "#4a3b34")[stage], coat=[0.040, 0.042, 0.046][stage], strand=1.15, head=round(hs, 3), rings=[1, 1.0, 1.3][stage], gape=0.42, grip=[round(float(a), 3) for a in v],
                           skin=48000, shell=9000, grain=[0.4, 0.9, 1.1][stage], tress=dict(gap=0.135, wide=0.16, least=0.0075, wild=0.14, weight=[0.9, 1.3, 1.6][stage], curl=[1.0, 0.8, 0.85][stage], off=[(see, er * 1.15 * hs), ((-see[0], see[1], see[2]), er * 1.15 * hs)]))

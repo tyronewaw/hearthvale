@@ -48,6 +48,8 @@ class Pose {
   hand: { L: V3; R: V3; wL: number; wR: number } = { L: [0, 0, 0], R: [0, 0, 0], wL: 0, wR: 0 };
   /** The bone whose rest place the hand targets move with (a hand to the mouth follows the head), or none. */
   near: 'head' | 'chest' | null = null;
+  /** Leaning on the knuckles, 0..1: the hand targets are where the fists meet the ground, not where the wrists go. */
+  knuckles = 0;
   jaw = 0;
   /** 0 wide open, 1 shut. */
   lid = LID;
@@ -211,8 +213,9 @@ export class Animator {
         const [f] = step(ph);
         return [0, f[1] * 0.9, f[2] * 0.9];
       }, hl = walkOn(this.phase + 0.44), hr = walkOn(this.phase + 0.94);
-      p.reach('L', [shoulder.x * 1.42, KNUCKLE + hl[1], 0.3 + hl[2]]).reach('R', [-shoulder.x * 1.42, KNUCKLE + hr[1], 0.3 + hr[2]]);
-      p.fist = 1;
+      const x = shoulder.x * 1.42;
+      p.reach('L', [x, hl[1] + m.ground(x, 0.3 + hl[2]), 0.3 + hl[2]]).reach('R', [-x, hr[1] + m.ground(-x, 0.3 + hr[2]), 0.3 + hr[2]]);
+      p.fist = p.knuckles = 1;
     } else if (this.kind === 'chicken') {
       // the head waits in the air while the body walks under it, then darts forward to catch up
       const u = floorMod(this.phase * 2 + 0.12), off = u < 0.62 ? 1 - (u / 0.62) * 2 : -1 + smooth(0, 1, (u - 0.62) / 0.38) * 2, k = (0.26 + baby * 0.06) * off;
@@ -249,7 +252,7 @@ export class Animator {
     let W = 0;
     for (const [, w] of layers) W += w;
     const sum: Record<string, V3> = {}, hip: V3 = [0, 0, 0], hipR: V3 = [0, 0, 0], F = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3, pL: 0, pR: 0 }, hand = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3, wL: 0, wR: 0 };
-    let plant = 0, jaw = 0, lid = 0, look = 0, fist = 0, raise = 0, frown = 0, smile = 0, squint = 0, chew = 0;
+    let plant = 0, jaw = 0, lid = 0, look = 0, fist = 0, raise = 0, frown = 0, smile = 0, squint = 0, chew = 0, knuckles = 0;
     for (const [p, w0] of layers) {
       const w = w0 / W;
       for (const k in p.r) for (let i = 0; i < 3; i++) (sum[k] ??= [0, 0, 0])[i]! += p.r[k]![i]! * w;
@@ -274,6 +277,7 @@ export class Animator {
       smile += p.smile * w;
       squint += p.squint * w;
       chew += p.chew * w;
+      knuckles += p.knuckles * w;
     }
 
     // ---- look: head and eyes turn to what matters, the eyes first ----
@@ -384,7 +388,16 @@ export class Animator {
     }
     for (const s of ['L', 'R'] as const) {
       const w = s === 'L' ? hand.wL : hand.wR;
-      if (w > 0.02) this.limb('arm' + s, 'fore' + s, 'hand' + s, v4.set(hand[s][0] / w, hand[s][1] / w, hand[s][2] / w), min(1, w), -1);
+      if (w > 0.02) {
+        const on = knuckles / w, y = hand[s][1] / w, at = v4.set(hand[s][0] / w, y + WRIST * on, hand[s][2] / w);
+        this.limb('arm' + s, 'fore' + s, 'hand' + s, at, min(1, w), -1);
+        if (on > 0.02) {
+          // see how low the fist really hangs from there, and set the wrist so that it just rests on the ground
+          const low = min(...['fing', 'tips'].map((f) => v1.setFromMatrixPosition(bone[f + s]!.matrixWorld).applyMatrix4(m2).y)) - KNUCKLE;
+          at.y += (y - low) * on;
+          this.limb('arm' + s, 'fore' + s, 'hand' + s, at, min(1, w), -1);
+        }
+      }
       if (plant > 0.02) {
         const f = F[s], r = rest['foot' + s]!, g = s === 'L' ? gL : gR, p = s === 'L' ? F.pL : F.pR;
         // on tiptoe the ankle rises as the heel lifts
@@ -428,7 +441,7 @@ export class Animator {
       e.rotation.set(-lp, base + ly, 0, 'YXZ');
       const up = this.c.lids[i * 2]!, low = this.c.lids[i * 2 + 1]!, H = rest.head!;
       // a shut eye sinks back a little under its lids
-      for (const o of [e, up, low]) o.position.z = E.at[2]! - H.z - E.r * 0.34 * smooth(0.45, 1, shut);
+      for (const o of [e, up, low]) o.position.z = E.at[2]! - H.z - E.r * 0.40 * smooth(0.45, 1, shut);
       // half-spheres: at 0 they cover the top and bottom halves of the ball, so they swing back out of the way
       // a cheek pushes the lower one up past the middle of the eye, and then they meet in an arch: a smile, not a doze
       const under = mix(mix(0.95, 0.35, shut * 0.8), -0.24, this.squint);
@@ -478,8 +491,8 @@ const GAIT: Record<PetKind, { lean: number; lift: number; heel: number; toe: num
   sheep: { lean: 0.12, lift: 0.16, heel: 0.08, toe: 0.55, sway: 0.95, twist: 1.0, drop: 0.045, swing: 0.55, elbow: -0.42 },
   chicken: { lean: 0.05, lift: 0.26, heel: 0.1, toe: 0.7, sway: 1.0, twist: 0.6, drop: 0.026, swing: 0, elbow: 0 },
 };
-/** How high the wrist rides when a big ape leans on its knuckles. */
-const KNUCKLE = 0.1;
+/** When a big ape leans on its knuckles: about how high the wrist rides, and how thick a finger is. */
+const WRIST = 0.066, KNUCKLE = 0.03;
 
 /** Still, then a quick turn to the next thing, then still: how a bird looks about. -1..1 */
 const dart = (t: number, seed: number): number => {
@@ -515,12 +528,13 @@ function stance(m: Mood, a: Animator): Pose {
     p.fist = 0.3;
   } else if (kind === 'monkey') {
     // a silverback: leaning on its knuckles, great shoulders over them, looking out from under its brow
-    p.hip = [sway * 0.03, -0.16 - tired * 0.04, -0.3];
-    p.hipR = [0.52, sway * 0.03, sway * -0.02];
-    p.set('spine', 0.16 + tired * 0.08, 0, sway * 0.02).set('chest', 0.06 - br * 0.022, 0, sway * 0.02).set('neck', -0.3).set('head', -0.42 + tired * 0.3, 0, sway * -0.03);
+    p.hip = [sway * 0.03, -0.2 - tired * 0.04, -0.34];
+    p.hipR = [0.68, sway * 0.03, sway * -0.02];
+    p.set('spine', 0.2 + tired * 0.08, 0, sway * 0.02).set('chest', 0.1 - br * 0.022, 0, sway * 0.02).set('neck', -0.4).set('head', -0.54 + tired * 0.3, 0, sway * -0.03);
     p.both('clav', 0, 0, 0.1 + br * 0.03).both('hand', 0.2);
-    p.reach('L', [shoulder.x * 1.42, KNUCKLE, 0.31]).reach('R', [-shoulder.x * 1.42, KNUCKLE, 0.27]);
-    p.fist = 1;
+    const x = shoulder.x * 1.3;
+    p.reach('L', [x, m.ground(x, 0.31), 0.31]).reach('R', [-x, m.ground(-x, 0.27), 0.27]);
+    p.fist = p.knuckles = 1;
     p.foot.L = [0.02, 0, 0.0];
     p.foot.R = [-0.02, 0, 0.03];
   } else if (kind === 'sheep' && stage === 0) {
