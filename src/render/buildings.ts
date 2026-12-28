@@ -9,7 +9,7 @@ import { N, tdist, wd, wrap, type State } from '../sim/world';
 import { bent } from './bend';
 import { Crops } from './crops';
 import { groundUniforms } from './ground';
-import { HOMES, SCAFFOLD, SITE, STRUCT_MODELS, TOTEM, loadHouses, type Model } from './housemodels';
+import { CLAY_HOMES, CLAY_STRUCTS, HOMES, SCAFFOLD, SITE, STRUCT_MODELS, TOTEM, loadHouses, type Model } from './housemodels';
 import { castsShadow, extendShader, worldMat } from './materials';
 import { TRIBE_BLUE, TRIBE_RED, crystalGeo } from './models';
 import { flameGeo, flameMaterial } from './fire';
@@ -88,8 +88,11 @@ function place(S: State, x: number, y: number, fx: number, fz: number, yaw: numb
  * calls for any size of village), with night glows, fires, crops, smoke and the build ghost.
  */
 export class Buildings {
+  /** One set of meshes for every kind of building, three levels of detail each: our homes, the Red tribe's clay ones, and the rest by name. */
   private homes: InstancedMesh[][];
+  private clayHomes: InstancedMesh[][];
   private structs: Record<StructKind, InstancedMesh[]>;
+  private clayStructs: Partial<Record<StructKind, InstancedMesh[]>>;
   /** Resolves once the models and their materials have arrived. */
   readonly ready: Promise<void>;
   /** Building sites: stakes and a wood pile, then a timber frame while the walls go up. */
@@ -116,6 +119,8 @@ export class Buildings {
     const tmat = snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true })), true), 0.9, true);
     const levels = (m: Model, cap: number) => m.geo.map((g) => im(scene, g, tmat, cap, true));
     this.homes = HOMES.map((m) => levels(m, N * N / 8));
+    this.clayHomes = CLAY_HOMES.map((m) => levels(m, N * N / 16));
+    this.clayStructs = Object.fromEntries(Object.entries(CLAY_STRUCTS).map(([k, m]) => [k, levels(m, 8)]));
     this.structs = Object.fromEntries(STRUCT_KINDS.map((k) => [k, levels(STRUCT_MODELS[k], 256)])) as Record<StructKind, InstancedMesh[]>;
     this.ready = Promise.all([loadHouses(), loadSurfaces()]).then(() => {});
     this.sites = im(scene, SITE.geo[0], tmat, 256, true);
@@ -154,11 +159,11 @@ export class Buildings {
   }
 
   update(S: State, crops: Set<number>, fx: number, fz: number, time: number, dt: number, night: number, season: number, camX = fx, camZ = fz): void {
-    const counts = HOMES.map(() => [0, 0, 0]);
+    const all = [...this.homes, ...this.clayHomes, ...Object.values(this.structs), ...Object.values(this.clayStructs)].flat();
+    for (const m of all) m.count = 0;
     let np = 0, nf = 0, nc = 0, nsite = 0, nfr = 0;
     const now = time, first = !this.started; // real seconds (dt is capped per frame, so slow frames would stall it)
     this.started = true;
-    const sc = Object.fromEntries(STRUCT_KINDS.map((k) => [k, [0, 0, 0]])) as Record<StructKind, [number, number, number]>;
     /** How finely to draw something standing here. */
     const lodAt = (e: number[]) => {
       const d = Math.hypot(e[12]! - camX, e[14]! - camZ);
@@ -180,7 +185,7 @@ export class Buildings {
     const alive = new Set<number>();
     for (const b of S.homes) {
       alive.add(b.id);
-      const model = HOMES[b.lv]!, yaw = ((hash2(b.id, 3) % 4) * Math.PI) / 2 + ((hash2(b.id, 5) % 40) - 20) / 100;
+      const model = (b.clay ? CLAY_HOMES : HOMES)[b.lv]!, yaw = ((hash2(b.id, 3) % 4) * Math.PI) / 2 + ((hash2(b.id, 5) % 40) - 20) / 100;
       let rec = this.seen.get(b.id);
       if (!rec) this.seen.set(b.id, (rec = { t: first ? -99 : now, lv: b.lv }));
       const rise = smooth((now - rec.t) / RISE);
@@ -197,7 +202,7 @@ export class Buildings {
         this.frames.setMatrixAt(nfr, l4);
         this.frames.setColorAt(nfr++, builtTo(tmpC.copy(BLUE_C), smooth(Math.min(rise * 5, (1 - rise) * 5))));
       }
-      const lod = lodAt(base.elements), n = counts[b.lv]![lod]!++, M = this.homes[b.lv]![lod]!;
+      const M = (b.clay ? this.clayHomes : this.homes)[b.lv]![lodAt(base.elements)]!, n = M.count++;
       M.setMatrixAt(n, base);
       tmpC.copy(b.tribe === 1 ? RED_C : BLUE_C);
       if (b.tribe === 1) tmpC.lerp(BLUE_C, b.bel / 100);
@@ -212,7 +217,7 @@ export class Buildings {
 
     let nearHearth: Vector3 | null = null, hd = 1e9;
     for (const s of S.structs) {
-      const model = STRUCT_MODELS[s.k], building = s.prog < 1, sz = sizeOf(s);
+      const model = (s.clay && CLAY_STRUCTS[s.k]) || STRUCT_MODELS[s.k], building = s.prog < 1, sz = sizeOf(s);
       const yaw = ((hash2(s.id, 3) % 4) * Math.PI) / 2;
       // Sites go up in stages: stakes, rope and materials (from 0), a scaffold (from 15%), then
       // the building itself, course by course from the ground up (from 35%).
@@ -233,7 +238,7 @@ export class Buildings {
         if (up01 <= 0) continue;
       }
       const base = place(S, s.x, s.y, fx, fz, yaw, m4, sz, k).clone();
-      const lod = lodAt(base.elements), i = sc[s.k][lod]!++, M = this.structs[s.k][lod]!;
+      const M = ((s.clay && this.clayStructs[s.k]) || this.structs[s.k])[lodAt(base.elements)]!, i = M.count++;
       M.setMatrixAt(i, base);
       tmpC.copy(s.tribe === 1 ? RED_C : BLUE_C);
       M.setColorAt(i, building ? builtTo(tmpC, up01 * model.h) : tmpC);
@@ -275,8 +280,7 @@ export class Buildings {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     };
-    this.homes.forEach((ms, i) => ms.forEach((m, l) => flush(m, counts[i]![l]!)));
-    for (const k of STRUCT_KINDS) this.structs[k].forEach((m, l) => flush(m, sc[k][l]!));
+    for (const m of all) flush(m, m.count);
     for (const [m, n] of [[this.sites, nsite], [this.frames, nfr], [this.pools, np], [this.flames, nf], [this.crystals, nc]] as const) flush(m, n);
     if (this.crystals.instanceColor) this.crystals.instanceColor.needsUpdate = true;
     uLit.value = Math.min(1, night * 1.2);

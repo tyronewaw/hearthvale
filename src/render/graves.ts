@@ -11,14 +11,14 @@ import { STONES, surfCoords } from './surfaces';
 
 const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), Y = new Vector3(0, 1, 0);
 const SHOWN = BALANCE.mostGraves, FRESH = 260;
-const PETALS = [['#f4f1e4', '#b9cdf2', '#f0d9a0'], ['#f6e4d2', '#eaa27c', '#e8c469']].map((l) => l.map((c) => new Color(c)));
+const PETALS = [['#e6dfca', '#9db6e6', '#eccb7c'], ['#f6e4d2', '#eaa27c', '#e8c469']].map((l) => l.map((c) => new Color(c)));
 
 /** A low mound ringed with field stones, and a standing stone at its head. */
 function cairn(): BufferGeometry {
   const R = new Rng(77), out: BufferGeometry[] = [];
   const stone = (seed: number, detail: number, sx: number, sy: number, sz: number, x: number, y: number, z: number, lean = 0) =>
     out.push(worn(chiselled(seed, detail).scale(sx, sy, sz).rotateY((R.next() - 0.5) * 0.7).rotateX(lean).translate(x, y, z)));
-  stone(5, 4, 0.105, 0.2, 0.04, 0, 0.13, -0.2, -0.1);
+  stone(5, 4, 0.105, 0.19, 0.062, 0, 0.125, -0.2, -0.1);
   for (let i = 0; i < 11; i++) {
     const a = (i / 11) * 6.2832 + 0.28, k = 0.82 + R.next() * 0.45;
     stone(20 + i, 2, 0.052 * k, 0.04 * k, 0.05 * k, Math.sin(a) * 0.17, 0.012, Math.cos(a) * 0.25 + 0.02);
@@ -29,7 +29,7 @@ function cairn(): BufferGeometry {
   g.setAttribute('color', new BufferAttribute(C, 3));
   g.setAttribute('surf', new BufferAttribute(surfCoords(P, g.getAttribute('normal') as BufferAttribute, g.getAttribute('color') as BufferAttribute, new Float32Array(P.count), false, null), 3));
   for (let i = 0; i < P.count; i++) {
-    const s = 0.62 + 0.5 * Math.min(1, Math.max(0, P.getY(i) / 0.16)), moss = Math.max(0, Math.sin(P.getX(i) * 23) * Math.sin(P.getZ(i) * 19 + 1)) * 0.3;
+    const s = 0.42 + 0.3 * Math.min(1, Math.max(0, P.getY(i) / 0.16)), moss = Math.max(0, Math.sin(P.getX(i) * 23) * Math.sin(P.getZ(i) * 19 + 1)) * 0.3;
     C.set([s * (1 - moss * 0.4), s, s * (1 - moss * 0.6)], i * 3);
   }
   return g;

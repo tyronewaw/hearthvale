@@ -20,11 +20,16 @@ export interface Model {
   h: number;
 }
 
-export type HouseName = 'home0' | 'home1' | 'home2' | 'home3' | 'home4' | 'home5' | StructKind | 'totem' | 'site' | 'scaffold' | 'log' | 'pannier';
+type Level = 0 | 1 | 2 | 3 | 4 | 5;
+export type HouseName = `home${Level}` | `red${Level | 'hearth' | 'shrine'}` | StructKind | 'totem' | 'site' | 'scaffold' | 'log' | 'pannier';
 
 const model = (name: HouseName): Model => ({ ...(meta as unknown as Record<string, Omit<Model, 'geo'>>)[name]!, geo: [new BufferGeometry(), new BufferGeometry(), new BufferGeometry()] });
 
-export const HOMES = ([0, 1, 2, 3, 4, 5] as const).map((lv) => model(`home${lv}`));
+const LEVELS: readonly Level[] = [0, 1, 2, 3, 4, 5];
+export const HOMES = LEVELS.map((lv) => model(`home${lv}`));
+/** What the Red tribe build: homes, a hearth and a shrine of clay. */
+export const CLAY_HOMES = LEVELS.map((lv) => model(`red${lv}`));
+export const CLAY_STRUCTS: Partial<Record<StructKind, Model>> = { hearth: model('redhearth'), shrine: model('redshrine') };
 export const STRUCT_MODELS = Object.fromEntries((['hearth', 'farm', 'lumber', 'fish', 'shrine', 'nursery', 'pen'] as const).map((k) => [k, model(k)])) as Record<StructKind, Model>;
 export const TOTEM = model('totem');
 /** What stands on the ground while something is built: pegs, rope and materials, then poles and planks (one unit across, stretched to fit). */
@@ -82,7 +87,7 @@ function unpack(buf: ArrayBuffer, g: BufferGeometry): void {
 
 /** Fetch every building's models. */
 export async function loadHouses(): Promise<void> {
-  const all: [string, Model][] = [...HOMES.map((m, i) => [`home${i}`, m] as [string, Model]), ...Object.entries(STRUCT_MODELS), ['totem', TOTEM], ['site', SITE], ['scaffold', SCAFFOLD], ['log', LOG], ['pannier', PANNIER]];
+  const all: [string, Model][] = [...HOMES.map((m, i) => [`home${i}`, m] as [string, Model]), ...CLAY_HOMES.map((m, i) => [`red${i}`, m] as [string, Model]), ...Object.entries(CLAY_STRUCTS).map(([k, m]) => [`red${k}`, m] as [string, Model]), ...Object.entries(STRUCT_MODELS), ['totem', TOTEM], ['site', SITE], ['scaffold', SCAFFOLD], ['log', LOG], ['pannier', PANNIER]];
   await Promise.all(all.flatMap(([name, m]) => m.geo.map(async (g, lod) => {
     const url = FILES[`../assets/buildings/${name}${lod}.bin`];
     if (url) unpack(await new Response((await fetch(url)).body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), g);

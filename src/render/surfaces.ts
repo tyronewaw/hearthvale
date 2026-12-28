@@ -165,6 +165,11 @@ varying vec3 vTribe;
 ${tribe ? CUT_VERTEX : ''}`)
       .replace('#include <color_vertex>', /* glsl */ `#include <color_vertex>
 vTribe = vec3(0.10, 0.045, 0.02);
+vHouse = 0.0;
+#ifdef USE_INSTANCING
+  // (each house's own number, the same whichever side of the wrap it is drawn on)
+  vHouse = fract(sin(dot(floor(mod(instanceMatrix[3].xz, 128.0) * 4.0 + 0.5), vec2(12.9898, 78.233))) * 43758.5453);
+#endif
 ${tribe ? 'vCut = -9.0;' : ''}
 #ifdef USE_INSTANCING_COLOR
   vColor.rgb = color;
@@ -175,17 +180,17 @@ ${tribe ? `  float built = floor(instanceColor.r * 0.5);
   // painted patterns are tinted dab by dab, in the fragment shader
   if (tint > 0.5) {
     if (surf.z > 8.5) vTribe = dye;
-    else vColor.rgb *= dye;
+    else {
+      // some have dyed their straw and cloth lately, on others the sun has faded it
+      float faded = fract(vHouse * 13.0);
+      vColor.rgb *= mix(dye, vec3(dot(dye, vec3(0.3, 0.5, 0.2))) * vec3(1.15, 1.10, 1.0) + dye * 0.35, faded * faded * 0.55);
+    }
   }` : '  vColor.rgb *= instanceColor.rgb;'}
 #endif`)
       .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
 vSurfUv = surf.xy;
 vSurfK = surf.z;
 vFold = 0.0;
-vHouse = 0.0;
-#ifdef USE_INSTANCING
-  vHouse = fract(sin(dot(floor(instanceMatrix[3].xz * 4.0 + 0.5), vec2(12.9898, 78.233))) * 43758.5453);
-#endif
 if (surf.z > 4.5 && surf.z < 5.5) {
   // ripples run out along the cloth, growing towards the free end
   float ph = surf.x * 7.0 - uTimeC * 5.2 + surf.y * 1.1 + position.x * 3.0;
@@ -223,12 +228,15 @@ ${tribe ? '  if (vCut > -1.0 && vCut > texture(uSurf, vec3(vSurfUv * 0.5, 0.0)).
       diffuseColor.rgb *= max(0.10, 1.0 + (s.r / 0.56 - 1.0) * is.y) * (0.62 + 0.68 * big);
       surfSlope = (s.ba - 0.502) * 2.0;
       surfRelief = is.z;
+      // no two houses are quite the same: this one's thatch is newer, that one's walls were daubed with redder earth
+      if (k == 1) diffuseColor.rgb *= mix(vec3(1.10, 1.03, 0.90), vec3(0.84, 0.80, 0.78), vHouse);
+      if (k == 4) diffuseColor.rgb *= mix(vec3(1.06, 1.02, 0.97), vec3(0.98, 0.84, 0.72), fract(vHouse * 7.0));
       // old straw greys where the weather gets at it, and stone catches lichen
       if (k == 1) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.333))) * vec3(1.10, 1.0, 0.86), smoothstep(0.52, 0.70, big) * 0.4);
       if (k == 3) diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.90, 1.02, 0.66), smoothstep(0.54, 0.68, big) * 0.6);
       if (k == 9) {
         float paint = texture(uSurf, vec3(vSurfUv, 7.0)).r;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vTribe * (0.72 + 0.5 * s.r) * dot(vColor.rgb, vec3(0.42)) * 3.1, paint * 0.93);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vTribe * (0.72 + 0.5 * s.r) * min(1.75, dot(vColor.rgb, vec3(0.42)) * 3.1), paint * 0.93);
       }
       if (k == 5 || k == 11) {
         // a cream border and a painted sun on dyed cloth (light and dark along its folds), or the other way round on a hide

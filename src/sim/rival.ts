@@ -15,13 +15,17 @@ import { waterDist } from './worldgen';
 import { N, clamp, idx, tdist, wrap, type Home, type Rival, type State, type Struct, type Vill } from './world';
 import { centreX, centreY, mkV, validSite, voice } from './village';
 
-/** Saves from before the Red tribe: everything already in the world is ours. */
+/** Saves from before the Red tribe: everything already in the world is ours. What stands in their name, they built. */
 export function fixTribes(S: State): void {
   for (const b of S.homes) {
     (b as Partial<Home>).tribe ??= 0;
     (b as Partial<Home>).bel ??= 0;
+    if (b.tribe === 1) b.clay = true;
   }
-  for (const s of S.structs) (s as Partial<Struct>).tribe ??= 0;
+  for (const s of S.structs) {
+    (s as Partial<Struct>).tribe ??= 0;
+    if (s.tribe === 1) s.clay = true;
+  }
   for (const v of S.vills) (v as Partial<Vill>).tribe ??= 0;
   S.rival ??= null;
   if (S.rival) {

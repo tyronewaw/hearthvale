@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import { finishAct, type PetAct } from './pet';
 import { QUESTS } from './quests';
-import { beliefRate, fixTribes, rivalMood, rivalShrine, stepRival } from './rival';
+import { beliefRate, festivalImpress, fixTribes, rivalMood, rivalShrine, stepRival } from './rival';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
 import { convertHome, inInfluence, influenceField, mkV, newHome, placeStruct, popCount, rivalHearth, tribePop } from './village';
@@ -71,6 +71,22 @@ describe('the Red tribe arrives', () => {
     const sim = redSim(), before = JSON.stringify(sim.S.homes);
     fixTribes(sim.S);
     expect(JSON.stringify(sim.S.homes)).toBe(before);
+  });
+
+  it('what they build is of clay, and stays so when it becomes ours; ours never is', () => {
+    const sim = Sim.newWorld(42), S = sim.S;
+    const built = () => [...S.homes, ...S.structs];
+    expect(built().every((b) => !!b.clay === (b.tribe === 1))).toBe(true);
+    const red = S.homes.find((b) => b.tribe === 1)!;
+    newHome(sim, red.x + 3, red.y, 2);
+    red.bel = 100;
+    festivalImpress(sim);
+    expect(red.tribe).toBe(0);
+    expect(red.clay).toBe(true);
+    // saves from before they had a style of their own
+    for (const b of built()) delete b.clay;
+    fixTribes(S);
+    expect(built().every((b) => !!b.clay === (b.tribe === 1))).toBe(true);
   });
 });
 

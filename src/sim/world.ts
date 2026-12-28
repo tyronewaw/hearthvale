@@ -88,6 +88,8 @@ export interface Home {
   tribe: Tribe;
   /** How won over a Red home is (0..100); it joins us at 100. */
   bel: number;
+  /** Built by the Red tribe, their way: in clay. It stays so when they join us. */
+  clay?: true;
 }
 
 /** A work building, or a construction site while prog < 1. */
@@ -103,6 +105,8 @@ export interface Struct {
   tribe: Tribe;
   /** Side of its square footprint in tiles, from (x, y): 2 since phase 14; absent (1) in older saves. */
   sz?: number;
+  /** Built by the Red tribe, their way: in clay. */
+  clay?: true;
 }
 
 export type VillType = 'settler' | 'resident' | 'worker';

@@ -190,7 +190,7 @@ export function stepOut(v: Vill, b: Home): void {
 /** A home founded here, with a family of `pop` people (0: whoever founds it moves in next). */
 export function newHome(c: Ctx, x: number, y: number, pop: number, tribe: Tribe = 0): Home {
   const S = c.S, lv = levelFor(fields(c, x, y));
-  const b: Home = { kind: 'home', id: S.uid++, x: wrap(x), y: wrap(y), lv, pop: 0, grow: 0, nest: 0, tb: 1, tribe, bel: 0 };
+  const b: Home = { kind: 'home', id: S.uid++, x: wrap(x), y: wrap(y), lv, pop: 0, grow: 0, nest: 0, tb: 1, tribe, bel: 0, ...(tribe === 1 && { clay: true as const }) };
   S.homes.push(b);
   c.bmap[idx(x, y)] = b;
   household(c, b, Math.min(Math.floor(pop), BMAX[lv]!));
@@ -363,7 +363,7 @@ export function moveTo(c: Ctx, w: Vill, dt: number, sp: number, wet: boolean): b
 }
 
 /** How far from the middle of a home of each level its walls reach (for a great lodge, its palisade). */
-const HOME_GIRTH = [0.5, 0.55, 0.66, 0.92, 1.08, 1.94];
+const HOME_GIRTH = [0.5, 0.6, 0.68, 0.88, 1.05, 1.92];
 /** The round of ground a building takes up: its middle, and how far out its walls reach. */
 export const girthOf = (b: Home | Struct): [number, number, number] =>
   b.kind === 'home' ? [b.x + 0.5, b.y + 0.5, HOME_GIRTH[b.lv]!] : [centreX(b), centreY(b), sizeOf(b) / 2 + 0.12];
@@ -886,7 +886,7 @@ export function validSite(c: Ctx, k: StructKind, x: number, y: number, sz = NEW_
 }
 
 export function placeStruct(c: Ctx, k: StructKind, x: number, y: number, prog: number, tribe: Tribe = 0, sz = NEW_SIZE): Struct {
-  const S = c.S, s: Struct = { kind: 'struct', id: S.uid++, k, x: wrap(x), y: wrap(y), prog, fert: 0, tribe, sz };
+  const S = c.S, s: Struct = { kind: 'struct', id: S.uid++, k, x: wrap(x), y: wrap(y), prog, fert: 0, tribe, sz, ...(tribe === 1 && { clay: true as const }) };
   S.structs.push(s);
   for (const [tx, ty] of footprint(s)) {
     c.bmap[idx(tx, ty)] = s;
