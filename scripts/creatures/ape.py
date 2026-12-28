@@ -48,7 +48,7 @@ def ball_in(S, H, c, r, bone, k, op="+", bend=0.0):
         S._add(lambda p, c2=c2, R=R: d_ball(p, c2, r, R), c2 - ext, c2 + ext, S._b(bone, s, True), k, op)
 
 
-def hand(S, H, *, r, long, curl, spread):
+def hand(S, H, *, r, long, curl, spread, knob=1.0):
     """A big leathery hand: a deep palm, four fingers of three joints each and a thumb, with knuckles, pads, nails and creases."""
     nk = 0.62  # where the knuckles are
     pal = lambda *a, **k: ball_in(S, H, *a, **k)
@@ -73,12 +73,12 @@ def hand(S, H, *, r, long, curl, spread):
             ang += curl * (1.0, 0.8, 0)[j]
         fans.append((pts, rr, ln))
         bones = ("fing", "tips", "tips")
-        ball_in(S, H, (base[0], base[1], 0.05), (rr * 1.22, rr * 1.2, rr * 1.2), "hand", 0.012)  # knuckle
+        ball_in(S, H, (base[0], base[1], 0.05), (rr * (1 + 0.22 * knob), rr * (1 + 0.2 * knob), rr * (1 + 0.2 * knob)), "hand", 0.012)  # knuckle
         for j in range(3):
             r0, r1 = rr * (1.0, 0.95, 0.9)[j], rr * (0.92, 0.88, 0.76)[j]
-            S.limb(H(*pts[j]), H(*pts[j + 1]), r0 * H.k, r1 * H.k, bones[j], 0.012 if j == 0 else 0.005, sym=True)
+            S.limb(H(*pts[j]), H(*pts[j + 1]), r0 * H.k, r1 * H.k, bones[j], 0.012 if j == 0 else 0.009 - 0.004 * knob, sym=True)
             if j:
-                S.ball(H(*pts[j]), rr * 1.07 * H.k, bones[j], 0.006, sym=True)  # the joint
+                S.ball(H(*pts[j]), rr * (0.93 + 0.12 * knob) * H.k, bones[j], 0.006, sym=True)  # the joint
             m = (pts[j] + pts[j + 1]) / 2 - np.array([0, 0, rr * 0.34])
             ball_in(S, H, m, (rr * 0.86, ln * (0.17, 0.13, 0.12)[j], rr * 0.78), bones[j], 0.006, bend=a + curl * (0, 1, 1.8)[j])  # the pad beneath
         with S.tagged("nail"):
@@ -131,7 +131,7 @@ AGE = [
          J=dict(hip=(0.066, 0.285, 0), knee=(0.092, 0.168, 0.034), ankle=(0.094, 0.058, -0.008), toe=(0.102, 0.03, 0.07),
                 spine=(0, 0.375, -0.004), chest=(0, 0.46, -0.008), neck=(0, 0.565, 0.0), head=(0, 0.63, 0.02),
                 shoulder=(0.112, 0.525, -0.005), elbow=(0.196, 0.402, -0.015), wrist=(0.25, 0.302, 0.012)),
-         hand=dict(size=0.078, r=0.136, long=0.74, curl=0.30, spread=0.13), foot=(0.043, 0.122, 0.0148, 0.0185)),
+         hand=dict(size=0.080, r=0.128, long=0.86, curl=0.30, spread=0.13), foot=(0.043, 0.122, 0.0148, 0.0185)),
     dict(hs=1.06, m=1.0, w=1.0,
          J=dict(hip=(0.1, 0.355, -0.008), knee=(0.142, 0.208, 0.044), ankle=(0.142, 0.064, -0.016), toe=(0.156, 0.03, 0.088),
                 spine=(0, 0.462, -0.002), chest=(0, 0.588, 0.0), neck=(0, 0.728, 0.026), head=(0, 0.796, 0.062),
@@ -195,7 +195,7 @@ def monkey(stage):
         S.ball(add(lerp(sh, el, 0.5), (0.004, 0.004, -0.022 * m)), (ua * 0.7, 0.078, ua * 0.74), "arm", 0.018, sym=True, turn=(0, 0, 0.54))
     S.ball(add(lerp(el, wr, 0.3), (0.004, 0, 0)), (0.058 * m, 0.088 * b7, 0.06 * m), "fore", 0.028, sym=True, turn=(-0.28, 0, 0.4))
     S.limb(el, wr, 0.047 * m, 0.036 * m * (0.9 if baby else 1), "fore", 0.025, sym=True)
-    fans = hand(S, H, r=hq["r"], long=hq["long"], curl=hq["curl"], spread=hq["spread"])
+    fans = hand(S, H, r=hq["r"], long=hq["long"], curl=hq["curl"], spread=hq["spread"], knob=[0.15, 0.8, 1.1][stage])
     # legs: short, bowed and strong
     S.ball(add(hp, (0.01, -0.012, -0.03)), (0.082 * m, 0.088 * m, 0.082 * m), "thigh", 0.045, sym=True)
     S.limb(add(hp, (0.01, -0.01, 0.005)), kn, 0.079 * m, 0.056 * m, "thigh", 0.035, sym=True)

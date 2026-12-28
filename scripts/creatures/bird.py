@@ -230,7 +230,7 @@ def chicken(stage):
     # eyes in deep sockets under a hard brow
     bg = [0.0032, 0.0084, 0.0100][stage]
     bi_ = 0.005 if baby else 0.0
-    b0, b1, b2 = (1.52, 1.66, 1.30) if baby else (1.02, 1.30, 1.12) if not grand else (0.90, 1.22, 1.16)
+    b0, b1, b2 = (1.80, 1.68, 1.22) if baby else (1.02, 1.30, 1.12) if not grand else (0.90, 1.22, 1.16)
     S.path([P_(ex - 0.021, ey + er * b0, ez + 0.022 - bi_), P_(ex - 0.002, ey + er * b1, ez + 0.012 - bi_), P_(ex + 0.012, ey + er * b2, ez - 0.014 - bi_)], [bg * hs, bg * 1.04 * hs, bg * 0.7 * hs], "brow", 0.016, sym=True)
     S.ball(P_(ex + 0.006, ey, ez + 0.008), R(er * 1.10, er * 0.99, er * 1.08), "head", 0.007, "-", sym=True, turn=(0, turn, 0))
     S.ball(P_(ex + 0.003, ey - er * 1.15, ez + 0.001), R(er * 1.05, er * 0.34, er * 0.7), "head", 0.007, sym=True, turn=(0.2, 0.8, 0))
