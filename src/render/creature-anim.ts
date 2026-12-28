@@ -321,7 +321,7 @@ export class Animator {
     bone.jaw!.quaternion.premultiply(q1.setFromAxisAngle(XAX, drop));
 
     // ---- mouth and cheeks ----
-    smile += (max(-0.5, min(0.45, m.nature * 0.3)) + (this.stage === 0 ? (this.kind === 'sheep' ? 0.18 : 0.35) * (1 - m.sleepy) : 0)) * (1 - abs(smile)); // (the young are easily pleased)
+    smile += (max(-0.5, min(0.45, m.nature * 0.3)) + (this.stage === 0 ? (this.kind === 'sheep' ? 0.18 : 0.35) * (m.act === 'sleep' ? 0 : 1 - m.sleepy) : 0)) * (1 - abs(smile)); // (the young are easily pleased)
     const ease = 1 - Math.exp(-m.dt * 9), hs = this.c.rig.head;
     this.smile += (smile - this.smile) * (m.dt > 0 ? ease : 1);
     this.squint += (squint - this.squint) * (m.dt > 0 ? ease : 1);
@@ -830,8 +830,7 @@ const POSES: Record<string, PoseFn> = {
     for (let i = 0; i < 5; i++) p.set('tail' + i, wool ? 0 : [-1.5, -0.75, -0.35, 0.05, 0.1][i]!, wool ? 0 : 0.35);
     p.lid = 1.15; // quite shut, even a baby's
     p.brow = [0.3, -0.2];
-    p.smile = 0.3;
-    p.jaw = max(0, br) * 0.16;
+    p.smile = -0.12; // lips together: a smile bares its teeth
     p.fist = 0.25;
     return p;
   },

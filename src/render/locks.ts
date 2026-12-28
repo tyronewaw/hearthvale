@@ -157,7 +157,8 @@ varying float vCurl; // how curly, or how slim a feather is`).replace('#include 
     float wave = t * mix(8.0, 14.0, lkOwn.y) + lkOwn.x * 40.0;
 ${feather ? '' : `    transformed += (S * sin(wave) + N * cos(wave) * smoothstep(0.5, 1.0, lkOwn.y) * 0.8) * lkOwn.y * lkLen * 0.07 * t;
     T = normalize(T + S * cos(wave) * lkOwn.y * lkOwn.y * 0.7 * smoothstep(0.0, 0.3, t));`}
-    float wide = lkSide.w * uFat * (1.0 - 0.35 * uWet)${feather ? '' : ' * mix(0.7, 1.0, smoothstep(0.0, 0.25, t)) * (1.0 - 0.8 * pow(t, 1.6))'};
+${feather ? `    transformed += N * (0.001 + 0.004 * lkOwn.x + 0.07 * lkLen * t * t); // each a hair's breadth above the next, its tip clear of the swell of the breast
+` : ''}    float wide = lkSide.w * uFat * (1.0 - 0.35 * uWet)${feather ? '' : ' * mix(0.7, 1.0, smoothstep(0.0, 0.25, t)) * (1.0 - 0.8 * pow(t, 1.6))'};
     transformed += S * position.x * wide * 0.5;
     vec3 out_ = N - T * dot(N, T) * smoothstep(0.35, 0.8, abs(dot(N, T))) * 0.9; // hair hanging free of a chin faces outwards, not at the ground
     vNormal = normalize(normalMatrix * normalize(out_ + S * position.x * ${feather ? '0.28' : '0.5'} + eye * (0.25 + 0.5 * (1.0 - length(out_))) - down * 0.25));
