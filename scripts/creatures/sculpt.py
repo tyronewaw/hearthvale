@@ -443,6 +443,10 @@ class Paint:
         w = np.broadcast_to(w, (len(self.p),))[:, None]
         self.comb = self.comb * (1 - w) + np.broadcast_to(np.asarray(dirs, float), self.p.shape) * w
 
+    def crease(self, w, dirs):
+        """Bare skin folds across `dirs`: the longer that is (up to 1), the deeper."""
+        self.lie(w, dirs)
+
     def sheen(self, w, g):
         w = np.broadcast_to(w, (len(self.p),))
         self.gloss = self.gloss * (1 - w) + g * w

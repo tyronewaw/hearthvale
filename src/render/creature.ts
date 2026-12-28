@@ -141,7 +141,7 @@ ${HASH}
 float crRelief(vec3 p, float kind) {
   float n = crNoise(p * 60.0);
   if (kind < 1.5) // skin and hide: a fine pebbled grain
-    return n * 0.45 + crNoise(p * vec3(90.0, 150.0, 90.0)) * 0.08 + smoothstep(0.0, 0.6, crCells(p * 210.0).y) * 0.028;
+    return n * 0.32 + crNoise(p * vec3(90.0, 150.0, 90.0)) * 0.08 + smoothstep(0.0, 0.5, crCells(p * 190.0).y) * 0.05 + smoothstep(0.0, 0.35, crCells(p * 78.0).y) * 0.05;
   if (kind < 2.5) return n * 0.4 + crNoise(p * vec3(190.0, 40.0, 190.0)) * 0.6; // horn: long grain
   if (kind < 3.5) return smoothstep(0.02, 0.2, crCells(p * vec3(52.0, 74.0, 52.0)).y); // scales
   if (kind < 5.5) return crNoise(p * 30.0);
@@ -149,8 +149,18 @@ float crRelief(vec3 p, float kind) {
 }`).replace('#include <color_fragment>', `#include <color_fragment>
   float crKind = floor(vKind + 0.5);
   float crNear = 1.0 - smoothstep(0.0025, 0.009, length(fwidth(vRest))); // the relief fades out with distance
-  float crH = crRelief(vRest, crKind);
-  if (crKind > 6.5) {
+  float crH = crRelief(vRest, crKind), crFold = 0.0;
+  if (crKind < 1.5) {
+    // folds where skin bends, lying across the way it was combed: some deep, some hardly there
+    float w = min(1.0, length(vVane));
+    if (w > 0.03) {
+      vec3 d = vVane / max(length(vVane), 0.001);
+      float ph = dot(vRest, d) * 135.0 + (crNoise(vRest * 24.0) - 0.5) * 4.5 + (crNoise(vRest * 70.0) - 0.5) * 1.2, k = floor(ph), own = crHash(vec3(k, 3.0, 7.0)).x;
+      crFold = (1.0 - smoothstep(0.0, 0.34, abs(ph - k - 0.5))) * (0.35 + 0.65 * own) * w * smoothstep(0.15, 0.5, crNoise(vRest * 46.0 + k * 3.1));
+      crH -= crFold * 0.9;
+    }
+  }
+  if (crKind > 6.5 && crKind < 7.5) {
     // the outline: a round-ended blade, or a long point for a hackle, its edge a little parted
     float av = abs(vVane.y), t = clamp(vVane.x, 0.0, 1.0), bar = (t + av * 0.2) * 46.0 + crNoise(vRest * 40.0), fb = 1.0 - smoothstep(0.06, 0.2, fwidth(bar));
     float outline = mix(sqrt(max(0.0, 1.0 - pow(t, 4.5))) * mix(0.55, 1.0, smoothstep(0.0, 0.35, t)), pow(max(0.0, 1.0 - t), 0.62) * mix(0.75, 1.5, smoothstep(0.0, 0.4, t)), clamp(vVane.z, 0.0, 1.0));
@@ -177,21 +187,21 @@ float crRelief(vec3 p, float kind) {
     ${NATURE}
     float shade = vMade.x;
     diffuseColor.rgb *= mix(vec3(0.42, 0.33, 0.33), vec3(1.0), shade); // creases stay warm, not grey
-    diffuseColor.rgb *= mix(1.0, 0.88 + 0.16 * crH, crNear);
+    diffuseColor.rgb *= mix(1.0, 0.86 + 0.2 * crH, crNear) * mix(vec3(1.0), vec3(0.52, 0.40, 0.40), crFold * 0.75);
     diffuseColor.rgb *= 0.94 + 0.12 * crNoise(vRest * 14.0);
   }`).replace('#include <roughnessmap_fragment>', `
-  float roughnessFactor = crKind < 0.5 ? 0.56 : crKind < 1.5 ? 0.78 : crKind < 2.5 ? 0.42 : crKind < 3.5 ? 0.5 : crKind < 4.5 ? 0.18 : crKind < 5.5 ? 0.9 : crKind < 6.5 ? 0.3 : 0.5;
+  float roughnessFactor = crKind < 0.5 ? 0.56 : crKind < 1.5 ? 0.78 : crKind < 2.5 ? 0.42 : crKind < 3.5 ? 0.5 : crKind < 4.5 ? 0.18 : crKind < 5.5 ? 0.9 : crKind < 6.5 ? 0.3 : crKind < 7.5 ? 0.5 : 0.22;
   roughnessFactor = mix(roughnessFactor + (1.0 - crH) * 0.2 * crNear, 0.25, uWet * 0.7);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   {
     // bump from the relief (Mikkelsen's surface gradient)
     vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition), r1 = cross(dpy, normal), r2 = cross(normal, dpx);
-    float det = dot(dpx, r1), amp = (crKind > 2.5 && crKind < 3.5 ? 0.0045 : crKind > 6.5 ? 0.0004 : 0.0022) * crNear * uCrScale;
+    float det = dot(dpx, r1), amp = (crKind > 2.5 && crKind < 3.5 ? 0.0045 : crKind > 6.5 ? 0.0004 : 0.0026) * crNear * uCrScale;
     vec3 g = sign(det) * (dFdx(crH) * r1 + dFdy(crH) * r2) * amp;
     normal = normalize(abs(det) * normal - g);
   }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   // light glowing through thin skin at the edges
-  if (crKind > 6.5) { // dark feathers turn green and violet with the light, as a cockerel's do
+  if (crKind > 6.5 && crKind < 7.5) { // dark feathers turn green and violet with the light, as a cockerel's do
     float nv = abs(dot(normal, normalize(vViewPosition))), dark = (1.0 - smoothstep(0.03, 0.14, dot(diffuseColor.rgb, vec3(0.33)))) * smoothstep(0.7, 1.1, (diffuseColor.g + diffuseColor.b) / max(diffuseColor.r, 0.001));
     totalEmissiveRadiance += mix(vec3(0.16, 0.05, 0.30), vec3(0.02, 0.24, 0.17), smoothstep(0.25, 0.75, nv)) * pow(nv, 1.5) * dark * (0.03 + 0.13 * smoothstep(0.35, 0.95, vVane.x)) * crLight;
   }

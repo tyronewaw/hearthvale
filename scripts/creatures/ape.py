@@ -81,12 +81,6 @@ def hand(S, H, *, r, long, curl, spread):
                 S.ball(H(*pts[j]), rr * 1.07 * H.k, bones[j], 0.006, sym=True)  # the joint
             m = (pts[j] + pts[j + 1]) / 2 - np.array([0, 0, rr * 0.34])
             ball_in(S, H, m, (rr * 0.86, ln * (0.17, 0.13, 0.12)[j], rr * 0.78), bones[j], 0.006, bend=a + curl * (0, 1, 1.8)[j])  # the pad beneath
-        for j in (1, 2):  # wrinkles over the joint, and the crease under it
-            for o in (-0.055, 0.0, 0.055):
-                c = pts[j] + np.array([math.cos(a) * o * 0.8, 0, rr * 1.12 - abs(o) * 0.55])
-                S.limb(H(c[0], c[1] - rr * 0.6, c[2] - rr * 0.12), H(c[0], c[1] + rr * 0.6, c[2] - rr * 0.12), 0.012 * H.k, 0.012 * H.k, bones[j], 0.0035, "-", sym=True)
-            c = pts[j] - np.array([0, 0, rr * 1.12])
-            S.limb(H(c[0], c[1] - rr * 0.8, c[2]), H(c[0], c[1] + rr * 0.8, c[2]), 0.02 * H.k, 0.02 * H.k, bones[j], 0.006, "-", sym=True)
         with S.tagged("nail"):
             e, d = pts[3], unit(pts[3] - pts[2])
             up = np.array([-d[2], 0, d[0]])
@@ -121,8 +115,6 @@ def foot(S, an, w, ln, toe, big):
         S.limb(a, m, r * 1.02, r * 1.03, "toes", 0.012, sym=True)
         S.limb(m, b, r * 1.0, r * 0.92, "toes", 0.005, sym=True)
         S.ball(add(b, (0, -0.002, -0.002)), (r * 1.04, r * 0.92, r * 1.05), "toes", 0.005, sym=True)
-        for o in (-0.006, 0.003):
-            S.limb((m[0] - r * 0.6, m[1] + r * 0.98, m[2] + o), (m[0] + r * 0.6, m[1] + r * 0.98, m[2] + o), 0.0011, 0.0011, "toes", 0.003, "-", sym=True)
         with S.tagged("nail"):
             S.ball(add(b, (0, r * 0.52, r * 0.42)), (r * 0.66, r * 0.34, r * 0.74), "toes", 0.0022, sym=True, turn=(0.55, 0, 0))
     a, m, b = (x0 - w * 0.62, 0.032, an[2] + ln * 0.36), (x0 - w * 1.02, 0.034, an[2] + ln * 0.60), (x0 - w * 1.10, 0.022, an[2] + ln * 0.82)
@@ -201,7 +193,7 @@ def monkey(stage):
         S.ball(add(lerp(sh, el, 0.5), (0.004, 0.004, -0.022 * m)), (ua * 0.7, 0.078, ua * 0.74), "arm", 0.018, sym=True, turn=(0, 0, 0.54))
     S.ball(add(lerp(el, wr, 0.3), (0.004, 0, 0)), (0.058 * m, 0.088 * b7, 0.06 * m), "fore", 0.028, sym=True, turn=(-0.28, 0, 0.4))
     S.limb(el, wr, 0.047 * m, 0.036 * m * (0.9 if baby else 1), "fore", 0.025, sym=True)
-    hand(S, H, r=hq["r"], long=hq["long"], curl=hq["curl"], spread=hq["spread"])
+    fans = hand(S, H, r=hq["r"], long=hq["long"], curl=hq["curl"], spread=hq["spread"])
     # legs: short, bowed and strong
     S.ball(add(hp, (0.01, -0.012, -0.03)), (0.082 * m, 0.088 * m, 0.082 * m), "thigh", 0.045, sym=True)
     S.limb(add(hp, (0.01, -0.01, 0.005)), kn, 0.079 * m, 0.056 * m, "thigh", 0.035, sym=True)
@@ -267,11 +259,6 @@ def monkey(stage):
     ex, ey, ez, er = G["eye"]
     S.ball(P_(ex + 0.001, ey, ez + 0.012), R(er * 1.12, er * (1.0 if baby else 0.92), er * 1.0), "head", 0.009, "-", sym=True)
     S.ball(P_(ex + 0.002, ey - er * 1.16, ez - 0.001), R(er * 1.04, er * 0.36, er * 0.62), "head", 0.008, sym=True, turn=(0.25, 0.42, 0))
-    if not baby:
-        for i in range(2 + grand):  # creases below the eyes, and two frown lines between the brows
-            q = 1.62 + i * 0.36
-            S.path([P_(ex - er * 0.9, ey - er * (q - 0.1), ez + 0.022), P_(ex + 0.002, ey - er * (q + 0.16), ez + 0.0195 - i * 0.001), P_(ex + er * 1.1, ey - er * (q - 0.12), ez + 0.005)], [0.0012 * hs, 0.0019 * hs, 0.0008 * hs], "head", 0.0045, "-", sym=True)
-        S.limb(P_(0.0075, 0.082, 0.104), P_(0.0055, 0.056, 0.106), 0.0014 * hs, 0.0024 * hs, "head", 0.006, "-", sym=True)
     # nose: low and broad, with spreading wings, the nostrils commas
     ny, nz_, nn_ = G["nose"]
     S.ball(P_(0, ny + 0.002, nz_), R(0.0105 * nn_, 0.009 * nn_, 0.0095), "head", 0.009)
@@ -280,7 +267,7 @@ def monkey(stage):
     S.path(nostril, [0.0032 * nn_ * hs, 0.0042 * nn_ * hs, 0.002 * nn_ * hs], "head", 0.003, "-", sym=True)
     S.limb(P_(0, ny - 0.013, zf - 0.003), P_(0, G["lip"] + 0.010, zf + 0.004), 0.0028 * hs, 0.0034 * hs, "head", 0.006, "-")  # the furrow down the lip
     if not baby:  # folds from the wings of the nose round the muzzle
-        S.path([P_(0.026, ny + 0.004, nz_ - 0.018), P_(0.046, ny - 0.018, nz_ - 0.026), P_(0.064, G["lip"] + 0.018, mz0 - 0.008)], [0.0022 * hs, 0.0032 * hs, 0.0016 * hs], "head", 0.010, "-", sym=True)
+        S.path([P_(0.030, ny + 0.004, nz_ - 0.010), P_(0.050, ny - 0.016, nz_ - 0.020), P_(0.070, G["lip"] + 0.020, mz0 - 0.002)], [0.0040 * hs, 0.0050 * hs, 0.0036 * hs], "head", 0.016, "-", sym=True)
     # lips: a soft roll along each edge of the mouth
     on = lambda x, y, c=mc: mz0 + mzr * math.sqrt(max(0.02, 1 - (x / mx) ** 2 - ((y - c) / my) ** 2))
     xs = [0, 0.3 * mx, 0.58 * mx, 0.82 * mx]
@@ -300,8 +287,8 @@ def monkey(stage):
     eyes = dict(at=P_(ex, ey, ez), r=er * hs, turn=0.2, tilt=[0.0, 0.04, 0.10][stage], iris="#8a4a14" if not grand else "#9a6a24", iris2="#eaa63c", scale=[0.94, 0.90, 0.84][stage], white="#e8d8be")
 
     def paint(P: Paint, p, n):
-        base, dark, copper, gold = (("#a8683a", "#6e4128", "#cf8444", "#ffdca0"), ("#8f4b22", "#47281a", "#b5622a", "#ffc970"), ("#5e3a28", "#33211b", "#94582c", "#f3d9a4"))[stage]
-        mask, muzzle, skin, paw, pad = (("#a9bccb", "#f2ccac", "#e2b296", "#a07a6c", "#d09c88"), ("#7f97ad", "#e6b894", "#bd9482", "#735a54", "#b08474"), ("#6a849b", "#d2a588", "#947469", "#5b4845", "#8e695e"))[stage]
+        base, dark, copper, gold = (("#a8683a", "#6e4128", "#cf8444", "#ffdca0"), ("#8f4b22", "#3d2217", "#b5622a", "#ffd488"), ("#5e3a28", "#33211b", "#94582c", "#f3d9a4"))[stage]
+        mask, muzzle, skin, paw, pad = (("#a9bccb", "#f2ccac", "#e2b296", "#a07a6c", "#d09c88"), ("#7f97ad", "#e6b894", "#cfa48c", "#7d625a", "#b98c7a"), ("#6a849b", "#d2a588", "#947469", "#5b4845", "#8e695e"))[stage]
         P.colour(1, base)
         P.hair(1, [0.5, 0.40, 0.42][stage])
         P.gloss[:] = 0.16
@@ -315,16 +302,16 @@ def monkey(stage):
         back = P.mask(p[:, 2] + 0.045, 0.045)
         P.colour(back * 0.6, dark)
         shins = P.limb(kn, an, 0.085, 0.075, 0.03, sym=True)
-        P.colour(shins * 0.75, dark)
+        P.colour(shins * 0.85, dark)
         P.locks(shins, 0.058 * k, base, 0.03)
         fore = P.limb(lerp(el, wr, 0.05), wr, 0.10, 0.075, 0.03, sym=True)
-        P.colour(fore * 0.7, dark)
-        P.locks(fore, 0.084 * k, copper, 0.05)
+        P.colour(fore * 0.85, dark)
+        P.locks(fore, 0.084 * k, base, 0.05)
         P.colour(fore * P.noise(16, 3) * 0.3, copper)
         # the mantle: long gold over the shoulders, nape and upper back
         man = np.maximum(P.ball((0, sh[1] + 0.004, sh[2] - 0.03), (sh[0] + 0.075 * m, 0.105 * m, 0.13 * m), 0.045), P.ball((0, ch[1] + 0.05, ch[2] - 0.1), (0.17 * m, 0.13, 0.1), 0.04))
-        P.colour(man * 0.8, '#c9782f')
-        P.locks(man, 0.112 * k, gold, 0.10)
+        P.colour(man * 0.85, ('#dda05a', '#d98a38', '#a8794a')[stage])
+        P.locks(man, 0.112 * k, gold, 0.14)
         P.lie(man, np.stack([np.sign(p[:, 0]) * np.minimum(1, np.abs(p[:, 0]) * 9) * 0.75, np.full(len(p), -0.55), np.where(p[:, 2] > sh[2] + 0.02, 0.35, -0.45)], 1))
         if grand:  # the silver saddle
             silver = P.ball((0, sp[1] + 0.06, sp[2] - 0.13), (0.19, 0.17, 0.1), 0.05)
@@ -365,7 +352,7 @@ def monkey(stage):
         P.locks(hb, 0.062 * k * hs, gold, 0.10)
         cap = P.ball(P_(0, 0.135, -0.035), R(0.062, 0.07, 0.115), 0.03) * (1 - face)
         P.colour(cap * 0.85, dark)
-        P.locks(cap, [0.055, 0.088, 0.09][stage] * hs, copper, [0.5, 0.40, 0.3][stage])
+        P.locks(cap, [0.055, 0.088, 0.09][stage] * hs, copper, [0.5, 0.30, 0.3][stage])
         ruff = P.ball(P_(0.088, -0.016, 0.018), R(0.04, 0.062, 0.05), 0.018, sym=True) * (1 - face)
         P.colour(ruff * 0.7, gold)
         P.locks(ruff, [0.045, 0.08, 0.11][stage] * hs, gold, 0.14)
@@ -379,7 +366,7 @@ def monkey(stage):
         P.colour(P.ball(P_(ex, ey, ez + 0.004), R(er * 1.8, er * 1.45, 0.03), 0.008, sym=True) * 0.42, paw)  # shadowed lids
         P.colour(P.path([P_(0.006, 0.074, 0.105), P_(0.034, 0.086, 0.1), P_(0.066, 0.07, 0.06)], 0.013 * hs, 0.01) * 0.5, muzzle)
         P.colour(P.noise(26, 5) * 0.25 * face, paw)
-        P.colour(P.noise(90, 6) ** 3 * 0.55 * face, paw)
+        P.colour(P.noise(90, 6) ** 3 * 0.3 * face, paw)
         P.colour(P.ball(P_(0, ny + 0.0005, nz_ + 0.001), R(0.028 * nn_, 0.0125 * nn_, 0.017), 0.006) * 0.55, paw)  # nose
         lips = P.path([P_(x, ly(x), on(x, ly(x) + 0.004)) for x in xs], 0.0135 * hs * q, 0.007)
         P.colour(lips * 0.5, ("#c9786a", "#a35d50", "#7d4a42")[stage])
@@ -418,6 +405,27 @@ def monkey(stage):
             P.hair(bw_, 0.25)
             P.locks(bw_ > 0.4, 0.024 if not grand else 0.036, copper if not grand else "#fff6e2", 0.5)
         P.made(P.fur < 0.05, "skin")
+        # where the bare skin folds
+        P.crease((P.fur < 0.05) & (P.long < 0.012), np.zeros(3))
+        each = lambda v: np.stack([side * v[0], np.full(len(p), v[1]), np.full(len(p), v[2])], 1)
+        old = [0.2, 0.42, 0.85][stage]
+        P.crease(cs * P.ball((0, ch[1] - 0.055, sp[2] + 0.14 * m), (0.12 * m, 0.035, 0.08), 0.03), (0, 0.55 * old, 0.1))
+        P.crease(P.ball(P_(0, 0.088, 0.09), R(0.07, 0.022, 0.05), 0.012), (0, 0.6 * old, 0))
+        for s_ in (1, -1):
+            e = p - A3((ex * hs * s_, hd[1] + ey * hs, hd[2] + ez * hs))
+            r_ = np.linalg.norm(e, axis=1)
+            ring = P.mask(np.abs(r_ - er * hs * 1.75) - er * hs * 0.55, 0.004) * np.clip(0.75 - e[:, 1] / (er * hs), 0, 1)
+            P.crease(ring, e / np.maximum(r_, 1e-6)[:, None] * 0.75 * old)
+        P.crease(P.ball(P_(0.058, 0.0, mz0 + 0.002), R(0.02, 0.026, 0.03), 0.012, sym=True), each((0.75 * 0.8 * old, 0.1, 0.4 * old)))
+        P.crease(lips, np.stack([np.full(len(p), 0.35), np.zeros(len(p)), np.zeros(len(p))], 1))
+        hu = each(H.u)
+        P.crease(P.of("hand") * hm, hu * 0.14)
+        P.crease(P.of("fing", "tips", "thumb"), hu * 0.24)
+        for pts, rr, _ in fans:
+            for j in (1, 2):
+                P.crease(P.ball(H(*pts[j]), rr * 1.35 * H.k, 0.006, sym=True), hu * 0.7)
+        P.crease(P.of("toes"), (0, 0, 0.35))
+        P.crease(P.of("foot") * P.ball((an[0], 0.06, an[2] + 0.03), (0.07, 0.025, 0.05), 0.02, sym=True), (0, 0.25, 0.3))
         # nails, teeth, gums, tongue
         nl = P.on(S, "nail", soft=0.0012, off=0.0006)
         P.colour(nl, ("#6b4a44", "#2a2021", "#1f1919")[stage])
