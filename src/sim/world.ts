@@ -71,13 +71,16 @@ export function clamp(v: number, a: number, b: number): number {
 /** 0 is our (blue) tribe, 1 the Red tribe, who are won over rather than fought. */
 export type Tribe = 0 | 1;
 
-/** A home: grows from tepee (0) to great lodge (5) with the flat land around it. */
+/** A home: built up by its people from a tent for one (0) to a great lodge (6), as far as the flat land around it allows. */
 export interface Home {
   kind: 'home';
   id: number;
   x: number;
   y: number;
+  /** Its size (0..6: `BN` in defs.ts), the biggest its land allows, and how far they are with building the next (0..1). */
   lv: number;
+  land: number;
+  up: number;
   /** How many people live here (they are the Vills with this home). */
   pop: number;
   /** Growth saved up towards the next child, and whether a couple here could have one (more than 1: they are hoping for it). */
@@ -261,7 +264,7 @@ export interface State {
   /** The Red tribe: null until it arrives (new worlds have it from the start). */
   rival: Rival | null;
   // --- families and belief (phase 22)
-  /** 1 once everyone is a real person with a family (older saves only had a number per home). */
+  /** 0: only a number of people per home (older saves); 2: everyone is a real person with a family, and homes count from the tent for one. */
   fam: number;
   /** Everyone's belief in you added up, how many are at prayer, and how content they are (0..1). Worked out once a second. */
   belief: number;

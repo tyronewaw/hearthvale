@@ -10,6 +10,7 @@
  */
 import { BALANCE, RULES } from './balance';
 import { BMAX } from './defs';
+import { canGrow } from './homes';
 import { hash2 } from './rng';
 import { isWater } from './terrain';
 import { BLANK, findTile, foundNear, hearth, homeById, mkV, rivalHearth, spark, stepOut, voice, type Ctx } from './village';
@@ -373,6 +374,7 @@ export function stepPeople(c: Ctx, dt: number): void {
       const a = mine && roomIn(mine) ? mine : undefined, b = theirs && roomIn(theirs) ? theirs : undefined;
       const to = a && b ? (BMAX[a.lv]! - a.pop >= BMAX[b.lv]! - b.pop ? a : b) : (a ?? b);
       if (to) moveIn(c, to === mine ? mate : v, to);
+      else if ((mine && canGrow(mine)) || (theirs && canGrow(theirs))) continue; // there will be room soon: they are building it
       else for (const o of [v, mate]) if (o.home !== null && o.type !== 'worker' && S.vills.includes(o)) {
         const h = homes.get(o.home)!, inside = o.in;
         moveOut(c, o);
@@ -437,7 +439,7 @@ export function stepPeople(c: Ctx, dt: number): void {
       birth(c, w, b);
     }
     for (const w of folk) w.arms = w.sex === 1 && w.type === 'resident' && folk.some((k) => k.ma === w.id && years(S, k) < TODDLER);
-    if (b.pop >= BMAX[b.lv]! && wand[b.tribe]! < cap[b.tribe]!) leaveHome(c, b, folk, cap[b.tribe]! - wand[b.tribe]!);
+    if (b.pop >= BMAX[b.lv]! && !canGrow(b) && wand[b.tribe]! < cap[b.tribe]!) leaveHome(c, b, folk, cap[b.tribe]! - wand[b.tribe]!);
   }
 
   // graves sink back into the grass
@@ -489,10 +491,12 @@ export function fixPeople(c: Ctx): void {
   for (const b of S.homes) {
     (b as Partial<Home>).grow ??= 0;
     (b as Partial<Home>).nest ??= 0;
+    (b as Partial<Home>).up ??= 0;
+    (b as Partial<Home>).land ??= b.lv;
   }
   for (const v of S.vills) Object.assign(v, { ...BLANK, ...grownUp(S, v.id), ...v });
   if (S.fam) return;
-  S.fam = 1;
+  S.fam = 2;
   for (const b of S.homes) {
     const n = Math.max(1, Math.floor(b.pop));
     b.pop = 0;

@@ -1,23 +1,26 @@
-// Renders every building (six home levels, the work buildings, a building site at several
+// Renders every building (seven sizes of home, the work buildings, a building site at several
 // stages, and the Red tribe's homes, hearth and shrine) into one sheet, shots/buildings.jpg, for reviewing building art.
-// Usage: npm run buildshots [-- --size 420] [--only 'Hut,Farm'] [--cols 3] [--yaw 0.5] [--near 0.6] [--up 1.25] [--night]
+// Usage: npm run buildshots [-- --size 420] [--only 'Hut,Farm'] [--cols 3] [--yaw 0.5] [--near 0.6] [--up 1.25] [--night] [--same] [--grow 2 [--red]]
+// --same draws every home from the same distance, to compare their sizes; --grow shows a home of that size (0..5) turning into the next.
 import { writeFileSync } from 'node:fs';
 import { openStage } from './stage.mjs';
 
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; }, size = Number(arg('--size', 340)), only = arg('--only', '');
 const ITEMS = [
-  ...[0, 1, 2, 3, 4, 5].map((lv) => ({ label: ['Tepee', 'Hut', 'Round hut', 'Tall house', 'Longhouse', 'Great lodge'][lv], home: { lv, tribe: 0, bel: 0 } })),
+  ...[0, 1, 2, 3, 4, 5, 6].map((lv) => ({ label: ['Tiny tent', 'Tepee', 'Small hut', 'Medium hut', 'Large house', 'Longhouse', 'Great lodge'][lv], home: { lv, tribe: 0, bel: 0 } })),
   ...['hearth', 'farm', 'lumber', 'fish', 'shrine', 'nursery', 'pen'].map((k) => ({ label: k[0].toUpperCase() + k.slice(1), struct: { k, prog: 1, tribe: 0, sz: 2 } })),
   ...[0.1, 0.4, 0.6, 0.75, 0.9].map((p) => ({ label: `Site ${Math.round(p * 100)}%`, struct: { k: 'farm', prog: p, tribe: 0, sz: 2 } })),
   { label: 'Totem', totem: true },
-  ...[0, 1, 2, 3, 4, 5].map((lv) => ({ label: `Red ${['tent', 'hut', 'pair', 'terrace', 'row', 'great house'][lv]}`, home: { lv, tribe: 1, bel: 0, clay: true } })),
-  { label: 'Red terrace, half won', home: { lv: 3, tribe: 1, bel: 50, clay: true } },
+  ...[0, 1, 2, 3, 4, 5, 6].map((lv) => ({ label: `Red ${['windbreak', 'tent', 'hut', 'pair', 'terrace', 'row', 'great house'][lv]}`, home: { lv, tribe: 1, bel: 0, clay: true } })),
+  { label: 'Red terrace, half won', home: { lv: 4, tribe: 1, bel: 50, clay: true } },
   { label: 'Red hearth', struct: { k: 'hearth', prog: 1, tribe: 1, sz: 2, clay: true } },
   { label: 'Red shrine', struct: { k: 'shrine', prog: 1, tribe: 1, sz: 2, clay: true } },
 ].filter((i) => !only || only.split(',').includes(i.label));
+const grow = arg('--grow'), red = process.argv.includes('--red');
+if (grow) ITEMS.splice(0, 99, ...[0.06, 0.2, 0.42, 0.55, 0.7, 0.9].map((up) => ({ label: `${Math.round(up * 100)}%`, home: { lv: +grow, up, tribe: +red, bel: 0, clay: red } })));
 const { page, finish } = await openStage({ width: size, height: size });
 try {
-  const sheet = await page.evaluate(async ({ items, s, cols, night, yaw, near, high }) => {
+  const sheet = await page.evaluate(async ({ items, same, s, cols, night, yaw, near, high }) => {
     const hv = window.__hv, sim = hv.sim(), S = sim.S, [x, y] = S.start, cv = document.getElementById('cv');
     const out = document.createElement('canvas'), o = out.getContext('2d');
     out.width = s * cols;
@@ -26,10 +29,10 @@ try {
     S.vills = [];
     items.forEach((it, i) => {
       S.t = 3 * 150 + (night ? 0.93 : 0.42) * 150;
-      S.homes = it.home ? [{ kind: 'home', id: 900000 + i, x, y, pop: 2, tb: 1, ...it.home }] : [];
+      S.homes = it.home ? [{ kind: 'home', id: 900000 + i, x, y, pop: 2, tb: 1, up: 0, land: 6, ...it.home }] : [];
       S.structs = it.struct ? [{ kind: 'struct', id: 900000 + i, x, y, fert: 0, ...it.struct }] : [];
       S.totem = it.totem ? [x, y] : null;
-      const c = it.struct?.sz === 2 ? 1 : 0.5, r = hv.rig, cam = r.camera, wide = it.home?.lv === 5 ? 2.3 : it.struct ? 1.6 : [1.0, 1.15, 1.35, 1.55, 1.8][it.home?.lv ?? 0];
+      const c = it.struct?.sz === 2 ? 1 : 0.5, r = hv.rig, cam = r.camera, wide = same || it.home?.lv + (it.home?.up > 0) >= 6 ? 2.3 : it.struct ? 1.6 : [0.75, 1.0, 1.15, 1.35, 1.55, 1.8][(it.home?.lv ?? 1) + (it.home?.up > 0)];
       r.fx = x + c; r.fz = y + c; r.zoom = 0; r.yaw = 0.6; r.apply();
       window.__settle(60); // let a new home finish rising
       // turned so that the front is `yaw` round from the camera
@@ -50,7 +53,7 @@ try {
       o.shadowBlur = 0;
     });
     return out.toDataURL('image/jpeg', 0.92).split(',')[1];
-  }, { items: ITEMS, s: size, cols: Number(arg('--cols', 6)), night: process.argv.includes('--night'), yaw: Number(arg('--yaw', 0.5)), near: Number(arg('--near', 1)), high: Number(arg('--up', 1.25)) });
+  }, { items: ITEMS, same: process.argv.includes('--same'), s: size, cols: Number(arg('--cols', 6)), night: process.argv.includes('--night'), yaw: Number(arg('--yaw', 0.5)), near: Number(arg('--near', 1)), high: Number(arg('--up', 1.25)) });
   writeFileSync('shots/buildings.jpg', Buffer.from(sheet, 'base64'));
 } finally {
   await finish();

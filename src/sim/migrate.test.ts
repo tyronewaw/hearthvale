@@ -47,7 +47,7 @@ describe('migrating a prototype (v2) save', () => {
   it('keeps homes, buildings, jobs, villagers, the pet and progress', () => {
     const S = migrateV2(v2Fixture())!;
     expect(S.homes).toHaveLength(1);
-    expect([S.homes[0]!.x, S.homes[0]!.y, S.homes[0]!.lv]).toEqual([20 + OFF, 20 + OFF, 3]);
+    expect([S.homes[0]!.x, S.homes[0]!.y, S.homes[0]!.lv]).toEqual([20 + OFF, 20 + OFF, 4]); // (one size up: the tent for one was put in front)
     const farm = S.structs.find((s) => s.k === 'farm')!;
     const farmer = S.vills.find((v) => v.role === 'farmer')!;
     expect(farmer.job).toBe(farm.id);

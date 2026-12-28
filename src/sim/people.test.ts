@@ -32,7 +32,8 @@ function couple(sim: Sim, x = 70, y = 60): { b: Home; ma: Vill; pa: Vill } {
 /** One couple whose children fill the house. */
 function fullHouse(sim: Sim, age: number, x = 70): { b: Home; ma: Vill } {
   const { b, ma, pa } = couple(sim, x);
-  run(sim, 1); // the home grows to fit its fields
+  run(sim, 1);
+  b.lv = b.land; // (grown to fit its fields)
   while (b.pop < BMAX[b.lv]!) {
     const k = mkV(sim, 'resident', b.x + 0.5, b.y + 0.5, { ma: ma.id, pa: pa.id, born: sim.S.t - age * Y });
     sim.S.vills.push(k);
@@ -338,7 +339,7 @@ describe('saves', () => {
   it('older saves, where a home only had a number, get real families', () => {
     const sim = village(), S = sim.S, b = newHome(sim, 70, 60, 0), o = JSON.parse(serialize(S));
     delete o.fam;
-    o.homes = o.homes.map((h: Home) => ({ kind: 'home', id: h.id, x: h.x, y: h.y, lv: h.lv, pop: 6.4, tb: 1, tribe: 0, bel: 0 }));
+    o.homes = o.homes.map((h: Home) => ({ kind: 'home', id: h.id, x: h.x, y: h.y, lv: h.land - 1, pop: 6.4, tb: 1, tribe: 0, bel: 0 }));
     o.vills = [{ id: 500, type: 'settler', role: 'settler', job: null, home: null, x: 65, y: 65, px: 65, py: 65, tx: 65, ty: 65, think: 0, blocked: 0, tribe: 0, c: 0, sk: 0, face: 0, st: '', t: 0, dizzy: 0, wave: 0, mv: false, spot: null, spotT: 0, carry: 0, goal: null, chop: null, plant: null }];
     const s2 = new Sim(deserialize(JSON.stringify(o))!);
     expect(popCount(s2.S)).toBe(7);

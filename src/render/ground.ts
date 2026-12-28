@@ -299,7 +299,7 @@ export class GroundMaps {
         if (s.k === 'hearth') nodes.unshift(n);
         else nodes.push(n);
       }
-      for (const b of S.homes) if (b.tribe === tribe) nodes.push({ x: b.x + 0.5, z: b.y + 0.5, r: [0.45, 0.5, 0.6, 0.82, 1.05, 1.8][b.lv]!, id: b.id });
+      for (const b of S.homes) if (b.tribe === tribe) nodes.push({ x: b.x + 0.5, z: b.y + 0.5, r: [0.34, 0.42, 0.48, 0.68, 0.82, 1.05, 1.8][b.lv + (b.up > 0 ? 1 : 0)]!, id: b.id });
       for (const n of nodes) {
         stamp(n.x, n.z, n.r * 0.75, 0.6, 0, 1);
         stamp(n.x, n.z, n.r * 0.8, 0.1, 1, 1);
@@ -371,7 +371,7 @@ export class GroundMaps {
     } else if (this.shoreAt === 1) this.shoreAt = time + 0.12;
     if (time > this.wearAt) {
       this.wearAt = time + 0.7;
-      const sig = this.S.homes.map((b) => `${b.id},${b.lv},${b.tribe}`).join(';') + '|' + this.S.structs.map((s) => `${s.id},${s.tribe}`).join(';') + '|' + crops.size;
+      const sig = this.S.homes.map((b) => `${b.id},${b.lv + (b.up > 0 ? 0.5 : 0)},${b.tribe}`).join(';') + '|' + this.S.structs.map((s) => `${s.id},${s.tribe}`).join(';') + '|' + crops.size;
       if (sig !== this.wearSig) {
         this.wearSig = sig;
         this.bakeWear(crops);

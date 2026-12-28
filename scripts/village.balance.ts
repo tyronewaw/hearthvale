@@ -18,7 +18,7 @@ const DAYS = Number(process.env.DAYS ?? 30), SEED = Number(process.env.SEED ?? 4
 
 it(`balance: ${DAYS} days, seed ${SEED}`, () => {
   const sim = Sim.newWorld(SEED), S = sim.S, R = sim.rng;
-  const rows: string[] = ['day   pop homes  sett maxLv   food   wood  power    cap belief  bel%  pray  farms  work   red joined  kid% old%  couples nurs shrn  mood want'];
+  const rows: string[] = ['day   pop homes  sett maxLv   food   wood  power    cap belief  bel%  pray  farms  work   red joined  kid% old%  couples nurs shrn  mood  want   homes by size'];
   let next = 0, prayed = 0;
   const flattenAround = () => {
     // Pick a home and level one stray vertex in its 5×5 to the home's height (1 faith a step).
@@ -96,7 +96,7 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
       rows.push([d, S.popNow, S.homes.filter((b) => b.tribe === 0).length, ours.filter((v) => v.type === 'settler').length, S.maxLv,
         Math.round(S.food), Math.round(S.wood), Math.round(S.faith), powerCap(S), Math.round(S.belief), Math.round(ours.reduce((n, v) => n + v.bel, 0) / Math.max(1, ours.length)), prayed, built('farm'),
         ours.filter((v) => v.type === 'worker').length, tribePop(S, 1), S.rival?.joined ?? 0, pc(ours.filter((v) => years(S, v) < ADULT).length), pc(ours.filter((v) => years(S, v) >= ELDER).length),
-        ours.filter((v) => v.mate && v.sex).length, built('nursery'), built('shrine'), S.mood.toFixed(2), wants(S)[0]!.v > 0.3 ? wants(S)[0]!.id : ''].map((x, j) => String(x).padStart(j ? 6 : 3)).join(' '));
+        ours.filter((v) => v.mate && v.sex).length, built('nursery'), built('shrine'), S.mood.toFixed(2), wants(S)[0]!.v > 0.3 ? wants(S)[0]!.id : '', '  ' + BMAX.map((_, l) => S.homes.filter((b) => b.tribe === 0 && b.lv === l).length).join(' ')].map((x, j) => String(x).padStart(j ? 6 : 3)).join(' '));
       prayed = 0;
     }
   }

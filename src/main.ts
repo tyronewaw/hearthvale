@@ -3,7 +3,7 @@ import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
 import { Vector2, Vector3 } from 'three';
-import { BMAX, BN, BTH, ROLE_NAME, STRUCTS, type StructKind, type ToolId } from './sim/defs';
+import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, type StructKind, type ToolId } from './sim/defs';
 import { graveAt } from './render/graves';
 import { BALANCE, RULES } from './sim/balance';
 import { SAVE_KEY, deserialize, serialize } from './sim/save';
@@ -38,7 +38,7 @@ import { Ui } from './ui/hud';
 import { Conscience } from './ui/conscience';
 import { PetCard } from './ui/petcard';
 import { HNAME, PET_STAGE_SCALE, keen, lesson, petStage, taught, type Habit } from './sim/pet';
-import type { Held, Vill } from './sim/world';
+import type { Held, Home, Vill } from './sim/world';
 
 /** Debug and test hook used by scripts/smoke.mjs. */
 export interface HvDebug {
@@ -427,7 +427,7 @@ function launchFromSim(obj: Held, x: number, z: number, vx: number, vz: number):
 /** Homes and buildings a throw from here could bounce off. */
 function walls(x: number, z: number) {
   const S = sim.S, out: { x: number; y: number; z: number; r: number; h: number }[] = [];
-  for (const b of S.homes) if (tdist(b.x + 0.5, b.y + 0.5, x, z) < 22) out.push({ x: b.x + 0.5, y: surfaceY(S, b.x + 0.5, b.y + 0.5), z: b.y + 0.5, r: 0.36 + b.lv * 0.09, h: 0.8 + b.lv * 0.2 });
+  for (const b of S.homes) if (tdist(b.x + 0.5, b.y + 0.5, x, z) < 22) out.push({ x: b.x + 0.5, y: surfaceY(S, b.x + 0.5, b.y + 0.5), z: b.y + 0.5, r: 0.27 + b.lv * 0.09, h: 0.6 + b.lv * 0.2 });
   for (const s of S.structs) if (s.prog >= 1 && s.k !== 'hearth' && s.k !== 'pen' && tdist(centreX(s), centreY(s), x, z) < 22)
     out.push({ x: centreX(s), y: surfaceY(S, centreX(s), centreY(s)), z: centreY(s), r: sizeOf(s) * 0.42, h: 0.6 + sizeOf(s) * 0.4 });
   return out;
@@ -642,6 +642,15 @@ function aboutVill(v: Vill): string {
   return `<b>${nameOf(v)}</b>, ${age}${what ? `, ${what}` : ''}${kin.length ? `<br>${kin.join('<br>')}` : ''}<br><i>${v.end ? (RULES.death ? 'A long life is nearly over' : 'Going to the Hearth to begin again') : faith}</i>`;
 }
 
+/** How a home is getting on towards the next size, and what it still needs. */
+function homeNews(b: Home): string {
+  if (b.lv >= LODGE) return '<br>As grand as a home can be';
+  const next = BN[b.lv + 1]!.toLowerCase(), need = BALANCE.homeNeeds[b.lv]!;
+  if (b.land <= b.lv) return `<br>Size ${b.lv + 1} of ${LODGE + 1}. ${BTH[b.lv + 1]} open fields would make room for a ${next}`;
+  if (b.up > 0) return `<br><b>Building a ${next}: ${Math.floor(b.up * 100)}%</b>${sim.S.wood >= 1 ? '<br>Drop wood on it to help' : ''}`;
+  return `<br>Size ${b.lv + 1} of ${LODGE + 1}. ${b.pop < need ? `With ${need} people here they will build a ${next}` : `They will soon start on a ${next}`}`;
+}
+
 /** Tooltip for whatever is under the pointer (the prototype's hover()). */
 function tooltip(): string | null {
   const ptr = controls.pointer, hit = controls.hover, S = sim.S;
@@ -689,7 +698,7 @@ function tooltip(): string | null {
     return `<b>${heads.length ? `${heads.map(nameOf).join(' and ')}'s ${BN[b.lv]!.toLowerCase()}` : BN[b.lv]}</b><br>${b.pop} of ${BMAX[b.lv]} live here${kids ? `, ${kids} of them ${kids === 1 ? 'a child' : 'children'}` : ''}` +
       (due.length ? `<br>${due.map(nameOf).join(' and ')} ${due.length > 1 ? 'are' : 'is'} expecting` : b.pop >= BMAX[b.lv]! ? '<br>Full: the young ones will leave to find homes' : '') +
       `<br>Open fields ${f} of 25` +
-      (b.lv < 5 ? `<br>${BTH[b.lv + 1]} fields to become a ${BN[b.lv + 1]!.toLowerCase()}` : '') +
+      homeNews(b) +
       (b.tb > 1 ? `<br>Trees nearby: growth +${Math.round((b.tb - 1) * 100)}%` : '');
   }
   if (b?.kind === 'struct' && b.tribe === 1)

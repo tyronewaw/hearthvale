@@ -33,7 +33,13 @@ export const BALANCE = {
   fisherFood: 0.13,
   priestFaith: 0.25,
 
-  /** Home growth per second: (base + perLevel·lv) · trees · season · hunger (proto). */
+  /** Working a home up to the next size, from each of the first six: people there who make them want the room, and seconds of work for one pair of hands. */
+  homeNeeds: [1, 2, 3, 5, 8, 12],
+  homeWork: [16, 36, 60, 90, 130, 180],
+  /** What each further pair of hands (up to six) adds, and what a builder with no other site to go to is worth. */
+  homeHands: 0.3,
+  homeBuilder: 1.5,
+  /** Home growth per second: (base + perLevel·lv, counted from the tepee) · trees · season · hunger (proto). */
   growBase: 0.01,
   growPerLevel: 0.009,
   growSeason: [1.25, 1.1, 1, 0.7],

@@ -33,7 +33,7 @@ interface Shape {
 }
 
 /** How far a tree's trunk keeps from the middle of a home, by the home's level, so no crown grows through a roof. */
-const CLEAR = [0.75, 0.85, 1.0, 1.25, 1.5, 2.2];
+const CLEAR = [0.6, 0.75, 0.85, 1.0, 1.25, 1.5, 2.2];
 /** From here up it's mountain: only (snow-dusted) pines, and no flowers. */
 const ALPINE = 3.15;
 
@@ -133,7 +133,7 @@ export class Flora {
       mask += w.toString(36) + '.';
     }
     let grown = 0;
-    for (const b of this.S.homes) grown += b.id * 7 + b.lv;
+    for (const b of this.S.homes) grown += b.id * 7 + b.lv + (b.up > 0 ? 3 : 0);
     const homes = `${this.S.homes.length},${grown}`;
     if (homes !== this.homesKey) {
       this.homesKey = homes;
@@ -142,7 +142,7 @@ export class Flora {
       for (const b of this.S.homes)
         for (let dy = -2; dy <= 2; dy++)
           for (let dx = -2; dx <= 2; dx++) {
-            const t = idx(b.x + dx, b.y + dy), at = { x: b.x + 0.5, z: b.y + 0.5, r: CLEAR[b.lv]! };
+            const t = idx(b.x + dx, b.y + dy), at = { x: b.x + 0.5, z: b.y + 0.5, r: CLEAR[b.lv + (b.up > 0 ? 1 : 0)]! };
             const list = this.homesAt.get(t);
             if (list) list.push(at);
             else this.homesAt.set(t, [at]);

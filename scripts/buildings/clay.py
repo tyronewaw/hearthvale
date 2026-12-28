@@ -219,7 +219,65 @@ def bull(m, pos, s=1.0, seed=0, col=LIME):
 # ---- their homes ----
 
 def red0(lod):
-    """Level 0: a low, wide tent of dyed and dark cloth slung over poles."""
+    """Size 1: a windbreak for one: a dyed cloth propped on two poles and pegged down behind, a mat under it."""
+    m = Model(lod)
+    L, D, H = 0.33, 0.52, 0.45
+    n, k = seg(m, 18, 8, 3), seg(m, 12, 6, 3)
+    u, t = np.linspace(-1, 1, n + 1), np.linspace(0, 1, k + 1)[:, None]  # along the cloth, and from the pegs behind up over the poles
+
+    def at(t, u, lift=0.0):
+        sag = 0.035 * np.cos(u * math.pi / 2) * np.sin(np.clip(t / 0.82, 0, 1) * math.pi) + 0.030 * np.cos(u * math.pi / 2) * t ** 3
+        y = np.where(t < 0.82, H * (t / 0.82) ** 0.86, H - 0.10 * (np.clip(t - 0.82, 0, 1) / 0.18) ** 1.5) - sag + 0.012 * (1 - t) ** 3 * (0.5 - 0.5 * np.cos((u + 1) * 2 * math.pi))
+        return np.stack(np.broadcast_arrays(u * L * (1.10 - 0.10 * t), y + lift, -0.30 + D * t ** 0.94), -1)
+    P = at(t, u)
+    for a, b, col, tint in ((0, 1 / 3, "#7a5236", 0), (1 / 3, 2 / 3, "#ededed", 1), (2 / 3, 1, "#e4c795", 0)):
+        g = slice(round(a * n), round(b * n) + 1)
+        for fl in (False, True):
+            m.grid(P[:, g], np.stack(np.broadcast_arrays(u[g] * L * 2, t * 1.2), -1), A(rgb(col)) * (0.72 if fl else 1), K_CLOTH, tint, 75, flip=not fl)
+    # a fringe along the front, side walls of matting
+    if lod < 2:
+        for i in range(seg(m, 23, 11, 1)):
+            x = -1 + 2 * (i + 0.5) / seg(m, 23, 11, 1)
+            p = at(A([[1.0]]), A([x]))[0, 0]
+            m.tube([p, p + [0, -0.035, 0.002]], [0.006, 0.003], "#e4c795" if i % 2 else DARK, 4, K_CLOTH, caps=None)
+        for s in (-1, 1):
+            q = np.linspace(0.02, 0.62, 6)
+            top = at(q[:, None], A([s * 0.97]))[:, 0]
+            Q = A([top * [1, 0, 1], top - [0, 0.012, 0]])
+            for fl in (False, True):
+                m.grid(Q, np.stack(np.broadcast_arrays(q * 1.4, A([[0], [0.7]])), -1), "#b98a55", K_WICKER, flip=fl)
+    for s in (-1, 1):
+        p = at(A([[0.82]]), A([s * 0.94]))[0, 0]
+        m.tube([(p[0] * 1.02, -0.02, p[2] + 0.03), p + [0, 0.10, 0]], [0.015, 0.011], BARK, seg(m, 7, 4, 3), caps="round", seed=s + 2, lump=0.1)
+        if lod < 2:
+            m.lathe([(0.0, 0.135), (0.016, 0.108), (0.012, 0.085)][::-1], WHITE, seg(m, 8, 5, 4), K_WOOD, 1, warp=lambda P, p=p: P + p)
+            m.tube([p + [0, 0.05, 0], (p[0] * 1.18, 0.0, p[2] + 0.20)], 0.0036, ROPE, 4, caps=None)
+            m.tube([(p[0] * 1.21, 0.030, p[2] + 0.225), (p[0] * 1.16, -0.02, p[2] + 0.185)], [0.010, 0.006], BARK, 5, caps="round")
+            b = at(A([[0.0]]), A([s * 0.94]))[0, 0]
+            m.tube([b + [0, 0.03, -0.04], b + [0, -0.02, -0.01]], [0.010, 0.006], BARK, 5, caps="round")
+    if lod < 2:
+        # a mat, a rolled blanket for a pillow, a water jar and a handful of fire
+        with m.at((0.0, 0.010, -0.02), ry=0.06):
+            uu = np.linspace(-0.5, 0.5, 5)
+            for j, (z0, z1, c) in enumerate(((-0.13, -0.09, 0), (-0.09, 0.09, 1), (0.09, 0.13, 0))):
+                m.grid(A([np.stack([uu * 0.50, uu * 0 + 0.002 * j, uu * 0 + z], -1) for z in (z1, z0)]), np.stack(np.broadcast_arrays(uu * 0.9, A([[0], [abs(z1 - z0) * 2]])), -1), "#e8e8e8" if c else CREAM, K_CLOTH, c)
+            m.tube([(-0.19, 0.035, -0.10), (-0.19, 0.035, 0.10)], 0.036, "#efe2c4", seg(m, 10, 6, 4), K_CLOTH, caps="round")
+        pot(m, 0.36, 0.05, 0.72, CLAY2, seed=4, pattern=2)
+        basket(m, -0.37, 0.10, 0.06, 0.06, "fruit", seed=3)
+        with m.at((0.02, 0, 0.46)):
+            for i in range(6):
+                b = i / 6 * TAU
+                m.rock((math.sin(b) * 0.072, 0.012, math.cos(b) * 0.072), (0.030, 0.025, 0.027), 70 + i, "#b08a70", ry=b, sub=1)
+            m.lathe([(0.066, 0.0), (0.04, 0.010), (0, 0.013)], "#4a3b32", 9, K_DAUB)
+            for i in range(3):
+                b = i * 2.1 + 0.4
+                m.tube([(math.sin(b) * 0.058, 0.014, math.cos(b) * 0.058), (-math.sin(b) * 0.014, 0.045, -math.cos(b) * 0.014)], 0.0095, INKY, 5, caps="flat", seed=i)
+    m.meta = dict(smoke=[0.02, 0.07, 0.46], fire=None, r=0.40, h=0.56)
+    return m
+
+
+def red1(lod):
+    """Size 2: a low, wide tent of dyed and dark cloth slung over poles."""
     m = Model(lod)
     L, W, H, k = 0.54, 0.44, 0.62, 9
     n = k * seg(m, 5, 2, 1)
@@ -278,8 +336,8 @@ def red0(lod):
     return m
 
 
-def red1(lod):
-    """Level 1: one clay room, with a ladder to the roof where everybody sleeps in summer."""
+def red2(lod):
+    """Size 3: one clay room, with a ladder to the roof where everybody sleeps in summer."""
     m = Model(lod)
     w, d, h = 0.40, 0.36, 0.70
     r = block(m, w, d, h, 3, band=(0.72, 0.84), row=0, white=0.0)
@@ -303,8 +361,8 @@ def red1(lod):
     return m
 
 
-def red2(lod):
-    """Level 2: a tall room and a low one side by side, with a striped awning."""
+def red3(lod):
+    """Size 4: a tall room and a low one side by side, with a striped awning."""
     m = Model(lod)
     with m.at((-0.19, 0, -0.06)):
         w, d, h = 0.36, 0.38, 0.86
@@ -343,8 +401,8 @@ def red2(lod):
     return m
 
 
-def red3(lod):
-    """Level 3: two storeys, the upper set back behind a shaded terrace, with steps up the side."""
+def red4(lod):
+    """Size 5: two storeys, the upper set back behind a shaded terrace, with steps up the side."""
     m = Model(lod)
     w, d, h = 0.58, 0.44, 0.62
     with m.at((0.03, 0, -0.04)):
@@ -386,8 +444,8 @@ def red3(lod):
     return m
 
 
-def red4(lod):
-    """Level 4: a row of rooms round a tower, with a pillared walk along the front and life going on on every roof."""
+def red5(lod):
+    """Size 6: a row of rooms round a tower, with a pillared walk along the front and life going on on every roof."""
     m = Model(lod)
     with m.at((-0.62, 0, -0.08)):
         w, d, h = 0.42, 0.42, 0.64
@@ -454,8 +512,8 @@ def red4(lod):
     return m
 
 
-def red5(lod):
-    """Level 5: a stepped great house of clay in a walled court, horned like a bull."""
+def red6(lod):
+    """Size 7: a stepped great house of clay in a walled court, horned like a bull."""
     m = Model(lod)
     # the court wall, with a gate between two horned pillars
     R, gap = 1.86, 0.24
@@ -648,4 +706,4 @@ def redshrine(lod):
     return m
 
 
-CLAY_BUILD = dict(red0=red0, red1=red1, red2=red2, red3=red3, red4=red4, red5=red5, redhearth=redhearth, redshrine=redshrine)
+CLAY_BUILD = dict(red0=red0, red1=red1, red2=red2, red3=red3, red4=red4, red5=red5, red6=red6, redhearth=redhearth, redshrine=redshrine)

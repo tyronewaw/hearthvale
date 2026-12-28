@@ -70,7 +70,7 @@ export function migrateV2(json: string): State | null {
 
   // Entities, with fresh ids; old struct indices map to new ids.
   S.uid = 1;
-  S.homes = o.homes.map((b): Home => ({ kind: 'home', id: S.uid++, x: wrap(b.x + OFF), y: wrap(b.y + OFF), lv: b.lv, pop: b.pop, grow: 0, nest: 0, tb: 1, tribe: 0, bel: 0 }));
+  S.homes = o.homes.map((b): Home => ({ kind: 'home', id: S.uid++, x: wrap(b.x + OFF), y: wrap(b.y + OFF), lv: b.lv + 1, land: b.lv + 1, up: 0, pop: b.pop, grow: 0, nest: 0, tb: 1, tribe: 0, bel: 0 }));
   const sid: number[] = [];
   S.structs = o.structs.filter((s) => KINDS.includes(s.k as StructKind)).map((s, i): Struct => {
     const st: Struct = { kind: 'struct', id: S.uid++, k: s.k as StructKind, x: wrap(s.x + OFF), y: wrap(s.y + OFF), prog: s.prog, fert: s.fert ?? 0, tribe: 0, sz: 1 };
@@ -92,7 +92,7 @@ export function migrateV2(json: string): State | null {
 
   // Progress and resources.
   Object.assign(S, {
-    faith: o.faith ?? 40, food: o.food ?? 40, wood: o.wood ?? 24, t: o.t ?? S.t, best: o.best ?? 0, maxLv: o.maxLv ?? -1,
+    faith: o.faith ?? 40, food: o.food ?? 40, wood: o.wood ?? 24, t: o.t ?? S.t, best: o.best ?? 0, maxLv: o.maxLv >= 0 ? o.maxLv + 1 : -1,
     won: !!o.won, q: remapQuest(o.q ?? 0, 1), fest: o.fest ?? 0, hinted: o.hinted ?? {},
   });
   S.stat = { ...S.stat, ...(o.stat ?? {}) };

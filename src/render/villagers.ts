@@ -87,7 +87,7 @@ const BLEND = 0.3;
 /** Elbow room: how close two villagers may be drawn, and two in each other's arms. */
 const ROOM = 0.32, CLOSE = 0.15;
 /** How near the middle of a home of each level counts as indoors. */
-const INDOORS = [0.2, 0.36, 0.46, 0.56, 0.66, 0.8];
+const INDOORS = [0.12, 0.18, 0.32, 0.52, 0.56, 0.66, 0.8];
 /** Distance from the camera within which villagers get each model but the last, and are worked out frame by frame. */
 const LOD = [7, 15, 30], LIVELY = 17;
 
@@ -179,6 +179,7 @@ export class Villagers {
   private carries(v: Vill, body: number, clip: ClipId): Partial<Look> {
     const trade = body === CHILD || v.type !== 'worker' ? undefined : TRADES[v.role], gear: number[] = [];
     if (trade) gear.push(gearId(trade[0]), gearId(clip === 'till' ? 'hoe' : trade[1]) + (trade[2].includes(clip) ? 0 : SLUNG));
+    else if (v.st === 'work' && body !== CHILD) gear.push(gearId('mallet') + (clip === 'hammer' ? 0 : SLUNG)); // working on their own house
     if (clip === 'haul') gear.push(gearId('planks'));
     if (clip === 'cradle' || clip === 'rock') gear.push(gearId('baby'));
     return { gear, hat: !trade ? 0 : trade[0] === 'headband' || trade[0] === 'headdress' ? 2 : 1 };
@@ -199,6 +200,7 @@ export class Villagers {
       if (v.chop) return { clip: 'chop', yaw: towards(x, z, v.chop[0] + 0.5, v.chop[1] + 0.5) };
       if (v.role === 'forester') return { clip: 'till', yaw: v.plant ? towards(x, z, v.plant[0] + 0.5, v.plant[1] + 0.5) : undefined };
       const at = this.workplace(S, v);
+      if (!at && (v.role === 'builder' || v.role === 'settler')) return { clip: r(24, 9) < 0.8 ? 'hammer' : 'hips' }; // a bigger home going up, and now and then a step back to look at it
       if (at && v.role === 'fisher') return { clip: 'fish', yaw: towards(centreX(at), centreY(at), x, z) };
       if (at && v.role !== 'farmer') return { clip: WORK[v.role], yaw: towards(x, z, centreX(at), centreY(at)) };
       return { clip: v.role === 'farmer' && season(S.t) === 0 && r(21, 13) < 0.6 ? 'sow' : WORK[v.role] };

@@ -150,12 +150,12 @@ export class Effects {
     if (S.fest > 0 || redFest > 0) {
       const a = new Vector3(), b2 = new Vector3();
       for (const b of S.homes) {
-        if (b.lv < 1) continue;
+        if (b.lv < 2) continue;
         const theirs = b.tribe === 1 && redFest > 0 && !(S.fest > 0);
         if (!(S.fest > 0) && !theirs) continue;
         const fade = Math.min(1, (theirs ? redFest : S.fest) / 2), cols = theirs ? FLAG_RED : FLAG;
         const cx = fx + wd(fx, b.x + 0.5), cz = fz + wd(fz, b.y + 0.5), gy = standY(S, b.x + 0.5, b.y + 0.5);
-        const rr = 0.47 + b.lv * 0.08, h = 0.4 + b.lv * 0.05, n = 6;
+        const rr = 0.39 + b.lv * 0.08, h = 0.35 + b.lv * 0.05, n = 6;
         for (let i = 0; i < n; i++) {
           const t = (i / n) * Math.PI * 2 + b.id, u = ((i + 1) / n) * Math.PI * 2 + b.id;
           this.bunting(a.set(cx + Math.cos(t) * rr, gy + h, cz + Math.sin(t) * rr), b2.set(cx + Math.cos(u) * rr, gy + h, cz + Math.sin(u) * rr), 0.05, cols, b.id + i, fade, time, 0.15);

@@ -64,7 +64,7 @@ export function emptyState(seed: number): State {
     qv: QUEST_VERSION,
     nature: 0,
     rival: null,
-    fam: 1,
+    fam: 2,
     belief: 0,
     praying: 0,
     mood: 1,

@@ -74,7 +74,12 @@ export function deserialize(json: string): State | null {
     S.qv = QUEST_VERSION;
     S.held = null;
     S.flying = [];
-    S.fam = o.fam ?? 0; // (older saves only had a number of people in each home: people.ts gives them families)
+    // (homes used to start at the tepee: the tent for one came later)
+    if ((o.fam ?? 0) < 2) {
+      S.homes = S.homes.map((b) => ({ ...b, lv: b.lv + 1 }));
+      if (S.maxLv >= 0) S.maxLv++;
+    }
+    S.fam = o.fam ? 2 : 0; // (older saves only had a number of people in each home: people.ts gives them families)
     S.vills = S.vills.map((v) => ({ ...(S.fam ? BLANK : {}), ...v, tx: v.tx ?? v.x, ty: v.ty ?? v.y, px: v.x, py: v.y }));
     return S;
   } catch {

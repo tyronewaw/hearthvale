@@ -20,12 +20,12 @@ export interface Model {
   h: number;
 }
 
-type Level = 0 | 1 | 2 | 3 | 4 | 5;
+type Level = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export type HouseName = `home${Level}` | `red${Level | 'hearth' | 'shrine'}` | StructKind | 'totem' | 'site' | 'scaffold' | 'log' | 'pannier';
 
 const model = (name: HouseName): Model => ({ ...(meta as unknown as Record<string, Omit<Model, 'geo'>>)[name]!, geo: [new BufferGeometry(), new BufferGeometry(), new BufferGeometry()] });
 
-const LEVELS: readonly Level[] = [0, 1, 2, 3, 4, 5];
+const LEVELS: readonly Level[] = [0, 1, 2, 3, 4, 5, 6];
 export const HOMES = LEVELS.map((lv) => model(`home${lv}`));
 /** What the Red tribe build: homes, a hearth and a shrine of clay. */
 export const CLAY_HOMES = LEVELS.map((lv) => model(`red${lv}`));

@@ -94,7 +94,7 @@ describe('winning them over', () => {
   it('our homes nearby raise their belief; on their own it fades', () => {
     const sim = redSim(), S = sim.S, red = S.homes.find((b) => b.tribe === 1)!;
     expect(beliefRate(S, red)).toBeLessThan(0);
-    for (const [x, y] of [[74, 60], [74, 64], [70, 64], [66, 64]] as const) newHome(sim, x, y, 2).lv = 3;
+    for (const [x, y] of [[74, 60], [74, 64], [70, 64], [66, 64]] as const) newHome(sim, x, y, 2).lv = 4;
     expect(beliefRate(S, red)).toBeGreaterThan(0);
     const b0 = red.bel;
     stepRival(sim, 1);
@@ -104,7 +104,7 @@ describe('winning them over', () => {
   it('a Red home at 100 joins us with everyone in it', () => {
     const sim = redSim(), S = sim.S, red = S.homes.find((b) => b.tribe === 1)!;
     S.vills.push(mkV(sim, 'resident', 70.5, 61, { home: red.id, tribe: 1 }));
-    newHome(sim, 74, 60, 2).lv = 3;
+    newHome(sim, 74, 60, 2).lv = 4;
     const ours = popCount(S);
     red.bel = 99.99;
     stepRival(sim, 1);
@@ -134,7 +134,7 @@ describe('winning them over', () => {
     const far = mkV(sim, 'settler', 61, 61, { tribe: 1 });
     S.vills.push(far);
     expect(sim.grab(far.id)).toBe(false);
-    newHome(sim, 64, 62, 2).lv = 2; // our home right by them
+    newHome(sim, 64, 62, 2).lv = 3; // our home right by them
     expect(inInfluence(S, 61, 61)).toBe(true);
     expect(sim.grab(far.id)).toBe(true);
     sim.drop(12, 12, false); // by our Hearth
@@ -202,7 +202,7 @@ describe('Red tribe life', () => {
     const ours = newHome(sim, 74, 60, 2);
     ours.lv = 1;
     expect(rivalMood(S, red)).toMatch(/small/);
-    ours.lv = 3;
+    ours.lv = 4;
     expect(rivalMood(S, red)).toMatch(/Shrine/);
     placeStruct(sim, 'shrine', 74, 64, 1);
     expect(rivalMood(S, red)).toMatch(/Warming|Loyal/);

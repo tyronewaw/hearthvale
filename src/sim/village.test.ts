@@ -37,8 +37,8 @@ describe('fields and levels', () => {
     expect(fields(sim, 0, 0)).toBe(24);
   });
 
-  it('levels follow the prototype thresholds', () => {
-    expect([0, 3, 4, 8, 9, 13, 14, 18, 19, 24, 25].map(levelFor)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5]);
+  it('the land allows bigger homes at the prototype thresholds, with a tent for one before them', () => {
+    expect([0, 1, 2, 4, 5, 8, 9, 13, 14, 18, 19, 24, 25].map(levelFor)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6]);
   });
 });
 
@@ -47,7 +47,7 @@ describe('home growth', () => {
     const sim = flatSim(), S = sim.S;
     S.food = BALANCE.foodFull;
     S.t = DAY * 0.5; // spring
-    const b = newHome(sim, 20, 20, 1);
+    const b = newHome(sim, 20, 20, BMAX[6]);
     const sm = growthMultiplier(S);
     const g0 = homeGrowth(S, b, sm);
     expect(g0).toBeCloseTo((BALANCE.growBase + BALANCE.growPerLevel * 5) * BALANCE.growSeason[0]!);
@@ -78,11 +78,11 @@ describe('home growth', () => {
   it('a full home sends settlers out to found new homes', () => {
     const sim = flatSim(), S = sim.S;
     S.food = 200;
-    const b = newHome(sim, 30, 30, BMAX[5]);
-    expect(b.pop).toBe(BMAX[5]);
+    const b = newHome(sim, 30, 30, BMAX[6]);
+    expect(b.pop).toBe(BMAX[6]);
     run(sim, 2);
     expect(S.vills.filter((v) => v.type === 'settler').length).toBeGreaterThan(0);
-    expect(b.pop).toBeLessThan(BMAX[5]);
+    expect(b.pop).toBeLessThan(BMAX[6]);
   });
 });
 
@@ -99,11 +99,11 @@ describe('land changes', () => {
 
   it('a home shrinks when its fields are built over or forested', () => {
     const sim = flatSim(), S = sim.S;
-    const b = newHome(sim, 50, 50, 1);
-    expect(b.lv).toBe(5);
+    const b = newHome(sim, 50, 50, BMAX[6]);
+    expect(b.lv).toBe(6);
     for (let dx = -2; dx <= 2; dx++) S.tree[idx(50 + dx, 48)] = 1;
     recheck(sim);
-    expect(b.lv).toBe(4); // 20 fields
+    expect(b.lv).toBe(5); // 20 fields
   });
 });
 

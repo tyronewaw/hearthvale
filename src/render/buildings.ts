@@ -20,7 +20,7 @@ import { builtDepth, loadSurfaces, surfaced, uLit } from './surfaces';
 
 const m4 = new Matrix4(), l4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
 const BLUE_CRYSTAL = new Color('#86dcff'), RED_CRYSTAL = new Color('#ff8a5c');
-const tmpC = new Color(), BLUE_C = new Color(TRIBE_BLUE[0]), RED_C = new Color(TRIBE_RED[0]);
+const tmpC = new Color(), own = new Color(), BLUE_C = new Color(TRIBE_BLUE[0]), RED_C = new Color(TRIBE_RED[0]);
 /** Crystal lit from within: brighter where faces turn away, with a slow shimmer running up it. */
 function crystalMaterial(): MeshBasicMaterial {
   return extendShader(bent(new MeshBasicMaterial({ vertexColors: true })), 'crystal', (sh) => {
@@ -96,8 +96,8 @@ export class Buildings {
   /** Building sites: stakes and a wood pile, then a timber frame while the walls go up. */
   private sites: InstancedMesh;
   private frames: InstancedMesh;
-  /** When each home was first seen (for rising) and its level (for level-up puffs). */
-  private seen = new Map<number, { t: number; lv: number }>();
+  /** When each home was first seen (for rising), its size (for level-up puffs) and when that was finished. */
+  private seen = new Map<number, { t: number; lv: number; done: number }>();
   private started = false;
   private pools: InstancedMesh;
   private poolMat: MeshBasicMaterial;
@@ -179,37 +179,67 @@ export class Buildings {
       this.smokeT.set(id, t);
     };
 
-    // Each home: rising inside a timber frame when it's new, a puff of dust when it grows.
+    // Each home: a tent is pitched, a house rises inside a timber frame, and a house whose people
+    // are working on a bigger one is taken down as the next goes up round it.
     const alive = new Set<number>();
     for (const b of S.homes) {
       alive.add(b.id);
-      const model = (b.clay ? CLAY_HOMES : HOMES)[b.lv]!, yaw = ((hash2(b.id, 3) % 4) * Math.PI) / 2 + ((hash2(b.id, 5) % 40) - 20) / 100;
+      const set = b.clay ? CLAY_HOMES : HOMES, meshes = b.clay ? this.clayHomes : this.homes, model = set[b.lv]!;
+      const yaw = ((hash2(b.id, 3) % 4) * Math.PI) / 2 + ((hash2(b.id, 5) % 40) - 20) / 100;
       let rec = this.seen.get(b.id);
-      if (!rec) this.seen.set(b.id, (rec = { t: first ? -99 : now, lv: b.lv }));
-      const rise = smooth((now - rec.t) / RISE);
-      const base = place(S, b.x, b.y, fx, fz, yaw).clone();
+      if (!rec) this.seen.set(b.id, (rec = { t: first ? -99 : now, lv: b.lv, done: -99 }));
+      const rise = smooth((now - rec.t) / RISE), near = tdist(b.x, b.y, fx, fz) < view;
+      const base = place(S, b.x, b.y, fx, fz, yaw).clone(), at = new Vector3().setFromMatrixPosition(base), lod = lodAt(base.elements);
       if (rec.lv !== b.lv) {
-        if (b.lv > rec.lv && tdist(b.x, b.y, fx, fz) < view) {
-          v3.setFromMatrixPosition(base);
-          this.particles.emit('puff', v3.x, v3.y + 0.2, v3.z, 8);
+        if (b.lv > rec.lv && near) {
+          this.particles.emit('puff', at.x, at.y + 0.2, at.z, 8);
+          rec.done = now;
         }
         rec.lv = b.lv;
       }
-      if (rise < 1) {
-        l4.compose(v3.setFromMatrixPosition(base), q4.setFromAxisAngle(up, yaw), s3.set(model.r, model.h * 0.8, model.r));
-        this.frames.setMatrixAt(nfr, l4);
-        this.frames.setColorAt(nfr++, builtTo(tmpC.copy(BLUE_C), smooth(Math.min(rise * 5, (1 - rise) * 5))));
-      }
-      const M = (b.clay ? this.clayHomes : this.homes)[b.lv]![lodAt(base.elements)]!, n = M.count++;
-      M.setMatrixAt(n, base);
       tmpC.copy(b.tribe === 1 ? RED_C : BLUE_C);
       if (b.tribe === 1) tmpC.lerp(BLUE_C, b.bel / 100);
-      M.setColorAt(n, rise < 1 ? builtTo(tmpC, rise * model.h) : tmpC);
-      if (night > 0.05 && np < this.pools.instanceMatrix.count) {
-        l4.compose(v3.set(base.elements[12], base.elements[13] + 0.03, base.elements[14]), q4.setFromAxisAngle(up, b.id * 2.4), s3.set(model.r * (3.2 + (b.id % 5) * 0.16), 1, model.r * (2.8 + (b.id % 7) * 0.13)));
+      own.copy(tmpC);
+      const draw = (lv: number, at: Matrix4, upTo?: number) => {
+        const M = meshes[lv]![lod]!, n = M.count++;
+        M.setMatrixAt(n, at);
+        M.setColorAt(n, upTo === undefined ? own : builtTo(tmpC.copy(own), upTo));
+      };
+      /** The timber frame round a house `m`, standing `h` (0..1) of its height. */
+      const frame = (m: Model, h: number) => {
+        if (nfr >= this.frames.instanceMatrix.count) return;
+        this.frames.setMatrixAt(nfr, l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(m.r, m.h * 0.8, m.r)));
+        this.frames.setColorAt(nfr++, builtTo(tmpC.copy(BLUE_C), h));
+      };
+      const next = b.up > 0 && near ? set[b.lv + 1] : undefined;
+      if (next) {
+        const u = b.up, old = 1 - smooth((u - 0.42) / 0.3), fresh = (u - 0.38) / 0.6;
+        // materials first, then poles, then the walls
+        if (u < 0.85 && nsite < this.sites.instanceMatrix.count) {
+          this.sites.setMatrixAt(nsite, l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(next.r, 1, next.r)));
+          this.sites.setColorAt(nsite++, builtTo(tmpC.copy(own), 0.4 * smooth(u * 16) * (1 - smooth((u - 0.4) / 0.42))));
+        }
+        if (u > 0.12 && b.lv) frame(next, smooth((u - 0.12) / 0.22) * 1.1);
+        if (old > 0) draw(b.lv, base, old < 1 ? old * model.h : undefined);
+        if (fresh > 0) draw(b.lv + 1, base, Math.min(1, fresh) * next.h);
+      } else if (rise < 1 && b.lv === 0) {
+        // a tent is pitched: up it goes on its poles, and settles
+        const t = (now - rec.t) / RISE, k = 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;
+        draw(0, l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(1.12 - 0.12 * k, Math.max(0.05, k), 1.12 - 0.12 * k)));
+      } else if (rise < 1) {
+        frame(model, smooth(Math.min(rise * 5, (1 - rise) * 5)));
+        draw(b.lv, base, rise * model.h);
+      } else {
+        // the poles come down when they've finished
+        const left = 1 - (now - rec.done) / RISE;
+        if (left > 0 && b.lv > 1) frame(model, smooth(left) * 1.1);
+        draw(b.lv, base);
+      }
+      if (night > 0.05 && np < this.pools.instanceMatrix.count && b.lv) {
+        l4.compose(v3.set(at.x, at.y + 0.03, at.z), q4.setFromAxisAngle(up, b.id * 2.4), s3.set(model.r * (3.2 + (b.id % 5) * 0.16), 1, model.r * (2.8 + (b.id % 7) * 0.13)));
         this.pools.setMatrixAt(np++, l4);
       }
-      if (rise >= 1) smoke(b.id, model, base, b.x + 0.5, b.y + 0.5);
+      if (rise >= 1 && b.up < 0.42) smoke(b.id, model, base, b.x + 0.5, b.y + 0.5);
     }
     if (this.seen.size > alive.size + 64) for (const id of [...this.seen.keys()]) if (!alive.has(id)) this.seen.delete(id);
 

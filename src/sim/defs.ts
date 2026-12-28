@@ -1,11 +1,13 @@
 /** Game definitions ported from the prototype (names, sizes, costs, roles). */
 
-/** Home level names, tepee (0) to great lodge (5). */
-export const BN = ['Tepee', 'Hut', 'Round hut', 'Tall house', 'Longhouse', 'Great lodge'] as const;
-/** Most people each home level holds. The prototype's 2, 4, 7, 11, 16, 24, with room for a family even in a tepee. */
-export const BMAX = [4, 6, 8, 12, 17, 24] as const;
-/** Open flat fields (of the 5×5 around a home) each level needs (proto). */
-export const BTH = [0, 4, 9, 14, 19, 25] as const;
+/** Home sizes, from a tent for one (0) to the great lodge (6). A home starts as the first and works its way up (homes.ts). */
+export const BN = ['Tiny tent', 'Tepee', 'Small hut', 'Medium hut', 'Large house', 'Longhouse', 'Great lodge'] as const;
+/** Most people each size holds (the prototype's 2, 4, 7, 11, 16, 24, made roomier for families, after the tent for one). */
+export const BMAX = [1, 3, 6, 9, 13, 18, 24] as const;
+/** Open flat fields (of the 5×5 around a home) each size needs (proto, with the tent put in front). */
+export const BTH = [0, 2, 5, 9, 14, 19, 25] as const;
+/** The biggest home. */
+export const LODGE = BN.length - 1;
 
 export type RoleId = 'settler' | 'farmer' | 'forester' | 'fisher' | 'builder' | 'priest';
 export const ROLE_NAME: Record<RoleId, string> = {

@@ -115,7 +115,7 @@ export function beliefRate(S: State, b: Home): number {
     if (o.tribe !== 0) continue;
     const d = tdist(o.x, o.y, b.x, b.y);
     if (d < 20) seen = true;
-    if (d < B.belNear) rate += B.belHome * (o.lv + 1) * (1 - d / B.belNear);
+    if (d < B.belNear) rate += B.belHome * Math.max(0.5, o.lv) * (1 - d / B.belNear);
   }
   for (const s of S.structs) if (s.tribe === 0 && s.k === 'shrine' && s.prog >= 1 && tdist(s.x, s.y, b.x, b.y) < B.belNear) rate += B.belShrine;
   if (S.fest > 0 && seen) rate += B.belFest;
@@ -136,10 +136,10 @@ export function rivalMood(S: State, b: Home): string {
   for (const o of S.homes)
     if (o.tribe === 0 && tdist(o.x, o.y, b.x, b.y) < B.belNear) {
       near++;
-      if (o.lv >= 2) big++;
+      if (o.lv >= 3) big++;
     }
   if (!near) return 'They have hardly seen your people. Build homes within 12 tiles of them';
-  if (!big) return 'Your homes nearby are small. Bigger ones (round huts and up) would impress them';
+  if (!big) return 'Your homes nearby are small. Bigger ones (medium huts and up) would impress them';
   if (!S.structs.some((s) => s.tribe === 0 && s.k === 'shrine' && s.prog >= 1 && tdist(s.x, s.y, b.x, b.y) < B.belNear))
     return 'A Shrine of yours nearby would show them your faith';
   if ((RH && tdist(RH.x, RH.y, b.x, b.y) < 6) || (RS && tdist(RS.x, RS.y, b.x, b.y) < B.rivalShrineR))

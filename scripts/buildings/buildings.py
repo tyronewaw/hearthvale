@@ -1,4 +1,4 @@
-"""Every building in Hearthvale, built by hand from scripts/buildings/carpentry.py: six levels of home, the
+"""Every building in Hearthvale, built by hand from scripts/buildings/carpentry.py: seven sizes of home, from a tiny tent to the great lodge, the
 Hearth, the work buildings, the Shrine and the pet's pen, at three levels of detail. All original designs.
 
 usage: python scripts/buildings/buildings.py [name …]     writes src/assets/buildings/<name><lod>.bin and models.json
@@ -22,8 +22,113 @@ from parts import *  # noqa: E402,F403
 
 # ---- homes ----
 
+def sized(m, s):
+    """The whole building made smaller or bigger, and what the game knows of it with it."""
+    m.parts = [(P * s, *rest) for P, *rest in m.parts]
+    m.meta = {k: [x * s for x in v] if isinstance(v, list) else v * s if v else v for k, v in m.meta.items()}
+    return m
+
+
+def pup(lod):
+    """Size 1: a tiny tent for one, somebody's first night on new land: a hide over a ridge pole, pegged out, a bedroll inside."""
+    m = Model(lod)
+    H, W, Z = 0.47, 0.27, 0.35
+    nz, ns = seg(m, 24, 10, 4), seg(m, 9, 5, 2)
+    v = np.linspace(-1, 1, nz + 1)  # from the back to the front
+    ridge = H * (0.80 + 0.20 * (v + 1) / 2) - 0.022 * np.cos(v * math.pi / 2) + 0.02 * np.clip(v - 0.8, 0, 1)
+    wide = W * (0.90 + 0.10 * (v + 1) / 2)
+
+    def at(q, side, lift=0.0, f=None):
+        """The hide on one side: q from the hem (0) up to the ridge (1)."""
+        q = A(q, float)[:, None]
+        r, w, z = (ridge, wide, v) if f is None else (np.interp(f, v, ridge), np.interp(f, v, wide), A(f, float))
+        x = w * (1 - q) - 0.030 * np.sin(q * math.pi) * (1 + 0.25 * np.sin(z * 9))
+        hem = 0.016 * (0.5 - 0.5 * np.cos((z + 1) * 3 * math.pi)) * (1 - q) ** 3  # it lifts between the pegs
+        n = lift * A([r[0], w[0]]) / math.hypot(r[0], w[0])
+        return np.stack(np.broadcast_arrays(side * (x + n[0]), q * r + hem + n[1], z * Z + 0.05 * np.clip(z - 0.7, 0, 1) * q), -1)
+    q = np.linspace(0, 1, ns + 1)
+    hides = ("#e2c793", "#cfab74", "#d9bb87")
+    for side in (-1, 1):
+        P = at(q, side)
+        panel = ((v + 1) * 1.5).astype(int).clip(0, 2)
+        C = A([rgb(hides[(k + (side > 0)) % 3]) for k in panel])[None] * np.where(q < 0.12, 0.74, 1.0)[:, None, None]
+        C = C * (1 + 0.12 * vnoise(P.reshape(-1, 3), 7, 3).reshape(P.shape[:2]))[..., None]
+        uv = np.stack(np.broadcast_arrays(v * 1.1, q[:, None] * 1.3), -1)
+        for fl in (False, True) if lod < 2 else (False,):
+            m.grid(P, uv, np.clip(C * (0.7 if fl else 1), 0, 1), K_CLOTH, 0, 70, flip=(side > 0) ^ fl)
+        # one painted band in the tribe's colour
+        qq = np.linspace(0.40, 0.62, seg(m, 4, 3, 2))
+        vv = 1 - 1 / 4
+        m.grid(at(qq, side, 0.005), np.stack(np.broadcast_arrays((v + 1) * 2.5, (vv + 0.01 + 0.23 * (qq - qq[0]) / (qq[-1] - qq[0]))[:, None]), -1), "#dcc08d" if lod < 2 else WHITE, K_PATTERN if lod < 2 else K_CLOTH, 1, flip=side > 0)
+        if lod == 0:  # stitched seams, pegs along the hem
+            for f in (-0.333, 0.333):
+                m.tube(at(np.linspace(0.02, 0.98, 8), side, 0.004, A([f]))[:, 0], 0.0042, "#9a7646", 4, caps=None)
+            for f in (-0.97, -0.33, 0.33, 0.97):
+                a = at(A([0.0]), side, 0, A([f]))[0, 0]
+                m.tube([a + [side * 0.045, 0.030, 0], a + [side * 0.018, -0.02, 0]], [0.010, 0.006], ASH, 5, caps="round")
+                m.tube([a + [side * 0.034, 0.020, 0], a + [-side * 0.004, 0.016, 0]], 0.0035, ROPE, 4, caps=None)
+    # the poles: crossed at either end, a ridge pole lashed between them
+    top = lambda e: np.interp(e, v, ridge)
+    for e in (-1, 1):
+        z, h = e * (Z - 0.012), top(e)
+        for side in (-1, 1):
+            foot = A([side * (np.interp(e, v, wide) - 0.012), -0.02, z + side * 0.008])
+            tip = A([-side * 0.055, h + 0.10 + 0.02 * side, z + side * 0.008])
+            m.tube([foot, tip], [0.0135, 0.010], BARK if side * e > 0 else OAK, seg(m, 7, 4, 3), caps="round", lump=0.08, seed=5 + side + e)
+        if lod < 2:
+            m.tube([(math.sin(b) * 0.026, h + 0.010 + 0.012 * math.cos(b * 2), z + math.cos(b) * 0.026) for b in np.linspace(0, TAU, 9)], 0.007, ROPE, seg(m, 5, 3, 3), caps=None)
+    m.tube([(0, top(-1) - 0.012, -Z - 0.05), (0, H * 0.88 - 0.03, 0), (0, top(1) - 0.008, Z + 0.09)], 0.012, OAK, seg(m, 7, 4, 3), caps="round", lump=0.08, seed=9)
+    # the back is laced shut
+    w = np.linspace(-1, 1, seg(m, 8, 4, 2) + 1)
+    bw, bh = wide[0] - 0.012, ridge[0] - 0.006
+    m.grid(A([np.stack([w * bw, w * 0 + 0.004, w * 0 - Z + 0.02], -1), np.stack([w * bw * 0.45, bh * (1 - np.abs(w) * 0.45), w * 0 - Z + 0.012], -1)]), np.stack(np.broadcast_arrays(w * 0.5, A([[0], [1.0]])), -1), "#c49c64", K_CLOTH, flip=True)
+    if lod == 0:
+        for i in range(4):
+            y = 0.09 + i * 0.075
+            m.tube([(-0.026, y, -Z + 0.004), (0.026, y + 0.012, -Z + 0.004)], 0.0045, ROPE, 4, caps=None)
+    # inside: a mat, a bedroll with a blanket in the tribe's colour, and the dark behind it, with a light in it at night
+    m.grid(A([[(-W * 0.9, 0.006, z), (W * 0.9, 0.006, z)] for z in (Z - 0.02, -Z + 0.03)]), A([[(0, 0), (1.6, 0)], [(0, 2.2), (1.6, 2.2)]]), "#c29a5c", K_WICKER)
+    x = np.linspace(-0.17, 0.17, 5)
+    m.grid(A([np.stack([x, 0.30 * (1 - np.abs(x) / 0.20) + 0.02, x * 0 - 0.17], -1), np.stack([x * 0.98, x * 0 + 0.008, x * 0 - 0.17], -1)]), A([np.stack([x + 0.5, x * 0 + 1], -1), np.stack([x + 0.5, x * 0], -1)]), HUTTED, K_GLOW, flip=True)
+    if lod < 2:
+        with m.at((0.03, 0, 0.09), ry=0.10):
+            n = seg(m, 12, 6, 3)
+            b = np.linspace(-0.2, math.pi + 0.2, n + 1)
+            for z0, z1, r, col, t in ((-0.26, 0.10, 0.072, "#e8e8e8", 1), (0.06, 0.15, 0.076, CREAM, 0)):
+                zz = np.r_[z1 + 0.022, z1 + 0.018, np.linspace(z1, z0, seg(m, 6, 3, 1) + 1)]
+                rr = np.r_[0.05, 0.72, zz[2:] * 0 + 1] * r  # (rounded off where it is turned back)
+                m.grid(A([np.stack([np.cos(b) * q * 1.35, np.maximum(np.sin(b) * q * (0.86 + 0.10 * math.sin(z * 40)), 0.004), b * 0 + z], -1) for z, q in zip(zz, rr)]), np.stack(np.broadcast_arrays(b * 0.12, zz[:, None] * 2.2), -1), col, K_CLOTH, t, flip=True)
+            m.lathe([(0.0, -0.05), (0.034, -0.045), (0.040, 0), (0.034, 0.045), (0, 0.05)], "#eadbb8", seg(m, 10, 6, 4), K_CLOTH, warp=lambda P: P[:, [1, 0, 2]] * [1.5, 1, 1] + [0, 0.040, 0.195])
+        # one flap tied back, the other hanging half across
+        z, h, hw = Z + 0.012, top(1), wide[-1]
+        f = np.linspace(0, 1, seg(m, 8, 4, 2) + 1)[:, None]
+        for side, reach, col in ((1, 0.07, "#dcc08d"), (-1, 0.13, "#d3b27c")):
+            edge = np.concatenate([side * hw * (1 - f), h * f, f * 0 + z], 1)
+            g = np.linspace(0, 1, 5)
+            wave = 0.014 * np.sin(g * 9)[None, :, None] * (1 - f)[:, None] * A([0, 0, 1])
+            wid = reach * (1 - f) ** 0.7 * (1 - 0.55 * np.exp(-(((f - 0.40) / 0.16) ** 2)) * (side > 0))
+            P = edge[:, None] + g[None, :, None] * wid[:, None] * A([-side, 0.02, 0.10]) + wave
+            for fl in (False, True):
+                m.grid(P, np.stack(np.broadcast_arrays(g * 0.3, f * 0.9), -1), A(rgb(col)) * (0.8 if fl else 1), K_CLOTH, flip=(side > 0) ^ fl, crease=80)
+        # what they brought with them: a pack, a gourd, a staff leaning on the poles, and the smallest of fires
+        with m.at((-0.36, 0, 0.16), ry=0.5):
+            sack(m, 0, 0, 0.72, seed=3, col="#b98f58")
+            m.tube([(-0.07, 0.155, 0), (0.07, 0.155, 0)], 0.026, "#ececec", seg(m, 9, 6, 4), K_CLOTH, 1, caps="round")
+        pot(m, -0.33, 0.33, 0.52, CLAY, seed=2, pattern=1)
+        with m.at((0.20, 0, 0.60)):
+            for i in range(6):
+                b = i / 6 * TAU
+                m.rock((math.sin(b) * 0.072, 0.012, math.cos(b) * 0.072), (0.030, 0.025, 0.027), 70 + i, GREYS[i % 5], ry=b, sub=1)
+            m.lathe([(0.066, 0.0), (0.04, 0.010), (0, 0.013)], "#4a3b32", 9, K_DAUB)
+            for i in range(3):
+                b = i * 2.1 + 0.4
+                m.tube([(math.sin(b) * 0.058, 0.014, math.cos(b) * 0.058), (-math.sin(b) * 0.014, 0.045, -math.cos(b) * 0.014)], 0.0095, INKY, 5, caps="flat", seed=i)
+    m.meta = dict(smoke=[0.20, 0.07, 0.60], fire=None, r=0.38, h=0.58)
+    return m
+
+
 def tent(lod):
-    """Level 0: hides stretched over poles, laced down the front, with a flap folded back."""
+    """Size 2: hides stretched over poles, laced down the front, with a flap folded back."""
     m = Model(lod)
     H, R = 1.02, 0.46
     n, rows = seg(m, 64, 24, 8), seg(m, 12, 6, 2)
@@ -93,8 +198,8 @@ def tent(lod):
             b = i * 2.1 + 0.4
             m.tube([(0.44 + math.sin(b) * 0.085, 0.02, 0.46 + math.cos(b) * 0.085), (0.44 - math.sin(b) * 0.02, 0.06, 0.46 - math.cos(b) * 0.02)], 0.014, INKY, 6, caps="flat", seed=i)
         basket(m, -0.42, 0.30, 0.085, 0.09, "fruit", seed=3)
-    m.meta = dict(smoke=[0.44, 0.1, 0.46], fire=None, r=0.5, h=1.2)
-    return m
+    m.meta = dict(smoke=[0.44, 0.1, 0.46], fire=None, r=0.52, h=1.2)
+    return sized(m, 0.86)
 
 
 def cottage(m, L, R, h, H, n, seed, *, over=0.17, lean=(0.03, -0.03), hood=False, windows=(), posts=8, pattern=0, dye=(1,), pal=FRESH, flag=True, doorway=True, th=0.062, daub=DAUB, sun=0.075, side=-1, pole=0.3):
@@ -116,7 +221,7 @@ def cottage(m, L, R, h, H, n, seed, *, over=0.17, lean=(0.03, -0.03), hood=False
 
 
 def hut(lod):
-    """Level 1: a beehive of thatch, roped down against the wind with stones."""
+    """Size 3: a beehive of thatch, roped down against the wind with stones."""
     m = Model(lod)
     R, y0, H = 0.44, 0.27, 0.86
     footing(m, 0, 0.42, 11, skip=0.2)
@@ -162,22 +267,22 @@ def hut(lod):
         logs(m, -0.68, -0.05, 3, 0.26, 0.036, ry=1.45, seed=3)
         stool(m, -0.40, 0.56, seed=2)
         basket(m, 0.56, 0.36, 0.075, 0.08, "bread", seed=3)
-    m.meta = dict(smoke=[0.05, 1.2, -0.03], fire=None, r=0.56, h=1.4)
-    return m
+    m.meta = dict(smoke=[0.05, 1.2, -0.03], fire=None, r=0.58, h=1.4)
+    return sized(m, 0.88)
 
 
 def round_hut(lod):
-    """Level 2: a round hut with a thatched porch, a window either side and a garden."""
+    """Size 4: a round hut with a thatched porch, a window either side and a garden."""
     m = Model(lod)
-    cottage(m, 0, 0.45, 0.60, 0.74, 5, 23, over=0.18, hood=True, windows=((0, 1.15), (0, -1.35)), posts=9, pattern=2, lean=(-0.045, -0.03), dye=(1,), flag=False)
-    pot(m, 0.42, 0.56, 1.0, seed=2, pattern=3)
+    cottage(m, 0, 0.53, 0.68, 0.98, 7, 23, over=0.19, hood=True, windows=((0, 1.15), (0, -1.35)), posts=11, pattern=2, lean=(-0.045, -0.03), dye=(1,), flag=False)
+    pot(m, 0.48, 0.64, 1.0, seed=2, pattern=3)
     if lod < 2:
-        pot(m, 0.56, 0.45, 0.66, CLAY2, seed=4)
-        logs(m, -0.62, -0.18, 3, 0.32, 0.042, ry=1.25, seed=5)
-        bench(m, 0.62, 0.05, 1.45, 0.36, 3)
-        plants(m, -0.52, 0.42, 0.10, 9, 5, bloom="#e9d28a")
-        plants(m, -0.62, 0.28, 0.08, 7, 6)
-    m.meta = dict(smoke=[-0.045, 1.38, -0.03], fire=None, r=0.66, h=1.7)
+        pot(m, 0.63, 0.52, 0.66, CLAY2, seed=4)
+        logs(m, -0.71, -0.20, 3, 0.36, 0.045, ry=1.25, seed=5)
+        bench(m, 0.71, 0.06, 1.45, 0.40, 3)
+        plants(m, -0.60, 0.48, 0.11, 10, 5, bloom="#e9d28a")
+        plants(m, -0.71, 0.32, 0.09, 8, 6)
+    m.meta = dict(smoke=[-0.045, 1.70, -0.03], fire=None, r=0.76, h=2.0)
     return m
 
 
@@ -201,7 +306,7 @@ def washing(m, a, b, seed=0, cloths=((0.1, 0.36, 0.20, 1), (0.42, 0.62, 0.16, 0)
 
 
 def tall_house(lod):
-    """Level 3: a tall house on a deck, its gable to the street, under a steep roof that sweeps up fore and aft."""
+    """Size 5: a tall house on a deck, its gable to the street, under a steep roof that sweeps up fore and aft."""
     m = Model(lod)
     fl, w, d, h = 0.17, 0.37, 0.47, 0.50
     # stone feet and stilts, a planked deck that runs out in front as a porch
@@ -256,7 +361,7 @@ def tall_house(lod):
 
 
 def longhouse(lod):
-    """Level 4: a long hall for several families: one great roof swept up at the ends, and a gabled porch."""
+    """Size 6: a long hall for several families: one great roof swept up at the ends, and a gabled porch."""
     m = Model(lod)
     w, d, h = 0.86, 0.40, 0.62
     L, W, out, wa = w + 0.12, d + 0.18, 0.20, (d, h)
@@ -363,7 +468,7 @@ def palisade(m, R, gap, seed):
 
 
 def lodge(lod):
-    """Level 5: a great hall on a stone terrace, two roofs high, in a walled yard of its own."""
+    """Size 7: a great hall on a stone terrace, two roofs high, in a walled yard of its own."""
     m = Model(lod)
     T, R, h, H = 0.17, 0.74, 0.70, 1.18
     terrace(m, 1.06, T, 5)
@@ -1210,7 +1315,7 @@ def scaffold(lod):
     return m
 
 
-BUILD = dict(home0=tent, home1=hut, home2=round_hut, home3=tall_house, home4=longhouse, home5=lodge, hearth=hearth, farm=farm, lumber=lumber, fish=fish, shrine=shrine, nursery=nursery, pen=pen, totem=totem, site=site, scaffold=scaffold, log=log, pannier=pannier, **CLAY_BUILD)
+BUILD = dict(home0=pup, home1=tent, home2=hut, home3=round_hut, home4=tall_house, home5=longhouse, home6=lodge, hearth=hearth, farm=farm, lumber=lumber, fish=fish, shrine=shrine, nursery=nursery, pen=pen, totem=totem, site=site, scaffold=scaffold, log=log, pannier=pannier, **CLAY_BUILD)
 
 
 def main():

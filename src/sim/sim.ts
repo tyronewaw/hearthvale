@@ -4,6 +4,7 @@ import type { SimEvent } from './events';
 import { awe, dailyPower, gainPower, givePower, might, prayerPower, reach, stepBelief } from './belief';
 import { bloom, festival, rain } from './blessings';
 import { spreadTrees } from './flora';
+import { stepHomes } from './homes';
 import { fixPeople, stepPeople } from './people';
 import { QUESTS } from './quests';
 import {
@@ -144,6 +145,7 @@ export class Sim implements Ctx, PetCtx {
     if ((this.tm.life -= dt) <= 0) {
       this.tm.life = 1;
       stepPeople(this, 1);
+      stepHomes(this, 1, night);
       stepBelief(this, 1);
     }
 
@@ -490,7 +492,7 @@ export function growthMultiplier(S: State): number {
 /** Children a second a home with a couple in it is growing towards (before the time step). */
 export function homeGrowth(S: State, b: Home, sm: number): number {
   const B = BALANCE;
-  let m = (B.growBase + B.growPerLevel * b.lv) * b.tb * sm;
+  let m = (B.growBase + B.growPerLevel * Math.max(0, b.lv - 1)) * b.tb * sm;
   if (S.rains.some((r) => tdist(b.x + 0.5, b.y + 0.5, r.x, r.y) < (r.r ?? 5))) m *= B.rainGrowth;
   if (S.structs.some((s) => s.k === 'nursery' && s.tribe === b.tribe && s.prog >= 1 && tdist(b.x + 0.5, b.y + 0.5, centreX(s), centreY(s)) < B.nurseryR)) m *= B.nurseryGrowth;
   if (S.cheers.some((c) => tdist(b.x, b.y, c.x, c.y) < 4)) m *= B.cheerGrowth;
