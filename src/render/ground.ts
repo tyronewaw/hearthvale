@@ -320,11 +320,26 @@ export class GroundMaps {
         on.push(n);
         if (d > 24) continue;
         const dx = wd(n.x, to.x), dz = wd(n.z, to.z), steps = Math.ceil(d * 4), h = hash2(n.id, to.id);
-        const bow = (((h % 100) / 100) - 0.5) * 0.3 * Math.min(d, 8), wob = 0.22 + ((h >>> 8) % 50) / 200, ph = (h >>> 16) % 7;
-        const at = (t: number): [number, number] => {
+        const lean = (((h % 100) / 100) - 0.5) * 0.3 * Math.min(d, 8), wob = 0.22 + ((h >>> 8) % 50) / 200, ph = (h >>> 16) % 7;
+        const at = (t: number, bow = best): [number, number] => {
           const side = Math.sin(t * Math.PI) * bow + Math.sin(t * d * 1.1 + ph) * wob * Math.sin(t * Math.PI);
           return [n.x + dx * t - (dz / d) * side, n.z + dz * t + (dx / d) * side];
         };
+        // feet go round a hill, a field or somebody's house rather than over it: of a few ways there, the easiest is trodden
+        let best = lean, least = Infinity;
+        for (const b of [lean, -lean, lean + d * 0.22, lean - d * 0.22, lean + d * 0.38, lean - d * 0.38]) {
+          let work = Math.abs(b) * 0.25, [px, pz] = at(0, b), py = surfaceY(S, wrap(px), wrap(pz));
+          for (let i = 1; i <= steps; i++) {
+            const t = i / steps, [x, z] = at(t, b), y = surfaceY(S, wrap(x), wrap(z));
+            work += Math.hypot(x - px, z - pz) + Math.abs(y - py) * 3 + (dry(x, z) ? 0 : 2);
+            if (t * d > n.r && (1 - t) * d > to.r) {
+              if (crops.has(Math.floor(wrap(z)) * N + Math.floor(wrap(x)))) work += 0.8;
+              for (const o of nodes) if (o !== n && o !== to && Math.abs(wd(o.x, x)) < o.r && Math.abs(wd(o.z, z)) < o.r) work += 1.5;
+            }
+            [px, pz, py] = [x, z, y];
+          }
+          if (work < least) [best, least] = [b, work];
+        }
         let wet = 0;
         for (let i = 0; i <= steps; i++) if (!dry(...at(i / steps))) wet++;
         if (wet > steps * 0.08) continue;

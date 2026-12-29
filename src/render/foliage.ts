@@ -438,8 +438,13 @@ function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLam
       // keep leaves crisp and crowns full however small they are drawn
       .replace('#include <alphatest_fragment>', `
   if (vWood > 0.5) { diffuseColor.rgb = vColor.rgb; diffuseColor.a = 1.0; } else { float lod = max(0.0, 0.5 * log2(max(dot(dFdx(vMapUv), dFdx(vMapUv)), dot(dFdy(vMapUv), dFdy(vMapUv))) * 65536.0));
+    float thin = diffuseColor.a;
     diffuseColor.a = clamp((diffuseColor.a * (1.0 + lod * ${sheds ? '(0.22 - 0.1 * uBare)' : '0.22'}) - 0.42) / max(fwidth(diffuseColor.a), 0.02) + 0.5, 0.0, 1.0);
 #ifdef ALPHA_TO_COVERAGE
+    // bare twigs too small to make out are a soft grey-brown mist, not a scatter of black dots
+    float mist = ${sheds ? 'uBare' : '0.0'} * smoothstep(0.7, 2.0, lod);
+    diffuseColor.a = mix(diffuseColor.a, min(thin * (1.15 + 0.3 * lod), 0.8), mist);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.36, 0.33), mist * 0.6);
     if (diffuseColor.a < 0.08) discard;
     diffuseColor.a = max(diffuseColor.a, 0.12);
 #else
