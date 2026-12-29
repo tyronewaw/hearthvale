@@ -933,7 +933,8 @@ const sections = {
         const state = () => pg.evaluate(() => { const S = window.__hv.sim().S; return { wet: Object.keys(S.wet).length, totem: JSON.stringify(S.totem ?? null), fest: S.fest }; });
         const before = await state();
         await click();
-        await pg.waitForTimeout(700);
+        // (it takes a moment to come down, and longer on a busy machine)
+        await pg.waitForFunction(([t, was]) => { const S = window.__hv.sim().S; return t === 'water' ? Object.keys(S.wet).length > 0 : t === 'fest' ? S.fest > 0 : JSON.stringify(S.totem ?? null) !== was; }, [t, before.totem], { timeout: 6000 }).catch(() => {});
         const after = await state();
         ok(`left click with ${t}`, t === 'water' ? after.wet > 0 : t === 'fest' ? after.fest > 0 : after.totem !== before.totem, [before, after]);
       }
