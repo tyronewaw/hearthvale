@@ -26,7 +26,7 @@ import { setClearView, boulderGeo, castsLeafShadow, foliageMaterials, snowy, tre
 import { Goods } from './goods';
 import { Graves } from './graves';
 import { Leash } from './leash';
-import { castsShadow, worldMat } from './materials';
+import { aimed, castsShadow, worldMat } from './materials';
 import { Miracles, type Landed } from './miracle';
 import { Wonders } from './wonders';
 import type { Pour } from '../sim/miracles';
@@ -86,6 +86,8 @@ export interface ViewState {
   astray?: boolean;
   /** The blessing area under the cursor. */
   bless: { at: { vx: number; vz: number }; r: number; square: boolean; ok: boolean } | null;
+  /** What the hand would take hold of now: a villager by id, or the place (torus) where a tree or rock stands (with `r`, a patch that wide, or below 0 a heap). It is lit up. */
+  aim?: number | { x: number; z: number; r: number } | null;
   /** A home or building the hand is about to bring down. */
   warn: { x: number; z: number; r: number } | null;
 }
@@ -111,6 +113,7 @@ export class GameRenderer {
   private flora: Flora;
   /** Just which tree stands on a tile, and how it's drawn. */
   readonly treeOn: Flora['treeOn'];
+  readonly rockOn: Flora['rockOn'];
   private clouds: Clouds;
   private buildings: Buildings;
   private particles: Particles;
@@ -223,6 +226,7 @@ export class GameRenderer {
     this.pet = new PetView(this.scene, q.tier === 'low' ? 0 : q.tier === 'medium' ? 12 : 30);
     this.pet.prepare = this.prepare;
     this.pet.treeOn = this.treeOn = (x, y) => this.flora.treeOn(x, y);
+    this.rockOn = (x, y) => this.flora.rockOn(x, y);
     this.pet.onSpill = (what, p, n) => this.particles.emit(what, wrap(p.x), p.y, wrap(p.z), n);
     this.effects = new Effects(this.scene);
     this.miracles = new Miracles(this.scene);
@@ -288,6 +292,20 @@ export class GameRenderer {
     }
     return null;
   }
+
+  /** Light up what the hand would take hold of, and let it go out gently when the pointer moves off. */
+  private light(view: ViewState, time: number): void {
+    const { uAim } = aimed, a = view.aim ?? null, { fx, fz } = this.rig, v = typeof a === 'number' ? this.villagers.drawn.find((o) => o.v.id === a)?.p : a && v3.set(fx + wd(fx, a.x), 0, fz + wd(fz, a.z));
+    if (!v) {
+      uAim.value.z = Math.max(0, uAim.value.z - view.dt * 7);
+      return;
+    }
+    // (somebody walking is followed; something else starts afresh)
+    const same = this.lit === a || Math.hypot(uAim.value.x - v.x, uAim.value.y - v.z) < 0.02;
+    this.lit = typeof a === 'number' ? a : null;
+    uAim.value.set(v.x, v.z, Math.min(0.86 + 0.14 * Math.sin(time * 5), (same ? uAim.value.z : 0.35) + view.dt * 6), typeof a === 'object' ? (a?.r ?? 0) : 0);
+  }
+  private lit: number | null = null;
 
   /** The hand has just taken a tree or rock out of the ground here: show the tug, and the hole it leaves. */
   uproot(x: number, z: number, tree: boolean): void {
@@ -704,6 +722,7 @@ export class GameRenderer {
       extra.push({ v: caught, x: wrap(p.x), z: wrap(p.z), y: p.y, pose: 'held', q: this.pet.held });
     }
     this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god, view.speed);
+    this.light(view, time);
     const lead = view.leash, P = S.pet, tied = !!lead && !!P && this.pet.centre.visible;
     this.stake.visible = tied && Array.isArray(lead) && tdist(lead[0], lead[1], P!.x, P!.y) < 14;
     let from: Vector3 | null = null;

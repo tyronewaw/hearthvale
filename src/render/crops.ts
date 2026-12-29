@@ -7,7 +7,7 @@ import { N, wd, type State } from '../sim/world';
 import { sent, sight } from './casters';
 import { snowy } from './foliage';
 import { groundUniforms } from './ground';
-import { castsShadow, extendShader, worldMat } from './materials';
+import { castsShadow, extendShader, glows, worldMat } from './materials';
 import { surfaceY } from './scale';
 import { Surf, surfaced } from './surfaces';
 
@@ -195,9 +195,9 @@ export class Crops {
       scene.add(im);
       return im;
     };
-    const earth = snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.8);
+    const earth = glows(snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.8), 'patch');
     this.soil = [mesh(soilGeo(26, 26), earth, 400), mesh(soilGeo(4, 16), earth, (N * N) / 2)];
-    const mat = windswept(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })));
+    const mat = glows(windswept(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), 'patch');
     // (how full its ears are goes with each clump: by season, or because a miracle has been at it)
     const swelling = (g: BufferGeometry, cap: number): BufferGeometry => g.setAttribute('swell', new InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(DynamicDrawUsage));
     this.wheat = [mesh(swelling(wheatGeo(9, true), 24 * 400), mat, 24 * 400), mesh(swelling(wheatGeo(5, false), N * N * 3), mat, N * N * 3)];

@@ -532,9 +532,28 @@ const sections = {
     const held = await load();
     if (held.k !== 'tree' || held.n < 4) errors.push(`gather: holding the button took ${JSON.stringify(held)}`);
     if (held.trees > before.trees - 4 || held.trees < before.trees - held.n - 3) errors.push(`gather: ${before.trees} trees became ${held.trees} with ${held.n} in the hand`);
-    // a quick move, then holding still, pours some out; letting go keeps the rest
+    // over open ground (on another tree, it would join the rest) a quick move, then holding still, pours some out; letting go keeps what's left
+    const open_ = await pg.evaluate(() => {
+      const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2, trees = [];
+      S.tree.forEach((k, i) => {
+        if (!k) return;
+        const L = hv.renderer.treeOn(i % N, (i / N) | 0), X = near(L.px, r.fx), Z = near(L.pz, r.fz);
+        for (const up of [0, 0.3, 0.6, 0.9]) { const V = r.camera.position.clone().set(X, L.y + L.tall * up - hv.bendDrop(X, Z), Z).project(r.camera); if (V.z < 1) trees.push([((V.x + 1) / 2) * innerWidth, ((1 - V.y) / 2) * innerHeight]); }
+      });
+      let best = null, bs = -1;
+      for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
+        const X = r.fx + i, Z = r.fz + j, V = r.camera.position.clone().set(X, hv.groundAt(X, Z) - hv.bendDrop(X, Z), Z).project(r.camera), x = ((V.x + 1) / 2) * innerWidth, y = ((1 - V.y) / 2) * innerHeight;
+        const d = Math.min(...trees.map((t) => Math.hypot(t[0] - x, t[1] - y)));
+        if (x > 300 && x < 1000 && y > 90 && y < 600 && d > bs) { bs = d; best = [x, y]; }
+      }
+      return best;
+    });
+    await pg.mouse.move(open_[0] - 50, open_[1], { steps: 4 });
+    await pg.waitForTimeout(150);
+    await pg.mouse.move(open_[0] - 40, open_[1]);
+    await pg.waitForTimeout(150);
     await pg.mouse.down();
-    await pg.mouse.move(p.x + 60, p.y);
+    await pg.mouse.move(...open_);
     await pg.waitForFunction((n) => 1 + (window.__hv.sim().S.held?.more?.length ?? -1) < n, held.n, { timeout: 15000, polling: 16 }).catch(() => errors.push('gather: holding still poured nothing'));
     const pouring = await load();
     await pg.mouse.up();
@@ -542,8 +561,10 @@ const sections = {
     const kept = await load();
     console.log('poured', held.n, 'down to', pouring.n, 'and kept', kept.n);
     if (pouring.n > 2 && !kept.n) errors.push(`gather: letting go after pouring dropped all ${pouring.n} left`);
-    // one click puts them all down, and they grow again where they land
-    await pg.waitForTimeout(100);
+    // one click on open ground puts them all down, and they grow again where they land 
+    await pg.mouse.move(...open_, { steps: 6 });
+    await pg.waitForTimeout(400);
+    await frames(pg, 6);
     await pg.mouse.down();
     await pg.mouse.up();
     const down = await load();
@@ -557,6 +578,41 @@ const sections = {
     if (came.some((c) => !c.stands && !c.wood)) errors.push(`gather: trees were lost: ${JSON.stringify(came.filter((c) => !c.stands && !c.wood))}`);
     if (after.trees < before.trees - 3 - sunk) errors.push(`gather: ${before.trees - after.trees} trees are gone, and only ${sunk} of them became wood`);
     if (sunk) console.log(sunk, 'became wood:', JSON.stringify(came.filter((c) => !c.stands)));
+    // aimed with the hand you see: the fingertips are on the pointer, the tree under it lights up and comes away, and more clicks bring more
+    for (const zoom of [0.1, 0.45]) {
+      await pg.evaluate((zoom) => { const hv = window.__hv, r = hv.rig; hv.sim().S.held = null; r.still(); r.zoom = zoom; r.apply(); }, zoom);
+      await pg.mouse.move(60, 400);
+      await frames(pg, 8);
+      let want = 0;
+      for (let i = 0; i < 3; i++) {
+        const t = await pg.evaluate(() => {
+          const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2;
+          let best = null, bd = 1e9;
+          S.tree.forEach((k, i) => {
+            if (!k) return;
+            const L = hv.renderer.treeOn(i % N, (i / N) | 0), X = near(L.px, r.fx), Z = near(L.pz, r.fz), V = r.camera.position.clone().set(X, L.y + L.tall * [0.75, 0.8, 0.15][L.k] - hv.bendDrop(X, Z), Z).project(r.camera), x = ((V.x + 1) / 2) * innerWidth, y = ((1 - V.y) / 2) * innerHeight, d = Math.hypot(x - innerWidth / 2, y - innerHeight * 0.45);
+            if (Math.hypot(X - r.fx, Z - r.fz) < 9 && x > 300 && x < 1000 && y > 90 && y < 600 && d < bd) { bd = d; best = { x, y }; }
+          });
+          return best;
+        });
+        await pg.mouse.move(t.x, t.y);
+        await frames(pg, 24);
+        const off = await pg.evaluate(({ x, y }) => {
+          const hv = window.__hv, h = hv.renderer.hand, c = hv.rig.camera, V = c.position.clone(), W = V.clone();
+          h.tip(0, V); h.tip(4, W); V.add(W).multiplyScalar(0.5);
+          V.y -= hv.bendDrop(V.x, V.z);
+          V.project(c);
+          return Math.hypot(((V.x + 1) / 2) * innerWidth - x, ((1 - V.y) / 2) * innerHeight - y);
+        }, t);
+        if (i === 0 && off > 32) errors.push(`gather: at zoom ${zoom} finger and thumb are ${off.toFixed(0)} px from the pointer`);
+        if (i < 2) await snap(pg, `aim-${zoom}-${i}`);
+        await pg.mouse.down();
+        await pg.mouse.up();
+        await frames(pg, 6);
+        const h = await load();
+        if (h.k !== 'tree' || h.n < ++want) errors.push(`gather: at zoom ${zoom}, click ${i + 1} on a tree left ${JSON.stringify(h)} in the hand`);
+      }
+    }
     await pg.close();
   },
 
@@ -794,6 +850,25 @@ const sections = {
       await click();
       const did = await pg.waitForFunction(() => window.__hv.sim().S.vills.some((v) => v.call), null, { timeout: 15000, polling: 50 }).then(() => true, () => false);
       ok(`left click on the ${name} knocks`, did, await look());
+    }
+
+    // near enough is good enough: a click well beside a thing still takes it, and one further off is a click on the ground
+    for (const [name, k] of [['tree', 't'], ['rock', 'r'], ['villager', 'v']]) for (const [far, takes] of [[1, true], [3.2, false]]) {
+      await stage(...G, 0.3);
+      await pg.evaluate(([x, y, k]) => { // one of its kind, and nothing else about
+        const hv = window.__hv, S = hv.sim().S, N = 128, at = (a, b) => ((b + N) % N) * N + ((a + N) % N);
+        for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) S.tree[at(x + i, y + j)] = S.rock[at(x + i, y + j)] = 0;
+        if (k !== 'v') S.vills = S.vills.filter((v) => v.id < 7000), (k === 't' ? S.tree : S.rock)[at(x, y)] = 1;
+        hv.renderer.onEvent({ k: 'flora', tiles: [] });
+      }, [at.x, at.y, k]);
+      await frames(pg, 3);
+      const p = await px(...G, name === 'tree' ? 0.4 : 0.1);
+      await pg.mouse.move(p.x - 30 * far, p.y);
+      await frames(pg, 3);
+      await click();
+      await frames(pg, 2);
+      const b = await look();
+      ok(`left click ${30 * far} px beside a ${name}`, takes ? b.held === { t: 'tree', r: 'rock', v: 'v' }[k] : b.held === null, b);
     }
 
     // the creature: stroked by rubbing, slapped by a hard swipe, never picked up; the right button leaves it alone

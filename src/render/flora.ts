@@ -355,6 +355,12 @@ export class Flora {
     return { k, pick, px, pz, y: gy - 0.03 - (k === 2 ? 0.075 * sc : Math.min(0.12, Math.hypot(gx, gz) * 0.09)), q, sc, tall: sc * (0.9 + ((h >>> 17) % 17) / 70), leaf: crownColour(k + 1, h, se) };
   }
 
+  /** Where the rock on a tile lies, and how big it is. */
+  rockOn(x: number, y: number): { px: number; pz: number; y: number; sc: number } {
+    const h = hash2(x, y), sc = 0.6 + this.S.rock[idx(x, y)]! * 0.3, px = x + 0.5 + ((h % 29) / 29 - 0.5) * 0.3, pz = y + 0.5 + (((h >>> 5) % 29) / 29 - 0.5) * 0.3;
+    return { px, pz, y: surfaceY(this.S, px, pz), sc };
+  }
+
   /** Work out everything that grows in one chunk. */
   private grow(c: number): Patch {
     const S = this.S, se = Math.max(0, this.season), x0 = (c % CHUNKS) * CHUNK, y0 = ((c / CHUNKS) | 0) * CHUNK;
@@ -386,9 +392,9 @@ export class Flora {
           }
         }
         if (rock) {
-          const sc = 0.6 + rock * 0.3, px = x + 0.5 + ((h % 29) / 29 - 0.5) * 0.3, pz = y + 0.5 + (((h >>> 5) % 29) / 29 - 0.5) * 0.3;
+          const { px, pz, y: gy, sc } = this.rockOn(x, y);
           q4.setFromAxisAngle(up, ((h >>> 8) % 628) / 100);
-          m4.compose(v3.set(px, surfaceY(S, px, pz) + 0.05 * sc, pz), q4, s3.set(sc * 1.15, sc * (0.8 + ((h >>> 14) % 30) / 80), sc));
+          m4.compose(v3.set(px, gy + 0.05 * sc, pz), q4, s3.set(sc * 1.15, sc * (0.8 + ((h >>> 14) % 30) / 80), sc));
           put(p.rocks[h % 3]!, rockColour(h));
         }
       }

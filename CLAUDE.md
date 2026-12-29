@@ -366,7 +366,17 @@ legacy/       the 2D prototype (design reference; do not edit)
   - Right-drag moves the land, a double right-click flies there. Middle-drag turns and tilts. Hold G to draw. Keys: 1 Hand, 2 Build, 3 Totem, 4 Water, 5 Festival, 6 to 8 the gifts; Esc and Backspace empty the hand or go back to it.
   - Presses are timed by the event's own clock (`stamp`), so a slow frame can't turn a click into a hold.
 - **Reshaping is off** (`RULES.shaping` in `balance.ts`): `inPlay(id)` in `defs.ts` keeps its tools, blessings, drawn shapes and creature tricks out of the bar, Help and quests. Older saves keep their land exactly.
-- **The hand** picks what is *drawn* under the pointer: the pointer's ray against whole people, trees and rocks (`meets`, `tilesUnder` in `picking.ts`, `pickThing` in main), with a few pixels' slack. A building under the pointer beats a near miss, and hides what's behind it.
+- **What you point at is what you get** (the user: "Its hard to select things with it like trying to collect trees the model goes over it and doesnt work?").
+  An empty hand (`TIPS` in `hand.ts`) has its fingertips on the pointer, at the depth of the thing (`reachTo.front`), a finger's breadth short of it. Over something it can take it makes a slight pinch
+  (`reach`; the user: "maybe change the hand animation to a slight pinch"), with the pointer in the gap between finger and thumb. `aim()` in main works it out every frame, never on the tooltip's slower beat.
+  - **Near enough is good enough** (the user: "Its not just trees its all objects, id increase the pick radioua"). A click takes whatever is within `NEARBY` (a twentieth of the view's height, 40 px on an 800 px screen)
+    of the pointer: people, piles, trees, rocks, wheat. What is under the pointer always beats what is beside it (`better`, `pickThing`), and over a building only what is truly under it counts.
+    `meets` must keep its distance from going below nothing: dead on the middle of a thing the sum came out as "not a number", and the click missed.
+  - What it would take lights up: `glows()` in `materials.ts` compares each instance's place with `uAim` (wheat by the `patch`, the store's goods by the `heap`). A new kind of thing that can be picked up needs it on its material.
+  - With a tree or rock in the hand, a click on another adds it (`takeMore`); a click on anything else puts down, and one while the pointer is faster than `SWING` throws. (So in a wood, putting down or pouring needs open ground under the pointer.)
+  - Trees thinned out of the camera's way can't be picked (`thinned`, the same sum as the shader's `grove`: change both). Their boughs draw in to the trunk (`DRAWN`), so what is left is a stump, not a bare star.
+  - `node scripts/picklook.mjs [--zoom 0.06,0.15]` measures how far the drawn hand is from the pointer, and how often aiming with it takes the right thing. Smoke section `gather` checks it too.
+- **The hand** picks what is *drawn* under the pointer: the pointer's ray against whole people, trees and rocks (`meets`, `tilesUnder` in `picking.ts`, `pickThing` in main), or passing near them. A building under the pointer beats a near miss, and hides what's behind it.
   It reaches as far off as the thing is (`reachFor`, `under()`), since the ground behind a tree on a ridge can be a long way past it. Held things hang from its grip point.
   - Pose by context: open when idle, reach when over something grabbable, point for the building and land tools, grip (lowered, fist) while you
     pan the world, hold while carrying goods or leading the pet, cup under a blessing, stroke and slap on the pet. Villagers are pinched and hang

@@ -1,4 +1,4 @@
-import { MeshDepthMaterial, type Material, type Mesh } from 'three';
+import { MeshDepthMaterial, Vector4, type Material, type Mesh } from 'three';
 import type { CSM } from 'three/addons/csm/CSM.js';
 import { bent } from './bend';
 
@@ -31,6 +31,25 @@ export function extendShader<T extends Material>(m: T, key: string, fn: Material
   const prevKey = m.customProgramCacheKey.bind(m);
   m.customProgramCacheKey = () => prevKey() + '|' + key;
   return m;
+}
+
+/** What the hand would take hold of: where it stands (x, z), how brightly it is lit (0 = nothing), and how far that reaches (0 for one thing, above it for a patch of wheat, below it for a heap in the store). */
+export const aimed = { uAim: { value: new Vector4() } };
+/** Whatever the pointer is on is lit from within, so you always see what the hand will take. For instanced things, told apart by where they stand;
+ * wheat is taken by the `patch` and the store's goods by the `heap`. */
+export function glows<T extends Material>(m: T, by: 'one' | 'patch' | 'heap' = 'one'): T {
+  return extendShader(m, 'glows' + by, (sh) => {
+    sh.uniforms.uAim = aimed.uAim;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 uAim;\nflat varying float vAim;').replace('#include <logdepthbuf_vertex>', `#include <logdepthbuf_vertex>
+  vAim = 0.0;
+#ifdef USE_INSTANCING
+  vec2 aimBy = abs((modelMatrix * instanceMatrix[3]).xz - uAim.xy);
+  if (uAim.z > 0.0 && ${{ one: 'uAim.w == 0.0 && max(aimBy.x, aimBy.y) < 0.03', patch: 'max(aimBy.x, aimBy.y) < uAim.w', heap: 'max(aimBy.x, aimBy.y) < -uAim.w' }[by]}) vAim = uAim.z;
+#endif`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nflat varying float vAim;').replace('#include <opaque_fragment>', `
+  if (vAim > 0.0) outgoingLight = mix(outgoingLight, outgoingLight * vec3(1.45, 1.36, 1.1) + diffuseColor.rgb * vec3(0.6, 0.47, 0.2) + vec3(0.05, 0.034, 0.004), vAim);
+#include <opaque_fragment>`);
+  });
 }
 
 /**

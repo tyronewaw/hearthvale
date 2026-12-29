@@ -226,7 +226,7 @@ const SCENES = {
         }, [`${name} ${zoom}${grip ? ' grip' : ''}`]));
       }
       await page.mouse.up({ button: 'right' });
-      await page.keyboard.press('Escape'); await settle(30);
+      await settle(30);
     }
     const cols = Number(opts.cols ?? 6), cw = opts.cols ? w : 480, ch = Math.round((cw * h) / w);
     const url = await page.evaluate(async ({ cells, cw, ch, cols }) => {
