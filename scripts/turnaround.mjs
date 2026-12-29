@@ -47,6 +47,7 @@ try {
       // lit from over your shoulder, whichever side you are on
       const [dx, dz] = [sun.position.x - at.x, sun.position.z - at.z], far = Math.hypot(dx, dz), to = yaw - 0.7;
       sun.position.x = at.x + Math.sin(to) * far; sun.position.z = at.z + Math.cos(to) * far;
+      if (st.hand) st.hand.root.visible = move === 'joy';
       __rack.scene.background = null;
       __rack.gl.setClearColor(0xf3e9d5, 1);
       __rack.draw();

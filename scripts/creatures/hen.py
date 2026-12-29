@@ -238,12 +238,12 @@ def hen(stage=1):
     S.ball(P_(ex + 0.002, ey - er * 1.22, ez + 0.006), R(er * 1.0, er * 0.32, er * 0.6), "cheek", 0.008, sym=True, turn=(0.2, 0.5, 0))
     # the comb: five fat round lobes, splayed so it reads as a crown from the front as well
     with S.tagged("comb"):
-        S.path([P_(0, 0.078, 0.044), P_(0, 0.092, 0.014), P_(0, 0.088, -0.022), P_(0, 0.072, -0.044)], [q_ * hs for q_ in (0.0135, 0.0175, 0.0170, 0.0125)], "comb", 0.010)
+        S.path([P_(0, 0.078, 0.044), P_(0, 0.092, 0.014), P_(0, 0.088, -0.022), P_(0, 0.072, -0.044)], [q_ * hs for q_ in (0.0160, 0.0215, 0.0205, 0.0150)], "comb", 0.010)
         for z0, y0, ln, lean, tip, fat in ((0.046, 0.074, 0.028, 0.0, 0.50, 0.0132), (0.026, 0.084, 0.040, 0.66, 0.20, 0.0140), (0.026, 0.084, 0.040, -0.66, 0.20, 0.0140), (0.004, 0.090, 0.052, 0.0, -0.04, 0.0170),
                                            (-0.022, 0.084, 0.044, 0.40, -0.45, 0.0146), (-0.022, 0.084, 0.044, -0.40, -0.45, 0.0146), (-0.044, 0.070, 0.034, 0.0, -0.95, 0.0138)):
             dr = np.array([math.sin(lean), math.cos(lean) * math.cos(tip), math.sin(tip)])
             a, b = np.array([0, y0, z0]), np.array([0, y0, z0]) + dr * ln
-            S.limb(P_(*a), P_(*b), fat * 0.86 * hs, fat * hs, "comb", 0.0035)
+            S.path([P_(*a), P_(*(a + (b - a) * 0.52)), P_(*b)], [fat * 1.16 * hs, fat * 1.24 * hs, fat * 0.92 * hs], "comb", 0.0030)
     # two red drops under the beak
     with S.tagged("wattle"):
         w0, w1 = P_(0.0215, by - 0.022, 0.060), P_(0.0270, by - 0.066, 0.079)
