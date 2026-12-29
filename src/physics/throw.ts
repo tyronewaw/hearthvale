@@ -23,12 +23,13 @@ export const THROW = {
 /**
  * Velocity to launch with when the hand lets go, from its recent trail. Returns the
  * velocity and whether it counts as a throw (fast enough), as in the prototype's release().
+ * `stillFor`: a gap this long means the hand had stopped; make it longer when frames are slow.
  */
-export function throwVelocity(trail: readonly TrailPoint[], now: number): { vx: number; vy: number; vz: number; thrown: boolean } {
+export function throwVelocity(trail: readonly TrailPoint[], now: number, stillFor: number = THROW.stillFor): { vx: number; vy: number; vz: number; thrown: boolean } {
   const still = { vx: 0, vy: 0, vz: 0, thrown: false };
   if (trail.length < 2) return still;
   const last = trail[trail.length - 1]!;
-  if (now - last.t > THROW.stillFor) return still;
+  if (now - last.t > stillFor) return still;
   // Velocity over the window ending at the last sample.
   const inWin = trail.find((p) => p !== last && last.t - p.t <= THROW.window);
   const old = inWin ?? trail[trail.length - 2]!;

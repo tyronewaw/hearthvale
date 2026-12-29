@@ -48,8 +48,8 @@ export interface ControlsHost {
   pourOut(hit: GroundHit): boolean;
   /** The button is up: the hand closes on what is left of it. */
   pourDone(): void;
-  /** Let go of the held miracle: thrown if the hand was swinging, or a drop of it spilt here if not. */
-  toss(hit: GroundHit | null): void;
+  /** Let go of the held miracle: thrown if the hand is `swinging`, or a drop of it spilt here if not. */
+  toss(hit: GroundHit | null, swinging: boolean): void;
   /** The tool standing at this place in the bar (0 is the first). */
   toolAt(i: number): ToolId | null;
   /** The finger touches the land to draw a miracle. */
@@ -316,6 +316,7 @@ export class Controls {
     this.rig.still();
     if (e.button === 0 && this.host.castable(this.host.tool())) {
       this.drag.mode = 'cast';
+      this.swing = this.swinging(e);
       this.drag.moved = true;
     } else if (e.button === 0 && this.host.tool() === 'build') {
       this.drag.mode = 'build';
@@ -341,6 +342,14 @@ export class Controls {
     }
   }
 
+  /** How fast the pointer is going (pixels a millisecond) and when it last moved: the hand itself lags behind, so it can't be asked. */
+  private going = { v: 0, t: 0 };
+  /** Was it swinging when the button went down on a miracle? */
+  private swing = false;
+  private swinging(e: PointerEvent): boolean {
+    return stamp(e) - this.going.t <= 90 && this.going.v >= POUR_SPEED;
+  }
+
   private move(e: PointerEvent): void {
     if (this.ptrs.has(e.pointerId)) this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pinch && this.ptrs.size >= 2) {
@@ -348,6 +357,9 @@ export class Controls {
       return;
     }
     if (e.pointerType !== 'mouse' && !this.ptrs.has(e.pointerId)) return;
+    const P0 = this.pointer, G = this.going, at = stamp(e);
+    if (P0) G.v += (Math.hypot(e.clientX - P0.x, e.clientY - P0.y) / Math.max(4, at - G.t) - G.v) * (1 - Math.exp(-Math.max(4, at - G.t) / 24));
+    G.t = at;
     this.pointer = { x: e.clientX, y: e.clientY };
     this.shift = e.shiftKey;
     // with two buttons down the browser reports letting go of the first only as a move
@@ -475,7 +487,7 @@ export class Controls {
       this.pointer = { x: e.clientX, y: e.clientY };
       this.updateHover();
       if (d.rep) this.host.pourDone();
-      else if (!cancel) this.host.toss(this.hover);
+      else if (!cancel) this.host.toss(this.hover, this.swing || this.swinging(e));
       return;
     }
     if (d?.mode === 'pan' && !cancel) {

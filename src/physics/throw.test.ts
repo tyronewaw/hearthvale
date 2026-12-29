@@ -7,6 +7,11 @@ import { THROW, throwVelocity, trimTrail, type TrailPoint } from './throw';
 const trail = (pts: [number, number, number][]): TrailPoint[] => pts.map(([t, x, z]) => ({ t, x, y: 1, z }));
 
 describe('throw velocity', () => {
+  it('a slow frame just before letting go does not turn a throw into a drop', () => {
+    const T = trail([[0, 0, 0], [150, 1, 0], [300, 2, 0]]);
+    expect(throwVelocity(T, 480).thrown).toBe(false); // (the hand really had stopped)
+    expect(throwVelocity(T, 480, 200).thrown).toBe(true); // (the frames were that far apart)
+  });
   it('a still hand drops gently', () => {
     expect(throwVelocity(trail([[0, 5, 5], [100, 5, 5]]), 110).thrown).toBe(false);
     expect(throwVelocity([], 0).thrown).toBe(false);

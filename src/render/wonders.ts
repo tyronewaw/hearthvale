@@ -161,6 +161,8 @@ export class Wonders {
   /** Lightning's white sheet over the whole sky, 0..1. */
   flash = 0;
   /** How hard the ground just shook, and where; the game takes it. */
+  /** How far off the eye is. */
+  private away = 13;
   quake: { x: number; z: number; k: number }[] = [];
 
   constructor(scene: Scene, q: Quality, private ground: (x: number, z: number) => number) {
@@ -300,11 +302,11 @@ export class Wonders {
     } else if (e.what === 'firework') this.firework(x, z, y);
     else if (e.what === 'cheer') {
       // a festival is begun: paper and petals go up over the crowd and come down slowly
-      this.scars.ring(x, z, r, 1.3, [1.3, 0.7, 0.8], 0.8);
+      this.scars.ring(x, z, r * 0.75, 1.1, [1.3, 0.75, 0.5], 0.6);
       this.light(x, y + 1.8, z, C('#ffb0c8', 1.4), 6, 1.4, r * 2);
-      for (let i = 0; i < 190; i++) {
-        const a = R() * TAU, v = between(0.2, 2.4), c = SPARKLERS[i % SPARKLERS.length]!, spark = i % 5 === 0;
-        this.bits.add({ cell: spark ? CELL.star : i % 2 ? CELL.petal : CELL.leaf, x, y: y + 0.9, z, vx: Math.cos(a) * v, vy: between(3, 7.5), vz: Math.sin(a) * v, life: spark ? between(0.6, 1.2) : between(2.2, 4.4), wait: R() * 0.7, s0: spark ? 0.035 : between(0.04, 0.07), s1: spark ? 0.01 : 0.045, g: spark ? 4 : 2.1, drag: spark ? 0.8 : 1.9, c0: spark ? c : PAPER[i % PAPER.length]!, lit: !spark, spin: a, turn: between(-9, 9), curl: 2.6, floor: 0 });
+      for (let i = 0; i < 240; i++) {
+        const a = R() * TAU, v = between(0.3, 4), c = SPARKLERS[i % SPARKLERS.length]!, spark = i % 5 === 0;
+        this.bits.add({ cell: spark ? CELL.star : i % 2 ? CELL.petal : CELL.leaf, x, y: y + 0.9, z, vx: Math.cos(a) * v, vy: between(3.5, 9), vz: Math.sin(a) * v, life: spark ? between(0.6, 1.2) : between(2.2, 4.4), wait: R() * 0.7, s0: spark ? 0.07 : between(0.075, 0.13), s1: spark ? 0.01 : 0.08, g: spark ? 4 : 2.1, drag: spark ? 0.8 : 1.9, c0: spark ? c : PAPER[i % PAPER.length]!, spin: a, turn: between(-9, 9), curl: 2.6, floor: 0 });
       }
     } else if (e.what === 'douse') {
       for (let i = 0; i < 5; i++) this.bits.add({ cell: CELL.steam, x: x + between(-0.2, 0.2), y: y + 0.15, z: z + between(-0.2, 0.2), vy: between(0.7, 1.7), life: between(0.9, 1.8), s0: 0.16, s1: 0.65, drag: 0.8, c0: STEAM, alpha: 0.75, lit: true, spin: R() * TAU, turn: between(-1, 1), wait: R() * 0.2 });
@@ -369,19 +371,21 @@ export class Wonders {
 
   /** How high up a firework bursts over a place. */
   private rise(x: number, z: number): number {
-    return 4.3 + (hash2(Math.floor(x * 9), Math.floor(z * 9)) % 100) / 55;
+    return 2.7 + (hash2(Math.floor(x * 9), Math.floor(z * 9)) % 100) / 70;
   }
   private firework(x: number, z: number, y: number): void {
     const h = y + this.rise(x, z), kind = hash2(Math.floor(z * 9), Math.floor(x * 9)) % 3, c = SPARKLERS[hash2(Math.floor(x * 9), 3) % SPARKLERS.length]!, d = SPARKLERS[hash2(Math.floor(z * 9), 5) % SPARKLERS.length]!;
-    this.light(x, h, z, c, 9, 2.2, 17);
+    // (yellow light on green grass comes out lime, so what falls on the land is cooler than the spark)
+    this.light(x, h, z, c.clone().lerp(C('#b8a0ff', 3), 0.6), 3.2, 2.4, 13);
     this.bits.add({ cell: CELL.star, x, y: h, z, life: 0.16, s0: 0.9, s1: 0.5, c0: C('#ffffff', 2.5), c1: c });
-    const n = 150, tilt = q4.setFromAxisAngle(v3.set(R() - 0.5, 0, R() - 0.5).normalize(), 0.7).clone();
+    // (from far off the sparks are drawn larger, or they would be too fine to see)
+    const far = Math.max(1, Math.min(3, this.away / 13)), n = 170, tilt = q4.setFromAxisAngle(v3.set(R() - 0.5, 0, R() - 0.5).normalize(), 0.7).clone();
     for (let i = 0; i < n; i++) {
       // even points on a ball; or a ring with a heart; or a willow that hangs and weeps
-      const f = 1 - (2 * (i + 0.5)) / n, a = i * 2.39996, s = Math.sqrt(1 - f * f), ring = kind === 1 && i % 5 > 1, v = kind === 2 ? between(2, 3.4) : ring ? 5 : between(3.6, 4.4);
+      const f = 1 - (2 * (i + 0.5)) / n, ring = kind === 1 && i % 5 > 1, a = ring ? R() * TAU : i * 2.39996, s = Math.sqrt(1 - f * f), v = kind === 2 ? between(2.6, 4.6) : ring ? 6 : between(4.6, 5.8);
       v3.set(Math.cos(a) * (ring ? 1 : s), ring ? 0 : f, Math.sin(a) * (ring ? 1 : s)).applyQuaternion(tilt).multiplyScalar(ring || kind !== 1 ? v : 1.7);
-      this.bits.add({ cell: CELL.streak, x, y: h, z, vx: v3.x, vy: v3.y + (kind === 2 ? 1.4 : 0.3), vz: v3.z, life: kind === 2 ? between(1.6, 2.4) : between(0.9, 1.5), s0: 0.062, s1: 0.03, g: kind === 2 ? 2.6 : 1.7, drag: 1.7, c0: kind === 2 ? C('#ffe6b0', 5) : i % 5 > 1 ? c : d, c1: kind === 2 ? C('#ff9a30', 1.6) : c, long: kind === 2 ? 6 : 3.4 });
-      if (i % 3 === 0) this.bits.add({ cell: CELL.glint, x: x + v3.x * 0.45, y: h + v3.y * 0.45 - 0.3, z: z + v3.z * 0.45, vy: -0.5, life: between(0.4, 0.9), wait: between(0.7, 1.4), s0: 0.11, s1: 0.03, c0: C('#ffffff', 3), turn: 2 });
+      this.bits.add({ cell: ring ? CELL.star : CELL.streak, x, y: h, z, vx: v3.x, vy: v3.y + (kind === 2 ? 1.4 : 0.3), vz: v3.z, life: kind === 2 ? between(1.6, 2.4) : between(0.9, 1.5), s0: (ring ? 0.12 : 0.095) * far, s1: 0.035 * far, g: kind === 2 ? 2.6 : 1.7, drag: 1.7, c0: kind === 2 ? C('#ffe6b0', 5) : i % 5 > 1 ? c : d, c1: kind === 2 ? C('#ff9a30', 1.6) : c, long: kind === 2 ? 6 : ring ? 1 : 3.4 });
+      if (i % 3 === 0) this.bits.add({ cell: CELL.glint, x: x + v3.x * 0.45, y: h + v3.y * 0.45 - 0.3, z: z + v3.z * 0.45, vy: -0.5, life: between(0.4, 0.9), wait: between(0.7, 1.4), s0: 0.08 * far, s1: 0.02, c0: d, turn: 2 });
     }
   }
 
@@ -393,6 +397,7 @@ export class Wonders {
    */
   update(S: State, dt: number, time: number, alpha: number, fx: number, fz: number, cam: Camera, pour: Pour | null, palm: Vector3 | null, scale: number, day: number): void {
     const now = S.t + alpha * TICK, eye = v3.setFromMatrixPosition(cam.matrixWorld).clone(), X = (x: number) => fx + wd(fx, x), Z = (z: number) => fz + wd(fz, z);
+    this.away = Math.hypot(eye.x - fx, eye.y, eye.z - fz);
     const far = tdist(wrap(eye.x), wrap(eye.z), wrap(fx), wrap(fz)), sees = (x: number, z: number) => tdist(x, z, fx, fz) < 26 + far;
     const L = this.lamp;
     L.power = 0;
@@ -446,8 +451,9 @@ export class Wonders {
     this.domes.forEach((D, i) => {
       const z = domes[i];
       if (!z || !sees(z.x, z.y)) return D.hide();
-      const age = z.d - z.t, y = this.ground(z.x, z.y);
-      D.show(X(z.x), y - 0.15, Z(z.y), z.r, clamp(Math.min(pour?.zone === z ? 0.25 + pour.t * 0.5 : 0.25 + age * 0.6, 1)) * clamp(z.t / 1.6), dt);
+      if (D.of !== z) Object.assign(D, { of: z, up: 0.2 });
+      D.up = Math.min(1, D.up + dt * 0.5);
+      D.show(X(z.x), this.ground(z.x, z.y) - 0.15, Z(z.y), z.r, D.up * clamp(z.t / 1.6), dt);
       if (beat) {
         const a = R() * TAU;
         this.bits.add({ cell: CELL.glint, x: z.x + Math.cos(a) * z.r, y: this.ground(z.x + Math.cos(a) * z.r, z.y + Math.sin(a) * z.r) + 0.1, z: z.y + Math.sin(a) * z.r, vy: between(0.3, 0.9), life: between(0.8, 1.6), s0: 0.08, s1: 0.03, c0: C('#dcdcff', 2.4), turn: 1 });
@@ -504,7 +510,7 @@ export class Wonders {
       } else if (s.k === 'fest') {
         // a rocket climbing on a thread of sparks
         const e = 1 - (1 - w) * (1 - w), y = y0 + 0.2 + e * this.rise(s.x, s.y), px = wrap(s.fx + wd(s.fx, s.x) * e), pz = wrap(s.fy + wd(s.fy, s.y) * e);
-        this.bits.add({ cell: CELL.star, x: px, y, z: pz, life: 0.06, s0: 0.09, s1: 0.09, c0: C('#ffe2a0', 3) });
+        this.bits.add({ cell: CELL.star, x: px, y, z: pz, life: 0.06, s0: 0.1, s1: 0.1, c0: C('#ffe2a0', 3) });
         for (let i = 0; i < 2; i++) this.bits.add({ cell: CELL.streak, x: px, y: y - 0.1, z: pz, vx: between(-0.5, 0.5), vy: between(-2.4, -0.8), vz: between(-0.5, 0.5), life: between(0.3, 0.7), s0: 0.022, s1: 0.01, g: 2, c0: EMBER, c1: EMBER1, long: 4 });
       }
     }

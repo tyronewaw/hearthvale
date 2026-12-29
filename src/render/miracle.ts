@@ -126,6 +126,10 @@ export class Miracles {
   gather = 1;
 
   /** Is there room in the air for one more? */
+  /** How many are in the air. */
+  get flying(): number {
+    return this.shots.length;
+  }
   get canThrow(): boolean {
     return this.shots.length < 3;
   }

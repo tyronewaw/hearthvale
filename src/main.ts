@@ -38,7 +38,7 @@ import { Controls } from './input/controls';
 import { CALLS, pathLength, recognise } from './input/gesture';
 import { ballisticLanding } from './physics/ballistic';
 import { Physics, VILL_CENTRE } from './physics/physics';
-import { throwVelocity, trimTrail, type TrailPoint } from './physics/throw';
+import { THROW, throwVelocity, trimTrail, type TrailPoint } from './physics/throw';
 import type { HandPose } from './render/hand';
 import { better, meets, tilesUnder, type GroundHit, type Meet } from './input/picking';
 import { Ui, type BuildPick } from './ui/hud';
@@ -139,6 +139,9 @@ const R = new GameRenderer(canvas, sim.S, rig, detectQuality());
 let physics: Physics | null = null;
 /** The hand's recent path (unwrapped world units) while carrying, for throw speed. */
 const trail: TrailPoint[] = [];
+/** How long the last frame took (ms), so that a slow one doesn't make a moving hand look still. */
+let frameMs = 16;
+const swung = (now = performance.now()): ReturnType<typeof throwVelocity> => throwVelocity(trail, now, Math.max(THROW.stillFor, frameMs * 1.6));
 let trailPrev: { x: number; z: number } | null = null, trailU = { x: 0, z: 0 };
 let overGrab = false;
 /** Slap (or pat) animation on the hand, and where on the pet it lands. */
@@ -188,17 +191,20 @@ for (const ev of ['pointerdown', 'keydown'] as const)
 const listener = (): Listener => ({ fx: rig.fx, fz: rig.fz, dist: rig.dist, right: rig.axes().right, wd });
 
 let tool: ToolId = 'hand';
-/** The tool in the hand was drawn, so the hand empties once it is cast; and the shape the line looks like so far. */
 /** The miracle a stroke calls. One shape stands for a kind god's gift and a cruel god's: it is the one you have, or else the first. */
 const known = (ink: Parameters<typeof recognise>[0]): ToolId | null => {
   const shape = recognise(ink), ids = shape ? CALLS[shape].filter(inPlay) : [];
   return ids.find((id) => isMiracle(id) && (hasMiracle(sim.S, id) || (sandbox && TOOL[id]!.side === (sim.S.nature < 0 ? -1 : 1)))) ?? ids[0] ?? null;
 };
+/** The tool in the hand was drawn, so the hand empties once it is cast; and the shape the line looks like so far. */
 let drawn = false, likeness: ToolId | null = null, chimed = 0;
 /** Seconds left of a spill let go with one click. */
 let spill = 0;
-/** One of the two voices has something to say about this miracle. */
-const remark = (id: MiracleId): void => conscience.note(id === 'water' || id === 'fest' ? 'bless' : TOOL[id]!.side === 1 ? 'kindwork' : 'cruelwork');
+/** A miracle has left the hand: the voices have their say, and its description gets out of the way. */
+const remark = (id: MiracleId): void => {
+  ui.hush();
+  conscience.note(id === 'water' || id === 'fest' ? 'bless' : TOOL[id]!.side === 1 ? 'kindwork' : 'cruelwork');
+};
 /** What the Build tool is set to: a building, a home, a road, or taking things down. */
 let bsel: BuildPick = 'home';
 /**
@@ -457,11 +463,11 @@ const controls = new Controls(canvas, rig, {
     sim.pourStop();
     if (drawn) pickTool('hand');
   },
-  toss: (hit) => {
-    const v = throwVelocity(trail, performance.now()), id = tool;
+  toss: (hit, swinging) => {
+    const v = swung(), id = tool;
     trail.length = 0;
     if (!isMiracle(id)) return;
-    if (v.thrown) {
+    if (swinging && v.thrown) {
       // it is paid for as it leaves the hand
       if (!R.miracles.canThrow || !sim.hurl(id)) return;
       R.miracles.throw(id, R.hand.palm, v.vx, v.vy, v.vz);
@@ -699,7 +705,7 @@ function unload(gently: boolean): void {
   if (gently) trail.length = 0;
   if (!isLoad(h)) return release();
   if (loadSize(h) === 1 && h.k !== 'grain' && !gently) return release(); // one thing is let go as it always was
-  const v = gently ? { vx: 0, vy: 0, vz: 0, thrown: false } : throwVelocity(trail, performance.now());
+  const v = gently ? { vx: 0, vy: 0, vz: 0, thrown: false } : swung();
   trail.length = 0;
   if (h.k === 'v' && v.thrown) {
     // one after another, all a little differently
@@ -725,7 +731,7 @@ function release(): void {
   const held = sim.S.held;
   if (!held) return;
   kept = false;
-  const now = performance.now(), v = throwVelocity(trail, now);
+  const now = performance.now(), v = swung(now);
   lastThrow = { trail: trail.map((p) => ({ ...p, t: p.t - now })), ...v, carryFrames, noTarget };
   carryFrames = noTarget = 0;
   trail.length = 0;
@@ -748,6 +754,9 @@ function release(): void {
     }
   }
 }
+
+/** What is coming down out of the sky, or going up into it, that has made its sound already. */
+const heard = new WeakSet<object>();
 
 /** The hand's own business each frame: knocking, flinging an armful of people, and the hold it has out past the border. */
 function handWork(rdt: number): void {
@@ -1410,6 +1419,7 @@ let frameNo = 0;
 
 function frame(now: number): void {
   frameNo++;
+  frameMs = now - last;
   const rdt = Math.min(0.1, (now - last) / 1000);
   last = now;
   fps += (1 / Math.max(rdt, 1e-3) - fps) * 0.05;
@@ -1470,7 +1480,12 @@ function frame(now: number): void {
     }
     if (e.k === 'toast') ui.toast(e.msg);
     else if (e.k === 'sfx') audio.sfx(e.id);
-    else if (e.k === 'voice') {
+    else if (e.k === 'strike') audio.strike(e.what, nearness(e.x, e.y));
+    else if (e.k === 'gifts') {
+      if (e.more) conscience.note(e.tier > 0 ? 'kindgift' : 'cruelgift', true);
+      // a gift that has left you leaves your hand as well
+      else if (isMiracle(tool) && !sandbox && !hasMiracle(sim.S, tool)) pickTool('hand');
+    } else if (e.k === 'voice') {
       // the pet's clips replace its synthesised calls; without them (or with voices off) the synth plays
       if (!voices.say(e.id, e.x, e.y, e.who, listener(), 1, e.stage) && e.fallback) audio.sfx(e.fallback);
     }
@@ -1480,6 +1495,16 @@ function frame(now: number): void {
     } else if (e.k === 'win') ui.showWin(e.pop, e.day);
   }
 
+  audio.pour(sim.pour && !paused ? sim.pour.id : null);
+  for (const s of sim.S.strikes) {
+    // what is on its way is heard before it is seen
+    if (heard.has(s)) continue;
+    const near = nearness(s.x, s.y);
+    if (s.k === 'meteor' ? s.at - sim.S.t < 1 : s.k === 'fest' && s.since <= sim.S.t) {
+      heard.add(s);
+      audio.whistle(s.k === 'fest', near);
+    }
+  }
   controls.frame(rdt, now);
   handWork(rdt);
   if (handAnim.t > 0) handAnim.t -= rdt;
@@ -1508,7 +1533,7 @@ function frame(now: number): void {
     carryFrames++;
     if (!hs.target) noTarget++;
   }
-  if ((controls.carrying || controls.casting || loaded) && hs.target) {
+  if ((controls.carrying || (isMiracle(tool) && !sendMode) || loaded) && hs.target) {
     const g = R.hand.grip, cur = { x: wrap(g.x), z: wrap(g.z) };
     if (trailPrev) {
       trailU.x += wd(trailPrev.x, cur.x);
@@ -1538,6 +1563,7 @@ function frame(now: number): void {
     sim.burst(l.id, l.x, l.z, l.vx, l.vz);
     rig.shake(0.35);
   }
+  for (const q of R.wonders.quake.splice(0)) rig.shake(q.k * nearness(q.x, q.z));
   ui.hud(sim.S, rdt);
   showLesson(rdt);
   conscience.update(rdt);

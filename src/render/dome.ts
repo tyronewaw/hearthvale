@@ -10,6 +10,9 @@ const geo = new SphereGeometry(1, 64, 26, 0, Math.PI * 2, 0, Math.PI * 0.62);
 /** The Shield: a thin bubble of light standing over a place, brightest where it meets the ground, shivering when something strikes it. */
 export class Dome {
   readonly mesh: Mesh;
+  /** Which Shield it is showing, and how far that one has risen. */
+  of: object | null = null;
+  up = 0;
   private u = { uUp: { value: 0 }, uHit: { value: new Vector4(0, 1, 0, 9) }, uGood: { value: 0 }, uTint: { value: new Color('#b8bcff') } };
 
   constructor(scene: Scene, i: number) {
@@ -61,6 +64,7 @@ export class Dome {
     this.mesh.scale.set(r, r * 0.82, r);
   }
   hide(): void {
+    this.of = null;
     this.mesh.visible = false;
   }
 }

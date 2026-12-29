@@ -440,13 +440,13 @@ const SCENES = {
   },
   async miracles() {
     await look(sx + 3, sy + 9, 0.12, 0.7);
-    for (const id of ['bloom', 'rain', 'fest']) {
+    for (const id of ['water', 'fest', 'heal', 'shield', 'verdant', 'fire', 'bolt', 'meteor']) {
       await page.evaluate((id) => window.__hv.setTool(id), id);
       await move({ x: w * 0.5, y: h * 0.55 });
       await settle(24);
       await shot('orb-' + id);
     }
-    await page.evaluate(() => window.__hv.setTool('bloom'));
+    await page.evaluate(() => window.__hv.setTool('water'));
     await settle(20);
     await page.mouse.down();
     await settle(3);
@@ -454,7 +454,7 @@ const SCENES = {
     await settle(7);
     await shot('pour');
     await settle(40);
-    await page.evaluate(() => window.__hv.setTool('rain'));
+    await page.evaluate(() => window.__hv.setTool('water'));
     await move({ x: w * 0.3, y: h * 0.7 });
     await settle(24);
     await page.mouse.down();
@@ -462,7 +462,7 @@ const SCENES = {
     await page.mouse.up();
     await settle(9);
     await shot('thrown');
-    for (let i = 0; i < 60; i++) { await settle(1); if (await page.evaluate(() => window.__hv.sim().S.rains.length)) break; }
+    for (let i = 0; i < 60; i++) { await settle(1); if (await page.evaluate(() => window.__hv.sim().S.zones.length)) break; }
     await settle(4);
     await shot('burst');
     await page.evaluate(() => window.__hv.setTool('hand'));
@@ -472,8 +472,8 @@ const SCENES = {
     await look(sx + Number(opts.dx ?? 3), sy + Number(opts.dy ?? 9), Number(opts.zoom ?? 0.12), 0.7);
     const spiral = Array.from({ length: 60 }, (_, i) => { const u = i / 59, a = u * 2.25 * Math.PI * 2; return [0.5 + Math.cos(a) * u * 0.5, 0.5 + Math.sin(a) * u * 0.5]; });
     const star = Array.from({ length: 6 }, (_, i) => { const a = -Math.PI / 2 + (i * 4 * Math.PI) / 5; return [0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5]; });
-    const shapes = { bloom: spiral, flat: [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]], rain: [[0, 0], [1, 0.22], [0, 0.5], [1, 0.76], [0.06, 1]], isle: [[0, 1], [0.5, 0], [1, 1]], fest: star, scrawl: [[0, 0.4], [1, 0.5], [0.3, 0.3], [0.5, 0.9], [0.1, 0.7], [0.9, 0.1]] };
-    const size = h * Number(opts.big ?? 0.42), names = (opts.only ?? 'bloom,rain,fest,scrawl').split(',');
+    const shapes = { water: spiral, flat: [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]], zigzag: [[0, 0], [1, 0.22], [0, 0.5], [1, 0.76], [0.06, 1]], peak: [[0, 1], [0.5, 0], [1, 1]], fest: star, scrawl: [[0, 0.4], [1, 0.5], [0.3, 0.3], [0.5, 0.9], [0.1, 0.7], [0.9, 0.1]] };
+    const size = h * Number(opts.big ?? 0.42), names = (opts.only ?? 'water,zigzag,fest,scrawl').split(',');
     for (const id of names) {
       const P = shapes[id].map(([x, y], i) => ({ x: w * 0.5 + (x - 0.5) * size + Math.sin(i * 2.3) * 4, y: h * 0.52 + (y - 0.5) * size + Math.cos(i * 1.7) * 4 }));
       await page.evaluate(() => window.__hv.setTool('hand'));

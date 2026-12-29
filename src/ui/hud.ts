@@ -179,6 +179,12 @@ export class Ui {
     if (!stay) this.descT = window.setTimeout(() => el.classList.remove('peek'), id === 'build' ? 500 : 7000);
   }
 
+  /** The line has been read: a miracle has left the hand, and there is something better to look at. */
+  hush(): void {
+    clearTimeout(this.descT);
+    $('desc').classList.remove('peek');
+  }
+
   /** Any line in the same place: it goes after `ms`, or stays until the next if that is 0. */
   private say(html: string, ms: number): void {
     const el = $('desc');
