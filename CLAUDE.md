@@ -262,6 +262,9 @@ legacy/       the 2D prototype (design reference; do not edit)
   so shadows stay sane, while the sun goes right down past the planet's edge. The edge sits about 7° below level, so the sun is gone at about 0.79. The moon rides low
   (5.5° at most, up out of the sea at dusk), because from above a village only the bottom of the sky shows; its month is 8 nights (`MONTH`). Stars are points placed by the dome's own GLSL (`skyCloud`), pushed to
   the far plane, thinned by haze, cloud and moon, and only come out once the sunset glow has gone (`gone`). three's `smoothstep(x, min, max)` returns 0 or 1 when min > max, unlike GLSL: use `sink()`.
+  - From high up the planet floats over a sea of cloud (`skyBed`), and at dusk the sky has a gold side and a violet side (`skyRim`). `sky.ts` works the same colour out for the way
+    the camera faces (`uHaze`, the fog). Trees fade to the sky behind them, or to the hazy ground when you look down on them. Fireflies fade as you rise.
+  - The land is drawn once round the planet, and its rim can lie past the last tile: beyond 56 tiles the water is always open sea (`wPast`), or there are holes in the edge.
   Views for checking: `node scripts/skysteps.mjs` holds the clock at any moment of dusk, dawn or the month; `npm run look -- sunset sundown afterglow moonrise fullmoon stars fardusk farnight`.
 - **Entity references are ids.** `Vill.job` and `Vill.home` hold ids, which keeps saves plain. The tile→building map (`bmap`) and the crop set are derived in the Sim, not saved.
 - **Hunger slows growth to a 25% floor** (`BALANCE.hungerFloor`). The prototype stopped growth entirely at 0 food; the cosy rule says hunger only slows it. **The goal is 1000 villagers** (the prototype's 500 ×2 for four times the land). The balance probe reaches 500 around day 11 and 1000 around day 14.

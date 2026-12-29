@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, InstancedMesh,
+  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, InstancedMesh, MathUtils,
   Matrix4, MeshBasicMaterial, MeshLambertMaterial, Points, PointsMaterial, Quaternion,
   Vector3, type Scene,
 } from 'three';
@@ -114,7 +114,7 @@ export class Effects {
   }
   private lamps: number[] = [];
 
-  update(S: State, fx: number, fz: number, time: number, night: number): void {
+  update(S: State, fx: number, fz: number, time: number, night: number, dist: number): void {
     // Rain clouds, soft slanting streaks, and little splashes where they land.
     this.clouds.begin();
     this.rain.begin();
@@ -191,9 +191,9 @@ export class Effects {
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
 
-    // Fireflies over the land around the camera on warm nights.
-    const show = night > 0.3 && season(S.t) !== 3;
-    this.fliesMat.opacity = show ? Math.min(1, (night - 0.3) * 2) : 0;
+    // Fireflies over the land around the camera on warm nights. From high up they'd be the size of trees, so they fade as you rise.
+    const near = 1 - MathUtils.smoothstep(dist, 22, 46), show = night > 0.3 && season(S.t) !== 3 && near > 0;
+    this.fliesMat.opacity = show ? Math.min(1, (night - 0.3) * 2) * near : 0;
     this.flies.visible = show;
     if (show) {
       const pos = this.flies.geometry.getAttribute('position') as BufferAttribute;
