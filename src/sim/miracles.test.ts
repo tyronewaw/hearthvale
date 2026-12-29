@@ -316,6 +316,20 @@ describe('Fire', () => {
     expect(v.lean).toBeLessThan(0);
     expect(sim.S.bad).toBeGreaterThan(sim.S.good);
   });
+  it('is beaten out by a wall and drowned by water, and the two look different', () => {
+    god(-2);
+    newHome(sim, X, Y, 2);
+    const seen = () => new Set(sim.drain().filter((e) => e.k === 'strike').map((e) => (e as { what: string }).what));
+    pour('fire', 1);
+    let w = seen();
+    expect([w.has('snuff'), w.has('douse')]).toEqual([true, false]);
+    pour('water', 2, X + 7.5, Y + 0.5);
+    sim.S.rest = {};
+    seen();
+    pour('fire', 1, X + 7.5, Y + 0.5);
+    w = seen();
+    expect([w.has('snuff'), w.has('douse')]).toEqual([false, true]);
+  });
   it('thrown, it bounces on the way it was going, setting fire each time', () => {
     const S = sim.S;
     sim.hurl('fire');

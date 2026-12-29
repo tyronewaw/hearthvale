@@ -5,7 +5,7 @@ import type { Held } from './world';
 export type SparkKind = 'heart' | 'spark' | 'leaf' | 'puff' | 'star' | 'note' | 'zzz' | 'bang' | 'splash' | 'faith';
 
 /** What a miracle does at one place: see sim/miracles.ts, and render/wonders.ts for how each looks. */
-export type Strike = 'splash' | 'heal' | 'gust' | 'blaze' | 'bolt' | 'link' | 'crackle' | 'meteor' | 'wood' | 'firework' | 'douse' | 'fizzle' | 'cheer';
+export type Strike = 'splash' | 'heal' | 'gust' | 'blaze' | 'bolt' | 'link' | 'crackle' | 'meteor' | 'wood' | 'firework' | 'douse' | 'snuff' | 'fizzle' | 'cheer';
 
 export type SimEvent =
   /** A miracle strikes: how wide, and where it leapt from. */

@@ -144,7 +144,8 @@ function windswept<T extends Material>(m: T): T {
     sh.uniforms.uNoise = groundUniforms.uNoise;
     sh.uniforms.uTime = groundUniforms.uTime;
     sh.uniforms.uLand = groundUniforms.uLand;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float ear, swell;\nuniform sampler2D uNoise, uLand;\nuniform float uTime;')
+    sh.uniforms.uNap = groundUniforms.uNap;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float ear, swell;\nuniform sampler2D uNoise, uLand, uNap;\nuniform float uTime;')
       .replace('#include <color_vertex>', `#include <color_vertex>
 vColor.rgb *= mix(vec3(1.0), vec3(1.16, 1.02, 0.72), ear * min(1.0, swell));
 #ifdef USE_INSTANCING
@@ -167,6 +168,11 @@ vColor.rgb *= mix(vec3(1.0), vec3(1.16, 1.02, 0.72), ear * min(1.0, swell));
   float lean = poor * 0.10 * h * h + (0.085 * smoothstep(0.32, 0.72, gust) + 0.012 * sin(uTime * 3.1 + at.x * 5.0 + at.y * 3.0)) * h * h;
   vec2 x = normalize(instanceMatrix[0].xz);
   transformed.xz += vec2(dot(x, vec2(0.84, 0.54)), dot(vec2(-x.y, x.x), vec2(0.84, 0.54))) * lean;
+  // and it goes down before the hand, or a gust, the way the grass does
+  vec2 nap = textureLod(uNap, at / ${N}.0, 0.0).rg * 2.0 - 1.004;
+  nap *= step(0.0225, dot(nap, nap) * 9.0);
+  transformed.xz += vec2(dot(x, nap), dot(vec2(-x.y, x.x), nap)) * h * 0.26;
+  transformed.y *= 1.0 - 0.6 * min(1.0, length(nap));
   transformed.y -= lean * h * 0.35;
 }
 #endif`);

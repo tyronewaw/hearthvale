@@ -341,6 +341,17 @@ export class GameRenderer {
   private sweep(P: ViewState['palm'], dt: number): void {
     const was = this.laid;
     this.laid = P ? { x: P.x, y: P.y } : null;
+    // a gust lays the grass flat as it goes by
+    const g = this.wonders.gust;
+    if (g) {
+      const q = Math.min(1, (g.t += dt) / 0.85), to = 0.3 + g.r * (1 - (1 - q) ** 2);
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+        this.nap.sweep(wrap(g.x + c * g.was), wrap(g.z + s * g.was), c * (to - g.was), s * (to - g.was), 0.5 + to * 0.16, 0.9 * (1 - q * 0.6));
+      }
+      g.was = to;
+      if (q >= 1) this.wonders.gust = null;
+    }
     this.nap.update(dt);
     if (!P || isWater(this.S, Math.floor(P.x), Math.floor(P.y))) return;
     const speed = Math.hypot(P.vx, P.vy), hard = Math.min(1, speed / 9);

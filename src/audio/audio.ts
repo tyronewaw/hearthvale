@@ -319,7 +319,7 @@ export class Audio {
     } else if (what === 'cheer') {
       [392, 523, 659, 784, 1047].forEach((f, i) => this.note(f, t + i * 0.09, 0.6, 'triangle', 0.08 * v));
       this.noise(t, 0.35, 3000, 0.12 * v);
-    } else if (what === 'douse') {
+    } else if (what === 'douse' || what === 'snuff') {
       this.noise(t, 0.9, 5200, 0.16 * v);
       this.noise(t, 0.4, 2400, 0.1 * v);
     } else if (what === 'fizzle') {

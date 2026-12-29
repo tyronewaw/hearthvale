@@ -65,7 +65,7 @@ export function blazeMaterial(): MeshBasicMaterial {
   float big = texture2D(uNoise, vec2(x * 0.115 + vSeed * 7.0, h * 0.055 - t * 0.105)).g, small = texture2D(uNoise, vec2(x * 0.21 - vSeed * 5.0, h * 0.13 - t * 0.27)).b;
   float d = (1.0 - x * x * 1.35) * 1.05 - h * 1.28 + (big - 0.5) * 2.2 * (0.25 + h) + (small - 0.5) * 1.1 * (0.2 + h);
   // it has no foot: down among the grass it thins to nothing, a different height at every point
-  float root = smoothstep(0.02, 0.40, h + (small - 0.5) * 0.55 + (big - 0.5) * 0.35 - 0.10 * x * x);
+  float root = smoothstep(0.02, 0.40, h + (small - 0.5) * 0.75 + (big - 0.5) * 0.45 - 0.34 * x * x);
   float f = smoothstep(0.02, 0.42, d) * root * smoothstep(1.0, 0.84, h) * smoothstep(1.0, 0.72, abs(vF.x));
   // hot in its heart and low down, cooling to red as it thins; no dark edge, so flames side by side run together
   float heat = d * (1.0 - 0.45 * h) + (small - 0.5) * 0.35;

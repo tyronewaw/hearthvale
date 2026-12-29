@@ -158,7 +158,8 @@ function light(c: Ctx, x: number, y: number, seconds: number = M.fire.wall): boo
   x = wrap(x);
   y = wrap(y);
   if (domeAt(S, x, y)) return strike(c, 'fizzle', x, y), false;
-  if (isWater(S, Math.floor(x), Math.floor(y)) || (S.wet[idx(Math.floor(x), Math.floor(y))] ?? 0) > S.t + M.water.dry - 20 || wallAt(S, x, y, 0.55)) return strike(c, 'douse', x, y), false;
+  if (isWater(S, Math.floor(x), Math.floor(y)) || (S.wet[idx(Math.floor(x), Math.floor(y))] ?? 0) > S.t + M.water.dry - 20) return strike(c, 'douse', x, y), false;
+  if (wallAt(S, x, y, 0.55)) return strike(c, 'snuff', x, y), false;
   const near = S.zones.find((z) => z.k === 'flame' && tdist(z.x, z.y, x, y) < 0.42);
   if (near) return (near.t = Math.max(near.t, seconds * 0.8)), false;
   const all = flames(S);
