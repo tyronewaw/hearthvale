@@ -504,7 +504,7 @@ export class GameRenderer {
     this.leash.update(view.dt, from, tied && from ? this.pet.tie(from) : null, 0.016 + 0.006 * (P?.stage ?? 0), (x, z) => surfaceY(S, wrap(x), wrap(z)), tied ? this.pet.trunk() : []);
     this.effects.update(S, fx, fz, time, this.sky.night);
     this.border.strong = view.tool === 'build' || !!view.bless;
-    this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6), fx, fz, this.vis);
+    this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6), fx, fz, this.vis, this.rig.dist);
     const G = view.whirl;
     this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G);
     // festival music: notes rise from people dancing in the streets

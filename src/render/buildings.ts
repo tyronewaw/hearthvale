@@ -241,6 +241,8 @@ export class Buildings {
       if (b.tribe === 1) tmpC.lerp(BLUE_C, b.bel / 100);
       own.copy(tmpC);
       const draw = (lv: number, at: Matrix4, upTo?: number) => kinds[lv]!.draw(at, lod, upTo === undefined ? own : builtTo(tmpC.copy(own), upTo));
+      /** A tent on its way up or down: cloth sinks on its poles (`k` of its height), where a house is cut off course by course. */
+      const pitch = (lv: number, k: number) => draw(lv, l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(1.12 - 0.12 * k, Math.max(0.05, k), 1.12 - 0.12 * k)));
       /** The timber frame round a house `m`, standing `h` (0..1) of its height. */
       const frame = (m: Model, h: number) => this.frames.draw(l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(m.r, m.h * 0.8, m.r)), lod, builtTo(tmpC.copy(BLUE_C), h));
       const next = b.up > 0 && near ? set[b.lv + 1] : undefined;
@@ -249,12 +251,18 @@ export class Buildings {
         // materials first, then poles, then the walls
         if (u < 0.85) this.sites.draw(l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(next.r, 1, next.r)), lod, builtTo(tmpC.copy(own), 0.4 * smooth(u * 16) * (1 - smooth((u - 0.4) / 0.42))));
         if (u > 0.12 && b.lv) frame(next, smooth((u - 0.12) / 0.22) * 1.1);
-        if (old > 0) draw(b.lv, base, old < 1 ? old * model.h : undefined);
-        if (fresh > 0) draw(b.lv + 1, base, Math.min(1, fresh) * next.h);
-      } else if (rise < 1 && b.lv === 0) {
+        if (old > 0) {
+          if (b.lv < 2 && old < 1) pitch(b.lv, old);
+          else draw(b.lv, base, old < 1 ? old * model.h : undefined);
+        }
+        if (fresh > 0) {
+          if (b.lv < 1) pitch(1, 0.15 + 0.85 * smooth(fresh));
+          else draw(b.lv + 1, base, Math.min(1, fresh) * next.h);
+        }
+      } else if (rise < 1 && b.lv < 2) {
         // a tent is pitched: up it goes on its poles, and settles
         const t = (now - rec.t) / RISE, k = 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;
-        draw(0, l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(1.12 - 0.12 * k, Math.max(0.05, k), 1.12 - 0.12 * k)));
+        pitch(b.lv, k);
       } else if (rise < 1) {
         frame(model, smooth(Math.min(rise * 5, (1 - rise) * 5)));
         draw(b.lv, base, rise * model.h);

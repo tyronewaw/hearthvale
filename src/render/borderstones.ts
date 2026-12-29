@@ -62,7 +62,8 @@ export class BorderStones {
   }
 
   /** Draw the rows round the focus, where the ground itself is in view: each stone with its chunk's nearest image, as the terrain is. */
-  update(fx: number, fz: number, show: readonly boolean[], vis: Uint8Array): void {
+  update(fx: number, fz: number, show: readonly boolean[], vis: Uint8Array, dist: number): void {
+    for (const m of this.meshes) m.castShadow = dist < 30; // from higher up their shadows are smaller than a dot
     const key = `${vis.join('')},${Math.floor((fx - CHUNK / 2) / CHUNK)},${Math.floor((fz - CHUNK / 2) / CHUNK)},${show.join()}`;
     if (key === this.key) return;
     this.key = key;

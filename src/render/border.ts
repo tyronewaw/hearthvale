@@ -145,7 +145,7 @@ export class Border {
     tex.needsUpdate = true;
   }
 
-  update(S: State, time: number, rdt: number, night: number, fx: number, fz: number, vis: Uint8Array): void {
+  update(S: State, time: number, rdt: number, night: number, fx: number, fz: number, vis: Uint8Array, dist: number): void {
     const show = [this.visible, this.visible && !!S.rival && !S.rival.united];
     if ((this.t -= rdt) <= 0) {
       this.t = 0.5;
@@ -153,7 +153,7 @@ export class Border {
       this.shaken = false;
       this.trod = this.maps.trodAnew;
     }
-    this.stones.update(fx, fz, show, vis);
+    this.stones.update(fx, fz, show, vis, dist);
     const up = markUniforms.uMarkUp;
     up.value += ((this.strong ? 0.95 : 0.62) - up.value) * Math.min(1, rdt * 6);
     markUniforms.uMarkDay.value = 1 - night * 0.72;
