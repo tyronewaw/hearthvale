@@ -22,7 +22,7 @@ export const QUESTS: readonly Quest[] = [
   { id: 'drop', t: 'Lend a hand', x: 'With the Hand, pick up a villager and put them down somewhere new.', ok: (S) => S.stat.drops + S.stat.throws > 0, r: 10 },
   { id: 'match', t: 'Matchmaker', x: 'Put a villager down right beside someone they could love, or beside their own partner. They will hope for a baby.', ok: (S) => S.vills.some((v) => v.tribe === 0 && v.keen > S.t) || !!S.hinted.match, r: 15 },
   { id: 'throw', t: 'Wheee!', x: 'Let go of a villager while your hand is moving to throw them. They always land safely.', ok: (S) => S.stat.throws > 0, r: 10 },
-  { id: 'room', t: 'Room to grow', x: 'Shape flat land until 6 homes stand.', ok: (S) => blueHomes(S) >= 6, r: 25 },
+  { id: 'room', t: 'Room to grow', x: 'Your people settle on flat, open land. Clear trees and rocks from a meadow near the Hearth, or lead wanderers there with the Totem, until 6 homes stand.', ok: (S) => blueHomes(S) >= 6, r: 25 },
   { id: 'family', t: 'Little feet', x: 'Families with room at home and food in the store have children. See 5 babies born.', ok: (S) => S.stat.born >= 5, r: 25 },
   { id: 'neighbours', t: 'Neighbours', x: 'A Red tribe lives on a far shore. Click "Red tribe" in the panel at the top left to go and look.', ok: (S) => !S.rival || !!S.hinted.metRival || S.rival.united, r: 15 },
   { id: 'builder', t: 'Many hands', x: 'Drop a villager on the Hearth to make them a builder.', ok: (S) => roleCount(S, 'builder') > 0, r: 15 },

@@ -120,6 +120,17 @@ describe('the hand laid on the land', () => {
     expect(sim.S.rock[idx(80, 80)]).toBe(0);
   });
 
+  it('leaves nobody standing in the forearm', () => {
+    const sim = meadow(), v = add(sim, 80.1, 82);
+    v.think = 99;
+    for (let i = 0; i < 15; i++) {
+      sim.hand.palm = { x: 80, y: 80, r: 1, vx: 0, vy: 0, arm: [80, 84] };
+      sim.tick();
+    }
+    expect(Math.abs(v.x - 80)).toBeGreaterThan(0.4);
+    expect(v.dizzy).toBe(0);
+  });
+
   it('does not know strangers outside our land', () => {
     const sim = meadow(), far = add(sim, 100, 100, { tribe: 1 }), near = add(sim, 68, 65, { tribe: 1 });
     expect(inInfluence(sim.S, near.x, near.y)).toBe(true);
@@ -141,13 +152,20 @@ describe('knocking', () => {
     const folk = [30, 28, 9, 1].map((y) => add(sim, 80.5, 80.5, { type: 'resident', home: b.id, in: true, born: sim.S.t - y * BALANCE.year }));
     folk.forEach((v, i) => (v.born = sim.S.t - [30, 28, 9, 1][i]! * BALANCE.year));
     expect(sim.knock(b, 80, 80)).toBe('home');
+    expect(folk.every((v) => v.in)).toBe(true); // one after another, not all at once
+    const out = [];
+    for (let i = 0; i < 30; i++) {
+      sim.tick();
+      out.push(folk.filter((v) => !v.in).length);
+    }
+    expect(out).toContain(1);
+    expect(out).toContain(2);
     expect(folk.map((v) => v.in)).toEqual([false, false, false, true]); // the baby sleeps on
-    for (let i = 0; i < 30; i++) sim.tick();
     for (const v of folk.slice(0, 3)) {
       expect(v.call?.why).toBe('door');
       expect(tdist(v.x, v.y, 80.5, 80.5)).toBeLessThan(2.5);
     }
-    for (let i = 0; i < 60; i++) sim.tick();
+    for (let i = 0; i < 70; i++) sim.tick();
     expect(folk.every((v) => !v.call)).toBe(true);
   });
 

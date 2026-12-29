@@ -227,7 +227,7 @@ export class Sim implements Ctx, PetCtx {
     }
     if (!S.hinted.flat && S.t > 150 * 0.5 && S.vills.filter((v) => v.type === 'settler' && v.tribe === 0).length >= 5 && blueHomes(S) <= 2) {
       S.hinted.flat = 1;
-      this.emit({ k: 'toast', msg: 'Wanderers need flat land. Raise or lower ground into level patches' });
+      this.emit({ k: 'toast', msg: 'Wanderers are looking for flat, open land. Carry one down to a meadow, or show them the way with the Totem' });
     }
     S.rngState = this.rng.s;
   }

@@ -146,6 +146,28 @@ export class Buildings {
   private ghost: Mesh;
   private ghostMat: MeshLambertMaterial;
   private ghostKind: StructKind | null = null;
+  /** Buildings that have just been knocked on: when, and which way the blow went. */
+  private jolts = new Map<number, { t: number; x: number; z: number; k: number }>();
+  /** A blow to a building, coming along (x, z). */
+  jolt(id: number, x: number, z: number, k = 1): void {
+    this.jolts.set(id, { t: -1, x, z, k });
+  }
+  /** It shudders on its footings and is still again in a quarter of a second. */
+  private shudder(id: number, base: Matrix4, now: number): Matrix4 {
+    const j = this.jolts.get(id);
+    if (!j) return base;
+    if (j.t < 0) j.t = now;
+    const t = now - j.t;
+    if (t > 0.5) this.jolts.delete(id);
+    const e = base.elements, a = Math.exp(-t * 9) * Math.cos(t * 46) * 0.075 * j.k;
+    // (a shear: the roof goes, the floor stays)
+    for (let c = 0; c < 3; c++) {
+      e[c * 4] = e[c * 4]! + j.x * a * e[c * 4 + 1]!;
+      e[c * 4 + 2] = e[c * 4 + 2]! + j.z * a * e[c * 4 + 1]!;
+    }
+    return base;
+  }
+
   /** The Hearth's fire leaping up when it is drummed on, 1 fading to 0. */
   leap = 0;
   private fireLight = new PointLight('#ff8f4a', 0, 7, 1.6);
@@ -231,7 +253,7 @@ export class Buildings {
       let rec = this.seen.get(b.id);
       if (!rec) this.seen.set(b.id, (rec = { t: first ? -99 : now, lv: b.lv, done: -99 }));
       const rise = smooth((now - rec.t) / RISE), near = tdist(b.x, b.y, fx, fz) < view;
-      const base = place(S, b.x, b.y, fx, fz, yaw).clone(), at = new Vector3().setFromMatrixPosition(base), lod = lodAt(base.elements);
+      const base = this.shudder(b.id, place(S, b.x, b.y, fx, fz, yaw).clone(), now), at = new Vector3().setFromMatrixPosition(base), lod = lodAt(base.elements);
       if (rec.lv !== b.lv) {
         if (b.lv > rec.lv && near) {
           this.particles.emit('puff', at.x, at.y + 0.2, at.z, 8);
@@ -302,7 +324,7 @@ export class Buildings {
         }
         if (up01 <= 0) continue;
       }
-      const base = place(S, s.x, s.y, fx, fz, yaw, m4, sz, k).clone();
+      const base = this.shudder(s.id, place(S, s.x, s.y, fx, fz, yaw, m4, sz, k).clone(), now);
       tmpC.copy(s.tribe === 1 ? RED_C : BLUE_C);
       ((s.clay && this.clayStructs[s.k]) || this.structs[s.k]).draw(base, lodAt(base.elements), building ? builtTo(tmpC, up01 * model.h) : tmpC);
       if (building) continue;

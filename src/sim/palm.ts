@@ -8,20 +8,28 @@ import { awe } from './belief';
 import { isChild, years, TODDLER } from './people';
 import { isWater } from './terrain';
 import {
-  centreX, centreY, doorOf, girthOf, hearth, inInfluence, influenceSources, marvel, moveTo, nudgeNature, sfx, sizeOf, spark, stepOut, voice, type Ctx,
+  centreX, centreY, doorOf, girthOf, hearth, inInfluence, influenceSources, marvel, moveTo, nudgeNature, sfx, sizeOf, spark, stepOut, storeSpots, voice, type Ctx,
 } from './village';
 import { idx, nightF, tdist, wd, wrap, type Held, type Home, type State, type Struct, type Vill } from './world';
 
 const P = BALANCE.palm, K = BALANCE.knock;
 
 /** The palm on the ground, as the game last saw it: its middle and size (tiles), and how fast it is going (tiles a second). */
-export interface Palm { x: number; y: number; r: number; vx: number; vy: number }
+export interface Palm {
+  x: number;
+  y: number;
+  r: number;
+  vx: number;
+  vy: number;
+  /** Where the forearm lifts clear of people's heads, behind the palm. */
+  arm?: [number, number];
+}
 
 /** What the hand is up to on the ground. None of it is saved. */
 export class HandOnLand {
   palm: Palm | null = null;
   /** The stretch it covered this tick. */
-  move: { x: number; y: number; dx: number; dy: number; ux: number; uy: number; speed: number; r: number; hard: boolean } | null = null;
+  move: { x: number; y: number; dx: number; dy: number; ux: number; uy: number; speed: number; r: number; hard: boolean; arm: [number, number] | null } | null = null;
   /** Until when somebody who has just been bowled over is left alone. */
   safe = new Map<number, number>();
   /** Those bowled over this tick: they fly once everyone has moved. */
@@ -32,6 +40,8 @@ export class HandOnLand {
   /** When the Hearth's drum can call them again, and each home its family. */
   drum = 0;
   doors = new Map<number, number>();
+  /** A family on its way to the door: who comes out when, and where they mean to stand. */
+  coming: { v: Vill; b: Home; at: number; x: number; y: number }[] = [];
 }
 
 /** The circle under the palm, from how far away the camera is. It can't be laid down from too high up. */
@@ -44,6 +54,7 @@ const moves = (S: State, v: Vill): boolean => !v.in && v.dizzy <= 0 && !v.end &&
 export function stepPalm(c: Ctx, dt: number): void {
   const H = c.hand, S = c.S, p = H.palm, was = H.move;
   H.move = null;
+  if (H.coming.length) comeOut(c);
   if (S.t > H.over) H.hits = 0;
   for (const [id, t] of H.safe) if (t < S.t) H.safe.delete(id);
   if (!p) return;
@@ -51,7 +62,7 @@ export function stepPalm(c: Ctx, dt: number): void {
   let dx = 0, dy = 0;
   if (was) [dx, dy] = [wd(was.x, p.x), wd(was.y, p.y)];
   if (Math.hypot(dx, dy) > Math.max(2, speed * dt * 3)) dx = dy = 0; // it was lifted and set down somewhere else
-  H.move = { x: p.x, y: p.y, dx, dy, ux: speed > 0.01 ? p.vx / speed : 0, uy: speed > 0.01 ? p.vy / speed : 0, speed, r: p.r, hard: speed > P.tumble };
+  H.move = { x: p.x, y: p.y, dx, dy, ux: speed > 0.01 ? p.vx / speed : 0, uy: speed > 0.01 ? p.vy / speed : 0, speed, r: p.r, hard: speed > P.tumble, arm: p.arm ? [wd(p.x, p.arm[0]), wd(p.y, p.arm[1])] : null };
   if (speed < P.rest) return;
   let rolling = S.flying.reduce((n, o) => n + (o.k === 'rock' ? 1 : 0), 0);
   const R = Math.ceil(p.r + Math.max(Math.abs(dx), Math.abs(dy)));
@@ -73,6 +84,23 @@ function under(m: NonNullable<HandOnLand['move']>, x: number, y: number): { d: n
   return { d: Math.hypot(ox + m.dx * u, oy + m.dy * u), a: ox * m.ux + oy * m.uy, s: oy * m.ux - ox * m.uy };
 }
 
+/** Somebody in the way of the forearm steps out from under it, to their own side. */
+function pastArm(c: Ctx, v: Vill, m: NonNullable<HandOnLand['move']>, dt: number): void {
+  if (!m.arm) return;
+  const ox = wd(m.x, v.x), oy = wd(m.y, v.y), l = Math.hypot(m.arm[0], m.arm[1]) || 1, ax = m.arm[0] / l, ay = m.arm[1] / l, a = ox * ax + oy * ay, s = oy * ax - ox * ay, wide = m.r * P.arm;
+  if (a < m.r * 0.5 || a > l || Math.abs(s) > wide || !moves(c.S, v)) return;
+  const side = s < 0 ? -1 : 1, x = wrap(v.x - ay * side * (wide * 1.5 - Math.abs(s))), y = wrap(v.y + ax * side * (wide * 1.5 - Math.abs(s)));
+  if (!free(c, x, y)) return;
+  if (Math.abs(s) < wide * 0.6) {
+    const k = Math.min(P.push * dt, wide * 0.6 - Math.abs(s)), nx = wrap(v.x - ay * side * k), ny = wrap(v.y + ax * side * k);
+    if (free(c, nx, ny)) [v.x, v.y] = [nx, ny];
+  }
+  v.herd = { x, y, t: 0.7, w: 0 };
+}
+
+/** A number of their own (0..1), so that no two do the same thing at the same moment. */
+const own = (v: Vill, k: number): number => (v.id * 0.6180339 + k * 0.754877) % 1;
+
 const free = (c: Ctx, x: number, y: number): boolean => !isWater(c.S, Math.floor(x), Math.floor(y)) && !c.bmap[idx(Math.floor(x), Math.floor(y))];
 
 /** The palm comes at somebody: they hurry along ahead of it, or are bowled over. True if they are off their feet. */
@@ -82,13 +110,13 @@ export function underPalm(c: Ctx, v: Vill, dt: number): boolean {
   if (m.speed < P.rest) {
     // lying still it is one more thing to walk round, and whoever is under it steps out
     const ox = wd(m.x, v.x), oy = wd(m.y, v.y), d = Math.hypot(ox, oy) || 1e-3;
-    if (d > m.r * 0.6 || v.herd || !moves(S, v)) return false;
+    if (d > m.r * 0.6 || v.herd || !moves(S, v)) return v.herd || pastArm(c, v, m, dt), false;
     const x = wrap(m.x + (ox / d) * m.r * 1.1), y = wrap(m.y + (oy / d) * m.r * 1.1);
     if (free(c, x, y)) v.herd = { x, y, t: 0.7, w: 0 };
     return false;
   }
   const { d, a, s } = under(m, v.x, v.y);
-  if (d > m.r && !(a > 0 && a < m.r + m.speed * P.warn && Math.abs(s) < m.r + 0.15)) return false;
+  if (d > m.r && !(a > 0 && a < m.r + m.speed * P.warn && Math.abs(s) < m.r + 0.15)) return pastArm(c, v, m, dt), false;
   if (!moves(S, v) || isWater(S, Math.floor(v.x), Math.floor(v.y))) return false;
   if (m.hard && d < m.r * 0.85 && H.hits < P.most && !H.safe.has(v.id)) {
     bowl(c, v, m);
@@ -96,8 +124,9 @@ export function underPalm(c: Ctx, v: Vill, dt: number): boolean {
   }
   // on ahead of it, each keeping to their own line
   let [x, y] = [v.x, v.y];
-  for (const on of [m.r + P.ahead, m.r + P.ahead * 0.4, m.r * 0.5]) {
-    const tx = wrap(m.x + m.ux * on - m.uy * s * 1.2), ty = wrap(m.y + m.uy * on + m.ux * s * 1.2);
+  const wide = s * 1.35 + (own(v, 1) - 0.5) * 0.7, far = (own(v, 2) - 0.35) * 0.9; // (a loose bunch, not a rank)
+  for (const on of [m.r + P.ahead + far, m.r + P.ahead * 0.4, m.r * 0.5]) {
+    const tx = wrap(m.x + m.ux * on - m.uy * wide), ty = wrap(m.y + m.uy * on + m.ux * wide);
     if (isWater(S, Math.floor(tx), Math.floor(ty))) continue;
     [x, y] = [tx, ty];
     break;
@@ -161,7 +190,7 @@ export function stepHerd(c: Ctx, v: Vill, dt: number): void {
     v.think = v.t = 0;
     return;
   }
-  const own = years(S, v) >= 60 ? 1 : isChild(S, v) ? 1.15 : 1.1, sp = Math.max(own * P.pace, m ? Math.min(P.run, m.speed * own) : 0), ox = v.x, oy = v.y;
+  const legs = (years(S, v) >= 60 ? 1 : isChild(S, v) ? 1.15 : 1.1) * (0.92 + own(v, 3) * 0.2), sp = Math.max(legs * P.pace, m ? Math.min(P.run, m.speed * legs) : 0), ox = v.x, oy = v.y;
   [v.tx, v.ty] = [h.x, h.y];
   const there = moveTo(c, v, dt, sp, false);
   if (there) {
@@ -213,17 +242,30 @@ function out(c: Ctx, b: Home): void {
   const folk = S.vills.filter((v) => v.home === b.id && v.in && !v.end && years(S, v) >= TODDLER).slice(0, K.family);
   marvel(c, bx, by, K.seen);
   if (nightF(S.t) > 0.35 && folk.length) S.scare = Math.min(1, S.scare + K.wake);
-  const [ox, oy] = doorOf(b);
+  const [ox, oy] = doorOf(b), door = Math.atan2(oy, ox);
   folk.forEach((v, i) => {
-    stepOut(v, b);
-    // a loose row before the door
-    const row = (i >> 2) * 0.42, w = ((i % 4) - (Math.min(4, folk.length - (i >> 2) * 4) - 1) / 2) * 0.42, r = g + 0.5 + row, px = wrap(bx + ox * r - oy * w), py = wrap(by + oy * r + ox * w);
-    v.call = { x: free(c, px, py) ? px : v.x, y: free(c, px, py) ? py : v.y, t: K.out + i * 0.25, why: 'door' };
-    v.spot = v.goal = null;
-    v.st = '';
+    // fanned out before the door, the first of them furthest round, so nobody has to push past
+    const n = Math.min(5, folk.length - ((i / 5) | 0) * 5), j = i % 5, side = (j % 2 ? 1 : -1) * Math.ceil((n - 1 - j) / 2), a = door + side * 0.42 + (c.rng.next() - 0.5) * 0.16, r = g + 0.55 + ((i / 5) | 0) * 0.45 + c.rng.next() * 0.2;
+    c.hand.coming.push({ v, b, at: S.t + K.first + i * K.each * (0.8 + c.rng.next() * 0.4), x: wrap(bx + Math.cos(a) * r), y: wrap(by + Math.sin(a) * r) });
   });
   if (b.tribe === 0) awe(c, 'knock', bx, by, K.seen, BALANCE.awe.knock);
   if (folk[0]) voice(c, b.tribe ? 'red_pickup' : 'pickup', bx, by, folk[0].id);
+}
+
+/** One after another they come out of the door. */
+function comeOut(c: Ctx): void {
+  const S = c.S, H = c.hand;
+  H.coming = H.coming.filter((o) => {
+    if (o.at > S.t) return true;
+    const { v, b } = o;
+    if (v.home !== b.id || v.end || !S.vills.includes(v) || !S.homes.includes(b)) return false; // (gone, or in the hand)
+    if (v.in) stepOut(v, b);
+    const ok = free(c, o.x, o.y);
+    v.call = { x: ok ? o.x : v.x, y: ok ? o.y : v.y, t: K.out, why: 'door' };
+    v.spot = v.goal = null;
+    v.st = '';
+    return false;
+  });
 }
 
 /** The Hearth's drum: everyone off work within hearing comes and stands round the fire. */
@@ -236,12 +278,12 @@ function gatherRound(c: Ctx, H: Struct): void {
   if (!folk.length) return;
   c.hand.drum = S.t + K.rest;
   // places in rings round the fire; everyone takes the free one nearest their own side
-  const places: [number, number, number][] = [];
+  const places: [number, number, number][] = [], piles = storeSpots(S);
   for (let row = 0; places.length < folk.length * 1.3 && row < 6; row++) {
     const r = sizeOf(H) / 2 + 0.75 + row * 0.55, n = Math.floor((r * Math.PI * 2) / 0.62);
     for (let i = 0; i < n; i++) {
       const a = ((i + (row % 2) * 0.5) / n) * Math.PI * 2, x = wrap(hx + Math.cos(a) * r), y = wrap(hy + Math.sin(a) * r), t = idx(Math.floor(x), Math.floor(y));
-      if (free(c, x, y) && !S.tree[t] && !S.rock[t]) places.push([x, y, row]);
+      if (free(c, x, y) && !S.tree[t] && !S.rock[t] && !piles.some((o) => tdist(o.x, o.y, x, y) < 0.8)) places.push([x, y, row]);
     }
   }
   const until = K.stay + 5;

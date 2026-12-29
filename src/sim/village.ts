@@ -1239,7 +1239,7 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
   v.think = 0;
   if (obj.roll) {
     // only bowled over: up again in a moment, and back to what they were doing
-    v.dizzy = 1.5 + (v.id % 4) * 0.2;
+    v.dizzy = 1.2 + (v.id % 4) * 0.13;
     spark(c, x, y, isWater(S, tx, ty) ? 'splash' : 'star', 1);
     voice(c, isWater(S, tx, ty) ? 'splash' : 'land', x, y, v.id);
     S.vills.push(v);

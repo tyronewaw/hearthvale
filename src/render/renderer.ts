@@ -297,7 +297,7 @@ export class GameRenderer {
   }
 
   /** The knuckles strike: the dust of a thatch, or the Hearth's fire leaping a little higher at every beat. */
-  knocked(what: 'home' | 'hearth' | 'building' | 'ground', x: number, y: number, z: number): void {
+  knocked(what: 'home' | 'hearth' | 'building' | 'ground', x: number, y: number, z: number, b?: { id: number; dx: number; dz: number }): void {
     const P = this.particles;
     if (what === 'hearth') {
       this.buildings.leap = Math.min(1, this.buildings.leap + 0.45);
@@ -305,8 +305,10 @@ export class GameRenderer {
       P.emit('spark', x, y + 0.5, z, 5);
     } else if (what === 'ground') P.emit('dirt', x, y + 0.05, z, 7);
     else {
-      P.emit('chaff', x, y + 0.35, z, 7);
-      P.emit('puff', x, y + 0.2, z, 3);
+      // dust and straw jump off the wall right where the knuckles land
+      P.emit('chaff', x, y + 0.1, z, 7);
+      P.emit('puff', x, y - 0.1, z, 4);
+      if (b) this.buildings.jolt(b.id, b.dx, b.dz);
     }
     if (what === 'hearth' || what === 'ground') P.emit('puff', x, y + 0.05, z, 5);
     const d = Math.hypot(wd(this.rig.fx, x), wd(this.rig.fz, z));

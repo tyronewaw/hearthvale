@@ -1,11 +1,12 @@
 /**
  * Balance probe: a scripted, reasonably diligent player on a fresh planet. Every few
- * seconds it flattens land around homes, feeds trees to the Hearth, builds farms and
+ * seconds it flattens land around homes (when reshaping is in play), feeds trees to the Hearth, builds farms and
  * lumber camps, and staffs them. Prints one row per in-game day.
  *   npm run balance            (DAYS=40 SEED=42 to change; SAVE=file writes the village as a save, for `npm run perf -- --save file`)
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';
+import { RULES } from '../src/sim/balance';
 import { BMAX, STRUCTS } from '../src/sim/defs';
 import { Sim } from '../src/sim/sim';
 import { bump } from '../src/sim/terrain';
@@ -52,7 +53,7 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
     const t = i * TICK;
     if (t >= next) {
       next = t + 4;
-      flattenAround();
+      if (RULES.shaping) flattenAround();
       const H = hearth(S);
       if (H && S.wood < 30) {
         // fetch the nearest tree to the Hearth

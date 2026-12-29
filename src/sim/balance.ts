@@ -1,5 +1,10 @@
-/** Rules that can be switched. `death`: old people die (as in Black & White 2); off, they begin again as a baby in the family. */
-export const RULES = { death: true };
+/**
+ * Rules that can be switched.
+ * `death`: old people die (as in Black & White 2); off, they begin again as a baby in the family.
+ * `shaping`: the land can be reshaped (the Raise, Lower, Level and Rise tools, and the tricks a pet learns from them). Off since
+ * worlds have plains to build on; everything behind it is kept, and still tested.
+ */
+export const RULES = { death: true, shaping: false };
 
 /**
  * Tunable numbers in one place. Values marked "proto" are the 2D prototype's; values
@@ -139,10 +144,10 @@ export const BALANCE = {
    */
   palm: {
     r: [0.8, 1.6], perDist: 0.09, farthest: 30, rest: 1.2, tumble: 6, warn: 0.35, ahead: 1.5, pace: 1.4, run: 2.6, push: 4, herd: 1.5, stuck: 1.5,
-    launch: [0.35, 5], most: 8, safe: 2, fright: 0.07, rocks: 6,
+    launch: [0.35, 5], most: 8, safe: 2, fright: 0.07, rocks: 6, arm: 0.45,
   },
-  /** Knocking: how long a family stands outside and how many of them come; and at the Hearth, from how far, how many, for how long, and how soon again. */
-  knock: { out: 6, family: 9, seen: 3, wake: 0.03, hear: 16, ring: 40, stay: 20, rest: 45 },
+  /** Knocking: how soon the first of a family is at the door and how long between them, how long they stands outside and how many of them come; and at the Hearth, from how far, how many, for how long, and how soon again. */
+  knock: { first: 0.35, each: 0.34, out: 6, family: 9, seen: 3, wake: 0.03, hear: 16, ring: 40, stay: 20, rest: 45 },
   /** Beyond the border the grip lasts `seconds`, wearing off faster every `far` tiles out; it comes back `back` times as fast, and must be this strong to reach out `again`. */
   reach: { seconds: 12, far: 8, back: 2, again: 0.25 },
   /** Progress a handful of wood or a dropped tree gives a building site, per wood. */

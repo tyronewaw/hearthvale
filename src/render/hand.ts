@@ -229,6 +229,8 @@ export class Hand {
   readonly knuckle = new Vector3();
   /** Just past the fingertips, where people step off it. */
   readonly edge = new Vector3();
+  /** Along the forearm, where it has risen clear of people's heads. */
+  readonly elbow = new Vector3();
   /** Inside the curled fingers, where a rope is held. */
   readonly fist = new Vector3();
   private lean = new Quaternion();
@@ -311,11 +313,15 @@ export class Hand {
     uPower.value += (v - uPower.value) * 0.15;
   }
 
+  /** The pose it was last asked for. */
+  asked: HandPose = 'open';
+
   /**
    * Move toward `target` (world position, already placed near the camera focus) facing
    * along `yaw`, blending into `pose`. `scale` keeps it a steady size on screen; with `touch`, `target` is where the palm goes.
    */
   update(dt: number, time: number, target: Vector3 | null, yaw: number, pose: HandPose, scale = 1.35, normal: Vector3 | null = null, touch = false): void {
+    this.asked = pose;
     this.root.scale.setScalar(scale);
     this.root.visible = !!target;
     if (!target) {
@@ -397,6 +403,7 @@ export class Hand {
     }
     this.palm.set(0, -0.27, -0.14).applyMatrix4(this.wrist.matrixWorld);
     this.joints[1]![1]!.whole.getWorldPosition(this.knuckle);
+    this.elbow.set(0, 0, 0.95).applyMatrix4(this.wrist.matrixWorld);
     this.edge.set(0, -0.12, -0.66).applyMatrix4(this.wrist.matrixWorld);
     this.fist.set(0.02, -0.1, -0.24).applyMatrix4(this.wrist.matrixWorld);
   }

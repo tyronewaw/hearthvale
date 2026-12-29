@@ -12,7 +12,7 @@ import { V2_KEY, migrateV2 } from './sim/migrate';
 import { Ambient, type Place } from './audio/ambient';
 import { Audio } from './audio/audio';
 import { Voices, type Listener } from './audio/voices';
-import { TOOL } from './sim/defs';
+import { TOOL, inPlay } from './sim/defs';
 import { Sim } from './sim/sim';
 import { reach } from './sim/belief';
 import { ADULT, ELDER, TODDLER, familyOf, nameOf, years } from './sim/people';
@@ -154,15 +154,21 @@ const pick = { t: 0, n: 0, wind: 0 };
 const palm = { vx: 0, vy: 0, x: 0, y: 0, down: false };
 /** The hand knocking: on what, where its knuckles land, and which beats have been struck. */
 let rap: { t: number; n: number; what: Knocked; b: Home | Struct | null; x: number; z: number } | null = null;
+/** The one villager in the hand was clicked, not dragged: they stay in it until the next click. */
+let kept = false;
 /** Close in, where it would be no bigger than they are, the hand swells to hold a handful of people. */
 let grown = 1;
 /** With the hand down over a building it makes a fist and waits at the wall, unless it is being swept past. */
 let poised: Home | Struct | null = null;
-const BEATS: Record<Knocked, number[]> = { home: [0.17, 0.37], building: [0.17, 0.37], ground: [0.17, 0.37], hearth: [0.24, 0.62, 1.0] };
+const BEATS: Record<Knocked, number[]> = { home: [0.24, 0.46], building: [0.24, 0.46], ground: [0.24, 0.46], hearth: [0.3, 0.72, 1.14] };
+/** After the last beat the fist springs back, this long. */
+const RECOIL = 0.34;
 /** How strongly the hand holds on (1 at home), how far past the border it is, and the shore it is drawn back to once it has let go. */
 const reaching = { grip: 1, out: 0, warned: false };
 let tow: { x: number; z: number; t: number } | null = null;
 /** An armful of people being flung: they leave the hand one after another. */
+/** The palm stays open a moment after it has flung people out of it. */
+let openT = 0;
 let fling: { v: ReturnType<typeof throwVelocity>; t: number; i: number } | null = null;
 /** Last hand grip position, for nudging the pet with a sweep of the open hand. */
 /** The last release, for debugging throw feel (window.__hv.lastThrow()). */
@@ -180,6 +186,11 @@ const listener = (): Listener => ({ fx: rig.fx, fz: rig.fz, dist: rig.dist, righ
 
 let tool: ToolId = 'hand';
 /** The tool in the hand was drawn, so the hand empties once it is cast; and the shape the line looks like so far. */
+/** The miracle a stroke calls, if it is one that is in play. */
+const known = (ink: Parameters<typeof recognise>[0]): Drawn | null => {
+  const id = recognise(ink);
+  return id && inPlay(id) ? id : null;
+};
 let drawn = false, likeness: Drawn | null = null, chimed = 0;
 let bsel: StructKind = 'farm';
 let paused = false;
@@ -284,7 +295,8 @@ const controls = new Controls(canvas, rig, {
   },
   tryGrab: (cx, cy) => {
     const p = ndc(cx, cy), at = controls.hover;
-    if (tow) return false;
+    kept = false;
+    if (tow || sendMode) return false;
     // far from home its strength has to come back first
     if (!sim.sandbox && reaching.grip < BALANCE.reach.again && at && beyond(sim.S, wrap(at.x), wrap(at.z)) > 0) {
       ui.toast('Here they have not learned your name. Your hand has no strength yet');
@@ -306,7 +318,7 @@ const controls = new Controls(canvas, rig, {
     R.uproot(f.x + 0.5, f.y + 0.5, f.k === 'tree');
     return true;
   },
-  loaded: () => isLoad(sim.S.held),
+  loaded: () => inHand(),
   person: () => sim.S.held?.k === 'v' && sim.S.held.v.tribe === 0,
   palmable: () => tool === 'hand' && !sim.S.held && !sendMode && !tow && !fling && !rap && rig.dist <= BALANCE.palm.farthest && (sim.sandbox || reaching.grip > 0) && !(controls.pointer && overPet(controls.pointer.x, controls.pointer.y)),
   knock: (cx, cy) => {
@@ -317,8 +329,15 @@ const controls = new Controls(canvas, rig, {
   },
   gather,
   pour,
-  loadOne: () => {
-    if (sendable()) letGo(sim.release(handful())!, 0.35);
+  keep: () => {
+    if (sim.S.held?.k === 'v' && !sim.S.held.more) kept = true;
+  },
+  cancel: () => {
+    if (inHand()) return unload(true);
+    if (sendMode) {
+      sendMode = false;
+      petCard.setSending(false);
+    } else if (tool !== 'hand') pickTool('hand');
   },
   unload,
   drop: () => release(),
@@ -379,11 +398,11 @@ const controls = new Controls(canvas, rig, {
     if (pathLength(ink) > (chimed + 1) * 70) audio.scribe(chimed++);
     if (ink.length % 3) return;
     // it takes on the miracle's colour as soon as the shape is clear
-    likeness = recognise(ink);
+    likeness = known(ink);
     R.stroke.tint(likeness);
   },
   drawEnd: (ink, cancel) => {
-    const id = cancel ? null : recognise(ink), T = id && TOOL[id];
+    const id = cancel ? null : known(ink), T = id && TOOL[id];
     if (T && (sandbox || (sim.S.best >= T.need && sim.S.faith >= T.cost))) {
       R.stroke.end(id);
       sendMode = false;
@@ -515,9 +534,10 @@ function launchFromSim(obj: Held, x: number, z: number, vx: number, vz: number, 
 
 /** Homes and buildings a throw from here could bounce off. */
 function walls(x: number, z: number) {
-  const S = sim.S, out: { x: number; y: number; z: number; r: number; h: number }[] = [];
-  for (const b of S.homes) if (tdist(b.x + 0.5, b.y + 0.5, x, z) < 22) out.push({ x: b.x + 0.5, y: surfaceY(S, b.x + 0.5, b.y + 0.5), z: b.y + 0.5, r: 0.27 + b.lv * 0.09, h: 0.6 + b.lv * 0.2 });
-  for (const s of S.structs) if (s.prog >= 1 && s.k !== 'hearth' && s.k !== 'pen' && tdist(centreX(s), centreY(s), x, z) < 22)
+  // (not one the hand is right above: what it lets go would be spat back out of the roof)
+  const S = sim.S, out: { x: number; y: number; z: number; r: number; h: number }[] = [], clear = (px: number, pz: number, r: number) => { const d = tdist(px, pz, x, z); return d < 22 && d > r + 0.45; };
+  for (const b of S.homes) if (clear(b.x + 0.5, b.y + 0.5, 0.27 + b.lv * 0.09)) out.push({ x: b.x + 0.5, y: surfaceY(S, b.x + 0.5, b.y + 0.5), z: b.y + 0.5, r: 0.27 + b.lv * 0.09, h: 0.6 + b.lv * 0.2 });
+  for (const s of S.structs) if (s.prog >= 1 && s.k !== 'hearth' && s.k !== 'pen' && clear(centreX(s), centreY(s), sizeOf(s) * 0.42))
     out.push({ x: centreX(s), y: surfaceY(S, centreX(s), centreY(s)), z: centreY(s), r: sizeOf(s) * 0.42, h: 0.6 + sizeOf(s) * 0.4 });
   return out;
 }
@@ -528,6 +548,8 @@ function handful(): number {
   return isLoad(h) && (h.k === 'food' || h.k === 'wood' || h.k === 'grain') ? Math.max(BALANCE.gather.pour[h.k], Math.ceil(loadSize(h) / 14)) : 1;
 }
 const sendable = () => isLoad(sim.S.held);
+/** Does something stay in the hand with no button held? A load does, and so does one villager who was clicked. */
+const inHand = () => isLoad(sim.S.held) || (kept && sim.S.held?.k === 'v');
 
 /** The button is held on something: more of its kind is drawn in from the circle round the hand. */
 function gather(dt: number): void {
@@ -559,6 +581,7 @@ function gather(dt: number): void {
 const POUR = 0.08, STEP_OFF = 0.22;
 /** The button is held with a full hand: things slide out of it, a few at a time. */
 function pour(dt: number): void {
+  if (kept) return unload(false);
   pick.t += dt;
   const each = handful(), every = sim.S.held?.k === 'v' ? STEP_OFF : POUR;
   for (; pick.t >= every && sendable(); pick.t -= every) letGo(sim.release(each)!, 0.45);
@@ -583,7 +606,9 @@ function letGo(obj: Held, wide: number, v = { vx: 0, vy: 0, vz: 0, thrown: false
 /** All of it at once: put down where the hand is, or flung if it was moving. */
 function unload(gently: boolean): void {
   const h = sim.S.held;
-  if (!isLoad(h)) return;
+  if (!inHand() || !h) return;
+  if (gently) trail.length = 0;
+  if (!isLoad(h)) return release();
   if (loadSize(h) === 1 && h.k !== 'grain' && !gently) return release(); // one thing is let go as it always was
   const v = gently ? { vx: 0, vy: 0, vz: 0, thrown: false } : throwVelocity(trail, performance.now());
   trail.length = 0;
@@ -591,7 +616,7 @@ function unload(gently: boolean): void {
     // one after another, all a little differently
     const p = R.hand.palm;
     physics?.setWalls(walls(wrap(p.x), wrap(p.z)));
-    fling = { v, t: 0, i: 0 };
+    fling = { v, t: -0.08, i: 0 }; // (the arm comes through first)
     sim.emit({ k: 'sfx', id: 'throw' });
     voices.say('throw', wrap(p.x), wrap(p.z), h.v.id, listener());
     conscience.note('throw', true);
@@ -610,6 +635,7 @@ function unload(gently: boolean): void {
 function release(): void {
   const held = sim.S.held;
   if (!held) return;
+  kept = false;
   const now = performance.now(), v = throwVelocity(trail, now);
   lastThrow = { trail: trail.map((p) => ({ ...p, t: p.t - now })), ...v, carryFrames, noTarget };
   carryFrames = noTarget = 0;
@@ -641,19 +667,23 @@ function handWork(rdt: number): void {
     const beats = BEATS[rap.what];
     rap.t += rdt;
     while (rap.n < beats.length && rap.t >= beats[rap.n]!) {
-      const last = ++rap.n === beats.length, p = R.hand.knuckle;
+      const last = ++rap.n === beats.length, p = R.hand.knuckle, bx = wd(p.x, rap.x), bz = wd(p.z, rap.z), bd = Math.hypot(bx, bz) || 1;
       audio.knock(rap.what, rap.n, Math.max(0.25, nearness(rap.x, rap.z)));
-      R.knocked(rap.what, rap.what === 'hearth' ? rap.x : wrap(p.x), rap.what === 'home' || rap.what === 'building' ? p.y : standY(S, rap.x, rap.z), rap.what === 'hearth' ? rap.z : wrap(p.z));
+      R.knocked(rap.what, rap.what === 'hearth' ? rap.x : wrap(p.x), rap.what === 'home' || rap.what === 'building' ? p.y : standY(S, rap.x, rap.z), rap.what === 'hearth' ? rap.z : wrap(p.z), rap.b ? { id: rap.b.id, dx: bx / bd, dz: bz / bd } : undefined);
       if (!last) continue;
       const what = sim.knock(rap.b, rap.x, rap.z);
       if (what === 'hearth') conscience.note('drum');
       else if (what === 'home') conscience.note(R.sky.night > 0.5 ? 'nightknock' : 'knock');
     }
-    if (rap.t > beats.at(-1)! + 0.24) rap = null;
+    if (rap.t > beats.at(-1)! + RECOIL) rap = null;
   }
+  openT -= rdt;
   if (fling && (fling.t += rdt) >= 0) {
     for (; fling.t >= 0.04 && sendable(); fling.t -= 0.04) letGo(sim.release(1)!, 0.4, fling.v, fling.i++);
-    if (!sendable()) fling = null;
+    if (!sendable()) {
+      fling = null;
+      openT = 0.28;
+    }
   }
   // out past the border the hold wears off; home again, or with nothing in it, it comes back
   const g = R.hand.palm, gx = wrap(g.x), gz = wrap(g.z), using = !!S.held || palm.down;
@@ -692,7 +722,8 @@ function handWork(rdt: number): void {
   } else palm.vx = palm.vy = 0;
   Object.assign(palm, { x: gx, y: gz, down });
   const speed = Math.hypot(palm.vx, palm.vy);
-  sim.hand.palm = down ? { x: gx, y: gz, r: palmRadius(rig.dist), vx: palm.vx, vy: palm.vy } : null;
+  const el = R.hand.elbow;
+  sim.hand.palm = down ? { x: gx, y: gz, r: palmRadius(rig.dist), vx: palm.vx, vy: palm.vy, arm: [wrap(el.x), wrap(el.z)] } : null;
   audio.brush(down ? Math.min(1, speed / 11) : 0);
   if (down && frameNo % 20 === 0 && S.vills.reduce((n, v) => n + (v.herd ? 1 : 0), 0) > 2) conscience.note('herd');
 }
@@ -769,6 +800,9 @@ function againstSky(cx: number, cy: number): { x: number; y?: number; z: number 
   return at;
 }
 
+/** How high the palm is riding over a roof. */
+const over = { y: 0, t: 0 };
+
 /** Where the hand hovers and how it's posed, from what the player is doing. */
 function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3; scale?: number; touch?: boolean } {
   if (rap) return knocking(rap);
@@ -801,7 +835,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   }
   poised = null;
   if (controls.palming && controls.hover) {
-    const at = controls.pointer && performance.now() - sweptAt > 90 ? pickBuilding(controls.pointer.x, controls.pointer.y) : null;
+    const at = controls.pointer && (controls.aiming || (!controls.touchingLand && performance.now() - sweptAt > 90)) ? pickBuilding(controls.pointer.x, controls.pointer.y) : null;
     if (at) {
       poised = at;
       const [bx, bz] = girthOf(at);
@@ -816,7 +850,11 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
       const X = wrap(x + i * 0.5 * scale), Z = wrap(z + j * 0.5 * scale), b = sim.bmap[idx(Math.floor(X), Math.floor(Z))];
       if (b) roof = Math.max(roof, b.kind === 'home' ? HOMES[b.lv]!.h * 0.75 : b.k === 'hearth' ? 0.6 : STRUCT_MODELS[b.k].h * (sizeOf(b) > 1 ? 1.55 : 1) * 0.75);
     }
-    return { touch: true, target: new Vector3(x, hy(x, z) + roof + 0.035 * scale, z), pose: 'lay', normal: n, scale };
+    // up and over it, not from one height to another
+    const now = performance.now(), dt = Math.min(0.1, (now - over.t) / 1000);
+    over.y = now - over.t > 400 ? roof : over.y + (roof - over.y) * (1 - Math.exp(-dt * (roof > over.y ? 16 : 7)));
+    over.t = now;
+    return { touch: true, target: new Vector3(x, hy(x, z) + over.y + 0.035 * scale, z), pose: 'lay', normal: n, scale };
   }
   if (drawing) {
     h = 0.06;
@@ -827,10 +865,14 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     h = many ? (controls.gathering ? 2.1 : controls.pouring ? 2.3 : 1.75) : 1.3;
     if (L.k === 'v') h = controls.gathering ? 1.6 : controls.pouring || tow ? 0.8 : 1.35;
     pose = !many ? (L.k === 'tree' ? 'club' : 'hold') : L.k === 'v' ? (controls.pouring || tow ? 'offer' : 'cup') : controls.dragging ? 'cup' : controls.pouring ? 'tip' : 'cup';
-  } else if (controls.carrying || (tow && sim.S.held)) {
+  } else if (controls.carrying || inHand() || (tow && sim.S.held)) {
     const k = sim.S.held?.k;
     h = k === 'v' ? 1.2 : 1.3;
     pose = k === 'v' ? 'pinch' : k === 'tree' ? 'club' : 'hold';
+  } else if (openT > 0) {
+    // arm out, palm open, watching them go
+    h = 1.5;
+    pose = 'offer';
   } else if (controls.dragging) {
     h = 0.35;
     pose = 'grip';
@@ -860,14 +902,21 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   return { target: new Vector3(hit.x, hit.y === undefined ? ht(hit.x, hit.z) + lift : hit.y, hit.z), pose, normal, scale };
 }
 
+const smoothTo = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+
 /** The fist at a door, or beside the fire: drawn back between the beats, its knuckles there on each. */
 function knocking(K: NonNullable<typeof rap>, still?: number): ReturnType<typeof handState> {
   const S = sim.S, beats = BEATS[K.what], x = rig.fx + wd(rig.fx, K.x), z = rig.fz + wd(rig.fz, K.z), c = rig.camera.position, size = handSize(Math.min(Math.max(Math.hypot(c.x - x, c.z - z), rig.dist), rig.dist * 1.6 + 6));
-  // how far it is from striking: 0 on the beat, 1 half way between
-  let far = still ?? 1;
-  if (still === undefined) for (const [i, b] of beats.entries()) {
-    const gap = i ? b - beats[i - 1]! : b, u = K.t <= b ? (b - K.t) / gap : i === beats.length - 1 ? (K.t - b) / 0.24 : 2;
-    if (u <= 1) far = Math.min(far, K.t <= b ? Math.sin(u * Math.PI) : u);
+  // how far it is from striking: drawn back slowly, a snap forward that lands on the beat and stays a moment, then the spring back
+  let far = still ?? 0;
+  if (still === undefined) {
+    const LEAD = 0.03, i = beats.findIndex((b) => K.t < b + 0.045), b = i < 0 ? beats.at(-1)! : beats[i]!, from = i > 0 ? beats[i - 1]! + 0.045 : 0;
+    if (i < 0) far = 0.9 * smoothTo((K.t - b - 0.045) / (RECOIL - 0.045));
+    else if (K.t < b - LEAD) {
+      const u = (K.t - from) / (b - LEAD - from), snap = 0.7;
+      far = u < snap ? 0.25 + 0.95 * smoothTo(u / snap) : 1.2 * (1 - ((u - snap) / (1 - snap)) ** 2);
+      if (i === 0 && u < snap) far = 0.8 + 0.4 * smoothTo(u / snap);
+    }
   }
   const to = new Vector3(c.x - x, 0, c.z - z).normalize(), g = K.b ? girthOf(K.b)[2] : 0;
   if (K.what === 'home' || K.what === 'building') {
@@ -955,6 +1004,7 @@ function tooltip(): string | null {
     return `<b>${n} ${what}</b>${controls.gathering ? `<br>${n >= most ? 'Your hand is full' : `Room for ${most - n} more`}` : performance.now() - restedAt > 700 ? (h.k === 'v' ? '<br>Click to put them all down, hold to let them step off one by one, flick to throw' : '<br>Click to put down, hold to pour, flick to throw') : ''}`;
   }
   if (controls.carrying) return null;
+  if (inHand() && S.held?.k === 'v') return performance.now() - restedAt > 700 ? `<b>${S.held.v.tribe ? 'Red tribe villager' : nameOf(S.held.v)}</b><br>Click to put them down, or click as your hand swings to throw them` : null;
   if (controls.palming || rap) return !rap && performance.now() - restedAt > 900 ? '<b>Hand down</b><br>Sweep slowly to herd people along, fling to bowl them over<br>Click to knock on a home, or on the Hearth to call everyone' : null;
   if (sendMode) return `<b>Send ${S.pet?.name ?? ''}</b><br>Click the land where it should go and stay`;
   if (S.pet && overPet(ptr.x, ptr.y)) {
@@ -1116,7 +1166,7 @@ function frame(now: number): void {
   grown += (full - grown) * (1 - Math.exp(-rdt * 7));
   const hs = handState();
   canvas.className = hs.target ? 'nocursor' : tool === 'hand' ? 'grab' : 'aim';
-  const loaded = isLoad(sim.S.held);
+  const loaded = inHand();
   if (!controls.gathering) {
     pick.n = 0;
     if (!controls.pouring) pick.t = 0;
