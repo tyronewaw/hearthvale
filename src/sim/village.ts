@@ -9,6 +9,7 @@ import type { SimEvent, SparkKind } from './events';
 import { awe, gainPower } from './belief';
 import { canGrow, faceHome, homeAtWork, workOn, workside } from './homes';
 import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, passAway, reborn, restingPlace, reunion, years } from './people';
+import { freeTile } from './gather';
 import { hash2, type Rng } from './rng';
 import { isWater, tileFlat } from './terrain';
 import {
@@ -1011,10 +1012,10 @@ export function grabFlora(c: Ctx, x: number, y: number, what: 'tree' | 'rock', k
   const S = c.S, t = idx(x, y);
   if (S.held) return false;
   if (what === 'tree' && S.tree[t]) {
-    S.held = { k: 'tree', tree: kind || S.tree[t]! };
+    S.held = { k: 'tree', tree: kind || S.tree[t]!, at: t };
     S.tree[t] = 0;
   } else if (what === 'rock' && S.rock[t]) {
-    S.held = { k: 'rock', rock: S.rock[t]! };
+    S.held = { k: 'rock', rock: S.rock[t]!, at: t };
     S.rock[t] = 0;
   } else return false;
   c.emit({ k: 'flora', tiles: [t] });
@@ -1120,11 +1121,12 @@ export function marvel(c: Ctx, x: number, y: number, r: number): void {
 
 /** An armful of food or wood comes to rest: a gift to whoever is there, or it is carried home to the store. */
 function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number): void {
-  const S = c.S, b = c.bmap[idx(Math.floor(x), Math.floor(y))];
+  // (a gift poured out bit by bit counts as the one gift it is)
+  const S = c.S, b = c.bmap[idx(Math.floor(x), Math.floor(y))], share = Math.min(1, n / BALANCE.scoop), kind = BALANCE.natureKind * share;
   sfx(c, 'land');
   if (k === 'wood' && feedSite(c, x, y, n)) {
     c.emit({ k: 'gift', to: 'site' });
-    return nudgeNature(S, BALANCE.natureKind);
+    return nudgeNature(S, kind);
   }
   if (k === 'food') {
     let home: Home | null = b?.kind === 'home' ? b : null, bd = 1.3;
@@ -1139,13 +1141,13 @@ function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number):
       const red = home.tribe === 1;
       if (red) impress(c, home.x + 0.5, home.y + 0.5, 0.3, n * BALANCE.foodBelief);
       else home.grow = Math.min(3, home.grow + n * BALANCE.foodGrow);
-      awe(c, 'gift', x, y, 7, BALANCE.awe.gift);
-      spark(c, home.x + 0.5, home.y + 0.5, 'heart', 7);
+      awe(c, 'gift', x, y, 7, BALANCE.awe.gift, share);
+      spark(c, home.x + 0.5, home.y + 0.5, 'heart', Math.min(7, 2 + Math.floor(n / 4)));
       toast(c, red ? 'The Red family is touched by your gift' : home.nest ? 'A feast! There will be a baby before long' : 'A feast! The whole house is singing your praises');
       c.emit({ k: 'gift', to: red ? 'red' : 'home' });
       voice(c, 'grow', x, y, home.id);
       marvel(c, x, y, 4);
-      return nudgeNature(S, BALANCE.natureKind);
+      return nudgeNature(S, kind);
     }
   }
   S[k] = Math.min(999, S[k] + n);
@@ -1163,6 +1165,8 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
   y = wrap(y);
   const tx = Math.floor(x), ty = Math.floor(y), t = idx(tx, ty);
   if (obj.k === 'food' || obj.k === 'wood') return landGoods(c, obj.k, obj.n, x, y);
+  // trees and rocks stand where they fall, or on the nearest free ground if something is there already
+  const spot = obj.k === 'v' || isWater(S, tx, ty) ? null : freeTile(x, y, (o, X, Y) => !isWater(S, X, Y) && !c.bmap[o] && !S.tree[o] && !S.rock[o] && !c.crops.has(o));
   if (obj.k === 'tree') {
     if (feedSite(c, x, y, 8)) return;
     const s = nearStruct(S, x, y, 1.6, 0);
@@ -1171,9 +1175,9 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
       S.stat.woodIn += 4;
       spark(c, x, y, 'spark', 5);
       toast(c, '+4 wood');
-    } else if (!isWater(S, tx, ty) && !c.bmap[t] && !S.tree[t] && !S.rock[t] && !c.crops.has(t)) {
-      S.tree[t] = obj.tree;
-      c.emit({ k: 'flora', tiles: [t] });
+    } else if (spot !== null) {
+      S.tree[spot] = obj.tree;
+      c.emit({ k: 'flora', tiles: [spot] });
     } else {
       S.wood += 1;
       spark(c, x, y, isWater(S, tx, ty) ? 'splash' : 'puff', 3);
@@ -1182,9 +1186,9 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
     return;
   }
   if (obj.k === 'rock') {
-    if (!isWater(S, tx, ty) && !c.bmap[t] && !S.tree[t] && !S.rock[t] && !c.crops.has(t)) {
-      S.rock[t] = obj.rock;
-      c.emit({ k: 'flora', tiles: [t] });
+    if (spot !== null) {
+      S.rock[spot] = obj.rock;
+      c.emit({ k: 'flora', tiles: [spot] });
     } else spark(c, x, y, isWater(S, tx, ty) ? 'splash' : 'puff', 4);
     sfx(c, 'land');
     return;

@@ -178,6 +178,81 @@ const SCENES = {
       await settle(30);
     }
   },
+  // hold to gather: --what tree,rock,grain,wood  --day 8 (1 spring, 4 summer, 7 autumn, 10 winter)  --best 200 (how many people you've had)  --zoom
+  async gather() {
+    await page.evaluate((day) => {
+      const hv = window.__hv, sim = hv.sim(), [sx, sy] = sim.S.start;
+      sim.sandbox = true;
+      out: for (let r = 5; r < 16; r++) for (let a = 0; a < 16; a++) if (sim.build('farm', sx + Math.round(Math.cos(a * 0.3927) * r), sy + Math.round(Math.sin(a * 0.3927) * r))) break out;
+      for (const s of sim.S.structs) if (s.k === 'farm') s.prog = 0.999;
+      hv.ff(60);
+      sim.S.cut = {};
+      sim.S.t = (day - 0.58) * 150; // early autumn, when the wheat is ripe
+    }, Number(opts.day ?? 8));
+    for (const what of (opts.what ?? 'tree,rock,grain,wood').split(',')) {
+      await page.evaluate((b) => { window.__hv.sim().S.best = b; }, Number(opts.best ?? 250));
+      const t = await page.evaluate((what) => {
+        const hv = window.__hv, sim = hv.sim(), S = sim.S;
+        if (what === 'wood' || what === 'food') { const s = hv.stores().find((o) => o.k === what); return { x: s.x, z: s.y }; }
+        const has = (x, y) => { const i = ((y + 128) % 128) * 128 + ((x + 128) % 128); return what === 'grain' ? sim.crops.has(i) : S[what][i] > 0; };
+        let best = null, bs = -1;
+        for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+          if (!has(x, y)) continue;
+          const d = Math.hypot(x - S.start[0], y - S.start[1]);
+          if (d > 34) continue;
+          let n = 0; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if (has(x + i, y + j)) n++;
+          if (n - d * 0.1 > bs) { bs = n - d * 0.1; best = { x: x + 0.5, z: y + 0.5 }; }
+        }
+        return best;
+      }, what);
+      if (!t) { console.log('no', what); continue; }
+      await look(t.x, t.z, Number(opts.zoom ?? 0.08), Number(opts.yaw ?? 0.7));
+      const p = await at(t.x, t.z, what === 'tree' ? 0.65 : 0.15);
+      await move(p);
+      await settle(10);
+      await page.mouse.down();
+      const name = `gather-${what}`;
+      for (const [i, n] of [[1, 9], [2, 6], [3, 8], [4, 12]]) {
+        await move({ x: p.x + i * 14, y: p.y - i * 5 });
+        await settle(n);
+        await shot(`${name}-${i}`);
+      }
+      await page.mouse.up();
+      await settle(14);
+      await shot(`${name}-5held`);
+      console.log(what, await page.evaluate(() => JSON.stringify(window.__hv.sim().S.held).slice(0, 90)));
+      // pour some, then throw the rest
+      await page.mouse.down();
+      await settle(12);
+      await shot(`${name}-6pour`);
+      await page.mouse.up();
+      await page.mouse.down();
+      for (let i = 1; i <= 7; i++) { await move({ x: p.x + 56 - i * 40, y: p.y - 20 - i * 14 }); await settle(1); }
+      await page.mouse.up();
+      await settle(5);
+      await shot(`${name}-7thrown`);
+      await settle(80);
+      await shot(`${name}-8landed`);
+      console.log('left', await page.evaluate(() => JSON.stringify([window.__hv.sim().S.held, window.__hv.sim().S.flying.length])));
+    }
+  },
+  // back-to-back frames of a gather, a carry across the screen and a pour, close to: --what as above
+  async gatherfilm() {
+    await page.evaluate(() => { window.__hv.sim().S.best = 250; });
+    const t = await page.evaluate((k) => { const s = window.__hv.stores().find((o) => o.k === k); return { x: s.x, z: s.y }; }, opts.what ?? 'wood');
+    await look(t.x, t.z, Number(opts.zoom ?? 0.03), Number(opts.yaw ?? 2.2));
+    const p = await at(t.x, t.z, 0.15);
+    await move(p);
+    await settle(10);
+    await page.mouse.down();
+    for (let i = 0; i < 12; i++) { await settle(2); await shot(`film-${String(i).padStart(2, '0')}`); }
+    await page.mouse.up();
+    for (let i = 12; i < 18; i++) { await move({ x: p.x + (i - 11) * 32, y: p.y + (i - 11) * 14 }); await settle(2); await shot(`film-${i}`); }
+    await page.mouse.down();
+    await settle(5);
+    for (let i = 18; i < 24; i++) { await settle(2); await shot(`film-${i}`); }
+    await page.mouse.up();
+  },
   async miracles() {
     await look(sx + 3, sy + 9, 0.12, 0.7);
     for (const id of ['bloom', 'flat', 'rain', 'isle', 'fest']) {

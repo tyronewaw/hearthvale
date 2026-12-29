@@ -42,6 +42,14 @@ const FLOWER_DIST = 34;
 
 const m4 = new Matrix4(), q4 = new Quaternion(), lean = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
 
+/** A tree's leaves at a season, by its kind (as in `S.tree`) and its tile's hash. */
+export function crownColour(kind: number, h: number, se: number): Color {
+  const pal = kind === 2 ? PINE[se]! : LEAF[se]!;
+  // blossom (index 3 of spring) is rare
+  return pal[kind !== 2 && se === 0 ? ((h >>> 9) % 23 === 0 ? 3 : (h >>> 9) % 3) : (h >>> 9) % pal.length]!;
+}
+export const rockColour = (h: number): Color => ROCK[(h >>> 4) % 3]!;
+
 /** The kind of tree (as in `S.tree`) that stands on a tile: pines high up, and by the sea small trees instead of bushes, which would hang over the bank. */
 export function treeKind(S: State, x: number, y: number): number {
   const kind = S.tree[idx(x, y)]!, h = surfaceY(S, x + 0.5, y + 0.5);
@@ -210,10 +218,7 @@ export class Flora {
     // on a slope a bush leans out with the ground, and a trunk goes in deep enough for its downhill side
     const gx = (surfaceY(S, px + 0.2, pz) - surfaceY(S, px - 0.2, pz)) * 2.5, gz = (surfaceY(S, px, pz + 0.2) - surfaceY(S, px, pz - 0.2)) * 2.5;
     if (k === 2) q.premultiply(lean.setFromUnitVectors(up, v3.set(-gx, 1, -gz).normalize()));
-    const pal = k === 1 ? PINE[se]! : LEAF[se]!;
-    // blossom (index 3 of spring) is rare
-    const ci = k !== 1 && se === 0 ? ((h >>> 9) % 23 === 0 ? 3 : (h >>> 9) % 3) : (h >>> 9) % pal.length;
-    return { k, pick, px, pz, y: gy - 0.03 - (k === 2 ? 0.075 * sc : Math.min(0.12, Math.hypot(gx, gz) * 0.09)), q, sc, tall: sc * (0.9 + ((h >>> 17) % 17) / 70), leaf: pal[ci]! };
+    return { k, pick, px, pz, y: gy - 0.03 - (k === 2 ? 0.075 * sc : Math.min(0.12, Math.hypot(gx, gz) * 0.09)), q, sc, tall: sc * (0.9 + ((h >>> 17) % 17) / 70), leaf: crownColour(k + 1, h, se) };
   }
 
   private rebuild(fx: number, fz: number, vis: Uint8Array, camX: number, camZ: number): void {
@@ -265,7 +270,7 @@ export class Flora {
           q4.setFromAxisAngle(up, ((h >>> 8) % 628) / 100);
           m4.compose(v3.set(ox + px, surfaceY(S, px, pz) + 0.05 * sc, oz + pz), q4, s3.set(sc * 1.15, sc * (0.8 + ((h >>> 14) % 30) / 80), sc));
           m.setMatrixAt(nr[k]!, m4);
-          m.setColorAt(nr[k]!, ROCK[(h >>> 4) % 3]!);
+          m.setColorAt(nr[k]!, rockColour(h));
           nr[k]!++;
         }
       }

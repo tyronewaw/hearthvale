@@ -3,6 +3,7 @@ import {
   LinearMipmapLinearFilter, Matrix4, MeshDepthMaterial, MeshLambertMaterial, SRGBColorSpace, Vector3, type Camera, type InstancedMesh, type Material,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { N } from '../sim/world';
 import { Rng } from '../sim/rng';
 import { bent } from './bend';
 import { groundUniforms } from './ground';
@@ -358,16 +359,19 @@ export function snowy<T extends Material>(m: T, amount = 1, paint = false, from 
   return extendShader(m, 'snowy' + amount + paint + from, (sh) => {
     sh.uniforms.uCover = groundUniforms.uCover;
     sh.uniforms.uNoiseS = groundUniforms.uNoise;
+    sh.uniforms.uHeightS = groundUniforms.uHeight;
     sh.uniforms.uTop = skyUniforms.uTop;
     sh.uniforms.uHorizon = skyUniforms.uHorizon;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec4 vSnowP;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec4 vSnowP;\nuniform sampler2D uHeightS;')
       .replace('#include <logdepthbuf_vertex>', `#include <logdepthbuf_vertex>
 { vec4 sw = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
   sw = instanceMatrix * sw;
 #endif
   sw = modelMatrix * sw;
-  vSnowP = vec4(sw.xz + sw.y, ${paint ? '1.0 - tint * 0.8' : '1.0'}, sw.y); }`);
+  vSnowP = vec4(sw.xz + sw.y, ${paint ? '1.0 - tint * 0.8' : '1.0'}, sw.y);
+  // the snow belongs to the ground beneath: a tree flung through the sky over a green valley has none
+  vSnowP.w = min(sw.y, textureLod(uHeightS, sw.xz / ${N.toFixed(1)}, 0.0).r + 1.5); }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vSnowP;\nuniform vec3 uTop, uHorizon;\nuniform float uCover;\nuniform sampler2D uNoiseS;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   float cover = max(uCover, smoothstep(3.7, 4.6, vSnowP.w)); // and all year on the peaks

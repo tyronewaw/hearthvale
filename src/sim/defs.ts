@@ -53,7 +53,7 @@ export interface ToolDef {
 
 /** The toolbar, in key order 1–0 (blessings unlock with population, as in the prototype). */
 export const TOOLS: readonly ToolDef[] = [
-  { id: 'hand', name: 'Hand', cost: 0, need: 0, r: 0, desc: 'Grab villagers, trees and rocks; drop them somewhere new. Drop villagers on buildings to give them jobs. Drag empty land to look around.' },
+  { id: 'hand', name: 'Hand', cost: 0, need: 0, r: 0, desc: 'Grab villagers, trees and rocks; hold the button to gather an armful of trees, rocks, wheat or stores. Drop villagers on buildings to give them jobs. Drag empty land to look around.' },
   { id: 'raise', name: 'Raise', cost: 1, need: 0, r: 0, desc: 'Lift the earth a step. Right-click anywhere to lower instead.' },
   { id: 'lower', name: 'Lower', cost: 1, need: 0, r: 0, desc: 'Sink the earth a step. Lower it to the sea to make a lake.' },
   { id: 'build', name: 'Build', cost: 0, need: 0, r: 0, desc: '' },

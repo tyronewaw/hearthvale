@@ -4,7 +4,7 @@ import { Rng } from '../sim/rng';
 import { wd, wrap } from '../sim/world';
 import { CELL, Sprites } from './sprites';
 
-export type ParticleKind = SparkKind | 'smoke' | 'ember' | 'dirt' | 'crumb';
+export type ParticleKind = SparkKind | 'smoke' | 'ember' | 'dirt' | 'crumb' | 'chaff';
 
 interface P {
   kind: ParticleKind;
@@ -28,6 +28,7 @@ const LOOK: Record<ParticleKind, { cell: number; col: Color; alpha: number; lit:
   smoke: { cell: CELL.puff, col: new Color('#d3d0cc'), alpha: 0.42, lit: true, glow: 1 },
   puff: { cell: CELL.puff, col: new Color('#cdb592'), alpha: 0.7, lit: true, glow: 1 },
   leaf: { cell: CELL.leaf, col: new Color('#7fa844'), alpha: 1, lit: true, glow: 1 },
+  chaff: { cell: CELL.leaf, col: new Color('#e8c65e'), alpha: 1, lit: true, glow: 1 },
   splash: { cell: CELL.drop, col: new Color('#e6f4fb'), alpha: 0.9, lit: true, glow: 1 },
   heart: { cell: CELL.heart, col: new Color('#f0608c'), alpha: 1, lit: false, glow: 1 },
   spark: { cell: CELL.glint, col: new Color('#ffcf6a'), alpha: 1, lit: false, glow: 2.2 },
@@ -46,6 +47,7 @@ const BORN: Partial<Record<ParticleKind, Partial<typeof BASE>>> = {
   smoke: { life: 3.6, size: 0.07, grow: 0.1, up: 0.36, out: 0.02 },
   puff: { life: 1.1, size: 0.14, grow: 0.3, up: 0.3, out: 0.55 },
   leaf: { up: 0.7, out: 0.7, grav: 1.2, size: 0.05 },
+  chaff: { up: 0.9, out: 0.8, grav: 1.4, size: 0.045 },
   splash: { up: 2, burst: 1.5, out: 0.7, grav: 7, life: 0.8, size: 0.055 },
   spark: { up: 1, burst: 1, out: 0.8, grav: 2, life: 1.1, size: 0.09 },
   star: { up: 1, burst: 1, out: 0.8, grav: 2, life: 1.1, size: 0.11 },
@@ -60,6 +62,15 @@ const BORN: Partial<Record<ParticleKind, Partial<typeof BASE>>> = {
  * A small pooled particle system: chimney smoke and embers, plus the sim's sparks (hearts, stars,
  * leaves, splashes …). Positions live on the torus and are drawn at their nearest image.
  */
+/** Loose leaves by season: green, summer green, turned, and in winter snow, needles and a dead leaf. */
+const FALL = [['#9ccb4e', '#c9dd6a', '#76a83e', '#f2b3c8'], ['#9ccb4e', '#c9dd6a', '#76a83e', '#e0c25a'], ['#dda544', '#d08a35', '#b95a2c', '#e8c65e'], ['#f4f8ff', '#e3ecf8', '#5f8064', '#8a7460']];
+export const leafColours = FALL[1]!.map((c) => new Color(c));
+/** The season has turned: so have the leaves blowing about. */
+export function turnLeaves(season: number): void {
+  leafColours.forEach((c, i) => c.set(FALL[season]![i]!));
+  LOOK.leaf.col.set(season === 0 || season === 1 ? '#7fa844' : FALL[season]![0]!);
+}
+
 export class Particles {
   private sprites: Sprites;
   private ps: P[] = [];
@@ -76,7 +87,7 @@ export class Particles {
       this.ps.push({
         kind, x: wrap(x + (R.next() - 0.5) * wide), y, z: wrap(z + (R.next() - 0.5) * wide), vx: Math.cos(a) * b.out * r, vy: b.up + b.burst * r, vz: Math.sin(a) * b.out * r,
         life, max: life, size: b.size * (0.85 + R.next() * 0.3), grow: b.grow, grav: b.grav,
-        spin: kind === 'smoke' || kind === 'puff' || kind === 'leaf' ? a : (R.next() - 0.5) * 0.4, turn: kind === 'leaf' ? (R.next() - 0.5) * 8 : (R.next() - 0.5) * 0.5,
+        spin: kind === 'smoke' || kind === 'puff' || kind === 'leaf' || kind === 'chaff' ? a : (R.next() - 0.5) * 0.4, turn: kind === 'leaf' || kind === 'chaff' ? (R.next() - 0.5) * 8 : (R.next() - 0.5) * 0.5,
       });
     }
   }

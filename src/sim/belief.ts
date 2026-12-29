@@ -48,16 +48,17 @@ export function reach(S: State, id: ToolId): number {
   return id === 'bloom' || id === 'rain' ? r * might(S) : r;
 }
 
-/** Something wonderful (or alarming) happened at (x, y): everyone of ours within r believes more. Returns how many saw it. */
-export function awe(c: Ctx, what: string, x: number, y: number, r: number, amount: number): number {
-  const S = c.S, stale = S.stale[what] ?? 0, k = amount / (1 + stale * B.staleness);
+/** Something wonderful (or alarming) happened at (x, y): everyone of ours within r believes more. Returns how many saw it.
+ *  `share` is how much of a whole wonder it was, so a gift poured out bit by bit counts as one. */
+export function awe(c: Ctx, what: string, x: number, y: number, r: number, amount: number, share = 1): number {
+  const S = c.S, stale = S.stale[what] ?? 0, k = (amount * share) / (1 + stale * B.staleness);
   let n = 0;
   for (const v of S.vills) {
     if (v.tribe !== 0 || tdist(v.x, v.y, x, y) > r) continue;
     v.bel = Math.min(100, v.bel + k * (1 - v.bel / 100) * (v.in ? 0.5 : 1));
     if (!v.in && n++ < 6 && k > 4) spark(c, v.x, v.y, 'faith', 1);
   }
-  if (n) S.stale[what] = stale + 1;
+  if (n) S.stale[what] = stale + share;
   return n;
 }
 

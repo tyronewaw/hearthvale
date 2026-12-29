@@ -16,6 +16,7 @@ import { TOOL } from './sim/defs';
 import { Sim } from './sim/sim';
 import { reach } from './sim/belief';
 import { ADULT, ELDER, TODDLER, familyOf, nameOf, years } from './sim/people';
+import { armfulMax, gatherEvery, gatherRadius, harvest, isLoad, loadSize, reapable } from './sim/gather';
 import { beliefRate, rivalMood } from './sim/rival';
 import { NEW_SIZE, centreX, centreY, fields, inInfluence, rivalHearth, sizeOf, startle, storeSpots, validSite, workersAt } from './sim/village';
 import { isWater } from './sim/terrain';
@@ -145,6 +146,8 @@ let learned: { title: string; now: number; next: number; text: string; t: number
 let sendMode = false;
 /** Villagers the monkey flung (their landing doesn't count as the player's throw). */
 const petFlung = new WeakSet<Held>();
+/** Gathering: time towards the next thing, how many so far (the notes climb), and when the hand last filled up. */
+const pick = { t: 0, n: 0, wind: 0 };
 /** Last hand grip position, for nudging the pet with a sweep of the open hand. */
 /** The last release, for debugging throw feel (window.__hv.lastThrow()). */
 let lastThrow: unknown = null, carryFrames = 0, noTarget = 0;
@@ -213,6 +216,7 @@ const petCard = new PetCard({
   send: () => {
     sendMode = !sendMode;
     petCard.setSending(sendMode);
+    if (sendMode) unload(true);
     if (sendMode && sim.S.pet) ui.toast(`Click the land where ${sim.S.pet.name} should go`);
   },
   feed: () => {
@@ -269,10 +273,23 @@ const controls = new Controls(canvas, rig, {
     const s = pickStore(cx, cy);
     if (s) return sim.scoop(s);
     const f = pickFlora(cx, cy, controls.hover);
+    // a field, unless a tree or rock is right there
+    const g = controls.hover;
+    if (!f && g && sim.grabGrain(g.tx, g.tz)) {
+      R.gathered({ k: 'grain', x: g.tx + 0.5, y: g.tz + 0.5, v: 1 });
+      return true;
+    }
     if (!f || !(f.k === 'tree' ? sim.grabTree(f.x, f.y, treeKind(sim.S, f.x, f.y)) : sim.grabRock(f.x, f.y))) return false;
     R.uproot(f.x + 0.5, f.y + 0.5, f.k === 'tree');
     return true;
   },
+  loaded: () => isLoad(sim.S.held),
+  gather,
+  pour,
+  loadOne: () => {
+    if (sendable()) letGo(sim.release(handful())!, 0.35);
+  },
+  unload,
   drop: () => release(),
   overPet: (cx, cy) => overPet(cx, cy),
   petSlap: () => {
@@ -446,6 +463,77 @@ function walls(x: number, z: number) {
   return out;
 }
 
+/** How much of a counted load leaves the hand at once: a pour of any size takes about a second. */
+function handful(): number {
+  const h = sim.S.held;
+  return isLoad(h) && (h.k === 'food' || h.k === 'wood' || h.k === 'grain') ? Math.max(BALANCE.gather.pour[h.k], Math.ceil(loadSize(h) / 14)) : 1;
+}
+const sendable = () => isLoad(sim.S.held);
+
+/** The button is held on something: more of its kind is drawn in from the circle round the hand. */
+function gather(dt: number): void {
+  const at = controls.hover, h = sim.S.held;
+  if (!at || !isLoad(h)) return;
+  pick.wind = 1;
+  pick.t += dt;
+  const every = gatherEvery(sim.S);
+  for (let i = 0; pick.t >= every && i < 6; i++) {
+    const o = sim.gather(at.x, at.z, (x, y) => treeKind(sim.S, x, y));
+    if (!o) {
+      pick.t = 0;
+      return;
+    }
+    pick.t -= every;
+    R.gathered(o);
+    audio.pluck(o.k, pick.n++);
+    const n = loadSize(h), full = n >= armfulMax(sim.S, h.k);
+    if (full) {
+      audio.sfx('full');
+      conscience.note('full');
+    } else if (n === 6) conscience.note('armful');
+  }
+}
+
+/** Seconds between one thing and the next leaving a tipped hand. */
+const POUR = 0.08;
+/** The button is held with a full hand: things slide out of it, a few at a time. */
+function pour(dt: number): void {
+  pick.t += dt;
+  const each = handful();
+  for (; pick.t >= POUR && sendable(); pick.t -= POUR) letGo(sim.release(each)!, 0.45);
+}
+
+/** One piece of an armful leaves the palm, scattered by `wide`, with this much of a throw behind it. */
+function letGo(obj: Held, wide: number, v = { vx: 0, vy: 0, vz: 0, thrown: false }, i = 0): void {
+  const p = R.hand.palm, size = R.hand.root.scale.x, a = i * 2.39996 + Math.random(), r = Math.sqrt(i + Math.random()) * 0.13 * size;
+  const x = wrap(p.x + Math.cos(a) * r), z = wrap(p.z + Math.sin(a) * r), y = p.y + (v.thrown ? 0.1 + Math.random() * 0.25 : -0.05) * size;
+  // each flies a little differently, so an armful spreads as it goes
+  const turn = v.thrown ? (Math.random() - 0.5) * 0.5 : 0, k = v.thrown ? 0.8 + Math.random() * 0.34 : 1, c = Math.cos(turn) * k, s = Math.sin(turn) * k;
+  const vx = v.vx * c - v.vz * s + Math.cos(a) * wide, vz = v.vx * s + v.vz * c + Math.sin(a) * wide, vy = v.vy * k;
+  R.sent(obj);
+  if (physics) physics.launch(obj, x, y, z, vx, vy, vz, v.thrown, v.thrown ? (Math.random() < 0.3 ? -1 : 1) * (0.5 + Math.random() * 1.3) : (Math.random() - 0.5) * 2);
+  else {
+    const l = ballisticLanding(sim.S, x, y, z, vx, vy, vz, v.thrown);
+    sim.landed(obj, l.x, l.z, v.thrown);
+  }
+}
+
+/** All of it at once: put down where the hand is, or flung if it was moving. */
+function unload(gently: boolean): void {
+  const h = sim.S.held;
+  if (!isLoad(h)) return;
+  if (loadSize(h) === 1 && h.k !== 'grain' && !gently) return release(); // one thing is let go as it always was
+  const v = gently ? { vx: 0, vy: 0, vz: 0, thrown: false } : throwVelocity(trail, performance.now());
+  trail.length = 0;
+  const each = h.k === 'tree' || h.k === 'rock' ? 1 : Math.max(BALANCE.gather.pour[h.k], Math.ceil(h.n / 8));
+  for (let i = 0; sendable(); i++) letGo(sim.release(each)!, 0.9, v, i);
+  if (v.thrown) {
+    const p = R.hand.palm;
+    physics?.setWalls(walls(wrap(p.x), wrap(p.z)));
+    sim.emit({ k: 'sfx', id: 'throw' });
+  } else sim.emit({ k: 'sfx', id: 'grab' });
+}
+
 /** Let go of what the hand holds: a throw if the hand was moving fast, a drop otherwise. */
 function release(): void {
   const held = sim.S.held;
@@ -562,7 +650,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     const w = handAnim.k === 'slap' ? Math.cos((1 - k) * Math.PI) * 0.9 * size : 0;
     return { target: at.add(new Vector3(right[0] * w, 0.12 + Math.abs(w) * 0.25, right[1] * w)), pose: handAnim.k === 'slap' ? 'slap' : 'stroke', scale: size };
   }
-  if (P && tool === 'hand' && !drawing && !controls.carrying && !controls.dragging && !sendMode) {
+  if (P && tool === 'hand' && !drawing && !sim.S.held && !controls.dragging && !sendMode) {
     // over the pet the hand lies along its body, and strokes where you rub
     const on = petAt(controls.pointer.x, controls.pointer.y, 0.05) ?? (controls.touching ? petAt(controls.pointer.x, controls.pointer.y, 0.3 * PET_STAGE_SCALE[petStage(P)]!) : null); // (a rub that slips off its edge stays on it)
     if (on) {
@@ -578,6 +666,11 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   if (drawing) {
     h = 0.06;
     pose = 'write';
+  } else if (isLoad(sim.S.held)) {
+    const L = sim.S.held, n = loadSize(L), many = controls.gathering || L.k === 'grain' || n > (L.k === 'food' || L.k === 'wood' ? 20 : 1);
+    // one tree stands in the fist and one rock hangs from the fingers; an armful lies in the open palm
+    h = many ? (controls.gathering ? 2.1 : controls.pouring ? 2.3 : 1.75) : 1.3;
+    pose = !many ? (L.k === 'tree' ? 'club' : 'hold') : controls.dragging ? 'cup' : controls.pouring ? 'tip' : 'cup';
   } else if (controls.carrying) {
     const k = sim.S.held?.k;
     h = k === 'v' ? 1.2 : 1.3;
@@ -615,6 +708,7 @@ function redrawBar(): void {
   ui.drawBar(tool, bsel, sandbox ? 1e9 : sim.S.best);
 }
 function pickTool(id: ToolId): void {
+  if (id !== 'hand') unload(true);
   tool = id;
   drawn = false;
   redrawBar();
@@ -671,7 +765,13 @@ function homeNews(b: Home): string {
 function tooltip(): string | null {
   const ptr = controls.pointer, hit = controls.hover, S = sim.S;
   overGrab = false;
-  if (!ptr || controls.dragging || controls.carrying || controls.drawing) return null;
+  if (!ptr || controls.dragging || controls.drawing) return null;
+  if (isLoad(S.held)) {
+    const h = S.held, n = loadSize(h), most = armfulMax(S, h.k), name = h.k === 'tree' ? 'tree' : h.k === 'rock' ? 'rock' : h.k === 'grain' ? 'sheaf' : h.k;
+    const what = h.k === 'food' || h.k === 'wood' || n === 1 ? name : name === 'sheaf' ? 'sheaves' : name + 's';
+    return `<b>${n} ${what}</b>${controls.gathering ? `<br>${n >= most ? 'Your hand is full' : `Room for ${most - n} more`}` : performance.now() - restedAt > 700 ? '<br>Click to put down, hold to pour, flick to throw' : ''}`;
+  }
+  if (controls.carrying) return null;
   if (sendMode) return `<b>Send ${S.pet?.name ?? ''}</b><br>Click the land where it should go and stay`;
   if (S.pet && overPet(ptr.x, ptr.y)) {
     overGrab = true;
@@ -691,11 +791,17 @@ function tooltip(): string | null {
     const s = pickStore(ptr.x, ptr.y);
     if (s) {
       overGrab = true;
-      return s === 'food' ? `<b>The food store</b><br>${Math.floor(S.food)} food<br>Scoop some up: feed your pet, or give a family a feast` : `<b>The wood pile</b><br>${Math.floor(S.wood)} wood<br>Scoop some up and drop it on a building site`;
+      return s === 'food' ? `<b>The food store</b><br>${Math.floor(S.food)} food<br>Hold to scoop some up: feed your pet, or give a family a feast` : `<b>The wood pile</b><br>${Math.floor(S.wood)} wood<br>Hold to scoop some up, then drop it on a building site`;
     }
     const f = pickFlora(ptr.x, ptr.y, hit);
-    if (f?.k === 'tree') return '<b>Tree</b><br>Pull it up. Drop it on a building site, the Hearth or a Lumber camp, or replant it';
-    if (f?.k === 'rock') return '<b>Rock</b><br>Grab it and put it somewhere new';
+    if (f?.k === 'tree') return '<b>Tree</b><br>Click to pull it up, or hold to gather all those around it';
+    if (f?.k === 'rock') return '<b>Rock</b><br>Click to pick it up, or hold to gather all those around it';
+    if (hit && sim.crops.has(idx(hit.tx, hit.tz)) && !reapable(sim, idx(hit.tx, hit.tz)))
+      return `<b>Wheat</b><br>${harvest(S) ? 'Cut a little while ago, and growing back' : season(S.t) === 0 ? 'Still green. It will be ripe in summer' : 'Only stubble now. It will be ripe again in summer'}`;
+    if (hit && reapable(sim, idx(hit.tx, hit.tz))) {
+      overGrab = true;
+      return '<b>Ripe wheat</b><br>Hold to gather it in, then give it to a family, your pet or the store';
+    }
   }
   if (!hit) return null;
   const g = graveAt(S, hit.x, hit.z);
@@ -771,9 +877,10 @@ function frame(now: number): void {
       sim.emit({ k: 'sfx', id: 'splash' });
     }
     physics.splashes.length = 0;
+    let thuds = 0;
     for (const h of physics.impacts) {
       R.impact(h.k, h.x, h.y, h.z, h.force);
-      audio.thud(h.k, h.force, nearness(h.x, h.z));
+      if (thuds++ < 3) audio.thud(h.k, h.force, nearness(h.x, h.z));
       if (h.thrown && h.k !== 'v' && h.force > 4) {
         startle(sim, h.x, h.z, 1.7);
         if (h.k === 'rock') conscience.note('rock');
@@ -818,11 +925,17 @@ function frame(now: number): void {
   rig.update(rdt, standY(sim.S, rig.fx, rig.fz));
   const hs = handState();
   canvas.className = hs.target ? 'nocursor' : tool === 'hand' ? 'grab' : 'aim';
-  if (controls.carrying) {
+  const loaded = isLoad(sim.S.held);
+  if (!controls.gathering) {
+    pick.n = 0;
+    if (!controls.pouring) pick.t = 0;
+  }
+  audio.wind((pick.wind = controls.gathering ? 1 : pick.wind * Math.exp(-rdt * 5)));
+  if (controls.carrying || loaded) {
     carryFrames++;
     if (!hs.target) noTarget++;
   }
-  if ((controls.carrying || controls.casting) && hs.target) {
+  if ((controls.carrying || controls.casting || loaded) && hs.target) {
     const g = R.hand.grip, cur = { x: wrap(g.x), z: wrap(g.z) };
     if (trailPrev) {
       trailU.x += wd(trailPrev.x, cur.x);
@@ -844,6 +957,7 @@ function frame(now: number): void {
     dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost, bless,
     handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
     miracle: isMiracle(tool) && !sendMode && !controls.drawing ? { id: tool, ready: sandbox || (sim.S.best >= TOOL[tool]!.need && sim.S.faith >= TOOL[tool]!.cost) } : null,
+    whirl: controls.gathering && hover ? { x: hover.x, z: hover.z, r: gatherRadius(sim.S) } : null,
     leash: P?.mode === 'follow' ? 'hand' : P?.mode === 'stay' && P.post ? [P.post[0], P.post[1]] : null, flyers: physics?.poses() ?? [],
   });
   for (const l of R.landed.splice(0)) {
@@ -868,7 +982,8 @@ function frame(now: number): void {
   if ((tipT -= rdt) <= 0) {
     tipT = 0.12;
     const ptr = controls.pointer;
-    ui.tip(tooltip(), ptr?.x ?? 0, ptr?.y ?? 0);
+    // (with a full hand it sits below, clear of the heap)
+    ui.tip(tooltip(), (ptr?.x ?? 0) + (loaded ? 26 : 0), (ptr?.y ?? 0) + (loaded ? 120 : 0));
   }
   if ((saveT -= rdt) <= 0) {
     saveT = 20;
