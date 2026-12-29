@@ -42,10 +42,11 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (input, tour, village, phone, blessings, gather, migration, rescue, pet, rival, tiers, pwa, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (input, tour, village, phone, blessings, gather, migration, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
+- `npm run sparks` looks for broken pixels: all nine creatures and six views (about 3 minutes; name some to be quicker, `--q low`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
 - `npm run uiart` renders the menus' pictures (buildings, every pet stage) from the game's own models into `src/assets/ui/*.webp`, then the app icons.
   Run it after changing a building or pet. `npm run uishots` photographs every panel and dialog.
 - `node scripts/icons.mjs` regenerates `public/icons/*.png` from `scripts/hut.webp` (made by `uiart`).
@@ -59,7 +60,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
   - `npm run turnaround -- monkey1 [--rows turn,face] [--no-sheet]` puts a creature under its drawing in `design/sheets/`, turned the same ways.
   - `npm run folklook -- man:ac woman:bd:priest child@walk [--view front,side,mug] [--act …] [--seq 8]` → `shots/folk-<tag>.jpg` (letters are clothes and hair).
   - `npm run handlook -- [pose …] --view game,top,palm,thumb,close,front,nails [--god -1|1] [--power 1]` → `shots/hand.jpg`
-  - `npm run playlook -- [stroke slap leash grab tree store gather gatherfilm miracles draw folk nature]` (`gather --what tree,rock,grain,wood --best 900 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
+  - `npm run playlook -- [hand stroke slap leash grab tree store gather gatherfilm miracles draw folk nature]` (`gather --what tree,rock,grain,wood --best 900 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
   - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night] [--same] [--grow 0..5 [--red]]` (`--same` compares sizes; `--grow` shows a home turning into the next)
 - The test rack is `rack.html` (`src/rack/`): any creature, any movement, slow motion, close-ups. `node scripts/racksite.mjs [folder]` builds it as a site of its own.
 - `npm run voicesheet` rewrites the villager voice sheet (`voices/`) from `src/audio/voice-lines.json`; `npm run voices -- <zip or folder>` turns recordings (the user's, or `scripts/voicegen/` output) into game clips.
@@ -200,7 +201,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Trees:** crowns are clumps of leaf cards with a small dark heart, each on its own bough. In winter broadleaf cards swap to a bare, snowy
     twig texture (`setBare`). `alphaToCoverage` needs multisampling: the low tier turns it off (`renderer.ts`), or leaves punch holes in the canvas.
   - **Haze:** things that stick up past the planet's edge fade to the sky behind them (the fog patch in `snowy()`), not to the paler fog colour.
-  - **Light:** Neutral tone mapping (`?tm=none|aces|agx|neutral`, `?ex=` to compare), a warm sun, cool shadows; at night colours drain and the fires lead.
+  - **Light:** Neutral tone mapping (`?tm=none|aces|agx|neutral`, `?ex=` to compare), a warm sun, cool shadows; at night colours drain and the fires lead (firelit grass is held to amber in `post.ts`, or orange light on green comes out lime).
   - **Land** (phase 22): a median pass in `worldgen.ts` keeps hills broad and calm, `shelve()` in `scale.ts` lets beaches slope gently and `wander()` keeps the shore off the grid;
     high ground is bare stone with snow on top. Paths go round trees and rocks. `borderstones.ts` lays the row of small stones along each tribe's land, some rubbed with its dye.
   - **Groves:** worldgen gathers trees into woods and clearings, pines on high ground and flowers in drifts (its own Rng, so terrain seeds are unchanged).
@@ -252,6 +253,9 @@ legacy/       the 2D prototype (design reference; do not edit)
     tribe mask. Three levels of detail each.
   - A model that hasn't arrived yet draws nothing and appears when it loads. Everything is precached for offline play (dist is about 25 MB).
 - **Materials.** Always create world materials through `worldMat()`. CSM's `setupMaterial` replaces `onBeforeCompile`, so the order is CSM, then bend, then any `extendShader` patches. Shadow casters use `castsShadow(mesh)`, which sets the bent depth material; without it, shadows slide off away from the focus.
+- **Broken pixels.** A power or root of something below nothing, or the direction of nothing, is "not a number" on a real graphics card, and the glow turns each into a white spark that
+  clings to a face. Software GL hides it, so nothing here shows it: the user's first recording did. The cause was vertex colours, which dip below nothing at a triangle's edge under multisampling
+  (`color_fragment` in `bend.ts` now stops them at 0). Write `pow(max(x, 0.0), …)`; `scripts/strict.mjs` makes such sums come out infinite and counts them, and `post.ts` drops any that slip through (`sound()`).
 - **Shadows.** The high tier uses three's CSM (three cascades, fade on, `maxFar` follows zoom). Medium and low use one directional shadow map centred on the focus and snapped to its texel grid. The terrain receives shadows but doesn't cast them: casting would add 64 draw calls per shadow pass, and the facets already show relief. r187 removed `PCFSoftShadowMap`, so use `PCFShadowMap`.
 - **Instanced flora layout.** Instances use their chunk's nearest image (the same rule as the terrain). They are only re-laid out when that layout changes (the focus crosses a line at 8 + 16k), the flora changes, or the season turns.
 - **Hashes are unsigned.** `hash2` returns a uint32, so always shift it with `>>>`, never `>>`. A signed shift makes negative indices into palette arrays.
@@ -307,6 +311,8 @@ legacy/       the 2D prototype (design reference; do not edit)
     below the fingertips (`pinch`); trees stand in the fist like a torch (`club`). On the pet, the palm goes where you point (`handTouch`), and to
     the crown of its head rather than over its face.
   - It keeps a steady size on screen (scale ≈ 0.11 × camera distance), like a cursor, and the OS cursor is hidden over the world.
+  - **It never sinks into anything** (`clearOf` in `hand.ts`, `under`/`roof` in `renderer.ts`): it feels the land, the roofs and the creature below it, forearm included, and comes up towards the eye, so it stays over what it points at.
+    A laden hand goes straight up instead. Pointing at a home puts it above that roof. On the creature its arm comes in from the side, clear of the face. Judge it over land with `playlook hand` (positive "under by" is buried), never only in mid-air with `handlook`.
   - **Things you do with it** (phase 20, as in Black & White 2): pull up trees and rocks (a tug, then roots and clods), scoop food and wood from the
     store's piles, hold a blessing as a ball of light and pour it (hold the button) or throw it, rub the pet to stroke it, right-click to slap.
     What you carry swings on its weight (`swing.ts`).
@@ -348,6 +354,8 @@ legacy/       the 2D prototype (design reference; do not edit)
   - Strokes and scolds teach the habit acted on within `BALANCE.teachWindow` (20 s): ×(1+0.4·L) or ×(1−0.35·L), kept within 0.1..5. L is the species' learn rate (the monkey's is 1.5), ×1.3 for a baby.
   - Two sightings of a blessing within 10 tiles teach that trick.
   - It never dies: needs only drive what it wants.
+  - **It takes its time** (the user: it "seems to run about doing stuff constantly too really quickly"). After each thing it does it stands about for `petCalm` seconds (`Pet.calm`), which is when its idle movements show. It sleeps 30 to 60 s,
+    and lies down, dances and stands only where its whole body has room (`openGround`, `ROOM` by stage), never half inside a home. The leash cuts a rest short.
   - It walks round buildings (`roundabout`, `BULK` by stage, `girthOf` in village.ts), squeezes through tight gaps and stops at a wall it can't pass. Its pen is open to it.
   - With the Hand: click the pet to stroke, right-click to scold. It's never picked up, but sweeping the open hand through it nudges it, and it's a kinematic ball in physics, so thrown things bounce off it.
   - Leash: Free / Follow (walks to `sim.handGround`, set each frame from the hover point) / Stay / Send (pick a spot).
@@ -364,7 +372,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - Level smooths a gentle slope near homes. Rise turns shallow sea by the shore into beach. Build adds `petBuild` (0.25) to a site.
   - Tricks only start where they'd do some good (`trickTarget`). Land tricks go through `safeReshape()`: if any home or building would lose its footing, the heights are restored and nothing happens.
 - **The prototype's save is migrated** when there's no 3D save but `hearthvale-v2` exists. Its 64×64 island (65² vertices) is set into a cleared sea basin at offset 32 on a freshly generated planet, and the v2 save is left untouched. The smoke test does this end to end: it plays `/legacy/`, which saves on pagehide, then loads `/`.
-- **PWA.** vite-plugin-pwa provides the manifest and a service worker that precaches everything: game code, Rapier's WASM (inlined in its JS chunk, so `maximumFileSizeToCacheInBytes` is 8 MB), the font and the prototype. It auto-updates. `/legacy/` is excluded from the navigation fallback, so it stays the prototype. An Install button appears when the browser fires `beforeinstallprompt`. The smoke test reloads offline and checks both pages start.
+- **PWA.** vite-plugin-pwa provides the manifest and a service worker that precaches everything: game code, Rapier's WASM (inlined in its JS chunk, so `maximumFileSizeToCacheInBytes` is 8 MB), the font and the prototype. It auto-updates, and pages themselves are asked of the network first (4 s, then the kept copy), so a new version shows the first time the game is opened after it goes live (smoke section `update`). An Install button appears when the browser fires `beforeinstallprompt`. The smoke test reloads offline and checks both pages start.
 - **Sound.** Effects and music are synthesised (no files). Sound unlocks on the first pointer or key press, and the on/off setting is saved in localStorage (`hearthvale-sound`).
 - **Villager voices** (phase 15, the user's choices: villagers only, a made-up language. The user planned to record in VoiceStudio, then asked Claude to make them instead).
   - **One table:** `src/audio/voice-lines.json` holds the voices (descriptions for voice design), the events and the 48 lines (quick calls). It feeds `npm run voicesheet` (writes `voices/VOICE_SHEET.md` and `voices/lines.csv` for the user) and the game.

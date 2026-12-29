@@ -1,6 +1,6 @@
 import {
   Box3, Color, ConeGeometry, CylinderGeometry, Frustum, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, PointLight,
-  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, NoToneMapping, Quaternion, Scene, type Ray, Vector3, WebGLRenderer, type Fog,
+  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, NoToneMapping, Quaternion, Scene, type Ray, Vector3, WebGLRenderer, type Fog, type Object3D,
 } from 'three';
 import type { FlyerPose } from '../physics/physics';
 import { Hand, type HandPose, type Under } from './hand';
@@ -134,6 +134,8 @@ export class GameRenderer {
   private dirty = new Set<number>();
   /** Which chunks the camera can see this frame (frustum test on bent bounds). */
   readonly vis = new Uint8Array(CHUNKS * CHUNKS);
+  /** The same with a margin, for what grows: chunks whose trees or shadows can reach into the picture. */
+  private near = new Uint8Array(CHUNKS * CHUNKS);
   private exposure = 1;
   private frustum = new Frustum();
   private box = new Box3();
@@ -197,6 +199,7 @@ export class GameRenderer {
     }
     this.hand = new Hand(this.scene);
     this.pet = new PetView(this.scene, q.tier === 'low' ? 0 : q.tier === 'medium' ? 12 : 30);
+    this.pet.prepare = this.prepare;
     this.pet.treeOn = (x, y) => this.flora.treeOn(x, y);
     this.pet.onSpill = (what, p, n) => this.particles.emit(what, wrap(p.x), p.y, wrap(p.z), n);
     this.effects = new Effects(this.scene);
@@ -317,9 +320,9 @@ export class GameRenderer {
   onEvent(e: SimEvent): void {
     if (e.k === 'terrain') {
       for (const t of e.tiles) chunksRound(t, this.dirty);
-      this.flora.markDirty();
+      this.flora.markDirty(e.tiles);
       this.border.shaken = true;
-    } else if (e.k === 'flora') this.flora.markDirty();
+    } else if (e.k === 'flora') this.flora.markDirty(e.tiles);
     else if (e.k === 'spark') this.particles.emit(e.kind, e.x, standY(this.S, e.x, e.y) + (e.kind === 'splash' ? 0.05 : 0.55), e.y, e.n);
   }
 
@@ -339,7 +342,7 @@ export class GameRenderer {
   private cull(fx: number, fz: number): void {
     const cam = this.rig.camera;
     this.frustum.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-    const half = CHUNK / 2;
+    const half = CHUNK / 2, sun = this.sky.dir, long = 3 / Math.max(0.25, sun.y), sx = -sun.x * long, sz = -sun.z * long;
     for (let c = 0; c < this.vis.length; c++) {
       const ccx = (c % CHUNKS) * CHUNK + half, ccz = ((c / CHUNKS) | 0) * CHUNK + half;
       const x = fx + wd(fx, ccx), z = fz + wd(fz, ccz);
@@ -350,7 +353,55 @@ export class GameRenderer {
       this.box.min.set(x - half, Math.min(lo, 0.16 - bend.k * farD), z - half);
       this.box.max.set(x + half, hi, z + half);
       this.vis[c] = this.frustum.intersectsBox(this.box) ? 1 : 0;
+      // trees stand taller, and one out of the picture can still throw its shadow into it
+      this.box.max.y += 1.4;
+      this.box.min.x += Math.min(0, sx) - 1;
+      this.box.max.x += Math.max(0, sx) + 1;
+      this.box.min.z += Math.min(0, sz) - 1;
+      this.box.max.z += Math.max(0, sz) + 1;
+      this.near[c] = this.vis[c] || this.frustum.intersectsBox(this.box) ? 1 : 0;
     }
+  }
+
+  /**
+   * Draw one of everything, hidden things too, while the loading screen is still up. The graphics card builds a
+   * material's shader and takes in a model the first time it's drawn, which can hold a real one up for a good part of a
+   * second: better now than the first time night falls or it rains.
+   */
+  async warm(): Promise<void> {
+    await Promise.allSettled([this.ready, this.hand.loaded, this.pet.loaded]);
+    const back: (() => void)[] = [];
+    this.scene.traverse((o) => {
+      if ((o as PointLight).isLight) return;
+      if (!o.visible) {
+        o.visible = true;
+        back.push(() => (o.visible = false));
+      }
+      const m = o as InstancedMesh;
+      if (m.isInstancedMesh && !m.count) {
+        m.count = 1;
+        back.push(() => (m.count = 0));
+      }
+    });
+    this.paint();
+    for (const f of back) f();
+  }
+
+  /** Build the shaders of something about to join the world. */
+  private prepare = (o: Object3D): Promise<unknown> => {
+    const was = this.gl.getRenderTarget();
+    if (this.post) this.gl.setRenderTarget(this.post.scene);
+    const at = [o, this.rig.camera, this.scene] as const;
+    const done = this.gl.extensions.has('KHR_parallel_shader_compile') ? this.gl.compileAsync(...at) : Promise.resolve(void this.gl.compile(...at));
+    this.gl.setRenderTarget(was);
+    return done;
+  };
+
+  private paint(): void {
+    const fog = this.scene.fog as Fog;
+    this.gl.info.reset();
+    if (this.post) this.post.render(this.scene, this.rig.camera, 1 - this.sky.night, fog.near, fog.far);
+    else this.gl.render(this.scene, this.rig.camera);
   }
 
   /** Off: everything moves but nothing is drawn. The smoke test draws only the frames it looks at. */
@@ -369,7 +420,7 @@ export class GameRenderer {
     this.cull(fx, fz);
     this.terrain.place(fx, fz, this.vis, this.rig.dist > 40);
     const cam = this.rig.camera.position;
-    this.flora.update(fx, fz, this.vis, cam.x, cam.y, cam.z);
+    this.flora.update(fx, fz, this.near, cam);
     this.maps.update(time, view.dt, view.crops);
     setClearView(this.rig.dist < 24 ? this.rig.dist : 0, this.rig.camera);
     this.grass.update(fx, fz, this.rig.dist, this.rig.yaw);
@@ -569,9 +620,6 @@ export class GameRenderer {
     }
     // like eyes, the picture opens up a little when the light is low
     this.gl.toneMappingExposure = this.exposure * (1 + 0.35 * this.sky.low * (1 - this.sky.night));
-    if (!this.draw) return;
-    this.gl.info.reset();
-    if (this.post) this.post.render(this.scene, this.rig.camera, 1 - this.sky.night, fog.near, fog.far);
-    else this.gl.render(this.scene, this.rig.camera);
+    if (this.draw) this.paint();
   }
 }

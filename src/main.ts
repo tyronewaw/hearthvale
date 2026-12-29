@@ -1055,7 +1055,7 @@ requestAnimationFrame((t) => {
   last = t;
   frame(t);
   // the world opens once its houses and people are there
-  R.ready.catch((e) => console.warn('Some models did not load', e)).then(() => {
+  R.ready.catch((e) => console.warn('Some models did not load', e)).then(() => R.warm()).then(() => {
     ui.loaded();
     window.__hv.ready = true;
   });

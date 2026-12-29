@@ -186,7 +186,7 @@ const target = (type = HalfFloatType, filter: typeof LinearFilter | typeof Neare
  * shadows, a glow round fires, lanterns and sun glints, tone mapping and a gentle colour grade.
  */
 export class Post {
-  private scene: WebGLRenderTarget;
+  readonly scene: WebGLRenderTarget;
   private ao = target(HalfFloatType, NearestFilter);
   private aoB = target();
   private down = Array.from({ length: LEVELS }, () => target());

@@ -227,8 +227,12 @@ export class Hand {
   /** How far it has been brought up, out of the way of what lies under it. */
   private raise = 0;
   private hoist = 0;
+  /** Which way that is: 0 towards the eye, 1 straight up. */
+  private steep = 0;
   /** How long the finger has been down, 0..1. */
   private writing = 0;
+
+  readonly loaded: Promise<void>;
 
   constructor(scene: Scene) {
     const bones: Bone[] = [this.wrist];
@@ -250,7 +254,7 @@ export class Hand {
     }
     this.root.add(this.wrist);
     this.root.updateMatrixWorld(true);
-    void this.load(new Skeleton(bones));
+    this.loaded = this.load(new Skeleton(bones));
     this.root.scale.setScalar(1.35);
     this.root.visible = false;
     scene.add(this.root);
@@ -299,7 +303,10 @@ export class Hand {
   private clearOf(under: Under, dt: number, scale: number, pose: HandPose): void {
     const way = tv2.copy(under.eye).sub(this.root.position), far = way.length();
     way.divideScalar(far || 1);
-    if (way.y < 0.35 || LADEN.has(pose)) way.set(0, 1, 0);
+    // (turning from the one to the other little by little, or the hand would leap as it is loaded or the view tips)
+    const lie = Math.min(1, Math.max(0, (0.55 - way.y) / 0.35));
+    this.steep += ((LADEN.has(pose) ? 1 : lie * lie * (3 - 2 * lie)) - this.steep) * (1 - Math.exp(-dt * 12));
+    way.lerp(UP, this.steep).normalize();
     /** How deep the worst of it would be, were the hand moved that far towards the eye and then that far up. */
     const deep = (on: number, up: number): number => {
       let d = -1e9;
@@ -322,7 +329,7 @@ export class Hand {
     for (let i = 0; i < 4; i++) on = Math.max(0, Math.min(far * 0.4, on + deep(on, 0) / way.y));
     const up = Math.max(0, deep(on, 0));
     // (up at once, or it would be seen to sink; down again gently)
-    const ease = (now: number, want: number) => now + (want - now) * (1 - Math.exp(-dt * (want > now ? 30 : 7)));
+    const ease = (now: number, want: number) => now + (want - now) * (1 - Math.exp(-dt * (want > now ? 20 : 7)));
     this.raise = ease(this.raise, on);
     this.hoist = ease(this.hoist, up);
     this.root.position.addScaledVector(way, this.raise);
@@ -346,6 +353,8 @@ export class Hand {
    * along `yaw`, blending into `pose`. `scale` keeps it a steady size on screen; with `touch`, `target` is where the palm goes.
    */
   update(dt: number, time: number, target: Vector3 | null, yaw: number, pose: HandPose, scale = 1.35, normal: Vector3 | null = null, touch = false, under: Under | null = null): void {
+    // (it grows and shrinks smoothly, as when it settles on the creature from high up)
+    scale = this.ready ? this.root.scale.x + (scale - this.root.scale.x) * (1 - Math.exp(-dt * 10)) : scale;
     this.root.scale.setScalar(scale);
     this.root.visible = !!target;
     if (!target) {
@@ -370,7 +379,7 @@ export class Hand {
     const P = POSES[pose], C = this.cur, rate = (r: number) => 1 - Math.exp(-dt * r), b = rate(14);
     for (let f = 0; f < 4; f++) for (let s = 0; s < 3; s++) C.f[f]![s]! += (P.f[f]![s]! - C.f[f]![s]!) * rate(17 - f * 2.2);
     for (let s = 0; s < 3; s++) C.t[s]! += (P.t[s]! - C.t[s]!) * b;
-    for (const key of ['spread', 'swing', 'opp', 'pitch', 'roll', 'yaw'] as const) C[key] += ((key === 'pitch' ? nod : P[key]) - C[key]) * b;
+    for (const key of ['spread', 'swing', 'opp', 'pitch', 'roll', 'yaw'] as const) C[key] += ((key === 'pitch' ? nod : (key === 'yaw' && touch ? POSES.stroke : P)[key]) - C[key]) * b; // (over the creature the arm comes in from the side, clear of its face)
 
     uClear.value += ((pose === 'write' ? 1.4 * scale : 0) - uClear.value) * b;
     if (uClear.value < 0.01) uClear.value = 0;

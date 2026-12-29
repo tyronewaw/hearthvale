@@ -6,6 +6,7 @@ import { Rng, hash2 } from '../sim/rng';
 import { sizeOf } from '../sim/village';
 import { CHUNK, CHUNKS, N, idx, tdist, wd, wrap, type State } from '../sim/world';
 import { SUB, WATER_Y, surfaceY } from './scale';
+import { Spread } from './spread';
 
 /** Samples round the planet in the height map: the drawn mesh's own grid. */
 export const G = N * SUB;
@@ -176,6 +177,10 @@ export class GroundMaps {
   private hTex = mapTexture(this.hf, G, true);
   private sTex = mapTexture(this.sf, SH, false);
   private wTex = mapTexture(this.wear, G, true);
+  /** The paths being worked out, before they are shown. */
+  private treading = new Uint8Array(G * G * 2);
+  private shoreJob = new Spread();
+  private wearJob = new Spread();
   private shoreAt = 0;
   private wearSig = '';
   private wearAt = 0;
@@ -197,7 +202,9 @@ export class GroundMaps {
     for (let c = 0; c < CHUNKS * CHUNKS; c++) this.sample(c);
     this.shoreAt = this.wearAt = 0;
     this.wearSig = '';
-    this.bakeShore();
+    this.wearJob = new Spread();
+    this.shoreJob.start(this.bakeShore());
+    this.shoreJob.run();
   }
 
   /** Re-sample one chunk's heights after an edit. */
@@ -235,6 +242,8 @@ export class GroundMaps {
     return y < 0.9 && DataUtils.fromHalfFloat(this.sf[j * SH + i]!) > -1.6;
   }
 
+  /** Counts up each time the shore does. */
+  shoreAnew = 0;
   /** Counts up each time the paths change. */
   trodAnew = 0;
 
@@ -244,10 +253,10 @@ export class GroundMaps {
   }
 
   /** Signed distance to the shoreline in tiles: positive out at sea, negative inland. */
-  private bakeShore(): void {
+  private *bakeShore(): Generator<void, void> {
     const wet = (x: number, z: number) => this.Y[z * SUB / 2 * G + x * SUB / 2]! < WATER_Y;
     const INF = 1e6, reach = SHORE_SEA * 2 + 2;
-    const edt = (inside: boolean): Float32Array => {
+    const edt = function* (inside: boolean): Generator<void, Float32Array> {
       const d = new Float32Array(SH * SH), g = new Float32Array(SH);
       // columns: distance to the nearest seed along z, going round the planet
       for (let x = 0; x < SH; x++) {
@@ -263,6 +272,7 @@ export class GroundMaps {
           run = wet(x, z) === inside ? 0 : run + 1;
           if (k < SH) d[z * SH + x] = Math.min(d[z * SH + x]!, run);
         }
+        if (x % 8 === 7) yield;
       }
       // rows: the nearest of the neighbours' columns
       for (let z = 0; z < SH; z++) {
@@ -275,25 +285,29 @@ export class GroundMaps {
           }
           d[z * SH + x] = Math.sqrt(best);
         }
+        if (z % 8 === 7) yield;
       }
       return d;
     };
-    const sea = edt(false), land = edt(true), raw = new Float32Array(SH * SH);
+    const sea = yield* edt(false), land = yield* edt(true), raw = new Float32Array(SH * SH), done = new Uint16Array(SH * SH);
     for (let i = 0; i < raw.length; i++) raw[i] = Math.max(-SHORE_LAND, Math.min(SHORE_SEA, (sea[i]! > 0 ? sea[i]! - 0.5 : 0.5 - land[i]!) / 2));
     // a small blur takes the stair-steps out
-    for (let z = 0; z < SH; z++)
+    for (let z = 0; z < SH; z++) {
+      if (z % 16 === 0) yield;
       for (let x = 0; x < SH; x++) {
         let s = 0;
         for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) s += raw[((z + j + SH) % SH) * SH + ((x + i + SH) % SH)]! * (i && j ? 1 : i || j ? 2 : 4);
-        this.sf[z * SH + x] = DataUtils.toHalfFloat(s / 16);
+        done[z * SH + x] = DataUtils.toHalfFloat(s / 16);
       }
+    }
+    this.sf.set(done);
     this.sTex.needsUpdate = true;
+    this.shoreAnew++;
   }
 
   /** Yards round buildings, and paths linking each tribe's homes and buildings back to its Hearth. */
-  private bakeWear(crops: Set<number>): void {
-    const S = this.S, W = this.wear;
-    this.trodAnew++;
+  private *bakeWear(fields: Set<number>): Generator<void, void> {
+    const S = this.S, W = this.treading, crops = new Set(fields);
     W.fill(0);
     const stamp = (x: number, z: number, r: number, soft: number, ch: number, amount: number) => {
       const R = r + soft, x0 = Math.floor((x - R) * SUB), x1 = Math.ceil((x + R) * SUB), z0 = Math.floor((z - R) * SUB), z1 = Math.ceil((z + R) * SUB);
@@ -318,6 +332,7 @@ export class GroundMaps {
       for (const n of nodes) {
         stamp(n.x, n.z, n.r * 0.75, 0.6, 0, 1);
         stamp(n.x, n.z, n.r * 0.8, 0.1, 1, 1);
+        yield;
       }
       if (nodes.length < 2) continue;
       // each place joins the nearest one already on the network, so paths branch like real ones
@@ -355,6 +370,7 @@ export class GroundMaps {
           }
           if (work < least) [best, least] = [b, work];
         }
+        yield;
         let wet = 0;
         for (let i = 0; i <= steps; i++) if (!dry(...at(i / steps))) wet++;
         if (wet > steps * 0.08) continue;
@@ -364,7 +380,10 @@ export class GroundMaps {
         }
       }
     }
+    yield;
     for (const t of crops) stamp((t % N) + 0.5, ((t / N) | 0) + 0.5, 0.56, 0.12, 1, 1);
+    this.wear.set(W);
+    this.trodAnew++;
     this.wTex.needsUpdate = true;
   }
 
@@ -395,17 +414,21 @@ export class GroundMaps {
       groundUniforms.uCover.value += (goal - groundUniforms.uCover.value) * (this.blend >= 1 ? 1 : Math.min(1, dt * 1.6));
     }
     // the shoreline follows land edits a few times a second
-    if (this.shoreAt && time > this.shoreAt) {
-      this.bakeShore();
+    if (this.shoreAt > 1 && time > this.shoreAt && !this.shoreJob.busy) {
+      this.shoreJob.start(this.bakeShore());
       this.shoreAt = 0;
     } else if (this.shoreAt === 1) this.shoreAt = time + 0.12;
-    if (time > this.wearAt) {
+    this.shoreJob.run(1.5);
+    if (time > this.wearAt && !this.wearJob.busy) {
       this.wearAt = time + 0.7;
       const sig = this.S.homes.map((b) => `${b.id},${b.lv + (b.up > 0 ? 0.5 : 0)},${b.tribe}`).join(';') + '|' + this.S.structs.map((s) => `${s.id},${s.tribe}`).join(';') + '|' + crops.size;
       if (sig !== this.wearSig) {
+        // (the first time all at once, so a world never opens without its paths)
+        this.wearJob.start(this.bakeWear(crops));
+        if (!this.wearSig) this.wearJob.run();
         this.wearSig = sig;
-        this.bakeWear(crops);
       }
     }
+    this.wearJob.run(1.2);
   }
 }
