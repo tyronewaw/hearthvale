@@ -43,6 +43,16 @@ describe('a big planet', () => {
     }
   });
 
+  it('always has a wood near the first homes, and room beside it', () => {
+    for (let s = 1; s <= 24; s++) {
+      const S = M.Sim.newWorld(s * 7919).S, [sx, sy] = S.start;
+      let trees = 0, close = 0;
+      S.tree.forEach((k, t) => { if (k) { const d = W.tdist(W.ix(t), W.iy(t), sx, sy); if (d < 20) trees++; if (d < 6) close++; } });
+      expect(trees).toBeGreaterThan(34);
+      expect(close).toBeLessThan(12);
+    }
+  });
+
   it('comes back from a save just as it was, and the save is small', () => {
     const sim = M.Sim.newWorld(42);
     for (let i = 0; i < 300; i++) sim.tick();

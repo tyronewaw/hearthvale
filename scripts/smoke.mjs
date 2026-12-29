@@ -1182,6 +1182,10 @@ const sections = {
     if (await pg.evaluate(() => !!document.querySelector('#menu.show') || window.__hv.tool() !== 'hand')) bad('Esc should have put the tool away first');
     const trees = await pg.evaluate(() => {
       const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = hv.N, wd = (a, b) => ((((b - a + N / 2) % N) + N) % N) - N / 2, out = [];
+      // (every world is a new one here: go to the nearest tree, wherever it is)
+      let near = 1e9, at = S.start;
+      S.tree.forEach((k, t) => { const d = Math.hypot(wd(S.start[0], t % N), wd(S.start[1], (t / N) | 0)); if (k && d < near) [near, at] = [d, [(t % N) + 0.5, ((t / N) | 0) + 0.5]]; });
+      r.still(); [r.fx, r.fz] = at; r.apply();
       S.tree.forEach((k, t) => {
         const x = r.fx + wd(r.fx, (t % N) + 0.5), z = r.fz + wd(r.fz, ((t / N) | 0) + 0.5), v = r.camera.position.clone().set(x, hv.groundAt(x, z) + 0.4 - hv.bendDrop(x, z), z).project(r.camera);
         if (k && Math.abs(v.x) < 0.45 && Math.abs(v.y) < 0.45) out.push({ x: (v.x + 1) * 640, y: (1 - v.y) * 400, d: Math.hypot(x - r.fx, z - r.fz) });

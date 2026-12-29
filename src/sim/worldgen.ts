@@ -219,8 +219,34 @@ export function generateWorld(seed: number): State {
       S.flower[t] = 0;
       S.rock[t] = 0;
     }
+  if (N > SMALL) homeWood(S, new Rng(seed ^ 0x2f6b9a31));
   S.rngState = R.s;
   return S;
+}
+
+/** On a wide planet's plains the nearest wood can be a long walk off: then one stands a little way from the first homes, to build with. */
+function homeWood(S: State, R: Rng): void {
+  const [sx, sy] = S.start, REACH = 17, ENOUGH = 60, FAR = 12, SIZE = 5.5;
+  let near = 0;
+  for (let j = -REACH; j <= REACH; j++) for (let i = -REACH; i <= REACH; i++) if (Math.hypot(i, j) <= REACH && S.tree[idx(sx + i, sy + j)]) near++;
+  if (near >= ENOUGH) return;
+  // whichever way has the most dry land for it, and trees there already for choice
+  let best = -1, cx = 0, cy = 0;
+  const turn = R.next() * Math.PI * 2;
+  for (let a = 0; a < 16; a++) {
+    const x = Math.round(sx + Math.cos(turn + (a / 16) * Math.PI * 2) * FAR), y = Math.round(sy + Math.sin(turn + (a / 16) * Math.PI * 2) * FAR);
+    let n = 0;
+    for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) if (Math.hypot(i, j) <= SIZE && !isWater(S, x + i, y + j)) n += S.tree[idx(x + i, y + j)] ? 1.5 : 1;
+    if (n > best) [best, cx, cy] = [n, x, y];
+  }
+  const pines = R.next() < 0.35;
+  for (let j = -6; j <= 6; j++)
+    for (let i = -6; i <= 6; i++) {
+      const t = idx(cx + i, cy + j), r = Math.hypot(i, j) / (SIZE * (0.8 + 0.4 * R.next())), k = R.next(), chance = 0.62 * (1 - r * r);
+      if (R.next() >= chance || S.tree[t] || S.rock[t] || isWater(S, cx + i, cy + j)) continue;
+      if (D8.some(([dx, dy]) => isWater(S, cx + i + dx, cy + j + dy))) continue;
+      S.tree[t] = r > 0.75 && k < 0.5 ? 3 : k < (pines ? 0.75 : 0.15) ? 2 : 1;
+    }
 }
 
 /** Tile indices of each landmass (4-connected, wrapping), largest first. */
