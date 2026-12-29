@@ -1,7 +1,7 @@
 import { Color, InstancedMesh, Matrix4, Quaternion, Vector3, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
 import { influenceField } from '../sim/village';
-import { CHUNK, N, idx, wd, wrap, type State, type Tribe } from '../sim/world';
+import { CHUNK, CHUNKS, N, idx, wd, wrap, type State, type Tribe } from '../sim/world';
 import { foliageMaterials, pebbleGeo } from './foliage';
 import type { GroundMaps } from './ground';
 import { castsShadow } from './materials';
@@ -61,15 +61,16 @@ export class BorderStones {
       }
   }
 
-  /** Draw the rows round the focus: each stone with its chunk's nearest image, as the terrain is. */
-  update(fx: number, fz: number, show: readonly boolean[]): void {
-    const key = `${Math.floor((fx - CHUNK / 2) / CHUNK)},${Math.floor((fz - CHUNK / 2) / CHUNK)},${show.join()}`;
+  /** Draw the rows round the focus, where the ground itself is in view: each stone with its chunk's nearest image, as the terrain is. */
+  update(fx: number, fz: number, show: readonly boolean[], vis: Uint8Array): void {
+    const key = `${vis.join('')},${Math.floor((fx - CHUNK / 2) / CHUNK)},${Math.floor((fz - CHUNK / 2) / CHUNK)},${show.join()}`;
     if (key === this.key) return;
     this.key = key;
     const n = [0, 0], half = CHUNK / 2;
     this.rows.forEach((row, t) => {
       if (!show[t]) return;
       for (const s of row) {
+        if (!vis[((s.z / CHUNK) | 0) * CHUNKS + ((s.x / CHUNK) | 0)]) continue;
         const k = n[s.shape]!, m = this.meshes[s.shape]!, cx = s.x - (s.x % CHUNK) + half, cz = s.z - (s.z % CHUNK) + half;
         if (k >= CAP) continue;
         m.setMatrixAt(k, m4.compose(v3.set(s.x + fx + wd(fx, cx) - cx, s.y, s.z + fz + wd(fz, cz) - cz), s.q, s3.set(s.r, s.tall, s.r)));

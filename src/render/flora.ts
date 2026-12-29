@@ -147,7 +147,7 @@ export class Flora {
    * focus crosses a line at 8 + 16k), the visible set changes, the camera moves to another
    * LOD cell, or the flora or season changes.
    */
-  update(fx: number, fz: number, vis: Uint8Array, camX: number, camZ: number): void {
+  update(fx: number, fz: number, vis: Uint8Array, camX: number, camY: number, camZ: number): void {
     let mask = '';
     for (let i = 0; i < vis.length; i += 16) {
       let w = 0;
@@ -171,11 +171,11 @@ export class Flora {
             else this.homesAt.set(t, [at]);
           }
     }
-    const key = `${Math.floor((fx - CHUNK / 2) / CHUNK)},${Math.floor((fz - CHUNK / 2) / CHUNK)}|${mask}|${Math.round(camX / 4)},${Math.round(camZ / 4)}`;
+    const key = `${Math.floor((fx - CHUNK / 2) / CHUNK)},${Math.floor((fz - CHUNK / 2) / CHUNK)}|${mask}|${Math.round(camX / 4)},${Math.round(camY / 4)},${Math.round(camZ / 4)}`;
     if (!this.dirty && key === this.layoutKey) return;
     this.dirty = false;
     this.layoutKey = key;
-    this.rebuild(fx, fz, vis, camX, camZ);
+    this.rebuild(fx, fz, vis, camX, camY, camZ);
   }
 
   /** The tile whose tree is out of the ground, in the pet's arms. */
@@ -223,7 +223,7 @@ export class Flora {
     return { k, pick, px, pz, y: gy - 0.03 - (k === 2 ? 0.075 * sc : Math.min(0.12, Math.hypot(gx, gz) * 0.09)), q, sc, tall: sc * (0.9 + ((h >>> 17) % 17) / 70), leaf: crownColour(k + 1, h, se) };
   }
 
-  private rebuild(fx: number, fz: number, vis: Uint8Array, camX: number, camZ: number): void {
+  private rebuild(fx: number, fz: number, vis: Uint8Array, camX: number, camY: number, camZ: number): void {
     const S = this.S, se = Math.max(0, this.season);
     const near = [[0, 0, 0], [0, 0], [0, 0]], farN = [[0, 0, 0], [0, 0], [0, 0]], nr = [0, 0, 0, 0];
     let nf = 0;
@@ -240,7 +240,7 @@ export class Flora {
         if (tree && t !== this.pulled) {
           const L = this.treeOn(x, y), { k, pick, px, pz } = L, T = this.shapes[k]![pick]!;
           m4.compose(v3.set(ox + px, L.y, oz + pz), L.q, s3.set(L.sc, L.tall, L.sc));
-          if (Math.hypot(ox + px - camX, oz + pz - camZ) > this.q.trees || near[k]![pick]! >= T.crown.instanceMatrix.count) {
+          if (Math.hypot(ox + px - camX, L.y - camY, oz + pz - camZ) > this.q.trees || near[k]![pick]! >= T.crown.instanceMatrix.count) {
             const i = farN[k]![pick]!++;
             T.far.setMatrixAt(i, m4);
             T.far.setColorAt(i, L.leaf);
@@ -268,7 +268,7 @@ export class Flora {
         }
         if (rock) {
           const sc = 0.6 + rock * 0.3, px = x + 0.5 + ((h % 29) / 29 - 0.5) * 0.3, pz = y + 0.5 + (((h >>> 5) % 29) / 29 - 0.5) * 0.3;
-          const k = Math.hypot(ox + px - camX, oz + pz - camZ) > this.q.trees ? 3 : h % 3, m = this.rocks[k]!;
+          const k = Math.hypot(ox + px - camX, surfaceY(S, px, pz) - camY, oz + pz - camZ) > this.q.trees ? 3 : h % 3, m = this.rocks[k]!;
           q4.setFromAxisAngle(up, ((h >>> 8) % 628) / 100);
           m4.compose(v3.set(ox + px, surfaceY(S, px, pz) + 0.05 * sc, oz + pz), q4, s3.set(sc * 1.15, sc * (0.8 + ((h >>> 14) % 30) / 80), sc));
           m.setMatrixAt(nr[k]!, m4);

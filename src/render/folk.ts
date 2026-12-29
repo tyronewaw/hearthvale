@@ -119,7 +119,7 @@ void folkPose() {
       if (hat < 1.5) {
         q.xz *= mix(1.0, 0.80, smoothstep(0.08, 0.42, q.y)) * mix(1.0, 0.72, smoothstep(0.42, 0.66, q.y));
         q.y = min(q.y, 0.75 + 0.3 * max(0.0, q.y - 0.75));
-      } else q.xz *= 1.0 - 0.19 * exp(-pow((q.y - 0.52 - 0.10 * q.z) / 0.17, 2.0)); // only a band: drawn in under it
+      } else q.xz *= 1.0 - 0.225 * exp(-pow((q.y - 0.52 - 0.10 * q.z) / 0.17, 2.0)); // only a band: drawn in under it
       p = uHead.xyz + q * uHead.w;
     }
     return p;

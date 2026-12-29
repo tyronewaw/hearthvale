@@ -335,7 +335,7 @@ export class GameRenderer {
     this.cull(fx, fz);
     this.terrain.place(fx, fz, this.vis, this.rig.dist > 40);
     const cam = this.rig.camera.position;
-    this.flora.update(fx, fz, this.vis, cam.x, cam.z);
+    this.flora.update(fx, fz, this.vis, cam.x, cam.y, cam.z);
     this.maps.update(time, view.dt, view.crops);
     setClearView(this.rig.dist < 24 ? this.rig.dist : 0, this.rig.camera);
     this.grass.update(fx, fz, this.rig.dist, this.rig.yaw);
@@ -504,7 +504,7 @@ export class GameRenderer {
     this.leash.update(view.dt, from, tied && from ? this.pet.tie(from) : null, 0.016 + 0.006 * (P?.stage ?? 0), (x, z) => surfaceY(S, wrap(x), wrap(z)), tied ? this.pet.trunk() : []);
     this.effects.update(S, fx, fz, time, this.sky.night);
     this.border.strong = view.tool === 'build' || !!view.bless;
-    this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6), fx, fz);
+    this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6), fx, fz, this.vis);
     const G = view.whirl;
     this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G);
     // festival music: notes rise from people dancing in the streets

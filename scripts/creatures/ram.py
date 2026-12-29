@@ -254,6 +254,8 @@ def sheep(stage):
         P.sheen(1, 0.26)
         # ---- the fleece
         W = grown(p, rag, np.clip(P.of("arm", "fore", "hand", "fing", "tips", "thumb") * 5 - 3, 0, 1))
+        if not old:  # the underside of the chin is face, not fleece
+            W = W * (1 - np.clip(P.of("jaw") * 3 - 0.8, 0, 1))
         P.colour(W, wool)
         P.colour(W * P.noise(9, 2) * 0.25, deep)
         # the wool shortens towards the face and round the horns, or its outer layers would end in square corners there
@@ -366,6 +368,8 @@ def sheep(stage):
         P.crease(bare, np.zeros(3))
         P.crease(lips * bare, (0.15, 0, 0))
         P.soft = np.where(F > 0.3, pick(0.55, 0.65, 0.8), P.soft) * (1 - pick(0.95, 0.7) * M.smile(P))
+        if not old:  # and light finds its way under it
+            P.soft = P.soft * (1 - 0.55 * np.clip(P.of("jaw") * 2, 0, 1) * np.clip(-n[:, 1] * 2, 0, 1))
         P.soft = np.where(W > 0.5, np.where(P.of("jaw") > 0.5, 0.40, 0.62), P.soft)
     v = H.v * (1 if H.v[2] > 0 else -1)
     return S, paint, dict(eyes=eyes, lid=(pick("#a06c42", "#96643c", "#7d5a40"),) * 4, coat=pick(0.030, 0.034, 0.038), teeth=M.teeth(0.235), strand=1.65, head=round(hs, 3), rings=pick(1, 0.9, 1.3), gape=pick(0.32, 0.38), grip=[round(float(a), 3) for a in v],

@@ -240,18 +240,18 @@ def headband():
     """A strip of cloth round the brow, knotted behind, its ends flying."""
     g = Gear(HEAD)
     a = np.linspace(0, 2 * np.pi, 40, endpoint=False)
-    path = np.stack([0.452 * np.sin(a), 0.27 + 0.05 * np.cos(a), 0.512 * np.cos(a) - 0.03], 1)
+    path = np.stack([0.398 * np.sin(a), 0.27 + 0.05 * np.cos(a), 0.458 * np.cos(a) - 0.03], 1)
     b, bf, uv = F.band(path, np.stack([np.sin(a), 0 * a + 0.1, np.cos(a)], 1), 0.088, 0.024, around=8)
     s = uv[:, 0]
     cloth = lambda p: rgb("#fff4e0") * (0.66 + 0.24 * noise(p, np.array([20.0, 90.0, 20.0]), 3))[:, None]
     zig = (np.abs(((s * 5.2) % 1) - 0.5) * 2 - 0.5) * 0.7
     tint = 1 - 0.45 * (np.abs(uv[:, 1] - zig) < 0.3)
     g.add(b, bf, cloth, tint, SASH, far=0.3)
-    k, kf = F.ball((0, 0.22, -0.575), 0.06, 8, (1.1, 0.9, 0.8))
+    k, kf = F.ball((0, 0.22, -0.520), 0.06, 8, (1.1, 0.9, 0.8))
     g.add(k, kf, cloth, 1.0, SASH, far=0.0)
     for dx, ln, sw in ((-0.10, 0.42, 0.10), (0.13, 0.34, -0.06)):
         t = np.linspace(0, 1, 7)[:, None]
-        q = np.array([0, 0.21, -0.595]) + t * [dx, -ln, -0.10] + np.sin(t * 4) * [sw * 0.4, 0, -0.05]
+        q = np.array([0, 0.21, -0.540]) + t * [dx, -ln, -0.10] + np.sin(t * 4) * [sw * 0.4, 0, -0.05]
         e, ef, _ = F.band(q, np.tile([0.2, 0.2, -1.0], (7, 1)), 0.10, 0.022, closed=False, tip=1.4, around=6)
         g.add(e, ef, cloth, 1.0, SASH, far=0.25)
     return g
