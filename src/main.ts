@@ -2,7 +2,7 @@ import '@fontsource/alegreya-sans/latin-400.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
-import { Vector2, Vector3 } from 'three';
+import { Vector2, Vector3, type Ray } from 'three';
 import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, type ToolId } from './sim/defs';
 import { graveAt } from './render/graves';
 import { epitaph } from './ui/epitaph';
@@ -13,23 +13,25 @@ import { V2_KEY, migrateV2 } from './sim/migrate';
 import { Ambient, type Place } from './audio/ambient';
 import { Audio } from './audio/audio';
 import { Voices, type Listener } from './audio/voices';
-import { TOOL } from './sim/defs';
+import { TOOL, inPlay } from './sim/defs';
 import { Sim } from './sim/sim';
 import { feeling, reach } from './sim/belief';
 import { ADULT, ELDER, TODDLER, familyOf, nameOf, years } from './sim/people';
 import { armfulMax, gatherEvery, gatherRadius, harvest, isLoad, loadSize, reapable } from './sim/gather';
+import { beyond, palmRadius, shore, stepGrip, type Knocked } from './sim/palm';
 import { beliefRate, rivalMood } from './sim/rival';
 import type { Plan } from './render/buildings';
 import { brought, facing, lacking, outlook, planRoad, plots, roadBit, whyNot } from './sim/building';
-import { NEW_SIZE, centreX, centreY, fields, inInfluence, landFor, rivalHearth, sizeOf, startle, storeSpots, workersAt } from './sim/village';
+import { NEW_SIZE, centreX, centreY, fields, girthOf, inInfluence, landFor, rivalHearth, sizeOf, startle, storeSpots, workersAt } from './sim/village';
 import { isWater } from './sim/terrain';
-import { DAY, TICK, idx, season, tdist, wd, wrap } from './sim/world';
+import { DAY, N, TICK, aloft, idx, season, tdist, wd, wrap } from './sim/world';
 import { bendDrop } from './render/bend';
 import { CameraRig } from './render/camera-rig';
 import { treeKind } from './render/flora';
 import { detectQuality } from './render/quality';
-import { hover, uGod } from './render/hand';
+import { hover, uGod, uGrip } from './render/hand';
 import { isMiracle } from './render/miracle';
+import { HOMES, STRUCT_MODELS } from './render/housemodels';
 import { GameRenderer, handSize } from './render/renderer';
 import { standY, surfaceY } from './render/scale';
 import { Controls } from './input/controls';
@@ -38,7 +40,7 @@ import { ballisticLanding } from './physics/ballistic';
 import { Physics, VILL_CENTRE } from './physics/physics';
 import { throwVelocity, trimTrail, type TrailPoint } from './physics/throw';
 import type { HandPose } from './render/hand';
-import type { GroundHit } from './input/picking';
+import { better, meets, tilesUnder, type GroundHit, type Meet } from './input/picking';
 import { Ui, type BuildPick } from './ui/hud';
 import { Conscience } from './ui/conscience';
 import { PetCard } from './ui/petcard';
@@ -151,6 +153,26 @@ let sendMode = false;
 const petFlung = new WeakSet<Held>();
 /** Gathering: time towards the next thing, how many so far (the notes climb), and when the hand last filled up. */
 const pick = { t: 0, n: 0, wind: 0 };
+/** The hand laid on the land: how fast it is going (tiles a second, smoothed), and where it was. */
+const palm = { vx: 0, vy: 0, x: 0, y: 0, down: false };
+/** The hand knocking: on what, where its knuckles land, and which beats have been struck. */
+let rap: { t: number; n: number; what: Knocked; b: Home | Struct | null; x: number; z: number } | null = null;
+/** The one villager in the hand was clicked, not dragged: they stay in it until the next click. */
+let kept = false;
+/** Close in, where it would be no bigger than they are, the hand swells to hold a handful of people. */
+let grown = 1;
+/** With the hand down over a building it makes a fist and waits at the wall, unless it is being swept past. */
+let poised: Home | Struct | null = null;
+const BEATS: Record<Knocked, number[]> = { home: [0.24, 0.46], building: [0.24, 0.46], ground: [0.24, 0.46], hearth: [0.3, 0.72, 1.14] };
+/** After the last beat the fist springs back, this long. */
+const RECOIL = 0.34;
+/** How strongly the hand holds on (1 at home), how far past the border it is, and the shore it is drawn back to once it has let go. */
+const reaching = { grip: 1, out: 0, warned: false };
+let tow: { x: number; z: number; t: number } | null = null;
+/** An armful of people being flung: they leave the hand one after another. */
+/** The palm stays open a moment after it has flung people out of it. */
+let openT = 0;
+let fling: { v: ReturnType<typeof throwVelocity>; t: number; i: number } | null = null;
 /** Last hand grip position, for nudging the pet with a sweep of the open hand. */
 /** The last release, for debugging throw feel (window.__hv.lastThrow()). */
 let lastThrow: unknown = null, carryFrames = 0, noTarget = 0;
@@ -167,6 +189,11 @@ const listener = (): Listener => ({ fx: rig.fx, fz: rig.fz, dist: rig.dist, righ
 
 let tool: ToolId = 'hand';
 /** The tool in the hand was drawn, so the hand empties once it is cast; and the shape the line looks like so far. */
+/** The miracle a stroke calls, if it is one that is in play. */
+const known = (ink: Parameters<typeof recognise>[0]): Drawn | null => {
+  const id = recognise(ink);
+  return id && inPlay(id) ? id : null;
+};
 let drawn = false, likeness: Drawn | null = null, chimed = 0;
 /** What the Build tool is set to: a building, a home, a road, or taking things down. */
 let bsel: BuildPick = 'home';
@@ -254,25 +281,72 @@ const ndc = (cx: number, cy: number) => {
   return { x: ((cx - r.left) / r.width) * 2 - 1, y: -((cy - r.top) / r.height) * 2 + 1, w: r.width, h: r.height };
 };
 const pv = new Vector3();
-/** Nearest tree or rock to a screen point (picked by where they're drawn, not the ground behind). */
-function pickFlora(cx: number, cy: number, hit: GroundHit | null): { k: 'tree' | 'rock'; x: number; y: number } | null {
-  if (!hit) return null;
-  const p = ndc(cx, cy), S = sim.S, { fx, fz } = rig;
-  let best: { k: 'tree' | 'rock'; x: number; y: number } | null = null, bd = 26;
-  for (let dy = -3; dy <= 3; dy++)
-    for (let dx = -3; dx <= 3; dx++) {
-      const x = wrap(hit.tx + dx), y = wrap(hit.tz + dy), t = idx(x, y);
-      const k = S.tree[t] ? 'tree' : S.rock[t] ? 'rock' : null;
-      if (!k) continue;
-      const wx = fx + wd(fx, x + 0.5), wz = fz + wd(fz, y + 0.5);
-      pv.set(wx, surfaceY(S, x + 0.5, y + 0.5) + (k === 'tree' ? 0.65 : 0.15) - bendDrop(wx, wz), wz).project(rig.camera);
-      const d = Math.hypot(((pv.x - p.x) * p.w) / 2, ((pv.y - p.y) * p.h) / 2);
-      if (d < bd) {
-        bd = d;
-        best = { k, x, y };
-      }
+/** The pointer's ray, and how many pixels high the view is. */
+function rayAt(cx: number, cy: number): [Ray, number] {
+  const p = ndc(cx, cy);
+  return [rig.rayFrom(pn.set(p.x, p.y)).ray, p.h];
+}
+interface Flora {
+  k: 'tree' | 'rock';
+  x: number;
+  y: number;
+  at: Meet;
+}
+/** The tree or rock at a screen point: whatever is drawn there, from its foot to its crown. */
+function pickFlora(cx: number, cy: number): Flora | null {
+  const S = sim.S, { fx, fz } = rig, cam = rig.camera, [ray, high] = rayAt(cx, cy), hit = controls.hover;
+  let best: Flora | null = null;
+  for (const t of tilesUnder(S, ray, hit && pv.set(hit.x, hit.y, hit.z).distanceTo(ray.origin), 1.9)) {
+    const k = S.tree[t] ? 'tree' : S.rock[t] ? 'rock' : null, x = t % N, y = (t / N) | 0;
+    if (!k) continue;
+    let at: Meet | null;
+    if (k === 'tree') {
+      const L = R.treeOn(x, y), wx = fx + wd(fx, L.px), wz = fz + wd(fz, L.pz), y0 = L.y - bendDrop(wx, wz), [r, tall] = [[0.36, 1.1], [0.26, 1.35], [0.26, 0.2]][L.k]!;
+      at = meets(ray, cam, high, wx, y0, y0 + tall! * L.tall, wz, r! * L.sc, 14);
+    } else {
+      const sc = 0.6 + S.rock[t]! * 0.3, wx = fx + wd(fx, x + 0.5), wz = fz + wd(fz, y + 0.5), y0 = surfaceY(S, x + 0.5, y + 0.5) - bendDrop(wx, wz);
+      at = meets(ray, cam, high, wx, y0, y0 + 0.2 * sc, wz, 0.3 * sc, 14);
     }
+    if (at && (!best || better(at, best.at))) best = { k, x, y, at };
+  }
   return best;
+}
+/** What the hand would take hold of at a screen point: a person first, then the store's piles, then a tree or rock. */
+function pickThing(cx: number, cy: number): { v?: Vill; store?: 'food' | 'wood'; flora?: Flora; at?: Meet } {
+  // a home under the pointer hides what's behind it, and isn't mistaken for what's beside it
+  const b = pickBuilding(cx, cy), c = rig.camera.position;
+  let wall = 1e9;
+  if (b) {
+    const [x, z, g] = girthOf(b), wx = rig.fx + wd(rig.fx, x), wz = rig.fz + wd(rig.fz, z);
+    wall = Math.hypot(wx - c.x, surfaceY(sim.S, x, z) - bendDrop(wx, wz) + 0.3 - c.y, wz - c.z) - g * 0.5;
+  }
+  const seen = (at: Meet) => !b || (at.off <= 1 && at.t < wall);
+  const v = R.villagers.pick(rig.camera, ...rayAt(cx, cy));
+  if (v && seen(v.at)) return { v: v.v, at: v.at };
+  const store = pickStore(cx, cy);
+  if (store) return { store };
+  const flora = pickFlora(cx, cy);
+  return flora && seen(flora.at) ? { flora, at: flora.at } : {};
+}
+
+/**
+ * Where the hand reaches when it's over something, or has just taken hold of it: the pointer's own line, as far off as the
+ * thing is. (The ground behind a tree on a ridge can be a long way past it.) It holds until the pointer moves on.
+ */
+let reachTo: { x: number; y: number; z: number; cx: number; cy: number; fx: number; fz: number; held: boolean } | null = null;
+function reachFor(at: Meet | undefined, cx: number, cy: number, held: boolean): void {
+  if (!at) {
+    reachTo = null;
+    return;
+  }
+  const p = rayAt(cx, cy)[0].at(at.t, pv);
+  reachTo = { x: p.x, y: standY(sim.S, wrap(p.x), wrap(p.z)) - bendDrop(p.x, p.z), z: p.z, cx, cy, fx: rig.fx, fz: rig.fz, held };
+}
+/** The spot the hand is over, or null when it's against the sky. */
+function under(): { x: number; y?: number; z: number } | null {
+  const p = controls.pointer, r = reachTo;
+  if (r?.held && (!p || Math.hypot(p.x - r.cx, p.y - r.cy) > 26 || !sim.S.held || Math.hypot(rig.fx - r.fx, rig.fz - r.fz) > 0.3)) reachTo = null;
+  return reachTo ?? controls.hover;
 }
 
 const controls = new Controls(canvas, rig, {
@@ -284,12 +358,19 @@ const controls = new Controls(canvas, rig, {
     if (ok) controls.updateHover();
   },
   tryGrab: (cx, cy) => {
-    const p = ndc(cx, cy);
-    const v = R.villagers.pick(rig.camera, p.x, p.y, p.w, p.h, 20);
+    const at = controls.hover;
+    kept = false;
+    if (tow || sendMode) return false;
+    // far from home its strength has to come back first
+    if (!sim.sandbox && reaching.grip < BALANCE.reach.again && at && beyond(sim.S, wrap(at.x), wrap(at.z)) > 0) {
+      ui.toast('Here they have not learned your name. Your hand has no strength yet');
+      sim.emit({ k: 'sfx', id: 'no' });
+      return false;
+    }
+    const { v, store, flora: f, at: met } = pickThing(cx, cy);
+    if (store) return sim.scoop(store);
+    if (met) reachFor(met, cx, cy, true);
     if (v) return sim.grab(v.id);
-    const s = pickStore(cx, cy);
-    if (s) return sim.scoop(s);
-    const f = pickFlora(cx, cy, controls.hover);
     // a field, unless a tree or rock is right there
     const g = controls.hover;
     if (!f && g && sim.grabGrain(g.tx, g.tz)) {
@@ -300,11 +381,27 @@ const controls = new Controls(canvas, rig, {
     R.uproot(f.x + 0.5, f.y + 0.5, f.k === 'tree');
     return true;
   },
-  loaded: () => isLoad(sim.S.held),
+  loaded: () => inHand(),
+  person: () => sim.S.held?.k === 'v' && sim.S.held.v.tribe === 0,
+  palmable: () => tool === 'hand' && !sim.S.held && !sendMode && !tow && !fling && !rap && rig.dist <= BALANCE.palm.farthest && (sim.sandbox || reaching.grip > 0) && !(controls.pointer && overPet(controls.pointer.x, controls.pointer.y)),
+  knock: (cx, cy) => {
+    const b = pickBuilding(cx, cy), h = controls.hover;
+    if (!b && !h) return;
+    const [x, z] = b ? girthOf(b) : [wrap(h!.x), wrap(h!.z)];
+    rap = { t: 0, n: 0, what: !b ? 'ground' : b.kind === 'home' ? 'home' : b.k === 'hearth' ? 'hearth' : 'building', b, x, z };
+  },
   gather,
   pour,
-  loadOne: () => {
-    if (sendable()) letGo(sim.release(handful())!, 0.35);
+  keep: () => {
+    if (sim.S.held?.k === 'v' && !sim.S.held.more) kept = true;
+  },
+  cancel: () => {
+    if (inHand()) return unload(true);
+    if (sendMode) {
+      sendMode = false;
+      petCard.setSending(false);
+    } else if (tool === 'build' && (site.road.length || site.at || site.copy)) dropPlan();
+    else if (tool !== 'hand') pickTool('hand');
   },
   unload,
   drop: () => release(),
@@ -344,11 +441,6 @@ const controls = new Controls(canvas, rig, {
     site.spin++;
     audio.sfx('grab');
   },
-  cancel: () => {
-    if (tool === 'hand') return;
-    if (tool === 'build' && (site.road.length || site.at || site.copy)) return dropPlan();
-    if (tool === 'build') pickTool('hand');
-  },
   castable: (id) => isMiracle(id) && (sandbox || sim.S.best >= TOOL[id]!.need),
   cast: (id, hit) => {
     const v = throwVelocity(trail, performance.now()), g = R.hand.palm;
@@ -376,11 +468,11 @@ const controls = new Controls(canvas, rig, {
     if (pathLength(ink) > (chimed + 1) * 70) audio.scribe(chimed++);
     if (ink.length % 3) return;
     // it takes on the miracle's colour as soon as the shape is clear
-    likeness = recognise(ink);
+    likeness = known(ink);
     R.stroke.tint(likeness);
   },
   drawEnd: (ink, cancel) => {
-    const id = cancel ? null : recognise(ink), T = id && TOOL[id];
+    const id = cancel ? null : known(ink), T = id && TOOL[id];
     if (T && (sandbox || (sim.S.best >= T.need && sim.S.faith >= T.cost))) {
       R.stroke.end(id);
       sendMode = false;
@@ -447,6 +539,23 @@ function pickStore(cx: number, cy: number): 'food' | 'wood' | null {
   return best;
 }
 
+/** The home or building drawn under a screen point (picked by where it stands, not the ground behind it). */
+function pickBuilding(cx: number, cy: number): Home | Struct | null {
+  const p = ndc(cx, cy), S = sim.S, { fx, fz } = rig, hit = controls.hover;
+  let best: Home | Struct | null = null, bd = 1;
+  for (const b of [...S.homes, ...S.structs]) {
+    const [x, z, g] = girthOf(b), wx = fx + wd(fx, x), wz = fz + wd(fz, z);
+    if (hit && Math.hypot(wx - hit.x, wz - hit.z) > 6) continue;
+    const tall = b.kind === 'home' ? 0.55 + b.lv * 0.16 : b.k === 'hearth' ? 0.3 : 0.9, y = surfaceY(S, x, z) - bendDrop(wx, wz);
+    pv.set(wx, y + tall / 2, wz).project(rig.camera);
+    const mx = pv.x, my = pv.y, rad = g + 0.12;
+    pv.set(wx, y + tall / 2, wz).addScaledVector(pr.setFromMatrixColumn(rig.camera.matrixWorld, 0), 1).project(rig.camera);
+    const px = Math.hypot(((pv.x - mx) * p.w) / 2, ((pv.y - my) * p.h) / 2), d = Math.hypot(((mx - p.x) * p.w) / 2 / (px * rad), ((my - p.y) * p.h) / 2 / (px * Math.max(rad * 0.8, tall / 2 + 0.1)));
+    if (d < bd) [best, bd] = [b, d];
+  }
+  return best;
+}
+
 const pn = new Vector2(), pp = new Vector3(), pr = new Vector3();
 /** Where a screen point touches the pet, and which way it faces there. */
 function petAt(cx: number, cy: number, pad = 0): ReturnType<typeof R.pet.hit> {
@@ -467,7 +576,18 @@ function overPet(cx: number, cy: number): boolean {
 }
 
 /** Launch something the sim wants flown (the monkey's mischief). */
-function launchFromSim(obj: Held, x: number, z: number, vx: number, vz: number): void {
+function launchFromSim(obj: Held, x: number, z: number, vx: number, vz: number, vy = 4, by?: 'palm'): void {
+  if (by === 'palm') {
+    // bowled over where they stood, or a boulder set rolling
+    const y0 = standY(sim.S, x, z) + (obj.k === 'v' ? VILL_CENTRE : 0.2);
+    petFlung.add(obj);
+    if (physics) physics.launch(obj, x, y0, z, vx, vy, vz, obj.k === 'v', obj.k === 'v' ? (Math.random() < 0.5 ? -1 : 1) * (0.7 + Math.random() * 0.8) : 0.6);
+    else {
+      const l = ballisticLanding(sim.S, x, y0, z, vx, vy, vz, false);
+      sim.landed(obj, l.x, l.z, false, true);
+    }
+    return;
+  }
   petFlung.add(obj);
   let y = standY(sim.S, x, z) + 0.6;
   if (R.pet.centre.visible) {
@@ -485,9 +605,10 @@ function launchFromSim(obj: Held, x: number, z: number, vx: number, vz: number):
 
 /** Homes and buildings a throw from here could bounce off. */
 function walls(x: number, z: number) {
-  const S = sim.S, out: { x: number; y: number; z: number; r: number; h: number }[] = [];
-  for (const b of S.homes) if (tdist(b.x + 0.5, b.y + 0.5, x, z) < 22) out.push({ x: b.x + 0.5, y: surfaceY(S, b.x + 0.5, b.y + 0.5), z: b.y + 0.5, r: 0.27 + b.lv * 0.09, h: 0.6 + b.lv * 0.2 });
-  for (const s of S.structs) if (s.prog >= 1 && s.k !== 'hearth' && s.k !== 'pen' && tdist(centreX(s), centreY(s), x, z) < 22)
+  // (not one the hand is right above: what it lets go would be spat back out of the roof)
+  const S = sim.S, out: { x: number; y: number; z: number; r: number; h: number }[] = [], clear = (px: number, pz: number, r: number) => { const d = tdist(px, pz, x, z); return d < 22 && d > r + 0.45; };
+  for (const b of S.homes) if (clear(b.x + 0.5, b.y + 0.5, 0.27 + b.lv * 0.09)) out.push({ x: b.x + 0.5, y: surfaceY(S, b.x + 0.5, b.y + 0.5), z: b.y + 0.5, r: 0.27 + b.lv * 0.09, h: 0.6 + b.lv * 0.2 });
+  for (const s of S.structs) if (s.prog >= 1 && s.k !== 'hearth' && s.k !== 'pen' && clear(centreX(s), centreY(s), sizeOf(s) * 0.42))
     out.push({ x: centreX(s), y: surfaceY(S, centreX(s), centreY(s)), z: centreY(s), r: sizeOf(s) * 0.42, h: 0.6 + sizeOf(s) * 0.4 });
   return out;
 }
@@ -498,11 +619,13 @@ function handful(): number {
   return isLoad(h) && (h.k === 'food' || h.k === 'wood' || h.k === 'grain') ? Math.max(BALANCE.gather.pour[h.k], Math.ceil(loadSize(h) / 14)) : 1;
 }
 const sendable = () => isLoad(sim.S.held);
+/** Does something stay in the hand with no button held? A load does, and so does one villager who was clicked. */
+const inHand = () => isLoad(sim.S.held) || (kept && sim.S.held?.k === 'v');
 
 /** The button is held on something: more of its kind is drawn in from the circle round the hand. */
 function gather(dt: number): void {
-  const at = controls.hover, h = sim.S.held;
-  if (!at || !isLoad(h)) return;
+  const at = under(), h = sim.S.held;
+  if (!at || !h || (h.k !== 'v' && !isLoad(h))) return;
   pick.wind = 1;
   pick.t += dt;
   const every = gatherEvery(sim.S);
@@ -515,29 +638,33 @@ function gather(dt: number): void {
     pick.t -= every;
     R.gathered(o);
     audio.pluck(o.k, pick.n++);
-    const n = loadSize(h), full = n >= armfulMax(sim.S, h.k);
+    const now = sim.S.held;
+    if (!isLoad(now)) return;
+    const n = loadSize(now), full = n >= armfulMax(sim.S, now.k);
     if (full) {
       audio.sfx('full');
       conscience.note('full');
-    } else if (n === 6) conscience.note('armful');
+    } else if (now.k === 'v' ? n === 3 : n === 6) conscience.note(now.k === 'v' ? 'crowd' : 'armful');
   }
 }
 
 /** Seconds between one thing and the next leaving a tipped hand. */
-const POUR = 0.08;
+const POUR = 0.08, STEP_OFF = 0.22;
 /** The button is held with a full hand: things slide out of it, a few at a time. */
 function pour(dt: number): void {
+  if (kept) return unload(false);
   pick.t += dt;
-  const each = handful();
-  for (; pick.t >= POUR && sendable(); pick.t -= POUR) letGo(sim.release(each)!, 0.45);
+  const each = handful(), every = sim.S.held?.k === 'v' ? STEP_OFF : POUR;
+  for (; pick.t >= every && sendable(); pick.t -= every) letGo(sim.release(each)!, 0.45);
 }
 
 /** One piece of an armful leaves the palm, scattered by `wide`, with this much of a throw behind it. */
 function letGo(obj: Held, wide: number, v = { vx: 0, vy: 0, vz: 0, thrown: false }, i = 0): void {
-  const p = R.hand.palm, size = R.hand.root.scale.x, a = i * 2.39996 + Math.random(), r = Math.sqrt(i + Math.random()) * 0.13 * size;
-  const x = wrap(p.x + Math.cos(a) * r), z = wrap(p.z + Math.sin(a) * r), y = p.y + (v.thrown ? 0.1 + Math.random() * 0.25 : -0.05) * size;
+  // (people step down off the fingertips; everything else slides out of the palm)
+  const folk = obj.k === 'v', down = folk && !v.thrown, p = folk && !v.thrown ? R.hand.edge : R.hand.palm, size = R.hand.root.scale.x, a = i * 2.39996 + Math.random(), r = down ? 0.12 + Math.random() * 0.4 : Math.sqrt(i + Math.random()) * 0.13 * size;
+  const x = wrap(p.x + Math.cos(a) * r), z = wrap(p.z + Math.sin(a) * r), y = folk && !v.thrown ? Math.max(p.y, standY(sim.S, x, z) + VILL_CENTRE) : p.y + (v.thrown ? 0.1 + Math.random() * 0.25 : -0.05) * size;
   // each flies a little differently, so an armful spreads as it goes
-  const turn = v.thrown ? (Math.random() - 0.5) * 0.5 : 0, k = v.thrown ? 0.8 + Math.random() * 0.34 : 1, c = Math.cos(turn) * k, s = Math.sin(turn) * k;
+  const turn = v.thrown ? (Math.random() - 0.5) * (folk ? 0.32 : 0.5) : 0, k = v.thrown ? (folk ? 0.88 + Math.random() * 0.24 : 0.8 + Math.random() * 0.34) : 1, c = Math.cos(turn) * k, s = Math.sin(turn) * k;
   const vx = v.vx * c - v.vz * s + Math.cos(a) * wide, vz = v.vx * s + v.vz * c + Math.sin(a) * wide, vy = v.vy * k;
   R.sent(obj);
   if (physics) physics.launch(obj, x, y, z, vx, vy, vz, v.thrown, v.thrown ? (Math.random() < 0.3 ? -1 : 1) * (0.5 + Math.random() * 1.3) : (Math.random() - 0.5) * 2);
@@ -550,12 +677,24 @@ function letGo(obj: Held, wide: number, v = { vx: 0, vy: 0, vz: 0, thrown: false
 /** All of it at once: put down where the hand is, or flung if it was moving. */
 function unload(gently: boolean): void {
   const h = sim.S.held;
-  if (!isLoad(h)) return;
+  if (!inHand() || !h) return;
+  if (gently) trail.length = 0;
+  if (!isLoad(h)) return release();
   if (loadSize(h) === 1 && h.k !== 'grain' && !gently) return release(); // one thing is let go as it always was
   const v = gently ? { vx: 0, vy: 0, vz: 0, thrown: false } : throwVelocity(trail, performance.now());
   trail.length = 0;
-  const each = h.k === 'tree' || h.k === 'rock' ? 1 : Math.max(BALANCE.gather.pour[h.k], Math.ceil(h.n / 8));
-  for (let i = 0; sendable(); i++) letGo(sim.release(each)!, 0.9, v, i);
+  if (h.k === 'v' && v.thrown) {
+    // one after another, all a little differently
+    const p = R.hand.palm;
+    physics?.setWalls(walls(wrap(p.x), wrap(p.z)));
+    fling = { v, t: -0.08, i: 0 }; // (the arm comes through first)
+    sim.emit({ k: 'sfx', id: 'throw' });
+    voices.say('throw', wrap(p.x), wrap(p.z), h.v.id, listener());
+    conscience.note('throw', true);
+    return;
+  }
+  const each = !('n' in h) ? 1 : Math.max(BALANCE.gather.pour[h.k], Math.ceil(h.n / 8));
+  for (let i = 0; sendable(); i++) letGo(sim.release(each)!, h.k === 'v' ? 0.5 : 0.9, v, i);
   if (v.thrown) {
     const p = R.hand.palm;
     physics?.setWalls(walls(wrap(p.x), wrap(p.z)));
@@ -567,6 +706,7 @@ function unload(gently: boolean): void {
 function release(): void {
   const held = sim.S.held;
   if (!held) return;
+  kept = false;
   const now = performance.now(), v = throwVelocity(trail, now);
   lastThrow = { trail: trail.map((p) => ({ ...p, t: p.t - now })), ...v, carryFrames, noTarget };
   carryFrames = noTarget = 0;
@@ -589,6 +729,74 @@ function release(): void {
       conscience.note('throw', true);
     }
   }
+}
+
+/** The hand's own business each frame: knocking, flinging an armful of people, and the hold it has out past the border. */
+function handWork(rdt: number): void {
+  const S = sim.S;
+  if (rap) {
+    const beats = BEATS[rap.what];
+    rap.t += rdt;
+    while (rap.n < beats.length && rap.t >= beats[rap.n]!) {
+      const last = ++rap.n === beats.length, p = R.hand.knuckle, bx = wd(p.x, rap.x), bz = wd(p.z, rap.z), bd = Math.hypot(bx, bz) || 1;
+      audio.knock(rap.what, rap.n, Math.max(0.25, nearness(rap.x, rap.z)));
+      R.knocked(rap.what, rap.what === 'hearth' ? rap.x : wrap(p.x), rap.what === 'home' || rap.what === 'building' ? p.y : standY(S, rap.x, rap.z), rap.what === 'hearth' ? rap.z : wrap(p.z), rap.b ? { id: rap.b.id, dx: bx / bd, dz: bz / bd } : undefined);
+      if (!last) continue;
+      const what = sim.knock(rap.b, rap.x, rap.z);
+      if (what === 'hearth') conscience.note('drum');
+      else if (what === 'home') conscience.note(R.sky.night > 0.5 ? 'nightknock' : 'knock');
+    }
+    if (rap.t > beats.at(-1)! + RECOIL) rap = null;
+  }
+  openT -= rdt;
+  if (fling && (fling.t += rdt) >= 0) {
+    for (; fling.t >= 0.04 && sendable(); fling.t -= 0.04) letGo(sim.release(1)!, 0.4, fling.v, fling.i++);
+    if (!sendable()) {
+      fling = null;
+      openT = 0.28;
+    }
+  }
+  // out past the border the hold wears off; home again, or with nothing in it, it comes back
+  const g = R.hand.palm, gx = wrap(g.x), gz = wrap(g.z), using = !!S.held || palm.down;
+  reaching.out = using && !sim.sandbox ? beyond(S, gx, gz) : 0;
+  if (sim.sandbox) reaching.grip = 1;
+  else if (!paused) reaching.grip = stepGrip(reaching.grip, rdt, reaching.out, using);
+  uGrip.value += (reaching.grip - uGrip.value) * Math.min(1, rdt * 6);
+  audio.thin(using && reaching.out > 0 ? 1 - reaching.grip : 0);
+  if (reaching.out > 0 && reaching.grip < 0.5 && !reaching.warned) {
+    reaching.warned = true;
+    ui.toast('Your hand is losing its hold, this far from your people');
+    conscience.note('faraway', true);
+  } else if (reaching.grip > 0.95) reaching.warned = false;
+  if (S.held && reaching.grip <= 0 && !tow) {
+    // it slips from the fingers: over the sea, it is brought to the nearest shore first
+    controls.letGo();
+    const [x, z] = shore(S, gx, gz);
+    tow = { x, z, t: 0 };
+  }
+  if (tow) {
+    tow.t += rdt;
+    if (!S.held) tow = null;
+    else if (tdist(gx, gz, tow.x, tow.z) < 0.6 || tow.t > 4) {
+      trail.length = 0;
+      if (sendable()) unload(true);
+      else release();
+      if (!S.held) tow = null;
+    }
+  }
+  // the palm on the land, and how fast it goes
+  const down = controls.palming && !poised && R.hand.root.visible && g.y - standY(S, gx, gz) < 0.34 * R.hand.root.scale.x + 0.1;
+  if (down && palm.down && rdt > 0) {
+    const vx = wd(palm.x, gx) / rdt, vy = wd(palm.y, gz) / rdt, k = 1 - Math.exp(-rdt * 16);
+    palm.vx += (vx - palm.vx) * k;
+    palm.vy += (vy - palm.vy) * k;
+  } else palm.vx = palm.vy = 0;
+  Object.assign(palm, { x: gx, y: gz, down });
+  const speed = Math.hypot(palm.vx, palm.vy);
+  const el = R.hand.elbow;
+  sim.hand.palm = down ? { x: gx, y: gz, r: palmRadius(rig.dist), vx: palm.vx, vy: palm.vy, arm: [wrap(el.x), wrap(el.z)] } : null;
+  audio.brush(down ? Math.min(1, speed / 11) : 0);
+  if (down && frameNo % 20 === 0 && S.vills.reduce((n, v) => n + (v.herd ? 1 : 0), 0) > 2) conscience.note('herd');
 }
 
 /** How loud something at torus (x, z) is from here, 0..1. */
@@ -663,6 +871,9 @@ function againstSky(cx: number, cy: number): Vector3 {
   return at;
 }
 
+/** How high the palm is riding over a roof. */
+const over = { y: 0, t: 0 };
+
 /** Where the hand hovers and how it's posed, from what the player is doing. */
 /** The hand on the creature is of a size to stroke it, but from high up it never shrinks to a speck. */
 const petHand = (sc: number): number => {
@@ -670,13 +881,16 @@ const petHand = (sc: number): number => {
   return Math.max(Math.min(usual, 0.5 + sc * 0.27), usual * 0.6);
 };
 function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3; scale?: number; touch?: boolean } {
-  if (!controls.pointer) return { target: null, pose: 'open' };
-  const sky = controls.hover ? null : againstSky(controls.pointer.x, controls.pointer.y);
-  let hit: { x: number; z: number } = controls.hover ?? sky!;
+  if (rap) return knocking(rap);
+  if (!controls.pointer && !tow) return { target: null, pose: 'open' };
+  // where it goes: with the crowd it sets down, to what it would take hold of, or up against the sky
+  const on = tow ? { x: rig.fx + wd(rig.fx, tow.x), z: rig.fz + wd(rig.fz, tow.z) } : under();
+  const sky = on || !controls.pointer ? null : againstSky(controls.pointer.x, controls.pointer.y);
+  let hit: { x: number; z: number } = on ?? sky!;
   let roof: Vector3 | null = null; // (a home pointed at)
   let h = 0.6, pose: HandPose = 'open';
   const P = sim.S.pet, drawing = controls.drawing;
-  if (handAnim.t > 0 && P && !drawing) {
+  if (handAnim.t > 0 && P && !drawing && controls.pointer) {
     // stroke along the pet's back, or a quick swat
     const c = R.pet.centre, sc = PET_STAGE_SCALE[petStage(P)]!, size = petHand(sc);
     const k = handAnim.k === 'slap' ? Math.max(0, handAnim.t / 0.45) : 0, right = rig.axes().right;
@@ -686,7 +900,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     const w = handAnim.k === 'slap' ? Math.cos((1 - k) * Math.PI) * 0.9 * size : 0;
     return { target: at.add(new Vector3(right[0] * w, 0.12 + Math.abs(w) * 0.25, right[1] * w)), pose: handAnim.k === 'slap' ? 'slap' : 'stroke', scale: size };
   }
-  if (P && tool === 'hand' && !drawing && !sim.S.held && !controls.dragging && !sendMode) {
+  if (P && tool === 'hand' && !drawing && !sim.S.held && !controls.dragging && !sendMode && controls.pointer) {
     // over the pet the hand lies along its body, and strokes where you rub
     const on = petAt(controls.pointer.x, controls.pointer.y, 0.05) ?? (controls.touching ? petAt(controls.pointer.x, controls.pointer.y, 0.3 * PET_STAGE_SCALE[petStage(P)]!) : null); // (a rub that slips off its edge stays on it)
     if (on) {
@@ -699,18 +913,46 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
       return { touch: true, target: on.p.addScaledVector(n, (controls.touching ? 0.05 : 0.3) * size), pose: controls.touching ? 'stroke' : 'open', normal: n, scale: size };
     }
   }
+  poised = null;
+  if (controls.palming && controls.hover) {
+    const at = controls.pointer && (controls.aiming || (!controls.touchingLand && performance.now() - sweptAt > 90)) ? pickBuilding(controls.pointer.x, controls.pointer.y) : null;
+    if (at) {
+      poised = at;
+      const [bx, bz] = girthOf(at);
+      return knocking({ t: 0, n: 0, what: at.kind === 'home' ? 'home' : at.k === 'hearth' ? 'hearth' : 'building', b: at, x: bx, z: bz }, 0.8 + 0.06 * Math.sin(performance.now() / 420));
+    }
+    // flat on the land, over a roof if there is one in the way
+    const { x, z } = controls.hover, S = sim.S, hy = (a: number, b: number) => standY(S, wrap(a), wrap(b)), e = 0.7;
+    const n = new Vector3((hy(x - e, z) - hy(x + e, z)) / (2 * e), 1, (hy(x, z - e) - hy(x, z + e)) / (2 * e)).normalize();
+    const c = rig.camera.position, scale = handSize(Math.min(Math.max(Math.hypot(c.x - x, c.y - hy(x, z), c.z - z), rig.dist), rig.dist * 1.6 + 6));
+    let roof = 0;
+    for (const [i, j] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const X = wrap(x + i * 0.5 * scale), Z = wrap(z + j * 0.5 * scale), b = sim.bmap[idx(Math.floor(X), Math.floor(Z))];
+      if (b) roof = Math.max(roof, b.kind === 'home' ? HOMES[b.lv]!.h * 0.75 : b.k === 'hearth' ? 0.6 : STRUCT_MODELS[b.k].h * (sizeOf(b) > 1 ? 1.55 : 1) * 0.75);
+    }
+    // up and over it, not from one height to another
+    const now = performance.now(), dt = Math.min(0.1, (now - over.t) / 1000);
+    over.y = now - over.t > 400 ? roof : over.y + (roof - over.y) * (1 - Math.exp(-dt * (roof > over.y ? 16 : 7)));
+    over.t = now;
+    return { touch: true, target: new Vector3(x, hy(x, z) + over.y + 0.035 * scale, z), pose: 'lay', normal: n, scale };
+  }
   if (drawing) {
     h = 0.06;
     pose = 'write';
   } else if (isLoad(sim.S.held)) {
-    const L = sim.S.held, n = loadSize(L), many = controls.gathering || L.k === 'grain' || n > (L.k === 'food' || L.k === 'wood' ? 20 : 1);
+    const L = sim.S.held, n = loadSize(L), many = controls.gathering || L.k === 'grain' || L.k === 'v' || n > (L.k === 'food' || L.k === 'wood' ? 20 : 1);
     // one tree stands in the fist and one rock hangs from the fingers; an armful lies in the open palm
     h = many ? (controls.gathering ? 1.5 : controls.pouring ? 1.7 : 1.2) : 1.0;
-    pose = !many ? (L.k === 'tree' ? 'club' : 'hold') : controls.dragging ? 'cup' : controls.pouring ? 'tip' : 'cup';
-  } else if (controls.carrying) {
+    if (L.k === 'v') h = controls.gathering ? 1.25 : controls.pouring || tow ? 0.8 : 1.1;
+    pose = !many ? (L.k === 'tree' ? 'club' : 'hold') : L.k === 'v' ? (controls.pouring || tow ? 'offer' : 'cup') : controls.dragging ? 'cup' : controls.pouring ? 'tip' : 'cup';
+  } else if (controls.carrying || inHand() || (tow && sim.S.held)) {
     const k = sim.S.held?.k;
     h = k === 'v' ? 1.2 : 1.0;
     pose = k === 'v' ? 'pinch' : k === 'tree' ? 'club' : 'hold';
+  } else if (openT > 0) {
+    // arm out, palm open, watching them go
+    h = 1.5;
+    pose = 'offer';
   } else if (controls.dragging) {
     h = 0.35;
     pose = 'grip';
@@ -735,7 +977,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     pose = 'hold';
     h = 0.8;
   }
-  if (tool === 'hand' && !drawing && controls.hover) {
+  if (tool === 'hand' && !drawing && !tow && controls.pointer && controls.hover) {
     const p = ndc(controls.pointer.x, controls.pointer.y);
     roof = R.roof(rig.rayFrom(pn.set(p.x, p.y)).ray, hit);
     if (roof) h = sim.S.held ? 0.8 : 0.5;
@@ -747,12 +989,45 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   // up against the sky it shows its back
   if (sky) normal.set(rig.camera.position.x - hit.x, 0, rig.camera.position.z - hit.z).normalize().multiplyScalar(0.9).setY(1).normalize();
   // reaching off towards the horizon it grows a little, so it never shrinks to a speck
-  const c = rig.camera.position, scale = handSize(Math.min(Math.max(Math.hypot(c.x - hit.x, c.y - ht(hit.x, hit.z), c.z - hit.z), rig.dist), rig.dist * 1.6 + 6));
+  const c = rig.camera.position, scale = handSize(Math.min(Math.max(Math.hypot(c.x - hit.x, c.y - ht(hit.x, hit.z), c.z - hit.z), rig.dist), rig.dist * 1.6 + 6)) * grown;
   const lift = h * (drawing ? scale : Math.max(0.72, scale / 1.35));
   if (roof) return { target: roof.setY(roof.y + lift), pose, scale };
   if (sky) return { target: sky, pose, normal, scale };
   // it hovers towards the eye, so it stays under the pointer; laden or low down it hovers straight above what it points at
   return { target: hover(new Vector3(hit.x, ht(hit.x, hit.z), hit.z), c, pose, lift), pose, normal, scale };
+}
+
+const smoothTo = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+
+/** The fist at a door, or beside the fire: drawn back between the beats, its knuckles there on each. */
+function knocking(K: NonNullable<typeof rap>, still?: number): ReturnType<typeof handState> {
+  const S = sim.S, beats = BEATS[K.what], x = rig.fx + wd(rig.fx, K.x), z = rig.fz + wd(rig.fz, K.z), c = rig.camera.position, size = handSize(Math.min(Math.max(Math.hypot(c.x - x, c.z - z), rig.dist), rig.dist * 1.6 + 6));
+  // how far it is from striking: drawn back slowly, a snap forward that lands on the beat and stays a moment, then the spring back
+  let far = still ?? 0;
+  if (still === undefined) {
+    const LEAD = 0.03, i = beats.findIndex((b) => K.t < b + 0.045), b = i < 0 ? beats.at(-1)! : beats[i]!, from = i > 0 ? beats[i - 1]! + 0.045 : 0;
+    if (i < 0) far = 0.9 * smoothTo((K.t - b - 0.045) / (RECOIL - 0.045));
+    else if (K.t < b - LEAD) {
+      const u = (K.t - from) / (b - LEAD - from), snap = 0.7;
+      far = u < snap ? 0.25 + 0.95 * smoothTo(u / snap) : 1.2 * (1 - ((u - snap) / (1 - snap)) ** 2);
+      if (i === 0 && u < snap) far = 0.8 + 0.4 * smoothTo(u / snap);
+    }
+  }
+  const to = new Vector3(c.x - x, 0, c.z - z).normalize(), g = K.b ? girthOf(K.b)[2] : 0;
+  if (K.what === 'home' || K.what === 'building') {
+    const tall = K.b!.kind === 'home' ? 0.3 + (K.b as Home).lv * 0.07 : 0.55;
+    const at = new Vector3(x, standY(S, K.x, K.z) + tall, z).addScaledVector(to, g + 0.06 + far * 0.26 * size);
+    // (seen from behind the hand, a swing straight back would hardly show: it comes up and over, wrist cocked)
+    at.y += far * 0.2 * size;
+    at.x += to.z * far * 0.12 * size;
+    at.z -= to.x * far * 0.12 * size;
+    return { target: at, pose: 'knock', scale: size, normal: new Vector3(to.x * 0.75 * far, 1, to.z * 0.75 * far).normalize() };
+  }
+  // (at the Hearth, round to one side of the store if that stands between)
+  if (K.what === 'hearth' && to.z > 0.35) to.set(to.x < 0 ? -0.94 : 0.94, 0, 0.34);
+  const at = new Vector3(x, 0, z).addScaledVector(to, K.what === 'hearth' ? g + 0.35 : 0);
+  at.y = standY(S, wrap(at.x), wrap(at.z)) + 0.05 * size + far * (K.what === 'hearth' ? 0.62 : 0.36) * size;
+  return { target: at, pose: 'beat', scale: size };
 }
 
 function redrawBar(): void {
@@ -959,9 +1234,13 @@ if (booted.migrated) setTimeout(() => ui.toast('Your island from the 2D Hearthva
 if (!params.has('nohelp') && !booted.loaded) ui.toggleHelp(true);
 else if (!sim.S.pet && !params.has('nopet')) setTimeout(() => petCard.openChoose(), 200);
 
-/** When the pointer last moved. */
-let restedAt = 0;
-addEventListener('pointermove', () => (restedAt = performance.now()), { passive: true });
+/** When the pointer last moved, and when it last moved fast. */
+let restedAt = 0, sweptAt = 0;
+addEventListener('pointermove', (e) => {
+  const now = performance.now();
+  if (Math.hypot(e.movementX, e.movementY) > 0.9 * Math.min(60, Math.max(8, now - restedAt))) sweptAt = now;
+  restedAt = now;
+}, { passive: true });
 
 /** A small drawing of a roof split in two. */
 const BROKEN = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M2 13 11 5l-1.500 4 2.500 2-2 3M22 13l-8-7-.5 3 2.500 2.500-2 2.500M5 13v7h5l1-3M19 13v7h-5l-1-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg> ';
@@ -1013,13 +1292,16 @@ function homeNews(b: Home): string {
 function tooltip(): string | null {
   const ptr = controls.pointer, hit = controls.hover, S = sim.S;
   overGrab = false;
+  if (reachTo && !reachTo.held) reachTo = null;
   if (!ptr || controls.dragging || controls.drawing) return null;
   if (isLoad(S.held)) {
-    const h = S.held, n = loadSize(h), most = armfulMax(S, h.k), name = h.k === 'tree' ? 'tree' : h.k === 'rock' ? 'rock' : h.k === 'grain' ? 'sheaf' : h.k;
+    const h = S.held, n = loadSize(h), most = armfulMax(S, h.k), name = h.k === 'v' ? 'villager' : h.k === 'tree' ? 'tree' : h.k === 'rock' ? 'rock' : h.k === 'grain' ? 'sheaf' : h.k;
     const what = h.k === 'food' || h.k === 'wood' || n === 1 ? name : name === 'sheaf' ? 'sheaves' : name + 's';
-    return `<b>${n} ${what}</b>${controls.gathering ? `<br>${n >= most ? 'Your hand is full' : `Room for ${most - n} more`}` : performance.now() - restedAt > 700 ? '<br>Click to put down, hold to pour, flick to throw' : ''}`;
+    return `<b>${n} ${what}</b>${controls.gathering ? `<br>${n >= most ? 'Your hand is full' : `Room for ${most - n} more`}` : performance.now() - restedAt > 700 ? (h.k === 'v' ? '<br>Click to put them all down, hold to let them step off one by one, flick to throw' : '<br>Click to put down, hold to pour, flick to throw') : ''}`;
   }
   if (controls.carrying) return null;
+  if (inHand() && S.held?.k === 'v') return performance.now() - restedAt > 700 ? `<b>${S.held.v.tribe ? 'Red tribe villager' : nameOf(S.held.v)}</b><br>Click to put them down, or click as your hand swings to throw them` : null;
+  if (controls.palming || rap) return !rap && performance.now() - restedAt > 900 ? '<b>Hand down</b><br>Sweep slowly to herd people along, fling to bowl them over<br>Click to knock on a home, or on the Hearth to call everyone' : null;
   if (sendMode) return `<b>Send ${S.pet?.name ?? ''}</b><br>Click the land where it should go and stay`;
   if (S.pet && overPet(ptr.x, ptr.y)) {
     overGrab = true;
@@ -1028,20 +1310,19 @@ function tooltip(): string | null {
     return `<b>${S.pet.name}</b><br>${HNAME[S.pet.act ? S.pet.act.id : 'wander']}<br>Hold and rub to praise it, swipe hard across it to scold`;
   }
   if (tool === 'hand') {
-    const p = ndc(ptr.x, ptr.y), v = R.villagers.pick(rig.camera, p.x, p.y, p.w, p.h, 16);
-    overGrab = !!v || !!pickFlora(ptr.x, ptr.y, hit);
+    const { v, store: s, flora: f, at } = pickThing(ptr.x, ptr.y);
+    overGrab = !!at;
+    reachFor(at, ptr.x, ptr.y, false);
     if (v) {
       if (v.tribe === 1)
         return `<b>Red tribe ${v.type === 'resident' ? 'villager' : 'wanderer'}</b><br>` +
           (inInfluence(S, v.x, v.y) ? 'Grab them and put them down in your land: they will join you' : 'Outside your land. Build homes nearer to win them over');
-      return aboutVill(v) + (S.stat.drops + S.stat.throws < 6 ? '<br>Grab to carry. Drop on a building to give a job, or beside somebody to make a match' : '');
+      return aboutVill(v) + (S.stat.drops + S.stat.throws < 6 ? '<br>Grab to carry, or hold still to gather a handful. Drop on a building to give a job, or beside somebody to make a match' : '');
     }
-    const s = pickStore(ptr.x, ptr.y);
     if (s) {
       overGrab = true;
       return s === 'food' ? `<b>The food store</b><br>${Math.floor(S.food)} food<br>Hold to scoop some up: feed your pet, or give a family a feast` : `<b>The wood pile</b><br>${Math.floor(S.wood)} wood<br>Hold to scoop some up, then drop it on a building site`;
     }
-    const f = pickFlora(ptr.x, ptr.y, hit);
     if (f?.k === 'tree') return '<b>Tree</b><br>Click to pull it up, or hold to gather all those around it';
     if (f?.k === 'rock') return '<b>Rock</b><br>Click to pick it up, or hold to gather all those around it';
     if (hit && sim.crops.has(idx(hit.tx, hit.tz)) && !reapable(sim, idx(hit.tx, hit.tz)))
@@ -1144,7 +1425,11 @@ function frame(now: number): void {
   }
   for (const e of sim.drain()) {
     if (e.k === 'terrain') physics?.terrainChanged(e.tiles);
-    else if (e.k === 'launch') launchFromSim(e.obj, e.x, e.z, e.vx, e.vz);
+    else if (e.k === 'launch') launchFromSim(e.obj, e.x, e.z, e.vx, e.vz, e.vy, e.by);
+    else if (e.k === 'hand' && e.ev === 'tumble') {
+      conscience.note('tumble', true);
+      audio.sfx('throw');
+    }
     R.onEvent(e);
     if (e.k === 'lesson') {
       const P = sim.S.pet!, now = keen(P.w[e.habit]), next = keen(taught(P, e.habit, e.good));
@@ -1171,6 +1456,7 @@ function frame(now: number): void {
   }
 
   controls.frame(rdt, now);
+  handWork(rdt);
   if (handAnim.t > 0) handAnim.t -= rdt;
   // The hand on the pet: it stands still for a rub and leans into it.
   const T = R.pet.touch, touching = controls.touching && !!sim.S.pet;
@@ -1183,9 +1469,11 @@ function frame(now: number): void {
   sim.handGround = controls.hover ? [wrap(controls.hover.x), wrap(controls.hover.z)] : null;
   const P = sim.S.pet;
   rig.update(rdt, standY(sim.S, rig.fx, rig.fz));
+  const full = sim.S.held && isLoad(sim.S.held) && sim.S.held.k === 'v' ? Math.max(1, 1.15 / handSize(rig.dist)) : 1;
+  grown += (full - grown) * (1 - Math.exp(-rdt * 7));
   const hs = handState();
   canvas.className = hs.target ? 'nocursor' : tool === 'hand' ? 'grab' : 'aim';
-  const loaded = isLoad(sim.S.held);
+  const loaded = inHand();
   if (!controls.gathering) {
     pick.n = 0;
     if (!controls.pouring) pick.t = 0;
@@ -1217,6 +1505,7 @@ function frame(now: number): void {
     dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost: buildGhost(), plan: roadPlan(), bless, warn: warn ? { x: midOf(warn.b)[0], z: midOf(warn.b)[1], r: warn.b.kind === 'home' ? 1.4 : 1.95 } : null,
     handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
     miracle: isMiracle(tool) && !sendMode && !controls.drawing ? { id: tool, ready: sandbox || (sim.S.best >= TOOL[tool]!.need && sim.S.faith >= TOOL[tool]!.cost) } : null,
+    palm: sim.hand.palm, astray: reaching.out > 0,
     whirl: controls.gathering && hover ? { x: hover.x, z: hover.z, r: gatherRadius(sim.S) } : null,
     leash: P?.mode === 'follow' ? 'hand' : P?.mode === 'stay' && P.post ? [P.post[0], P.post[1]] : null, flyers: physics?.poses() ?? [],
   });
@@ -1276,7 +1565,7 @@ window.__hv = {
   setTime: (t) => {
     const S = sim.S, d = t - S.t;
     S.t = t;
-    for (const v of [...S.vills, ...[S.held, ...S.flying].flatMap((o) => (o?.k === 'v' ? [o.v] : []))]) {
+    for (const v of [...S.vills, ...aloft(S)]) {
       v.born += d;
       v.keen += d;
     }

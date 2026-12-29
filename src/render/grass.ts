@@ -123,6 +123,11 @@ vec2 cellHash(vec2 c) {
     transformed.xz += gPull * gWk * gFlut * blade.z * blade.z * gTall * 1.1;
     transformed.y -= gWk * blade.z * blade.z * gTall * 0.35;
   }
+  // and where the palm has gone over it, it lies down
+  vec2 gLay = gNap(gAt);
+  float gFlat = min(1.0, length(gLay));
+  transformed.xz += gLay * blade.z * (0.4 + 0.6 * blade.z) * gTall * 1.15;
+  transformed.y *= 1.0 - 0.78 * gFlat;
   transformed.xz += gAt;
   transformed.y += gHF.r - 0.012;
   vGrass = gCol * mix(vec3(0.84, 0.9, 0.82), vec3(1.2, 1.28, 1.04), blade.z) * (0.9 + 0.2 * blade.w);

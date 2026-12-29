@@ -5,7 +5,9 @@ import { isWater, setVertices, tileFlat } from './terrain';
 import { D4, D8, DAY, MAXH, N, clamp, idx, type State } from './world';
 
 /** Fraction of vertices that should end up above the sea. */
-const LAND_TARGET = 0.44;
+const LAND_TARGET = 0.5;
+/** Fraction of the planet (sea and land alike) given over to hills and mountains; the rest of the land is plains. */
+const HIGH_SHARE = 0.24;
 
 /**
  * Value noise that tiles with period 1 in both directions: the lattice indices wrap,
@@ -88,24 +90,36 @@ export function generateWorld(seed: number): State {
   const S = emptyState(seed);
   const R = new Rng(seed ^ 0x9e3779b9);
   const n3 = periodicNoise(R, 3), n6 = periodicNoise(R, 6), n12 = periodicNoise(R, 12), n24 = periodicNoise(R, 24);
+  const range4 = periodicNoise(R, 4), range9 = periodicNoise(R, 9), step5 = periodicNoise(R, 5), knoll14 = periodicNoise(R, 14);
 
-  // 1. Elevation field.
+  // 1. Where the land is.
   const e = new Float32Array(N * N);
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++) {
       const u = x / N, v = y / N;
-      e[y * N + x] = n3(u, v) * 0.5 + n6(u, v) * 0.27 + n12(u, v) * 0.15 + n24(u, v) * 0.08;
+      e[y * N + x] = n3(u, v) * 0.5 + n6(u, v) * 0.29 + n12(u, v) * 0.14 + n24(u, v) * 0.07;
     }
 
   // 2. Sea level at the quantile that leaves LAND_TARGET of the planet above water.
   const sorted = Float32Array.from(e).sort();
   const q = sorted[Math.floor(sorted.length * (1 - LAND_TARGET))]!;
   const emax = sorted[sorted.length - 1]!;
+  // Wide level plains, on two broad steps, with a knoll here and there to look at; the high ground is gathered into a few
+  // ranges, so mountains stand together at the edge of the plains instead of making every meadow bumpy.
+  const high = Float32Array.from(e, (_, i) => {
+    const u = (i % N) / N, v = ((i / N) | 0) / N;
+    return range4(u, v) * 0.66 + range9(u, v) * 0.34;
+  });
+  const peak = Float32Array.from(high).sort(), foot = peak[Math.floor(peak.length * (1 - HIGH_SHARE))]!, top = peak[peak.length - 1]!;
   for (let i = 0; i < N * N; i++) {
     const k = (e[i]! - q) / (emax - q);
     if (k <= 0) continue;
-    // Most land low and gentle, a few tall peaks, with a little jitter for ragged coasts.
-    S.h[i] = clamp(Math.round(Math.pow(k, 1.2) * MAXH * 1.2 + 0.6 + (R.next() - 0.5) * 0.8), 0, MAXH);
+    const u = (i % N) / N, v = ((i / N) | 0) / N;
+    const m = clamp((high[i]! - foot) / (top - foot), 0, 1) * smooth(0, 0.22, k);
+    let h = 1 + (step5(u, v) * 0.68 + n12(v, u) * 0.24 + n24(v, u) * 0.08 > 0.535 && k > 0.16 ? 1 : 0);
+    if (m > 0) h += Math.pow(m, 0.85) * MAXH * 1.15 + (n24(u, v) - 0.5) * 1.6 * smooth(0, 0.3, m);
+    else if (k > 0.2) h += smooth(0.74, 0.9, knoll14(u, v)) * 3;
+    S.h[i] = clamp(Math.round(h), 1, MAXH);
   }
 
   // 3. Enforce the slope rule by pulling down vertices that tower over a neighbour.
@@ -153,7 +167,7 @@ export function generateWorld(seed: number): State {
       const u = x / N, v = y / N, avg = (S.h[t]! + S.h[idx(x + 1, y)]! + S.h[idx(x, y + 1)]! + S.h[idx(x + 1, y + 1)]!) / 4;
       const wood = smooth(0.44, 0.66, grove9(u, v) * 0.68 + grove26(u, v) * 0.32);
       const wet = [0, 1, N, N + 1].filter((o) => S.h[idx(x + (o % N), y + ((o / N) | 0))] === 0).length;
-      if (R.next() < (wet > 1 ? 0 : wet ? 0.4 : 1) * (flat ? 0.015 + 0.13 * wood : 0.05 + 0.6 * wood)) {
+      if (R.next() < (wet > 1 ? 0 : wet ? 0.4 : 1) * (flat ? 0.004 + 0.34 * smooth(0.62, 0.95, wood) : 0.05 + 0.6 * wood)) {
         const pine = smooth(0.35, 0.65, pines(u, v)) * 0.75 + smooth(2, 5, avg) * 0.6, k = R.next();
         S.tree[t] = k < pine ? 2 : R.next() < 0.6 - wood * 0.42 ? 3 : 1;
       }
@@ -227,10 +241,17 @@ function pickStart(S: State, R: Rng): [number, number] {
   const dw = waterDist(S);
   const big = landmasses(S)[0];
   if (!big) return [N / 2, N / 2];
+  // how many of the tiles round about lie on the same level: room for the village to spread
+  const room = (x: number, y: number): number => {
+    const h = S.h[idx(x, y)]!;
+    let n = 0;
+    for (let dy = -12; dy <= 12; dy += 2) for (let dx = -12; dx <= 12; dx += 2) if (dx * dx + dy * dy <= 150 && tileFlat(S, x + dx, y + dy) && S.h[idx(x + dx, y + dy)] === h && !S.tree[idx(x + dx, y + dy)]) n++;
+    return n / 113;
+  };
   let best = big[0]!, bs = -1e9;
   for (const t of big) {
     const x = t % N, y = (t / N) | 0;
-    const s = Math.min(dw[t]!, 8) - S.h[t]! * 0.7 + (tileFlat(S, x, y) ? 2 : 0) + R.next() * 0.5;
+    const s = Math.min(dw[t]!, 8) * 0.6 - S.h[t]! * 0.4 + (tileFlat(S, x, y) ? 2 + room(x, y) * 14 : 0) + R.next() * 0.5;
     if (s > bs) {
       bs = s;
       best = t;

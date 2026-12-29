@@ -1,6 +1,7 @@
 import { HABITS, HNAME, PETS, STAGES, TRICKS, TRICK_NAME, alignment, petStage, type Leash, type PetKind } from '../sim/pet';
 import { builtPen } from '../sim/village';
 import { BALANCE } from '../sim/balance';
+import { inPlay } from '../sim/defs';
 import type { State } from '../sim/world';
 import { picture } from './icons';
 
@@ -88,9 +89,9 @@ export class PetCard {
       const lv = Math.round(Math.min(5, Math.max(0.1, P.w[h])));
       return `<div class="habit"><span>${HNAME[h]}</span><span class="pips">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= lv ? 'on' : ''}"></i>`).join('')}</span></div>`;
     }).join('');
-    const learning = TRICKS.filter((t) => !P.tricks.includes(t) && P.seen[t] > 0).map((t) => `${TRICK_NAME[t]} ${P.seen[t]}/2`);
-    $('petTricks').textContent = (P.tricks.length
-      ? 'Tricks: ' + P.tricks.map((t) => TRICK_NAME[t]).join(', ')
+    const known = P.tricks.filter(inPlay), learning = TRICKS.filter((t) => inPlay(t) && !P.tricks.includes(t) && P.seen[t] > 0).map((t) => `${TRICK_NAME[t]} ${P.seen[t]}/2`);
+    $('petTricks').textContent = (known.length
+      ? 'Tricks: ' + known.map((t) => TRICK_NAME[t]).join(', ')
       : 'No tricks yet. Bless the land or build near it, twice, to teach some') + (learning.length ? '. Learning: ' + learning.join(', ') : '');
     const pen = !!builtPen(S);
     $<HTMLButtonElement>('bPen').disabled = !pen;

@@ -8,7 +8,7 @@ import { BALANCE } from './balance';
 import { ROAD } from './roads';
 import { awe, givePower } from './belief';
 import { bloom, festival, rain } from './blessings';
-import { STRUCTS } from './defs';
+import { STRUCTS, inPlay } from './defs';
 import { TODDLER, years } from './people';
 import { isWater, setVertices, tileFlat } from './terrain';
 import { builtPen, centreX, centreY, findTile, finish, girthOf, hearth, homeById, impress, sizeOf, spark, stepOut, structById, structOk, nudgeNature, voice, type Ctx } from './village';
@@ -292,6 +292,7 @@ export function startAct(c: PetCtx, id: PetActId): void {
   if (id === 'help' && P.tricks.length && petStage(P) >= 1 && P.trickCD <= 0 && R.next() < 0.6) {
     const opts: [Trick, { tile: [number, number]; s?: number }][] = [];
     for (const t of P.tricks) {
+      if (!inPlay(t)) continue;
       const o = trickTarget(c, t, cx, cy, r);
       if (o) opts.push([t, o]);
     }
@@ -798,7 +799,7 @@ export function teach(c: PetCtx, good: boolean, how = 1): Habit | null {
 /** The pet watches a blessing cast within 10 tiles: two sightings teach it the trick. */
 export function watchLearn(c: PetCtx, id: Trick, vx: number, vy: number): void {
   const S = c.S, P = S.pet;
-  if (!P || tdist(P.x, P.y, vx, vy) > 10) return;
+  if (!P || !inPlay(id) || tdist(P.x, P.y, vx, vy) > 10) return;
   const h: Habit = id === 'bloom' ? 'plant' : 'help';
   P.w[h] = Math.min(5, P.w[h] + 0.15 * PETS[P.kind].learn);
   P.xp += 2;

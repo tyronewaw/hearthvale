@@ -51,6 +51,7 @@ const LIFT: Record<LoadKind, { cell: number; cols: Color[]; s: number; a: number
     { cell: CELL.puff, cols: [new Color('#cdbda2')], s: 0.17, a: 0.42 },
   ],
   food: [{ cell: CELL.leaf, cols: ['#e8c052', '#d9763c', '#a4bf52'].map((c) => new Color(c)), s: 0.03, a: 1 }, { cell: CELL.puff, cols: [new Color('#e2c98c')], s: 0.1, a: 0.25 }],
+  v: [{ cell: CELL.leaf, cols: leafColours, s: 0.045, a: 0.9 }, { cell: CELL.puff, cols: [new Color('#d9c6a2')], s: 0.12, a: 0.26 }],
   wood: [{ cell: CELL.leaf, cols: ['#c89a62', '#9c7040', '#e2c08c'].map((c) => new Color(c)), s: 0.028, a: 1 }, { cell: CELL.puff, cols: [new Color('#d8bc94')], s: 0.1, a: 0.28 }],
 };
 const GOLD = new Color('#ffd98a'), EMBER = new Color('#ff7a3c'), AIR = new Color('#fff6e2');
@@ -99,6 +100,8 @@ export class Whirl {
   /** 0: the first thing is still held as a single thing is; 1: it lies in the heap. */
   private heap = 0;
   readonly pieces: Piece[] = [];
+  /** Where people stand in the palm. */
+  seat: ((i: number, n: number, out: Vector3) => Vector3) | null = null;
 
   constructor(scene: Scene) {
     this.sprites = new Sprites(scene, MOTES + 40, 5);
@@ -116,6 +119,11 @@ export class Whirl {
     this.air.renderOrder = 4;
     this.air.visible = false;
     scene.add(this.air);
+  }
+
+  /** What the wind is lifting, before there is a heap. */
+  set kind(k: LoadKind) {
+    this.k = k;
   }
 
   /** Something leaves the ground (its height there is `y`). */
@@ -172,7 +180,7 @@ export class Whirl {
     }
     this.flights = F.filter((f) => f.t < f.len);
     if (!k) return void this.clear();
-    const flying = Math.min(this.flights.length, kinds.length), still = kinds.length - flying, small = Math.min(1, (k === 'tree' ? 0.4 : k === 'rock' ? 0.54 : k === 'grain' ? 0.62 : 0.5) * size) * Math.pow(Math.max(1, still / 9), -0.22);
+    const flying = Math.min(this.flights.length, kinds.length), still = kinds.length - flying, small = k === 'v' ? Math.min(1, 0.56 * size * Math.pow(Math.max(1, kinds.length / 3), -0.2)) : Math.min(1, (k === 'tree' ? 0.4 : k === 'rock' ? 0.54 : k === 'grain' ? 0.62 : 0.5) * size) * Math.pow(Math.max(1, still / 9), -0.22);
     this.heap = Math.min(1, this.heap + dt / 0.3);
     // it leans back as the hand carries it off
     const tilt = Math.min(0.4, Math.hypot(this.vel.x, this.vel.z) * 0.035);
@@ -181,8 +189,11 @@ export class Whirl {
       const P = this.spot(k, i, still, small, time);
       P.v = kinds[i]!.v;
       P.at = kinds[i]!.at;
-      P.p.applyQuaternion(lean4).add(this.mid);
-      P.q.premultiply(lean4);
+      if (k === 'v') this.seat?.(i, kinds.length, P.p);
+      else {
+        P.p.applyQuaternion(lean4).add(this.mid);
+        P.q.premultiply(lean4);
+      }
       if (i === 0 && from && this.heap < 1) {
         const e = ease(this.heap);
         P.p.lerpVectors(from.p, P.p, e);
@@ -191,15 +202,21 @@ export class Whirl {
       }
       out.push(P);
     }
+    let place = still;
     for (const f of this.flights.slice(-flying || this.flights.length)) {
       if (!flying) break;
       const u = Math.max(0, f.t / f.len), x = fx + wd(fx, f.x), z = fz + wd(fz, f.y), P: Piece = { k, v: f.v, at: idx(Math.floor(f.x), Math.floor(f.y)), p: new Vector3(), q: new Quaternion(), s: 1 + (small - 1) * ease(Math.max(0, (u - 0.5) / 0.5)), air: true, u };
       this.path(x, f.h, z, u, f.turn, 0.45, P.p);
+      // people come down on their feet, each in their own place
+      if (k === 'v' && this.seat) {
+        this.seat(place++, kinds.length, q).y += 0.25 * P.s;
+        P.p.lerp(q, ease(Math.max(0, (u - 0.55) / 0.45)));
+      }
       // it strains and shivers before it comes free
       if (f.t < 0.14 && k !== 'grain') P.p.x += Math.sin(f.t * 90) * 0.03;
       // roots first, crown trailing in the wind; other things just tumble
       dir.set(this.mid.x - P.p.x, 0, this.mid.z - P.p.z).normalize();
-      P.q.setFromAxisAngle(side.set(-dir.z, 0, dir.x), Math.pow(Math.sin(Math.min(1, u * 1.15) * Math.PI), 0.8) * (k === 'tree' ? 1.15 : k === 'grain' ? 0.6 : 1.6)).multiply(q1.setFromAxisAngle(UP, f.spin * u));
+      P.q.setFromAxisAngle(side.set(-dir.z, 0, dir.x), Math.pow(Math.sin(Math.min(1, u * 1.15) * Math.PI), 0.8) * (k === 'tree' ? 1.15 : k === 'grain' || k === 'v' ? 0.6 : 1.6)).multiply(q1.setFromAxisAngle(UP, f.spin * u * (k === 'v' ? 1 - u : 1)));
       out.push(P);
     }
   }
@@ -207,6 +224,7 @@ export class Whirl {
   /** The i-th thing's place in a heap of n, round the palm. */
   private spot(k: LoadKind, i: number, n: number, s: number, time: number): Piece {
     const P: Piece = { k, v: 0, p: new Vector3(), q: new Quaternion(), s, air: false, u: 1 }, h = hash2(i, 77), a = i * 2.39996 + 0.4, j = ((h >>> 8) % 100) / 100;
+    if (k === 'v') return P;
     if (k === 'tree' || k === 'grain') {
       // a bouquet: stems together in the palm, heads fanned out
       const out = Math.sqrt((i + 0.35) / Math.max(n, 5)), lean = out * (k === 'tree' ? 0.95 : 1.05);

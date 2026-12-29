@@ -10,7 +10,7 @@ import { unpack } from './creature';
 import { groundUniforms } from './ground';
 import { extendShader, worldMat } from './materials';
 
-export type HandPose = 'open' | 'reach' | 'point' | 'write' | 'grip' | 'hold' | 'pinch' | 'club' | 'stroke' | 'slap' | 'cup' | 'tip';
+export type HandPose = 'open' | 'reach' | 'point' | 'write' | 'grip' | 'hold' | 'pinch' | 'club' | 'stroke' | 'slap' | 'cup' | 'tip' | 'lay' | 'offer' | 'knock' | 'beat';
 
 /** Joint angles in radians. */
 interface Pose {
@@ -45,6 +45,13 @@ const POSES: Record<HandPose, Pose> = {
   cup: { f: [[0.36, 0.5, 0.34], [0.3, 0.46, 0.32], [0.34, 0.48, 0.34], [0.46, 0.54, 0.38]], t: [0.1, 0.25, 0.3], spread: 1.7, swing: -0.05, opp: 0.25, pitch: -0.12, roll: 2.85, yaw: -0.1 },
   // the cupped palm turned over to let what is in it slide out
   tip: { f: [[0.3, 0.42, 0.28], [0.26, 0.4, 0.26], [0.3, 0.42, 0.28], [0.4, 0.46, 0.32]], t: [0.1, 0.2, 0.25], spread: 1.3, swing: -0.05, opp: 0.2, pitch: 0.35, roll: 2.0, yaw: -0.1 },
+  // flat on the land, wrist a little raised
+  lay: { f: [[0.2, 0.14, 0.1], [0.19, 0.13, 0.1], [0.2, 0.14, 0.1], [0.23, 0.16, 0.12]], t: [0.12, 0.08, 0.1], spread: 1.45, swing: -0.12, opp: 0.04, pitch: 0.12, roll: 0, yaw: 0.12 },
+  // palm up, fingertips on the ground, like a gangplank
+  offer: { f: [[0.02, 0.1, 0.06], [0, 0.08, 0.05], [0.02, 0.1, 0.06], [0.06, 0.14, 0.1]], t: [0.02, 0.1, 0.15], spread: 0.9, swing: -0.1, opp: 0.1, pitch: -0.42, roll: 3.02, yaw: -0.05 },
+  // knuckles at a door, and the side of a fist on the ground
+  knock: { f: [[1.0, 1.72, 0.85], [0.94, 1.75, 0.85], [1.04, 1.72, 0.88], [1.14, 1.62, 0.88]], t: [0.6, 0.7, 0.8], spread: 0.25, swing: 0.34, opp: 0.85, pitch: 0.12, roll: -0.55, yaw: 0.05 },
+  beat: { f: [[1.3, 1.66, 0.92], [1.36, 1.7, 0.95], [1.4, 1.7, 0.95], [1.4, 1.62, 0.95]], t: [0.62, 0.72, 0.85], spread: 0.2, swing: 0.32, opp: 0.85, pitch: -0.28, roll: -0.35, yaw: 0.25 },
   slap: { f: [[0.06, 0.1, 0.06], [0.05, 0.08, 0.05], [0.07, 0.1, 0.06], [0.1, 0.12, 0.08]], t: [0.1, 0.1, 0.1], spread: 0.35, swing: 0.12, opp: 0.05, pitch: 0.05, roll: 1.2, yaw: 0 },
 };
 
@@ -63,14 +70,16 @@ export interface Under {
 /** Round lumps of the hand and arm (in the wrist's space): x, y, z, radius. */
 const BULK = [[0.1, 0, -0.05, 0.1], [-0.1, 0, -0.05, 0.1], [0, 0, -0.3, 0.1], [0, 0, 0.2, 0.12], [0, 0, 0.45, 0.13], [0, 0, 0.7, 0.13], [0, 0, 0.88, 0.12]] as const;
 /** Poses with something in the hand, or a blessing above it. */
-const LADEN: ReadonlySet<HandPose> = new Set<HandPose>(['hold', 'pinch', 'club', 'cup', 'tip']);
+const LADEN: ReadonlySet<HandPose> = new Set<HandPose>(['hold', 'pinch', 'club', 'cup', 'tip', 'offer']);
+/** Poses that touch what is below: main has worked out where they go, roofs and all. */
+const TOUCHING: ReadonlySet<HandPose> = new Set<HandPose>(['write', 'lay', 'knock', 'beat']);
 /**
  * How far it comes straight up rather than towards the eye (0..1), when the eye is seen `y` up from it (the height of a direction).
  * Coming towards the eye keeps it under the pointer, but from low down it would fly at your face.
  */
 const upright = (pose: HandPose, y: number): number => {
   const lie = Math.min(1, Math.max(0, (0.55 - y) / 0.35));
-  return LADEN.has(pose) || pose === 'write' ? 1 : lie * lie * (3 - 2 * lie);
+  return LADEN.has(pose) || TOUCHING.has(pose) ? 1 : lie * lie * (3 - 2 * lie);
 };
 /** Where the hand hovers, that high over a point of the ground. */
 export function hover(at: Vector3, eye: Vector3, pose: HandPose, lift: number): Vector3 {
@@ -85,6 +94,9 @@ export const uGod = { value: 0 };
 const uArm = { value: 1.1 }, uGlow = { value: 0 };
 /** A blessing in the hand lights the sun painted on it, 0..1. */
 const uPower = { value: 0 };
+
+/** How strongly the hand holds on here, 0..1: far beyond the land that knows it, the painted sun runs out like a clock and it turns to glass. */
+export const uGrip = { value: 1 };
 
 const VERT = /* glsl */ `#include <common>
 attribute vec3 made;
@@ -110,7 +122,7 @@ function clear<T extends Material>(m: T): T {
 function skinMaterial(map: Texture, end: boolean): MeshStandardMaterial {
   // The last, fading stretch is drawn on its own without depth, or the soft shading would darken the sky behind it.
   return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.55, depthWrite: !end })), end ? 'godhand-end' : 'godhand', (sh) => {
-    Object.assign(sh.uniforms, { uTime: groundUniforms.uTime, uGod, uPower, uArm, uGlow, uRelief: { value: map } });
+    Object.assign(sh.uniforms, { uTime: groundUniforms.uTime, uGod, uPower, uGrip, uArm, uGlow, uRelief: { value: map } });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', VERT)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRest = position;\n  vUp = normal.y;\n  vShade = made.x;')
       // the hand's own x and z, as posed, so the relief leans the right way on a bent finger
@@ -118,7 +130,7 @@ function skinMaterial(map: Texture, end: boolean): MeshStandardMaterial {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vRest, vAxisX, vAxisZ;
 varying float vUp, vShade;
-uniform float uTime, uGod, uPower, uArm, uGlow;
+uniform float uTime, uGod, uPower, uGrip, uArm, uGlow;
 uniform sampler2D uRelief;
 float gInk, gCrease;
 vec3 gRelief;
@@ -152,10 +164,15 @@ float sunInk(vec2 s) {
     diffuseColor.rgb *= 1.0 - bad * 0.72 * smoothstep(0.2, 1.0, tips);
     // the painted sun, a little worn along the creases of the skin
     gInk = sunInk(p.xz - vec2(0.004, 0.022)) * smoothstep(0.1, 0.4, vUp);
+    // what is left of its strength out here: the sun runs out clockwise, ray by ray
+    vec2 dial = p.xz - vec2(0.004, 0.022);
+    float left = smoothstep(-0.03, 0.03, uGrip * 1.06 - 0.03 - fract(atan(dial.x, -dial.y) / 6.2831853));
+    gInk *= mix(0.16, 1.0, uGrip >= 0.995 ? 1.0 : left);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.115, 0.40), gInk * (0.9 - 0.35 * gCrease));
     // the arm breaks up into rising streaks of light
     float wisp = 0.5 + 0.28 * sin(p.x * 34.0 + p.z * 9.0 - uTime * 2.2) + 0.22 * sin(p.x * 61.0 + p.y * 40.0 + uTime * 3.1);
     diffuseColor.a = pow(1.0 - smoothstep(0.46, 1.0, p.z + (wisp - 0.5) * 0.07), 1.5);
+    diffuseColor.a *= mix(0.42, 1.0, smoothstep(0.0, 0.6, uGrip));
     if (${end ? 'diffuseColor.a < 0.004 || diffuseColor.a >= 0.2' : 'diffuseColor.a < 0.2'}) discard;
   }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.52 + gCrease * 0.25 - gInk * 0.08;')
@@ -172,6 +189,8 @@ float sunInk(vec2 s) {
     float crack = smoothstep(0.10, 0.0, abs(sin(k.x) * sin(k.z) + 0.25 * sin(k.y * 2.0)));
     totalEmissiveRadiance += vec3(1.0, 0.22, 0.04) * crack * max(-uGod - 0.35, 0.0) * (0.9 + 0.3 * sin(uTime * 2.0));
   }
+  // glass has a bright edge
+  totalEmissiveRadiance += vec3(0.62, 0.80, 1.0) * (1.0 - smoothstep(0.0, 0.7, uGrip)) * (pow(rim, 1.6) * 0.75 + 0.05);
   totalEmissiveRadiance += diffuseColor.rgb * uGlow; // a god's hand is never lost in the dark
   // light through flesh at the edges
   totalEmissiveRadiance += diffuseColor.rgb * vec3(0.62, 0.17, 0.09) * pow(rim, 2.4) * 0.55;`);
@@ -235,6 +254,12 @@ export class Hand {
   private reachOut = new Vector3();
   /** Where a ball of light floats over the upturned palm. */
   readonly palm = new Vector3();
+  /** The knuckle that knocks. */
+  readonly knuckle = new Vector3();
+  /** Just past the fingertips, where people step off it. */
+  readonly edge = new Vector3();
+  /** Along the forearm, where it has risen clear of people's heads. */
+  readonly elbow = new Vector3();
   /** Inside the curled fingers, where a rope is held. */
   readonly fist = new Vector3();
   private lean = new Quaternion();
@@ -295,7 +320,10 @@ export class Hand {
     const end = skin.clone(), at = skin.getAttribute('position'), ix = Array.from(skin.getIndex()!.array), far: number[] = [];
     for (let i = 0; i < ix.length; i += 3) if (Math.max(at.getZ(ix[i]!), at.getZ(ix[i + 1]!), at.getZ(ix[i + 2]!)) > 0.42) far.push(ix[i]!, ix[i + 1]!, ix[i + 2]!);
     end.setIndex(far);
-    add(end, clear(innerMaterial())).renderOrder = 2.8;
+    // (up the arm from its open end you see all the way to the wrist)
+    const inner = skin.clone();
+    inner.setIndex(ix.filter((_, i) => Math.max(at.getZ(ix[i - (i % 3)]!), at.getZ(ix[i - (i % 3) + 1]!), at.getZ(ix[i - (i % 3) + 2]!)) > 0.12));
+    add(inner, clear(innerMaterial())).renderOrder = 2.8;
     add(end, clear(skinMaterial(map, true))).renderOrder = 2.9;
     add(skin, clear(skinMaterial(map, false))).renderOrder = 3;
     add(dress, clear(dressMaterial())).receiveShadow = true;
@@ -308,6 +336,12 @@ export class Hand {
   /** Where the pad of a digit's last joint is, in the world. */
   private tip(f: number, out: Vector3): Vector3 {
     return out.set(0, -0.022, -CHAINS[f]!.lens[2]! * 0.82).applyMatrix4(this.joints[f]![2]!.whole.matrixWorld);
+  }
+
+  /** The i-th place of n for people to stand in the upturned palm. */
+  seat(i: number, n: number, out: Vector3): Vector3 {
+    const a = i * 2.39996 + 0.9, r = n < 2 ? 0 : Math.sqrt((i + 0.4) / n);
+    return out.set(Math.cos(a) * r * 0.125 + 0.005, -0.062 - r * r * 0.03, -0.2 + Math.sin(a) * r * 0.16).applyMatrix4(this.wrist.matrixWorld);
   }
 
   /**
@@ -361,11 +395,15 @@ export class Hand {
     uPower.value += (v - uPower.value) * 0.15;
   }
 
+  /** The pose it was last asked for. */
+  asked: HandPose = 'open';
+
   /**
    * Move toward `target` (world position, already placed near the camera focus) facing
    * along `yaw`, blending into `pose`. `scale` keeps it a steady size on screen; with `touch`, `target` is where the palm goes.
    */
   update(dt: number, time: number, target: Vector3 | null, yaw: number, pose: HandPose, scale = 1.35, normal: Vector3 | null = null, touch = false, under: Under | null = null): void {
+    this.asked = pose;
     // (it grows and shrinks smoothly, as when it settles on the creature from high up)
     scale = this.ready ? this.root.scale.x + (scale - this.root.scale.x) * (1 - Math.exp(-dt * 10)) : scale;
     this.root.scale.setScalar(scale);
@@ -379,14 +417,14 @@ export class Hand {
       this.vel.set(0, 0, 0);
       this.ready = true;
     }
-    const k = 1 - Math.exp(-dt * (pose === 'write' ? 60 : 22)); // (a finger that draws keeps to its line)
+    const k = 1 - Math.exp(-dt * (pose === 'write' ? 60 : pose === 'knock' || pose === 'beat' ? 42 : pose === 'lay' ? 30 : 22)); // (a finger that draws keeps to its line)
     const prev = this.pos.clone();
     this.pos.lerp(target, k);
     this.vel.lerp(prev.sub(this.pos).multiplyScalar(-1 / Math.max(dt, 1e-3)), 1 - Math.exp(-dt * 8));
 
     // from low down you would look straight up its sleeve, so the arm hangs lower the lower the eye is
     let nod = POSES[pose].pitch;
-    if (under && !touch && !LADEN.has(pose) && pose !== 'write' && pose !== 'slap') nod = Math.max(nod, 0.6 - Math.asin(Math.max(-0.2, Math.min(1, (under.eye.y - target.y) / Math.max(0.1, under.eye.distanceTo(target))))));
+    if (under && !touch && !LADEN.has(pose) && !TOUCHING.has(pose) && pose !== 'slap') nod = Math.max(nod, 0.6 - Math.asin(Math.max(-0.2, Math.min(1, (under.eye.y - target.y) / Math.max(0.1, under.eye.distanceTo(target))))));
 
     // blend joint angles toward the pose; the outer fingers follow a moment after the index
     const P = POSES[pose], C = this.cur, rate = (r: number) => 1 - Math.exp(-dt * r), b = rate(14);
@@ -425,14 +463,14 @@ export class Hand {
     this.root.position.copy(this.pos).sub(this.reachOut);
     const s = Math.sin(yaw), c = Math.cos(yaw);
     // (a finger drawing on the ground keeps its wrist up, however fast it goes)
-    const ease = pose === 'write' ? 0.2 : 1, fwdV = -(this.vel.x * -s + this.vel.z * -c) * ease, sideV = (this.vel.x * c - this.vel.z * s) * ease;
+    const ease = pose === 'write' || pose === 'knock' || pose === 'beat' ? 0.2 : pose === 'lay' ? 0.3 : 1, fwdV = -(this.vel.x * -s + this.vel.z * -c) * ease, sideV = (this.vel.x * c - this.vel.z * s) * ease;
     // lie along whatever it's over: the slope of a hill, or the curve of a pet's back
     this.lean.slerp(tq.setFromUnitVectors(UP, normal ?? UP), 1 - Math.exp(-dt * 12));
     this.root.quaternion.setFromAxisAngle(UP, yaw).premultiply(this.lean);
     this.wrist.rotation.set(C.pitch + Math.max(-0.4, Math.min(0.4, fwdV * 0.03)) + Math.sin(time * 1.1) * 0.015 * idle, C.yaw, C.roll - Math.max(-0.5, Math.min(0.5, sideV * 0.04)) + wob, 'YXZ');
     this.wrist.position.x = wob * 0.6;
     this.root.updateMatrixWorld(true);
-    if (under && pose !== 'write') this.clearOf(under, dt, scale, pose);
+    if (under && !TOUCHING.has(pose)) this.clearOf(under, dt, scale, pose);
     if (pose === 'pinch') {
       // between the tips of the thumb and the first finger
       this.tip(0, this.grip);
@@ -440,18 +478,22 @@ export class Hand {
     } else if (pose === 'club') this.grip.set(0.0, -0.125, -0.2).applyMatrix4(this.wrist.matrixWorld);
     else this.grip.copy(this.gripLocal).applyMatrix4(this.wrist.matrixWorld);
     this.wrist.getWorldQuaternion(this.trunk).multiply(tq.setFromAxisAngle(FWD, Math.PI / 2));
-    if (pose === 'stroke' || touch) tv.set(0, -0.085, -0.2).applyMatrix4(this.wrist.matrixWorld).sub(this.root.position); // the hollow of the palm
+    if (pose === 'knock' || pose === 'beat') this.joints[1]![1]!.whole.getWorldPosition(tv).sub(this.root.position); // the knuckles
+    else if (pose === 'stroke' || touch) tv.set(0, -0.085, -0.2).applyMatrix4(this.wrist.matrixWorld).sub(this.root.position); // the hollow of the palm
     else if (pose === 'write') this.tip(0, tv).sub(this.root.position); // the fingertip
     else if (pose === 'pinch' || pose === 'club') tv.copy(this.grip).sub(this.root.position).setY(0);
     else tv.set(0, 0, 0);
     this.writing = pose === 'write' ? Math.min(1, this.writing + dt * 7) : 0;
-    this.reachOut.lerp(tv, this.writing === 1 ? 1 : rate(pose === 'stroke' || pose === 'write' ? 20 : 10));
+    this.reachOut.lerp(tv, this.writing === 1 ? 1 : rate(pose === 'stroke' || pose === 'write' || pose === 'lay' || pose === 'knock' || pose === 'beat' ? 20 : 10));
     // the fingertip is on the line exactly, once it is down
     if (this.writing === 1) {
       this.root.position.copy(this.pos).sub(this.reachOut);
       this.root.updateMatrixWorld(true);
     }
     this.palm.set(0, -0.27, -0.14).applyMatrix4(this.wrist.matrixWorld);
+    this.joints[1]![1]!.whole.getWorldPosition(this.knuckle);
+    this.elbow.set(0, 0, 0.95).applyMatrix4(this.wrist.matrixWorld);
+    this.edge.set(0, -0.12, -0.66).applyMatrix4(this.wrist.matrixWorld);
     this.fist.set(0.02, -0.1, -0.24).applyMatrix4(this.wrist.matrixWorld);
   }
 }
