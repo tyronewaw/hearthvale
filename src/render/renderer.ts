@@ -101,6 +101,8 @@ export class GameRenderer {
   private grass: Grass;
   private water: Water;
   private flora: Flora;
+  /** Just which tree stands on a tile, and how it's drawn. */
+  readonly treeOn: Flora['treeOn'];
   private clouds: Clouds;
   private buildings: Buildings;
   private particles: Particles;
@@ -205,7 +207,7 @@ export class GameRenderer {
     }
     this.hand = new Hand(this.scene);
     this.pet = new PetView(this.scene, q.tier === 'low' ? 0 : q.tier === 'medium' ? 12 : 30);
-    this.pet.treeOn = (x, y) => this.flora.treeOn(x, y);
+    this.pet.treeOn = this.treeOn = (x, y) => this.flora.treeOn(x, y);
     this.pet.onSpill = (what, p, n) => this.particles.emit(what, wrap(p.x), p.y, wrap(p.z), n);
     this.effects = new Effects(this.scene);
     this.miracles = new Miracles(this.scene);
@@ -305,14 +307,18 @@ export class GameRenderer {
       this.buildings.leap = Math.min(1, this.buildings.leap + 0.45);
       P.emit('ember', x, y + 0.4, z, 9);
       P.emit('spark', x, y + 0.5, z, 5);
-    } else if (what === 'ground') P.emit('dirt', x, y + 0.05, z, 7);
-    else {
+    } else if (what !== 'ground') {
       // dust and straw jump off the wall right where the knuckles land
       P.emit('chaff', x, y + 0.1, z, 7);
       P.emit('puff', x, y - 0.1, z, 4);
       if (b) this.buildings.jolt(b.id, b.dx, b.dz);
     }
-    if (what === 'hearth' || what === 'ground') P.emit('puff', x, y + 0.05, z, 5);
+    if (what === 'hearth' || what === 'ground') {
+      // dust runs out from under the fist
+      const f = this.hand.knuckle, g = standY(this.S, wrap(f.x), wrap(f.z)) + 0.05;
+      for (let i = 0; i < 7; i++) P.emit('puff', f.x + Math.cos(i * 0.9) * 0.3, g, f.z + Math.sin(i * 0.9) * 0.3, 1);
+      P.emit('dirt', f.x, g, f.z, 6);
+    }
     const d = Math.hypot(wd(this.rig.fx, x), wd(this.rig.fz, z));
     if (d < 20) this.rig.shake((what === 'hearth' ? 0.5 : 0.16) * (1 - d / 20));
   }

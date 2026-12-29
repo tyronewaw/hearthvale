@@ -112,6 +112,9 @@ const BIT = [1, 4, 2];
  * one is the hand itself: pick up, put down, throw, gather, stroke, slap, knock, or press down on the land.
  * With a finger, dragging empty land moves it.
  */
+/** When it happened, on the game's clock: a slow frame doesn't turn a quick click into a hold. */
+const stamp = (e: PointerEvent | MouseEvent): number => Math.min(e.timeStamp, performance.now());
+
 export class Controls {
   hover: GroundHit | null = null;
   /** Last pointer position in client pixels (null when the pointer has left). */
@@ -289,7 +292,7 @@ export class Controls {
     this.drag = {
       x: e.clientX, y: e.clientY, btn: e.button, pt: e.pointerType, moved: false,
       // (the event's own time: after a slow frame, a quick click is still a quick click)
-      t0: e.timeStamp, last: 0, rep: false, grab: null, mode: null, crowd: false, v: 0, vt: e.timeStamp,
+      t0: stamp(e), last: 0, rep: false, grab: null, mode: null, crowd: false, v: 0, vt: stamp(e),
     };
     this.rig.still();
     if (e.button === 0 && this.host.castable(this.host.tool())) {
@@ -336,7 +339,7 @@ export class Controls {
       return;
     }
     if (d) {
-      const nowT = e.timeStamp, px = Math.hypot(e.movementX || 0, e.movementY || 0);
+      const nowT = stamp(e), px = Math.hypot(e.movementX || 0, e.movementY || 0);
       d.v += (px / Math.max(4, nowT - d.vt) - d.v) * 0.45;
       d.vt = nowT;
       const dx = e.clientX - d.x, dy = e.clientY - d.y;
@@ -420,17 +423,17 @@ export class Controls {
       this.pointer = { x: e.clientX, y: e.clientY };
       this.updateHover();
       // a click picks somebody up and keeps them; a press and a pull carries them until it is let go
-      if (!cancel && d.pt === 'mouse' && e.timeStamp - d.t0 < CLICK && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return this.host.keep();
+      if (!cancel && d.pt === 'mouse' && stamp(e) - d.t0 < CLICK && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return this.host.keep();
       this.host.drop(this.hover);
       return;
     }
     if (d?.mode === 'gather' || d?.mode === 'load') {
-      const quick = e.timeStamp - d.t0 <= GATHER_AFTER, touch = e.pointerType !== 'mouse';
+      const quick = stamp(e) - d.t0 <= GATHER_AFTER, touch = e.pointerType !== 'mouse';
       this.handled = performance.now();
       this.pointer = { x: e.clientX, y: e.clientY };
       this.updateHover();
       // a click puts everything down and a flick throws it; after pouring, what's left stays in the hand
-      if (!cancel && (touch || (d.mode === 'load' && (quick || (d.v >= 0.45 && e.timeStamp - d.vt <= 60))))) this.host.unload(false);
+      if (!cancel && (touch || (d.mode === 'load' && (quick || (d.v >= 0.45 && stamp(e) - d.vt <= 60))))) this.host.unload(false);
       return;
     }
     if (d?.mode === 'palm') {
@@ -461,7 +464,7 @@ export class Controls {
     const tool = this.host.tool();
     if (d.btn === 2) {
       // twice: fly down to it
-      const now = e.timeStamp, last = this.rclick;
+      const now = stamp(e), last = this.rclick;
       if (now - last.t < TWICE && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 14) {
         this.rclick.t = -1e9;
         this.rig.flyTo(wrap(h.x), wrap(h.z), Math.min(this.rig.zoom, this.rig.zoom > 0.3 ? 0.2 : 0.06));

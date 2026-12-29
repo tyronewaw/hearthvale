@@ -429,6 +429,16 @@ export function setClearView(dist: number, cam: Camera): void {
   eyeProj.value.copy(cam.projectionMatrix);
 }
 
+const heart = new Vector3();
+/** Has the tree here drawn down out of the way (as the shader below does it)? Then there's nothing to take hold of. */
+export function cleared(x: number, y: number, z: number, cam: Camera): boolean {
+  if (clearView.value <= 0) return false;
+  const far = -heart.set(x, y, z).applyMatrix4(cam.matrixWorldInverse).z;
+  if (far < 1.8) return true;
+  heart.applyMatrix4(cam.projectionMatrix);
+  return far < clearView.value * 0.81 && Math.hypot(heart.x * 0.85, heart.y * 0.8) < 0.86;
+}
+
 /** A tree between the camera and what you're looking at draws down into the ground, and so does its shadow. (It shrinks
  * rather than dissolves, because one caught halfway then still looks like a tree, only a smaller one.) */
 function clears<T extends Material>(m: T, shadow = false): T {

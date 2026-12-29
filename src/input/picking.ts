@@ -1,5 +1,5 @@
-import type { Ray } from 'three';
-import { MAXH, wrap, type State } from '../sim/world';
+import { Vector3, type PerspectiveCamera, type Ray } from 'three';
+import { MAXH, N, wrap, type State } from '../sim/world';
 import { bendDrop } from '../render/bend';
 import { STEP, standY } from '../render/scale';
 
@@ -55,4 +55,35 @@ export function pickGround(S: State, ray: Ray, maxT = 500): GroundHit | null {
     tx: wrap(Math.floor(x)),
     tz: wrap(Math.floor(z)),
   };
+}
+
+const foot = new Vector3(), head = new Vector3(), near = new Vector3();
+/** How a pointer's ray meets something: `off` is 0 through its middle, 1 at its edge and 2 as far outside it as counts; `t` is how far away. */
+export interface Meet {
+  off: number;
+  t: number;
+}
+/** Does the ray meet something upright (a post from `y0` to `y1`, `r` thick), or pass within `slack` pixels of it? */
+export function meets(ray: Ray, cam: PerspectiveCamera, high: number, x: number, y0: number, y1: number, z: number, r: number, slack: number): Meet | null {
+  const d = Math.sqrt(ray.distanceSqToSegment(foot.set(x, y0, z), head.set(x, y1, z), near)), t = near.distanceTo(ray.origin);
+  if (t < cam.near) return null;
+  const over = (d - r) / ((slack * 2 * Math.tan((cam.fov * Math.PI) / 360) * t) / (cam.zoom * high));
+  return over > 1 ? null : { off: over <= 0 ? d / r : 1 + over, t };
+}
+/** The better of two: what is met more squarely, or, where both are, what stands nearer. */
+export const better = (a: Meet, b: Meet): boolean => a.off + a.t * 0.05 < b.off + b.t * 0.05;
+
+/**
+ * The tiles the ray passes low over, up to `tall` above the ground, on its way to where it meets the land. Things on them are
+ * what the pointer may be on: a tree on a ridge has nothing behind it but the sky, or ground a long way off.
+ */
+export function tilesUnder(S: State, ray: Ray, end: number | null, tall: number): Set<number> {
+  const out = new Set<number>(), o = ray.origin, d = ray.direction, last = end === null ? 70 : end + 1.6, top = MAXH * STEP + tall;
+  let t = o.y > top ? (d.y < 0 ? (o.y - top) / -d.y : last) : 0;
+  for (; t <= last; t += 0.7) {
+    const x = o.x + d.x * t, z = o.z + d.z * t;
+    if (o.y + d.y * t > standY(S, wrap(x), wrap(z)) - bendDrop(x, z) + tall + 0.6) continue;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) out.add(wrap(Math.floor(z) + j) * N + wrap(Math.floor(x) + i));
+  }
+  return out;
 }

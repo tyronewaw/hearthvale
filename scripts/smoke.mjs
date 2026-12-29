@@ -332,7 +332,7 @@ const sections = {
         if (d > 30 || !has(x, y)) continue;
         // (inland and away from buildings: a tree that falls in the sea or on a building becomes wood)
         let dry = true;
-        for (let j = -7; j <= 7 && dry; j++) for (let i = -7; i <= 7 && dry; i++) dry = hv.groundAt(((x + i + N) % N) + 0.5, ((y + j + N) % N) + 0.5) > 0.9;
+        for (let j = -6; j <= 6 && dry; j++) for (let i = -6; i <= 6 && dry; i++) dry = hv.groundAt(((x + i + N) % N) + 0.5, ((y + j + N) % N) + 0.5) > 0.4;
         if (!dry || S.structs.some((s) => Math.hypot(s.x - x, s.y - y) < 9)) continue;
         let n = -d * 0.05;
         for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (has(x + i, y + j)) n++;
@@ -611,7 +611,7 @@ const sections = {
       if (!s) continue;
       await stage(...s);
       // (somebody has to be in to come to the door)
-      if (name === 'home') await pg.evaluate(([x, y]) => { const S = window.__hv.sim().S, h = S.homes.find((b) => b.x === x - 0.5 && b.y === y - 0.5); for (const v of S.vills) if (v.home === h.id) { v.in = true; v.spot = v.goal = null; } }, s);
+      if (name === 'home') await pg.evaluate(([x, y]) => { const S = window.__hv.sim().S, h = S.homes.find((b) => b.x === x - 0.5 && b.y === y - 0.5); for (const v of S.vills) if (v.home === h.id) { v.in = true; v.spot = v.goal = null; v.think = 999; } }, s);
       await aim([...s, 0.25]);
       await click();
       const did = await pg.waitForFunction(() => window.__hv.sim().S.vills.some((v) => v.call), null, { timeout: 15000, polling: 50 }).then(() => true, () => false);

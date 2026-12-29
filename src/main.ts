@@ -2,7 +2,7 @@ import '@fontsource/alegreya-sans/latin-400.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
-import { Vector2, Vector3 } from 'three';
+import { Vector2, Vector3, type Ray } from 'three';
 import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, type StructKind, type ToolId } from './sim/defs';
 import { graveAt } from './render/graves';
 import { epitaph } from './ui/epitaph';
@@ -22,7 +22,7 @@ import { beyond, palmRadius, shore, stepGrip, type Knocked } from './sim/palm';
 import { beliefRate, rivalMood } from './sim/rival';
 import { NEW_SIZE, centreX, centreY, fields, girthOf, inInfluence, rivalHearth, sizeOf, startle, storeSpots, validSite, workersAt } from './sim/village';
 import { isWater } from './sim/terrain';
-import { DAY, TICK, aloft, idx, season, tdist, wd, wrap } from './sim/world';
+import { DAY, N, TICK, aloft, idx, season, tdist, wd, wrap } from './sim/world';
 import { bendDrop } from './render/bend';
 import { CameraRig } from './render/camera-rig';
 import { treeKind } from './render/flora';
@@ -38,7 +38,8 @@ import { ballisticLanding } from './physics/ballistic';
 import { Physics, VILL_CENTRE } from './physics/physics';
 import { throwVelocity, trimTrail, type TrailPoint } from './physics/throw';
 import type { HandPose } from './render/hand';
-import type { GroundHit } from './input/picking';
+import { better, meets, tilesUnder, type GroundHit, type Meet } from './input/picking';
+import { cleared } from './render/foliage';
 import { Ui } from './ui/hud';
 import { Conscience } from './ui/conscience';
 import { PetCard } from './ui/petcard';
@@ -265,25 +266,73 @@ const ndc = (cx: number, cy: number) => {
   return { x: ((cx - r.left) / r.width) * 2 - 1, y: -((cy - r.top) / r.height) * 2 + 1, w: r.width, h: r.height };
 };
 const pv = new Vector3();
-/** Nearest tree or rock to a screen point (picked by where they're drawn, not the ground behind). */
-function pickFlora(cx: number, cy: number, hit: GroundHit | null): { k: 'tree' | 'rock'; x: number; y: number } | null {
-  if (!hit) return null;
-  const p = ndc(cx, cy), S = sim.S, { fx, fz } = rig;
-  let best: { k: 'tree' | 'rock'; x: number; y: number } | null = null, bd = 26;
-  for (let dy = -3; dy <= 3; dy++)
-    for (let dx = -3; dx <= 3; dx++) {
-      const x = wrap(hit.tx + dx), y = wrap(hit.tz + dy), t = idx(x, y);
-      const k = S.tree[t] ? 'tree' : S.rock[t] ? 'rock' : null;
-      if (!k) continue;
-      const wx = fx + wd(fx, x + 0.5), wz = fz + wd(fz, y + 0.5);
-      pv.set(wx, surfaceY(S, x + 0.5, y + 0.5) + (k === 'tree' ? 0.65 : 0.15) - bendDrop(wx, wz), wz).project(rig.camera);
-      const d = Math.hypot(((pv.x - p.x) * p.w) / 2, ((pv.y - p.y) * p.h) / 2);
-      if (d < bd) {
-        bd = d;
-        best = { k, x, y };
-      }
+/** The pointer's ray, and how many pixels high the view is. */
+function rayAt(cx: number, cy: number): [Ray, number] {
+  const p = ndc(cx, cy);
+  return [rig.rayFrom(pn.set(p.x, p.y)).ray, p.h];
+}
+interface Flora {
+  k: 'tree' | 'rock';
+  x: number;
+  y: number;
+  at: Meet;
+}
+/** The tree or rock at a screen point: whatever is drawn there, from its foot to its crown. */
+function pickFlora(cx: number, cy: number): Flora | null {
+  const S = sim.S, { fx, fz } = rig, cam = rig.camera, [ray, high] = rayAt(cx, cy), hit = controls.hover;
+  let best: Flora | null = null;
+  for (const t of tilesUnder(S, ray, hit && pv.set(hit.x, hit.y, hit.z).distanceTo(ray.origin), 1.9)) {
+    const k = S.tree[t] ? 'tree' : S.rock[t] ? 'rock' : null, x = t % N, y = (t / N) | 0;
+    if (!k) continue;
+    let at: Meet | null;
+    if (k === 'tree') {
+      const L = R.treeOn(x, y), wx = fx + wd(fx, L.px), wz = fz + wd(fz, L.pz), y0 = L.y - bendDrop(wx, wz), [r, tall] = [[0.36, 1.1], [0.26, 1.35], [0.26, 0.2]][L.k]!;
+      if (cleared(wx, y0 + 0.75 * L.tall, wz, cam)) continue;
+      at = meets(ray, cam, high, wx, y0, y0 + tall! * L.tall, wz, r! * L.sc, 14);
+    } else {
+      const sc = 0.6 + S.rock[t]! * 0.3, wx = fx + wd(fx, x + 0.5), wz = fz + wd(fz, y + 0.5), y0 = surfaceY(S, x + 0.5, y + 0.5) - bendDrop(wx, wz);
+      at = meets(ray, cam, high, wx, y0, y0 + 0.2 * sc, wz, 0.3 * sc, 14);
     }
+    if (at && (!best || better(at, best.at))) best = { k, x, y, at };
+  }
   return best;
+}
+/** What the hand would take hold of at a screen point: a person first, then the store's piles, then a tree or rock. */
+function pickThing(cx: number, cy: number): { v?: Vill; store?: 'food' | 'wood'; flora?: Flora; at?: Meet } {
+  // a home under the pointer hides what's behind it, and isn't mistaken for what's beside it
+  const b = pickBuilding(cx, cy), c = rig.camera.position;
+  let wall = 1e9;
+  if (b) {
+    const [x, z, g] = girthOf(b), wx = rig.fx + wd(rig.fx, x), wz = rig.fz + wd(rig.fz, z);
+    wall = Math.hypot(wx - c.x, surfaceY(sim.S, x, z) - bendDrop(wx, wz) + 0.3 - c.y, wz - c.z) - g * 0.5;
+  }
+  const seen = (at: Meet) => !b || (at.off <= 1 && at.t < wall);
+  const v = R.villagers.pick(rig.camera, ...rayAt(cx, cy));
+  if (v && seen(v.at)) return { v: v.v, at: v.at };
+  const store = pickStore(cx, cy);
+  if (store) return { store };
+  const flora = pickFlora(cx, cy);
+  return flora && seen(flora.at) ? { flora, at: flora.at } : {};
+}
+
+/**
+ * Where the hand reaches when it's over something, or has just taken hold of it: the pointer's own line, as far off as the
+ * thing is. (The ground behind a tree on a ridge can be a long way past it.) It holds until the pointer moves on.
+ */
+let reachTo: { x: number; y: number; z: number; cx: number; cy: number; fx: number; fz: number; held: boolean } | null = null;
+function reachFor(at: Meet | undefined, cx: number, cy: number, held: boolean): void {
+  if (!at) {
+    reachTo = null;
+    return;
+  }
+  const p = rayAt(cx, cy)[0].at(at.t, pv);
+  reachTo = { x: p.x, y: standY(sim.S, wrap(p.x), wrap(p.z)) - bendDrop(p.x, p.z), z: p.z, cx, cy, fx: rig.fx, fz: rig.fz, held };
+}
+/** The spot the hand is over, or null when it's against the sky. */
+function under(): { x: number; y?: number; z: number } | null {
+  const p = controls.pointer, r = reachTo;
+  if (r?.held && (!p || Math.hypot(p.x - r.cx, p.y - r.cy) > 26 || !sim.S.held || Math.hypot(rig.fx - r.fx, rig.fz - r.fz) > 0.3)) reachTo = null;
+  return reachTo ?? controls.hover;
 }
 
 const controls = new Controls(canvas, rig, {
@@ -295,7 +344,7 @@ const controls = new Controls(canvas, rig, {
     if (ok) controls.updateHover();
   },
   tryGrab: (cx, cy) => {
-    const p = ndc(cx, cy), at = controls.hover;
+    const at = controls.hover;
     kept = false;
     if (tow || sendMode) return false;
     // far from home its strength has to come back first
@@ -304,11 +353,10 @@ const controls = new Controls(canvas, rig, {
       sim.emit({ k: 'sfx', id: 'no' });
       return false;
     }
-    const v = R.villagers.pick(rig.camera, p.x, p.y, p.w, p.h, 20);
+    const { v, store, flora: f, at: met } = pickThing(cx, cy);
+    if (store) return sim.scoop(store);
+    if (met) reachFor(met, cx, cy, true);
     if (v) return sim.grab(v.id);
-    const s = pickStore(cx, cy);
-    if (s) return sim.scoop(s);
-    const f = pickFlora(cx, cy, controls.hover);
     // a field, unless a tree or rock is right there
     const g = controls.hover;
     if (!f && g && sim.grabGrain(g.tx, g.tz)) {
@@ -554,7 +602,7 @@ const inHand = () => isLoad(sim.S.held) || (kept && sim.S.held?.k === 'v');
 
 /** The button is held on something: more of its kind is drawn in from the circle round the hand. */
 function gather(dt: number): void {
-  const at = controls.hover, h = sim.S.held;
+  const at = under(), h = sim.S.held;
   if (!at || !h || (h.k !== 'v' && !isLoad(h))) return;
   pick.wind = 1;
   pick.t += dt;
@@ -808,7 +856,7 @@ const over = { y: 0, t: 0 };
 function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3; scale?: number; touch?: boolean } {
   if (rap) return knocking(rap);
   if (!controls.pointer && !tow) return { target: null, pose: 'open' };
-  const hit = tow ? { x: rig.fx + wd(rig.fx, tow.x), y: undefined, z: rig.fz + wd(rig.fz, tow.z) } : !controls.pointer ? { x: 0, z: 0 } : controls.hover ?? againstSky(controls.pointer.x, controls.pointer.y);
+  const hit = tow ? { x: rig.fx + wd(rig.fx, tow.x), y: undefined, z: rig.fz + wd(rig.fz, tow.z) } : !controls.pointer ? { x: 0, z: 0 } : under() ?? againstSky(controls.pointer.x, controls.pointer.y);
   let h = 1.45, pose: HandPose = 'open';
   const P = sim.S.pet, drawing = controls.drawing;
   if (handAnim.t > 0 && P && !drawing && controls.pointer) {
@@ -922,14 +970,17 @@ function knocking(K: NonNullable<typeof rap>, still?: number): ReturnType<typeof
   const to = new Vector3(c.x - x, 0, c.z - z).normalize(), g = K.b ? girthOf(K.b)[2] : 0;
   if (K.what === 'home' || K.what === 'building') {
     const tall = K.b!.kind === 'home' ? 0.3 + (K.b as Home).lv * 0.07 : 0.55;
-    const at = new Vector3(x, standY(S, K.x, K.z) + tall, z).addScaledVector(to, g + 0.06 + far * 0.24 * size);
-    at.y += far * 0.05 * size;
-    return { target: at, pose: 'knock', scale: size };
+    const at = new Vector3(x, standY(S, K.x, K.z) + tall, z).addScaledVector(to, g + 0.06 + far * 0.26 * size);
+    // (seen from behind the hand, a swing straight back would hardly show: it comes up and over, wrist cocked)
+    at.y += far * 0.2 * size;
+    at.x += to.z * far * 0.12 * size;
+    at.z -= to.x * far * 0.12 * size;
+    return { target: at, pose: 'knock', scale: size, normal: new Vector3(to.x * 0.75 * far, 1, to.z * 0.75 * far).normalize() };
   }
   // (at the Hearth, round to one side of the store if that stands between)
   if (K.what === 'hearth' && to.z > 0.35) to.set(to.x < 0 ? -0.94 : 0.94, 0, 0.34);
   const at = new Vector3(x, 0, z).addScaledVector(to, K.what === 'hearth' ? g + 0.35 : 0);
-  at.y = standY(S, wrap(at.x), wrap(at.z)) + 0.05 * size + far * (K.what === 'hearth' ? 0.5 : 0.28) * size;
+  at.y = standY(S, wrap(at.x), wrap(at.z)) + 0.05 * size + far * (K.what === 'hearth' ? 0.62 : 0.36) * size;
   return { target: at, pose: 'beat', scale: size };
 }
 
@@ -1021,6 +1072,7 @@ function homeNews(b: Home): string {
 function tooltip(): string | null {
   const ptr = controls.pointer, hit = controls.hover, S = sim.S;
   overGrab = false;
+  if (reachTo && !reachTo.held) reachTo = null;
   if (!ptr || controls.dragging || controls.drawing) return null;
   if (isLoad(S.held)) {
     const h = S.held, n = loadSize(h), most = armfulMax(S, h.k), name = h.k === 'v' ? 'villager' : h.k === 'tree' ? 'tree' : h.k === 'rock' ? 'rock' : h.k === 'grain' ? 'sheaf' : h.k;
@@ -1038,20 +1090,19 @@ function tooltip(): string | null {
     return `<b>${S.pet.name}</b><br>${HNAME[S.pet.act ? S.pet.act.id : 'wander']}<br>Hold and rub to praise it, swipe hard across it to scold`;
   }
   if (tool === 'hand') {
-    const p = ndc(ptr.x, ptr.y), v = R.villagers.pick(rig.camera, p.x, p.y, p.w, p.h, 16);
-    overGrab = !!v || !!pickFlora(ptr.x, ptr.y, hit);
+    const { v, store: s, flora: f, at } = pickThing(ptr.x, ptr.y);
+    overGrab = !!at;
+    reachFor(at, ptr.x, ptr.y, false);
     if (v) {
       if (v.tribe === 1)
         return `<b>Red tribe ${v.type === 'resident' ? 'villager' : 'wanderer'}</b><br>` +
           (inInfluence(S, v.x, v.y) ? 'Grab them and put them down in your land: they will join you' : 'Outside your land. Build homes nearer to win them over');
       return aboutVill(v) + (S.stat.drops + S.stat.throws < 6 ? '<br>Grab to carry, or hold still to gather a handful. Drop on a building to give a job, or beside somebody to make a match' : '');
     }
-    const s = pickStore(ptr.x, ptr.y);
     if (s) {
       overGrab = true;
       return s === 'food' ? `<b>The food store</b><br>${Math.floor(S.food)} food<br>Hold to scoop some up: feed your pet, or give a family a feast` : `<b>The wood pile</b><br>${Math.floor(S.wood)} wood<br>Hold to scoop some up, then drop it on a building site`;
     }
-    const f = pickFlora(ptr.x, ptr.y, hit);
     if (f?.k === 'tree') return '<b>Tree</b><br>Click to pull it up, or hold to gather all those around it';
     if (f?.k === 'rock') return '<b>Rock</b><br>Click to pick it up, or hold to gather all those around it';
     if (hit && sim.crops.has(idx(hit.tx, hit.tz)) && !reapable(sim, idx(hit.tx, hit.tz)))

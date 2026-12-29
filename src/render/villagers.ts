@@ -1,5 +1,5 @@
 import {
-  CanvasTexture, Color, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type Camera, type Scene,
+  CanvasTexture, Color, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type PerspectiveCamera, type Ray, type Scene,
 } from 'three';
 import type { RoleId } from '../sim/defs';
 import { isWater } from '../sim/terrain';
@@ -16,6 +16,7 @@ import type { BakedId } from './folk-bake';
 import { clipLen, GAITS, strideAt, type ClipId } from './folk-clips';
 import { Living, type Stand } from './folk-live';
 import { WATER_Y, surfaceY } from './scale';
+import { better, meets, type Meet } from '../input/picking';
 import type { Quality } from './quality';
 
 /** Hand-dyed cloth: the tribe's own shades, and the same dye faded by sun and washing. */
@@ -456,16 +457,11 @@ export class Villagers {
   }
 
   /** Nearest drawn villager to a screen point, within `px` pixels. */
-  pick(camera: Camera, ndcX: number, ndcY: number, w: number, h: number, px = 18): Vill | null {
-    let best: Vill | null = null, bd = px;
-    for (const d of this.drawn) {
-      v3.copy(d.p).project(camera);
-      if (v3.z > 1) continue;
-      const dist = Math.hypot(((v3.x - ndcX) * w) / 2, ((v3.y - ndcY) * h) / 2);
-      if (dist < bd) {
-        bd = dist;
-        best = d.v;
-      }
+  pick(camera: PerspectiveCamera, ray: Ray, high: number, slack = 18): { v: Vill; at: Meet } | null {
+    let best: { v: Vill; at: Meet } | null = null;
+    for (const { v, p } of this.drawn) {
+      const at = meets(ray, camera, high, p.x, p.y - 0.2, p.y + 0.22, p.z, 0.1, slack);
+      if (at && (!best || better(at, best.at))) best = { v, at };
     }
     return best;
   }
