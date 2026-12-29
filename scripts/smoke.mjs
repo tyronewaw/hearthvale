@@ -575,7 +575,7 @@ const sections = {
       r = await look();
       ok(`left hold gathers ${k}s`, r.held === k && r.n >= 3, r);
       // shaking the hand empties it
-      for (let i = 0; i < 9; i++) await pg.mouse.move(p.x + (i % 2 ? -70 : 70), p.y, { steps: 3 });
+      for (let i = 0; i < 10; i++) await pg.mouse.move(p.x + (i % 2 ? -70 : 70), p.y);
       await frames(pg, 3);
       r = await look();
       ok(`shaking the hand puts the ${k}s down`, r.held === null, r);
@@ -733,11 +733,19 @@ const sections = {
     }, [x, z, up]);
     const to = async (x, z, up) => { const p = await at(x, z, up); await pg.mouse.move(p.x, p.y); };
     // a handful: hold still on one of them
-    const who = await pg.evaluate(([x, z]) => { const v = window.__hv.sim().S.vills.filter((o) => o.id >= 5000).sort((a, b) => Math.hypot(a.x - x, a.y - z) - Math.hypot(b.x - x, b.y - z))[0]; return [v.x, v.y]; }, mid);
+    // (they walk about, and on a busy machine a frame can be long: follow one until the hand really reaches for them)
+    const aimed = async () => {
+      for (let i = 0; i < 40; i++) {
+        const who = await pg.evaluate(([x, z]) => { const v = window.__hv.sim().S.vills.filter((o) => o.id >= 5000).sort((a, b) => Math.hypot(a.x - x, a.y - z) - Math.hypot(b.x - x, b.y - z))[0]; return [v.x, v.y]; }, mid);
+        await to(who[0], who[1], 0.25);
+        await frames(pg, 1);
+        if (await pg.evaluate(() => window.__hv.renderer.hand.asked === 'reach')) return true;
+      }
+      return false;
+    };
     const people = () => pg.evaluate(() => { const S = window.__hv.sim().S, h = S.held; return { n: h?.k === 'v' ? 1 + (h.more?.length ?? 0) : 0, all: S.vills.length + S.flying.filter((o) => o.k === 'v').length }; });
     const were = await people();
-    await to(who[0], who[1], 0.25);
-    await frames(pg, 3);
+    if (!(await aimed())) errors.push('palm: the hand never reached for the person under it');
     await pg.mouse.down();
     await pg.waitForFunction(() => (window.__hv.sim().S.held?.more?.length ?? 0) >= 3, null, { timeout: 20000, polling: 50 }).catch(() => errors.push('palm: holding on a villager gathered nobody else'));
     await pg.mouse.up();
