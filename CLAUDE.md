@@ -36,7 +36,10 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
   - phase 24: the first of sixteen pieces the user ticked on the studio team's work plan: a sun that sets into the sea, a moon with phases, stars.
 
   - phase 25: "Same village, two gods" (the user's ask: a loved or feared god "like in black and white 2", and land that shows it). The first slice of the
-    design in the project's docs; good and evil miracles and buildings come next. War with the Reds is "later": don't build it until the user says.
+    design in the project's docs; good and evil miracles and buildings come next. War with the Reds comes after the miracles (the user, 29 Dec: "Miracles need a rework, think black and white two. Wars need implementing too").
+
+  - phase 26: building as in Black & White 2 (the user's ask: "the building mechanics from black and white two as well, but maybe a setting to allow villagers to build or a mix, roads etc").
+    Roads, homes and workplaces put where you want them, timber carried to each site, and a switch for who builds.
 
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
@@ -45,7 +48,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (input, tour, village, phone, blessings, gather, migration, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (input, tour, village, building, phone, blessings, gather, migration, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -104,6 +107,8 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   land.ts     how each tile feels about its god, and how that spreads and fades
   belief.ts   what people believe (`awe`, `harm`, `feeling`), prayer power (`powerCap`, `might`), and what the village asks for (`WANTS`)
   homes.ts    homes worked up from one size to the next by the people in them
+  roads.ts    roads as lines: `smoothLine`, the net people walk by (`buildNet`, `byRoad`, `wayTo`)
+  building.ts laying and lifting roads, placing homes, why not (`whyNot`), what a place would mean (`outlook`), carrying timber (`raise`), and the village building for itself (`stepElders`)
   save.ts     serialize/deserialize (localStorage hearthvale-v3; maps as base64), and the spare copies (`openSave`, `keepSave`, `lastGood`)
   pet.ts      the god pet (prototype mkPet/startAct/finishAct/stepPet/teach/watchLearn): needs,
               habit-weighted action choice, species help/mischief, tricks, stages, leash, droppings,
@@ -139,6 +144,7 @@ src/render/   three.js only, and it reads sim state
   kit.ts, models.ts code-built odds and ends (primitives with per-face colours, crystals, the tribes' colours)
   buildings.ts instanced buildings (one draw call per model, tribe colour per instance), sites and scaffolds, homes rising
               course by course, level-up puffs, light pools, hearth fire and point light, shrine crystals, build ghost, smoke
+  roads.ts    the map of roads the ground's shaders read, the paving's GLSL, and the chalk line of one being planned
   crops.ts    wheat that grows, ripens, is cut and bows in the wind, on tilled ridges
   goods.ts    the store's piles of logs and baskets by the Hearth, and armfuls in the hand or the air
   folk.ts     the villagers' bodies, looks, hats and tools; skinning on the graphics card from a texture of baked poses
@@ -296,6 +302,14 @@ legacy/       the 2D prototype (design reference; do not edit)
   and visits thin out over `visitFull`, so nearly 2,000 people still draw and step quickly.
 - **Safe worlds.** `openSave` tries a world for a moment before trusting it. An older version's save is kept before it's changed, two good copies
   are kept by turns, and a save that won't start brings up a card offering the last good one. Smoke section `rescue`.
+- **Building by hand** (phase 26, after Black & White 2). `State.hands` says who builds: `you`, `both` (you choose workplaces and roads, they also put up homes) or `them` (`stepElders` does it all).
+  - **Roads** (`S.roads`, unwrapped points as numbers). `sim.net` is derived. People walk 1.45 times as fast on one (`moveTo` asks `byRoad`), doors turn to it (`facing`), and a home within `FRONT` counts 4 more fields.
+    `ROAD.room` is the gap between a wall and a road everywhere, so a road that may be laid never shrinks a home. Trees and boulders keep off (`ROAD.verge`); the sea takes a road (`drown`).
+  - **Sites** wait for wood: `Struct.got` is what has been brought (missing = all of it, as in older saves). Neighbours with nothing to do help (`Vill.help`, `load`). The logs you see at a site are the ones really there (`goods.ts`).
+  - **Limits.** You build within 4 tiles of your border, never on Red land, with at most 8 plots standing empty. `whyNot` gives the reason in words, for the ghost, the toast and `sim.build` alike.
+  - **Looks.** Paving is worked out per pixel from `uRoad`: whole flagstones of all sizes, mossy where loved, black with embers where feared, swept in winter. `uLay` and `uFray` lay the newest road stone by stone.
+    The ghost shows the tent, and faintly the house it could become; a farm's ghost shows its fields.
+  - Old saves get no roads by themselves in `you` and `both`.
 - **Villagers render cheaply.** One instanced mesh per body and level of detail, skinned in the vertex shader. Only villagers within the view
   radius are drawn, nearest first, up to 900 (500 on low); near ones cast real shadows, the rest get blobs. Positions interpolate between
   ticks (`px`/`py` → `x`/`y`, wrap-aware).
@@ -479,7 +493,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Red villagers can be picked up only inside our influence (`inInfluence`: our homes 3 + level tiles, buildings 5, Hearth 8). Put down inside it, they join; Red wanderers standing in it join by chance.
   - **Unity.** When no Red homes or villagers are left, `rival.united` is set and their buildings become ours. `popCount` and the goal count only our tribe, and converts count once they've joined.
   - **Look.** Red villagers wear terracotta (`TRIBE_RED`). Every home carries a pennant: ours blue, theirs red, blending to blue with belief. The HUD's "Red tribe" row shows their number and jumps the camera there, which meets the "Neighbours" quest.
-  - **Quests.** "Neighbours", "A warm welcome" and "One people" (chain version 3).
+  - **Quests.** "Neighbours", "A warm welcome" and "One people" (chain version 3; version 5 added "The first road").
   - **Borders** (phase 11). `influenceSources(S, tribe)` defines each tribe's land, and `inInfluence` and `influenceField` both read it.
     - `influenceField` is r − d per vertex. Its 0 contour is exactly where `inInfluence` changes; a test checks this.
     - `render/border.ts` uploads a tribe's field only when its sources change (checked twice a second); the shader paints the daubs. They show more strongly while you build or bless.
