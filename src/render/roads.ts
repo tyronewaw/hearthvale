@@ -57,7 +57,7 @@ vec4 paving(vec2 p, float px, float soul, vec4 nMid, vec4 nFine, vec3 earth, out
   float gap = 0.055 + 0.05 * rnd.x + 0.05 * dread, top = smoothstep(gap, gap + 0.07 + px * 5.0, edge);
   vec3 stone = mix(vec3(0.225, 0.200, 0.168), vec3(0.420, 0.380, 0.315), rnd.x * 0.75 + rnd.y * 0.25);
   stone = mix(stone, mix(vec3(0.46, 0.42, 0.33), vec3(0.72, 0.67, 0.55), rnd.x), love * 0.8);
-  stone = mix(stone, mix(vec3(0.036, 0.032, 0.035), vec3(0.085, 0.075, 0.076), rnd.x), min(1.0, dread * 1.5) * 0.92);
+  stone = mix(stone, mix(vec3(0.120, 0.108, 0.108), vec3(0.250, 0.226, 0.220), rnd.x), min(1.0, dread * 1.5) * 0.94);
   // feet have rubbed the middle of the road pale, and lichen sits at its edges
   stone *= (0.80 + 0.28 * smoothstep(0.24, 0.06, here.x)) * (0.72 + 0.56 * nFine.b * 0.6 + 0.24 * nMid.g) * (0.86 + 0.20 * smoothstep(0.1, 0.42, edge));
   stone = mix(stone, vec3(0.20, 0.21, 0.10), smoothstep(0.58, 0.74, nFine.g) * smoothstep(0.10, 0.28, here.x) * 0.4 * (1.0 - dread));
@@ -71,10 +71,14 @@ vec4 paving(vec2 p, float px, float soul, vec4 nMid, vec4 nFine, vec3 earth, out
   bed = mix(bed, vec3(0.020, 0.016, 0.016), dread * 0.8);
   float shoulder = here.x + (nFine.g - 0.5) * 0.26 + (nMid.g - 0.5) * 0.16, dug = step(here.y, uLay + 0.03);
   float alpha = max(laid * mix(0.85, 1.0, top), smoothstep(0.47, 0.36, shoulder) * 0.92 * dug);
+  // in winter it is swept: wet, dark stone, with the snow left lying in the gaps
+  stone *= mix(vec3(1.0), vec3(0.62, 0.64, 0.68), uCover);
+  bed = mix(bed, uPal[7] * 0.8, uCover * (0.45 + 0.5 * smoothstep(0.35, 0.6, nFine.g)) * (1.0 - 0.4 * dread));
   vec3 col = mix(bed, stone, laid * mix(0.82, top, fine));
   // small white and yellow flowers in the gaps
-  float tiny = step(0.86, fract(rnd.x * 7.7 + rnd.y * 3.1)) * love * laid * (1.0 - top) * smoothstep(0.55, 0.7, nFine.r) * fine;
-  col = mix(col, rnd.y > 0.5 ? vec3(0.95, 0.93, 0.86) : vec3(0.95, 0.78, 0.25), tiny * 0.85);
+  vec2 bud = p * 26.0, seed = flagHash(floor(bud) + 7.0);
+  float tiny = step(0.80, seed.x) * smoothstep(0.34, 0.24, length(fract(bud) - 0.3 - 0.4 * seed)) * love * laid * (1.0 - top) * smoothstep(0.45, 0.6, nMid.r) * fine * (1.0 - uCover);
+  col = mix(col, seed.y > 0.4 ? vec3(0.95, 0.93, 0.86) : vec3(0.95, 0.78, 0.25), tiny * 0.85);
   // the stones are rounded over at the rim, and none lies quite level
   lean = laid * (way * (1.0 - smoothstep(gap * 0.6, gap + 0.15, edge)) * 0.55 + (own - 0.5) * 0.16) * fine;
   float hot = laid * (1.0 - top) * smoothstep(0.30, 0.8, dread) * smoothstep(0.38, 0.62, nMid.b * 0.5 + nMid.r * 0.5) * (0.65 + 0.35 * sin(uTime * 1.1 + own.x * 9.0 + nMid.g * 12.0));

@@ -534,7 +534,9 @@ export class GameRenderer {
     this.border.strong = view.tool === 'build' || !!view.bless;
     this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6), fx, fz, this.vis, this.rig.dist);
     const G = view.whirl;
-    this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G, view.warn);
+    const plan = view.ghost, half = plan?.kind === 'home' ? 0.5 : 1;
+    if (plan && !view.warn) this.border.cursor({ vx: wrap(plan.tile[0] + half), vz: wrap(plan.tile[1] + half) }, 0, true, plan.ok, false, null, half + 0.06);
+    else this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G, view.warn);
     // festival music: notes rise from people dancing in the streets
     const redFest = !!S.rival && S.rival.fest > 0;
     if ((S.fest > 0 || redFest) && S.vills.length && Math.random() < view.dt * 6) {

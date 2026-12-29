@@ -74,7 +74,7 @@ function groundMaterial(): MeshLambertMaterial {
   vec3 gGlow;
   {
     vec4 pave = paving(vGP.xz, length(fwidth(vGP.xz)), gLand(vGP.xz), gMid, gFine, uPal[6], gLean, gGlow);
-    float dust = gMask.z * smoothstep(0.30, 0.62, gFine.g * 0.55 + gMid.g * 0.45 + 0.1);
+    float dust = gMask.z * smoothstep(0.60, 0.80, gFine.g * 0.4 + gMid.g * 0.6 + 0.06);
     pave.rgb = mix(pave.rgb, uPal[7] * 0.86, dust * 0.8);
     diffuseColor.rgb = mix(diffuseColor.rgb, pave.rgb, pave.a);
     gLean *= pave.a;
@@ -95,7 +95,7 @@ function groundMaterial(): MeshLambertMaterial {
     gEmber += vec3(0.30, 0.060, 0.010) * exp(-ck.z * 9.0) * hot * (1.0 - open) * 0.55;
   }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gEmber + gGlow;')
-      .replace('#include <opaque_fragment>', `{ vec4 marks = groundMarks(vGP.xz, length(vViewPosition), 1.0); outgoingLight = mix(outgoingLight, marks.rgb, marks.a * smoothstep(${(WATER_Y - 0.03).toFixed(3)}, ${(WATER_Y + 0.01).toFixed(3)}, vGP.y)); }\n#include <opaque_fragment>`)
+      .replace('#include <opaque_fragment>', `{ vec4 marks = groundMarks(vGP.xz, length(vViewPosition), 1.0 - smoothstep(0.24, 0.42, gRoad(vGP.xz).x)); outgoingLight = mix(outgoingLight, marks.rgb, marks.a * smoothstep(${(WATER_Y - 0.03).toFixed(3)}, ${(WATER_Y + 0.01).toFixed(3)}, vGP.y)); }\n#include <opaque_fragment>`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
   normal = normalize(normal + (viewMatrix * vec4(gLean.x, 0.0, gLean.y, 0.0)).xyz);
   {

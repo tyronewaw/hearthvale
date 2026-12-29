@@ -665,7 +665,7 @@ function againstSky(cx: number, cy: number): { x: number; y?: number; z: number 
 /** Where the hand hovers and how it's posed, from what the player is doing. */
 function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3; scale?: number; touch?: boolean } {
   if (!controls.pointer) return { target: null, pose: 'open' };
-  const hit = controls.hover ?? againstSky(controls.pointer.x, controls.pointer.y);
+  let hit = controls.hover ?? againstSky(controls.pointer.x, controls.pointer.y);
   let h = 1.45, pose: HandPose = 'open';
   const P = sim.S.pet, drawing = controls.drawing;
   if (handAnim.t > 0 && P && !drawing) {
@@ -712,6 +712,13 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   } else if (tool !== 'hand' || sendMode) {
     h = 1.0;
     pose = 'point';
+    const g = buildGhost();
+    if (g) {
+      // it stands to one side of the plan and points it into place, so the building itself stays in sight
+      const right = rig.axes().right, off = g.kind === 'home' ? 0.75 : 1.3, m = g.kind === 'home' ? 0.5 : 1;
+      hit = { ...hit, x: g.tile[0] + m + right[0] * off, z: g.tile[1] + m + right[1] * off };
+      h = 1.25;
+    }
   } else if (overGrab) {
     h = 0.85;
     pose = 'reach';
@@ -733,7 +740,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
 }
 
 function redrawBar(): void {
-  ui.drawBar(tool, bsel, sandbox ? 1e9 : sim.S.best, sim.S.hands);
+  ui.drawBar(tool, bsel, sandbox ? 1e9 : sim.S.best, sim.S.hands, sim.S.structs.filter((s) => s.tribe === 0).map((s) => s.k));
 }
 
 /** Forget the road or building being placed. */
@@ -1180,6 +1187,7 @@ function frame(now: number): void {
     ? { at: { vx: hover.vx, vz: hover.vz }, r: reach(sim.S, tool), square: tool === 'flat', ok: (sandbox || sim.S.best >= td!.need) && (sandbox || sim.S.faith >= td!.cost) }
     : null;
   buildMove();
+  ui.aside(tool === 'build' && (site.road.length > 0 || controls.building));
   const going = toClear(), warn = going ? { b: going, n: 1 } : doomed();
   R.render(now / 1000, {
     dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost: buildGhost(), plan: roadPlan(), bless, warn: warn ? { x: midOf(warn.b)[0], z: midOf(warn.b)[1], r: warn.b.kind === 'home' ? 1.4 : 1.95 } : null,
@@ -1211,7 +1219,8 @@ function frame(now: number): void {
     tipT = 0.12;
     const ptr = controls.pointer;
     // (with a full hand it sits below, clear of the heap)
-    ui.tip(tooltip(), (ptr?.x ?? 0) + (loaded ? 26 : 0), (ptr?.y ?? 0) + (loaded ? 120 : 0));
+    const plan = buildGhost(); // (clear of the plan and the hand beside it)
+    ui.tip(tooltip(), (ptr?.x ?? 0) + (loaded ? 26 : plan ? Math.min(230, (plan.kind === 'home' ? 1500 : 2300) / rig.dist) : 0), (ptr?.y ?? 0) + (loaded ? 120 : plan ? 30 : 0));
   }
   if ((saveT -= rdt) <= 0) {
     saveT = 20;

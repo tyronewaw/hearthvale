@@ -135,12 +135,12 @@ export function facing(c: Ctx, cx: number, cy: number, sz: number): number | nul
 
 /** Can the hand put a home here? */
 export const validPlot = (c: Ctx, x: number, y: number): boolean => canSettle(c, x, y) && empties(c.S) < BALANCE.build.empties;
-export const empties = (S: State): number => S.homes.reduce((n, b) => n + (b.tribe === 0 && !b.pop ? 1 : 0), 0);
+export const empties = (S: State): number => S.homes.reduce((n, b) => n + (b.tribe === 0 && !b.lv && !b.pop ? 1 : 0), 0);
 
 /** Mark out a home for whoever needs one. It starts as a tent and is built up from there. */
 export function placeHome(c: Ctx, x: number, y: number, turn?: number, set = false): boolean {
   if (!validPlot(c, x, y)) {
-    toast(c, canSettle(c, x, y) ? 'Those homes are still empty. Wait for people to move in' : 'A home needs a flat, clear tile with space around it');
+    toast(c, canSettle(c, x, y) ? 'Your last plots are still empty. Wait for people to move in' : 'A home needs a flat, clear tile with space around it');
     sfx(c, 'no');
     return false;
   }
@@ -181,7 +181,7 @@ export function takeDown(c: Ctx, b: Home | Struct): boolean {
 export function whyNot(c: Ctx, k: StructKind | 'home', x: number, y: number): string {
   const S = c.S, home = k === 'home', sz = home ? 1 : NEW_SIZE;
   if (home ? validPlot(c, x, y) : validSite(c, k, x, y)) return '';
-  if (home && canSettle(c, x, y)) return `${BALANCE.build.empties} homes already stand empty. Wait for people to move in`;
+  if (home && canSettle(c, x, y)) return `${BALANCE.build.empties} of your plots are still empty. Wait for people to move in`;
   if (!home && UNIQUE.includes(k) && S.structs.some((s) => s.k === k && s.tribe === 0)) return `You already have a ${STRUCTS[k].name}`;
   const near = new Set<string>();
   let level = true, wet = false;

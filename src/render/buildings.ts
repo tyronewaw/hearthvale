@@ -1,6 +1,6 @@
 import {
-  AdditiveBlending, CanvasTexture, Color, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
-  PlaneGeometry, PointLight, Quaternion, Vector3, type BufferGeometry, type Scene,
+  AdditiveBlending, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  PlaneGeometry, PointLight, Quaternion, Vector3, Vector4, type Scene,
 } from 'three';
 import { STRUCT_KINDS, type StructKind } from '../sim/defs';
 import { hash2 } from '../sim/rng';
@@ -145,6 +145,9 @@ export class Buildings {
   private totem: InstancedMesh;
   private ghost: Mesh;
   private ghostMat: MeshLambertMaterial;
+  private ghostDepth: Mesh;
+  private ghostWay: Mesh;
+  private planCol = { value: new Vector4(1, 1, 1, 1) };
   private ghostKind: StructKind | 'home' | null = null;
   private fireLight = new PointLight('#ff8f4a', 0, 7, 1.6);
   private emberT = 0;
@@ -177,8 +180,26 @@ export class Buildings {
     this.crops = new Crops(scene);
     this.totem = im(scene, TOTEM.geo[0], tmat, 1, true);
     this.totem.setColorAt(0, BLUE_C);
-    this.ghostMat = worldMat(new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.6, depthWrite: false }));
+    // a plan of light: its own colours show through, and its edges glow. A pass in depth alone goes first, or its insides would show.
+    this.ghostMat = extendShader(worldMat(new MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false })), 'plan', (sh) => {
+      sh.uniforms.uPlan = this.planCol;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uPlan;').replace('#include <opaque_fragment>', `
+  { vec3 N = normalize(vNormal), V = normalize(vViewPosition); float edge = pow(1.0 - abs(dot(N, V)), 2.2);
+    outgoingLight = mix(outgoingLight, uPlan.rgb * (0.35 + 0.65 * dot(outgoingLight, vec3(0.3, 0.6, 0.1))), 0.5) + uPlan.rgb * (0.08 + edge * 0.75) * uPlan.w;
+    diffuseColor.a = 0.74 + 0.26 * edge; }
+  #include <opaque_fragment>`);
+    });
     this.ghost = new Mesh(STRUCT_MODELS.farm.geo[1], this.ghostMat);
+    this.ghost.renderOrder = 6;
+    this.ghostDepth = new Mesh(this.ghost.geometry, bent(new MeshBasicMaterial({ colorWrite: false })));
+    this.ghostDepth.renderOrder = 5;
+    // which way its door will face
+    this.ghostWay = new Mesh(new BufferGeometry(), bent(new MeshBasicMaterial({ color: '#ffe9b0', transparent: true, opacity: 0.9, depthWrite: false, side: DoubleSide })));
+    this.ghostWay.geometry.setAttribute('position', new Float32BufferAttribute([-0.2, 0, 0, 0, 0, 0.2, 0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.2, 0.2, 0, 0], 3));
+    for (const m of [this.ghostDepth, this.ghostWay]) {
+      m.frustumCulled = m.matrixAutoUpdate = false;
+      this.ghost.add(m);
+    }
     this.ghost.frustumCulled = false;
     this.ghost.visible = false;
     scene.add(this.ghost, this.fireLight);
@@ -190,14 +211,16 @@ export class Buildings {
     if (!g) return;
     const { kind, tile, ok } = g;
     if (kind !== this.ghostKind) {
-      this.ghost.geometry = (kind === 'home' ? HOMES[2]! : STRUCT_MODELS[kind]).geo[1];
+      this.ghostDepth.geometry = this.ghost.geometry = (kind === 'home' ? HOMES[2]! : STRUCT_MODELS[kind]).geo[1];
       this.ghostKind = kind;
     }
     place(S, tile[0], tile[1], fx, fz, g.turn, this.ghost.matrix, kind === 'home' ? 1 : NEW_SIZE);
-    this.ghostMat.opacity = 0.6 + 0.08 * Math.sin(time * 4);
+    tmpC.set(ok ? '#cfe4a0' : '#ff5a3c');
+    this.planCol.value.set(tmpC.r, tmpC.g, tmpC.b, 0.85 + 0.15 * Math.sin(time * 4));
+    this.ghostWay.visible = ok;
+    this.ghostWay.matrix.makeTranslation(0, 0.05, kind === 'home' ? 0.82 + 0.05 * Math.sin(time * 4) : 0.92 + 0.04 * Math.sin(time * 4));
     this.ghost.matrixAutoUpdate = false;
     this.ghost.matrixWorldNeedsUpdate = true;
-    this.ghostMat.color.set(ok ? '#9bf07a' : '#ff6a50');
   }
 
   update(S: State, crops: Set<number>, fx: number, fz: number, time: number, dt: number, night: number, season: number, camX = fx, camZ = fz): void {

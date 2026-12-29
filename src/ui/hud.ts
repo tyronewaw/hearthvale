@@ -168,10 +168,19 @@ export class Ui {
     el.innerHTML = `${isDrawn(id) ? shapeSvg(id) : ''}<b>${name}</b>${cost ? `<i>${cost}</i>` : ''}<span>${text}${isDrawn(id) ? ' Or draw its shape on the land.' : ''}</span>`;
     el.classList.add('peek');
     clearTimeout(this.descT);
-    if (!stay) this.descT = window.setTimeout(() => el.classList.remove('peek'), id === 'build' ? 12000 : 7000);
+    if (!stay) this.descT = window.setTimeout(() => el.classList.remove('peek'), id === 'build' ? 500 : 7000);
   }
 
-  drawBar(tool: ToolId, bsel: BuildPick, best: number, hands: Hands): void {
+  /** Any line in the same place: it goes after `ms`, or stays until the next if that is 0. */
+  private say(html: string, ms: number): void {
+    const el = $('desc');
+    if (html) el.innerHTML = html;
+    el.classList.toggle('peek', !!html);
+    clearTimeout(this.descT);
+    if (html && ms) this.descT = window.setTimeout(() => el.classList.remove('peek'), ms);
+  }
+
+  drawBar(tool: ToolId, bsel: BuildPick, best: number, hands: Hands, have: readonly StructKind[]): void {
     const bar = $('bar'), sub = $('sub'), hover = (el: HTMLElement, id: ToolId, k: BuildPick) => {
       el.onpointerenter = (e) => e.pointerType === 'mouse' && this.describe(id, k, best, true);
       el.onpointerleave = (e) => e.pointerType === 'mouse' && this.describe(tool, bsel, best, false);
@@ -182,20 +191,27 @@ export class Ui {
         `<span class="stone">${glyph(t.id)}<kbd>${(i + 1) % 10}</kbd></span><span class="nm">${t.name}</span><em>${lk ? glyph('folk') + t.need : t.cost ? glyph('faith') + t.cost : ''}</em></button>`;
     }).join('');
     sub.classList.toggle('show', tool === 'build');
+    // (there is only ever one Hearth, so it needs no card once it stands)
+    const picks = PICKS.filter((k) => k !== 'hearth' || !have.includes(k));
     const card = (k: BuildPick) => {
       const plain = k === 'home' || k === 'road' || k === 'clear', name = plain ? PLAIN[k].name : STRUCTS[k].name, wood = plain ? 0 : STRUCTS[k].wood;
       return `<button class="bcard${k === bsel ? ' on' : ''}" id="s-${k}" aria-pressed="${k === bsel}">${k === 'clear' ? `<i class="pic">${glyph('clear')}</i>` : `<img alt="" src="${picture(k)}">`}<span class="nm">${name}</span>` +
         `<em>${wood ? glyph('wood') + wood : k === 'clear' ? '' : 'free'}</em></button>`;
     };
-    sub.innerHTML = `<div class="who" role="radiogroup" aria-label="Who builds"><span>Who builds?</span>${HANDS.map((h) => `<button role="radio" id="who-${h}" aria-checked="${h === hands}" title="${WHO[h][1]}">${WHO[h][0]}</button>`).join('')}<small>${WHO[hands][1]}</small></div>` +
-      `<div class="cards">${PICKS.map(card).join('')}</div>`;
-    for (const h of HANDS) $('who-' + h).onclick = () => this.h.setHands(h);
+    sub.innerHTML = `<div class="who" role="radiogroup" aria-label="Who builds"><span>Who builds?</span>${HANDS.map((h) => `<button role="radio" id="who-${h}" aria-checked="${h === hands}" >${WHO[h][0]}</button>`).join('')}</div>` +
+      `<div class="cards">${picks.map(card).join('')}</div>`;
+    for (const h of HANDS) {
+      const el = $('who-' + h);
+      el.onclick = () => this.h.setHands(h);
+      el.onpointerenter = () => this.say(`<b>Who builds? ${WHO[h][0]}</b><span>${WHO[h][1]}.</span>`, 0);
+      el.onpointerleave = () => this.say('', 1);
+    }
     for (const t of TOOLS) {
       const el = $('t-' + t.id);
       el.onclick = () => this.h.pickTool(t.id);
       hover(el, t.id, bsel);
     }
-    for (const k of PICKS) {
+    for (const k of picks) {
       const el = $('s-' + k);
       el.onclick = () => this.h.pickStruct(k);
       hover(el, 'build', k);
@@ -206,6 +222,11 @@ export class Ui {
       if (this.barKey) this.describe(tool, bsel, best, false);
       this.barKey = key;
     }
+  }
+
+  /** While something is being laid or placed, the menu keeps out of the way. */
+  aside(on: boolean): void {
+    $('dock').classList.toggle('aside', on);
   }
 
   /** Refresh the HUD numbers (throttled to 4 Hz). */

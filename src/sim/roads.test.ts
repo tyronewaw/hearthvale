@@ -110,6 +110,15 @@ describe('building by hand', () => {
     expect(S.homes.at(-1)!.turn).toBe(1);
   });
 
+  it('sends people without a roof to an empty house nearby before they start a new one', () => {
+    const sim = field(), S = sim.S, b = newHome(sim, 50, 50, 2);
+    const v = mkV(sim, 'settler', 60, 50);
+    S.vills.push(v);
+    run(sim, 40);
+    expect(S.homes.length).toBe(1);
+    expect(v.home).toBe(b.id);
+  });
+
   it('is limited to a few homes standing empty', () => {
     const sim = field();
     let n = 0;

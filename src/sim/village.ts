@@ -479,7 +479,13 @@ function planSettler(c: Ctx, w: Vill, cx: number, cy: number): void {
       return;
     }
   }
-  const g = findSpot(c, cx, cy, 7, w);
+  // a house standing empty not too far off is better than starting again with a tent
+  let bare: Home | null = null, near: number = BALANCE.build.moveTo;
+  if (w.tribe === 0) for (const b of S.homes) if (!b.pop && b.tribe === 0) {
+    const d = tdist(b.x + 0.5, b.y + 0.5, w.x, w.y) + (b.id * 7 + w.id * 13) % 5;
+    if (d < near) [near, bare] = [d, b];
+  }
+  const g: [number, number] | null = bare ? [bare.x, bare.y] : findSpot(c, cx, cy, 7, w);
   if (g) {
     w.goal = g;
     w.tx = g[0] + 0.5;

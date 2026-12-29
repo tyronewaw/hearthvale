@@ -130,6 +130,68 @@ const sections = {
     await desk.close();
   },
 
+  // ---------- building by hand ----------
+  building: async () => {
+    const desk = await newPage('building');
+    watch(desk, 'building');
+    await open(desk, '&seed=42&nohelp&nopet&fresh&nosave');
+    // a flat, bare patch in front of the camera, a little way from the Hearth
+    const [cx, cy] = await desk.evaluate(() => {
+      const hv = window.__hv, m = hv.sim(), S = m.S, r = hv.rig, I = (x, y) => (((y % 128) + 128) % 128) * 128 + (((x % 128) + 128) % 128);
+      const [x0, y0] = S.start, x = x0 + 9, y = y0, h = 2, T = [];
+      for (let j = -6; j <= 6; j++) for (let i = -6; i <= 7; i++) { const t = I(x + i, y + j); S.h[t] = h; S.tree[t] = S.rock[t] = 0; T.push(t); }
+      m.emit({ k: 'terrain', tiles: T }); m.emit({ k: 'flora', tiles: T });
+      S.wood = 60; hv.setTime(150 * 0.42);
+      r.fx = x; r.fz = y; r.zoom = r.zoomTo = 0.25; r.yaw = r.yawTo = 0; r.apply();
+      return [x, y];
+    });
+    await desk.waitForTimeout(600);
+    const go = async (x, y) => {
+      const at = await desk.evaluate(([x, z]) => { const hv = window.__hv, v = hv.rig.camera.position.clone().set(x, hv.groundAt(x, z) - hv.bendDrop(x, z), z).project(hv.rig.camera); return [((v.x + 1) * innerWidth) / 2, ((1 - v.y) * innerHeight) / 2]; }, [x, y]);
+      await desk.mouse.move(...at);
+      await frames(desk, 2);
+    };
+    const click = async () => { await desk.mouse.down(); await desk.mouse.up(); await frames(desk, 2); };
+    const S = (f) => desk.evaluate(f);
+    await desk.keyboard.press('4');
+    await desk.click('#s-road');
+    await go(cx - 3.5, cy);
+    await click();
+    for (let i = 1; i <= 7; i++) await go(cx - 3.5 + i, cy);
+    await click();
+    if ((await S(() => window.__hv.sim().S.roads.length)) !== 1) errors.push('building: the road was not laid');
+    // a home that turns its door to the road, and one whose door you pull round yourself
+    await desk.click('#s-home');
+    await go(cx - 1.5, cy + 1.4);
+    await click();
+    await go(cx + 1.5, cy + 1.4);
+    await desk.mouse.down();
+    await go(cx + 2.8, cy + 1.6);
+    await desk.mouse.up();
+    await frames(desk, 2);
+    const doors = await S(() => window.__hv.sim().S.homes.slice(-2).map((b) => [Math.round(b.turn * 10) / 10, !!b.set]));
+    if (Math.abs(doors[0]?.[0] - 3.1) > 0.1 || doors[0]?.[1] || !doors[1]?.[1] || Math.abs(doors[1][0] - 3.1) < 0.4) errors.push(`building: doors are wrong (${JSON.stringify(doors)})`);
+    await desk.click('#s-farm');
+    await go(cx, cy - 2.4);
+    await snap(desk, 'building-plan');
+    await click();
+    // the timber has to be carried over before it stands
+    const site = await S(() => { const s = window.__hv.sim().S, b = s.structs.at(-1); return [b.k, b.prog, b.got, s.wood]; });
+    if (site[0] !== 'farm' || site[1] || site[2] || site[3] !== 60) errors.push(`building: the farm's site is wrong (${site})`);
+    await S(() => window.__hv.ff(90));
+    const later = await S(() => { const s = window.__hv.sim().S, b = s.structs.at(-1); return [b.prog, b.got]; });
+    if (!(later[0] > 0.2)) errors.push(`building: nobody is building the farm (${later})`);
+    await desk.click('#who-them');
+    if ((await S(() => window.__hv.sim().S.hands)) !== 'them') errors.push('building: "They do" was not taken');
+    await snap(desk, 'building-street');
+    await desk.click('#s-clear');
+    await go(cx - 3, cy);
+    await click();
+    if (await S(() => window.__hv.sim().S.roads.filter((r) => !r.by).length)) errors.push('building: the road was not taken up');
+    await desk.keyboard.press('Escape');
+    await desk.close();
+  },
+
   // ---------- village ----------
   village: async () => {
     const desk = await newPage('village');

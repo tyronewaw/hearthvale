@@ -122,7 +122,7 @@ export const BALANCE = {
    * Building sites: how much wood one person carries, how many neighbours lend a hand at each, from how far, and their
    * share of a builder's speed; how many homes may stand empty; and every how many of their turns the village lays a road.
    */
-  build: { carry: 5, helpers: 2, helpFrom: 18, helper: 0.5, empties: 8, roadEvery: 5, elders: 6 },
+  build: { carry: 5, helpers: 2, helpFrom: 18, helper: 0.5, empties: 8, moveTo: 30, roadEvery: 5, elders: 6 },
   /** A home by a road grows as if it had this many more open fields. */
   roadFields: 4,
   // --- the hand's gifts, and what kind of god you are (new in phase 20)
