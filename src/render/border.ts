@@ -1,6 +1,8 @@
-import { Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, RGFormat, RepeatWrapping, Vector2, Vector4 } from 'three';
+import { Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, RGFormat, RepeatWrapping, Vector2, Vector4, type Scene } from 'three';
 import { influenceField, influenceSources } from '../sim/village';
 import { N, type State, type Tribe } from '../sim/world';
+import { BorderStones } from './borderstones';
+import type { GroundMaps } from './ground';
 
 const field = new Uint16Array(N * N * 2);
 const tex = new DataTexture(field, N, N, RGFormat, HalfFloatType);
@@ -78,6 +80,8 @@ vec4 groundMarks(vec2 p, float viewDist, float land) {
       float wide = (0.035 + 0.085 * smoothstep(0.35, 0.7, spill.r)) + grain * 0.6;
       line = smoothstep(vec2(wide), vec2(wide * 0.35), dist) * (0.62 + 0.38 * smoothstep(0.3, 0.6, dust.g)) * mix(0.45 + 0.55 * smoothstep(0.34, 0.5, spill.g), 1.0, far);
       line = max(line, smoothstep(vec2(0.24), vec2(0.0), dist) * smoothstep(0.5, 0.75, dust.b) * 0.35);
+      // on land a row of stones marks the edge (borderstones.ts), with only a dusting of dye between them
+      if (land > 0.9) line *= mix(0.2 + 0.55 * smoothstep(0.62, 0.95, uMarkUp), 0.8, smoothstep(26.0, 60.0, viewDist));
     }
     line *= up;
     // a faint glow on the inner side, so it reads as the edge of something
@@ -104,7 +108,15 @@ export class Border {
   strong = false;
   private sig = ['?', '?']; // not '' (no land at all), so a tribe with nothing still gets its field cleared
   private t = 0;
+  private stones: BorderStones;
+  /** Set when the ground has changed shape, so the stones settle onto it. */
+  shaken = false;
+  private trod = -1;
   private crossings = [0, 0];
+
+  constructor(scene: Scene, private maps: GroundMaps) {
+    this.stones = new BorderStones(scene);
+  }
 
   /** How many edges of the map each border crosses, or 0 while hidden: [ours, theirs] (for the smoke test). */
   get counts(): number[] {
@@ -113,9 +125,12 @@ export class Border {
   }
 
   /** Re-read a tribe's influence if its homes or buildings changed (checked twice a second). */
-  private refresh(S: State, t: Tribe): void {
+  private refresh(S: State, t: Tribe, moved: boolean): void {
     const src = influenceSources(S, t), sig = src.map((s) => s.join(',')).join(';');
-    if (sig === this.sig[t]) return;
+    if (sig === this.sig[t]) {
+      if (moved) this.stones.lay(S, t, this.maps);
+      return;
+    }
     this.sig[t] = sig;
     let n = 0;
     if (src.length) {
@@ -126,15 +141,19 @@ export class Border {
       }
     } else for (let i = 0; i < N * N; i++) field[i * 2 + t] = DataUtils.toHalfFloat(-60);
     this.crossings[t] = n;
+    this.stones.lay(S, t, this.maps);
     tex.needsUpdate = true;
   }
 
-  update(S: State, time: number, rdt: number, night: number): void {
+  update(S: State, time: number, rdt: number, night: number, fx: number, fz: number): void {
     const show = [this.visible, this.visible && !!S.rival && !S.rival.united];
     if ((this.t -= rdt) <= 0) {
       this.t = 0.5;
-      for (const t of [0, 1] as const) if (show[t]) this.refresh(S, t);
+      for (const t of [0, 1] as const) if (show[t]) this.refresh(S, t, this.shaken || this.trod !== this.maps.trodAnew);
+      this.shaken = false;
+      this.trod = this.maps.trodAnew;
     }
+    this.stones.update(fx, fz, show);
     const up = markUniforms.uMarkUp;
     up.value += ((this.strong ? 0.95 : 0.62) - up.value) * Math.min(1, rdt * 6);
     markUniforms.uMarkDay.value = 1 - night * 0.72;

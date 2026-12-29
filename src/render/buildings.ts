@@ -146,7 +146,7 @@ export class Buildings {
   private ghost: Mesh;
   private ghostMat: MeshLambertMaterial;
   private ghostKind: StructKind | null = null;
-  private fireLight = new PointLight('#ffaa55', 0, 7, 1.6);
+  private fireLight = new PointLight('#ff8f4a', 0, 7, 1.6);
   private emberT = 0;
   private smokeT = new Map<number, number>();
 

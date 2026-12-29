@@ -125,7 +125,7 @@ export class GameRenderer {
   private lamp: PointLight | null = null;
   private effects: Effects;
   /** Our land's border (blue) and the Red tribe's (red), drawn on the ground. */
-  readonly border = new Border();
+  readonly border: Border;
   private post: Post | null;
   /** Thrown blessings that came down since the game last looked. */
   readonly landed: { id: ToolId; x: number; z: number }[] = [];
@@ -159,6 +159,7 @@ export class GameRenderer {
     this.scene.add(this.water.mesh);
     this.grass = new Grass(this.scene, q);
     this.flora = new Flora(S, this.scene, q, this.maps);
+    this.border = new Border(this.scene, this.maps);
     this.clouds = new Clouds(this.scene, q.clouds);
     this.particles = new Particles(this.scene);
     this.buildings = new Buildings(this.scene, this.particles, q.straw);
@@ -273,6 +274,7 @@ export class GameRenderer {
   setState(S: State): void {
     this.S = S;
     this.maps.setState(S);
+    this.border.shaken = true;
     this.terrain.rebuildAll();
     this.flora.setState(S);
   }
@@ -282,6 +284,7 @@ export class GameRenderer {
     if (e.k === 'terrain') {
       for (const t of e.tiles) chunksRound(t, this.dirty);
       this.flora.markDirty();
+      this.border.shaken = true;
     } else if (e.k === 'flora') this.flora.markDirty();
     else if (e.k === 'spark') this.particles.emit(e.kind, e.x, standY(this.S, e.x, e.y) + (e.kind === 'splash' ? 0.05 : 0.55), e.y, e.n);
   }
@@ -501,7 +504,7 @@ export class GameRenderer {
     this.leash.update(view.dt, from, tied && from ? this.pet.tie(from) : null, 0.016 + 0.006 * (P?.stage ?? 0), (x, z) => surfaceY(S, wrap(x), wrap(z)), tied ? this.pet.trunk() : []);
     this.effects.update(S, fx, fz, time, this.sky.night);
     this.border.strong = view.tool === 'build' || !!view.bless;
-    this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6));
+    this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6), fx, fz);
     const G = view.whirl;
     this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G);
     // festival music: notes rise from people dancing in the streets

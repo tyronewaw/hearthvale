@@ -97,7 +97,7 @@ vec2 cellHash(vec2 c) {
   vec3 objectNormal = gN;`)
         .replace('#include <begin_vertex>', /* glsl */ `
   vec4 gBig = textureLod(uNoise, gAt / 32.0, 0.0), gMid = textureLod(uNoise, gAt / 8.0, 0.0), gFine = textureLod(uNoise, gAt / 2.0, 1.0);
-  vec2 gMask;
+  vec3 gMask;
   vec3 gCol = groundColour(gAt, gHF.r, gN.y, gHF.g, gBig, gMid, gFine, gMask);
   float gFar = distance(gAt, uCam) / uReach;
   // thin out with distance: each tuft shrinks away at its own radius, so nothing pops

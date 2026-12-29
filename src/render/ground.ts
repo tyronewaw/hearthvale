@@ -104,8 +104,8 @@ const float GN = ${N}.0;
 vec2 gHeight(vec2 p) { return textureLod(uHeight, (p + ${(0.5 / SUB).toFixed(4)}) / GN, 0.0).rg; }
 float gShore(vec2 p) { return textureLod(uShoreD, (p + 0.25) / GN, 0.0).r; }
 vec2 gWear(vec2 p) { return textureLod(uWear, (p + ${(0.5 / SUB).toFixed(4)}) / GN, 0.0).rg; }
-// Returns the colour; mask.x is how much grass can grow here, mask.y how rocky it is.
-vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMid, vec4 nFine, out vec2 mask) {
+// Returns the colour; mask.x is how much grass can grow here, mask.y how rocky it is, mask.z how deep the snow lies.
+vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMid, vec4 nFine, out vec3 mask) {
   float shore = gShore(p);
   vec2 wear = gWear(p);
   vec3 grass = mix(uPal[0], uPal[1], smoothstep(0.28, 0.78, nBig.r * 0.7 + nMid.g * 0.3));
@@ -118,11 +118,15 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   vec3 bank = uPal[6] * (0.72 + 0.4 * nMid.g);
   // beds of stone: pale ledges with dark, broken cracks between them
   float bed = abs(fract(y * 2.6 + nBig.r * 1.4 + (nMid.g - 0.5) * 0.9) * 2.0 - 1.0);
-  vec3 rock = uPal[4] * (0.66 + 0.5 * nMid.g) * (0.84 + 0.3 * nFine.b) * mix(0.62, 1.12, smoothstep(0.08, 0.5, bed + (nFine.g - 0.5) * 0.5));
-  vec3 c = mix(grass, bank, smoothstep(0.17, 0.225, steep) * smoothstep(0.6, 1.0, y) * 0.55);
-  // alpine ground: heath thins to scree and bare stone below the snow line
   float alp = y + (nMid.r - 0.5) * 1.1 + (nFine.g - 0.5) * 0.5;
   float scree = smoothstep(3.35, 4.0, alp) * 0.85;
+  // the bare tops are cold grey stone, split by a few long cracks, with paler faces where the frost has been at it
+  vec3 stone = mix(uPal[4], vec3(dot(uPal[4], vec3(0.33))) * vec3(1.16, 1.14, 1.12), scree);
+  float crack = min(abs(nMid.r - 0.52), abs(nBig.g - 0.47) * 1.6);
+  stone *= mix(1.0, mix(0.5, 1.06, smoothstep(0.0, 0.03, crack)), 0.35 + 0.5 * scree);
+  vec3 rock = stone * (0.66 + 0.5 * nMid.g) * (0.93 + 0.14 * nFine.b) * mix(0.62, 1.12, smoothstep(0.08, 0.5, bed + (nFine.g - 0.5) * 0.5));
+  vec3 c = mix(grass, bank, smoothstep(0.17, 0.225, steep) * smoothstep(0.6, 1.0, y) * 0.55);
+  // alpine ground: heath thins to scree and bare stone below the snow line
   rocky = max(rocky, scree);
   c = mix(c, rock, rocky);
   // trodden earth: yards and paths, ragged at the edges
@@ -131,9 +135,11 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   vec3 dirt = uPal[6] * (0.74 + 0.36 * nMid.g) * (0.82 + 0.36 * nFine.b);
   // pale where feet have packed it hard, dark and crumbly along the turf's edge
   dirt *= mix(0.74, 1.08, smoothstep(0.5, 0.95, tread));
+  // the grass beside a path is trampled and dry before it gives way
+  c = mix(c, uPal[1] * (0.62 + 0.3 * nFine.g), smoothstep(0.2, 0.46, tread) * 0.5 * (1.0 - rocky));
   c = mix(c, dirt, worn * 0.95);
   // snow lies on open ground in winter, and on the highest peaks all year
-  float peak = smoothstep(3.98, 4.5, y + (nBig.g - 0.5) * 1.1 + (nMid.r - 0.5) * 0.7 + (nFine.b - 0.5) * 0.22 - steep * 1.9);
+  float peak = smoothstep(3.98, 4.5, y + (nBig.g - 0.5) * 1.1 + (nMid.r - 0.5) * 0.7 + (nFine.g - 0.5) * 0.3 - steep * 1.9);
   float snow = max(peak, uCover * smoothstep(0.34, 0.2, steep) * (1.0 - worn * 0.75) * smoothstep(0.1, 0.4, nMid.r + 0.25));
   // beach: sand near the sea while the ground is low
   float beach = smoothstep(-1.75, -0.85, shore + (nMid.r - 0.5) * 1.3) * smoothstep(1.0, 0.62, y);
@@ -144,12 +150,12 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   c = mix(c, uPal[7] * mix(vec3(0.62, 0.7, 0.84), vec3(0.94), smoothstep(0.2, 0.75, nMid.g * 0.6 + nBig.g * 0.4)), snow);
   // the sea floor, and a dark wet line where the waves reach
   c = mix(c, uPal[8] * (0.8 + 0.4 * nMid.g), smoothstep(-0.25, -0.62, y));
-  float damp = smoothstep(0.34, 0.2, y + (nMid.g - 0.5) * 0.16);
-  c *= mix(vec3(1.0), vec3(0.58, 0.6, 0.66), damp);
+  float damp = smoothstep(0.255, 0.2, y + (nMid.g - 0.5) * 0.06);
+  c *= mix(vec3(1.0), vec3(0.72, 0.70, 0.70), damp);
   // pebbles and broken shell along the tide line
-  float tide = smoothstep(0.1, 0.0, abs(y - 0.3 - (nBig.r - 0.5) * 0.2)) * smoothstep(0.45, 0.6, nMid.b);
+  float tide = smoothstep(0.045, 0.0, abs(y - 0.33 - (nBig.r - 0.5) * 0.12)) * smoothstep(0.45, 0.6, nMid.b);
   c = mix(c, mix(vec3(0.2, 0.19, 0.18), vec3(0.62, 0.58, 0.52), step(0.5, nFine.r)), tide * smoothstep(0.66, 0.74, nFine.g) * 0.75);
-  mask = vec2((1.0 - beach) * (1.0 - rocky) * (1.0 - snow * 0.92) * (1.0 - smoothstep(0.12, 0.42, wear.r + (nMid.g - 0.5) * 0.25)) * (1.0 - wear.g), rocky);
+  mask = vec3((1.0 - beach) * (1.0 - rocky) * (1.0 - snow * 0.92) * (1.0 - smoothstep(0.26, 0.5, tread)) * (1.0 - wear.g), rocky, snow);
   return c;
 }
 `;
@@ -229,6 +235,14 @@ export class GroundMaps {
     return y < 0.9 && DataUtils.fromHalfFloat(this.sf[j * SH + i]!) > -1.6;
   }
 
+  /** Counts up each time the paths change. */
+  trodAnew = 0;
+
+  /** Whether feet have worn the ground bare here. */
+  trodden(x: number, z: number): boolean {
+    return this.wear[((Math.round(z * SUB) % G) * G + (Math.round(x * SUB) % G)) * 2]! > 90;
+  }
+
   /** Signed distance to the shoreline in tiles: positive out at sea, negative inland. */
   private bakeShore(): void {
     const wet = (x: number, z: number) => this.Y[z * SUB / 2 * G + x * SUB / 2]! < WATER_Y;
@@ -279,6 +293,7 @@ export class GroundMaps {
   /** Yards round buildings, and paths linking each tribe's homes and buildings back to its Hearth. */
   private bakeWear(crops: Set<number>): void {
     const S = this.S, W = this.wear;
+    this.trodAnew++;
     W.fill(0);
     const stamp = (x: number, z: number, r: number, soft: number, ch: number, amount: number) => {
       const R = r + soft, x0 = Math.floor((x - R) * SUB), x1 = Math.ceil((x + R) * SUB), z0 = Math.floor((z - R) * SUB), z1 = Math.ceil((z + R) * SUB);

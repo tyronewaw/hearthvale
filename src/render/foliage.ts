@@ -179,9 +179,9 @@ export function leafyCrown(blobs: readonly Blob[], n: number, size: number, seed
 }
 
 /** Half a bough: from its spine (the middle of the texture) out to one edge. */
-function half(p: Part, base: Vector3, out: Vector3, side: Vector3, len: number, wide: number, s: number, nrm: (q: Vector3) => Vector3, shade: (q: Vector3) => number): void {
-  for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]] as const) {
-    const q = base.clone().addScaledVector(side, a * wide).addScaledVector(out, b * len), n = nrm(q), k = shade(q);
+function half(p: Part, base: Vector3, out: Vector3, side: Vector3, len: number, wide: number, s: number, nrm: (q: Vector3) => Vector3, shade: (q: Vector3) => number, from = 0, to = 1): void {
+  for (const [a, e] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]] as const) {
+    const b = e ? to : from, q = base.clone().addScaledVector(side, a * wide).addScaledVector(out, e * (to - from) * len), n = nrm(q), k = shade(q);
     p.pos.push(q.x, q.y, q.z);
     p.nor.push(n.x, n.y, n.z);
     p.uv.push(0.5 + a * 0.5 * s, b);
@@ -189,22 +189,28 @@ function half(p: Part, base: Vector3, out: Vector3, side: Vector3, len: number, 
   }
 }
 
-/** A conifer: rings of drooping boughs round a dark core, shorter towards the top. */
+/** A conifer: boughs that hang under their own weight and lift at the tips, one above another up a dark stem, shorter towards the top. */
 export function pineCrown(tiers: number, boughs: number, radius: number, y0: number, y1: number, seed: number): BufferGeometry {
   const p = part(), R = new Rng(seed), H = y1 - y0;
-  const cone = new CylinderGeometry(0.01, radius * 0.4, H * 0.92, 7, 1, true).translate(0, y0 + H * 0.47, 0);
-  core(p, cone, (y) => 0.34 + 0.2 * ((y - y0) / H));
+  const cone = new CylinderGeometry(0.01, radius * 0.3, H * 0.92, 7, 1, true).translate(0, y0 + H * 0.47, 0);
+  core(p, cone, (y) => 0.2 + 0.16 * ((y - y0) / H));
+  const near = boughs > 6;
   for (let t = 0; t < tiers; t++) {
     const f = t / (tiers - 1), y = y0 + H * (0.04 + f * 0.88), r = radius * Math.pow(1 - f, 0.86) + 0.05, n = Math.max(4, Math.round(boughs * (1 - f * 0.5))), turn = R.next() * 6.28;
     for (let i = 0; i < n; i++) {
-      const a = turn + ((i + (R.next() - 0.5) * 0.6) / n) * Math.PI * 2, droop = 0.5 - f * 0.85 + (R.next() - 0.5) * 0.24, len = r * (0.84 + R.next() * 0.34);
-      const out = v().set(Math.cos(a) * Math.cos(droop), -Math.sin(droop), Math.sin(a) * Math.cos(droop)), base = v().set(0, y + H * 0.05, 0);
+      const a = turn + ((i + (R.next() - 0.5) * 0.6) / n) * Math.PI * 2, droop = 0.62 - f * 0.8 + (R.next() - 0.5) * 0.3, len = r * (0.8 + R.next() * 0.42), off = (R.next() - 0.5) * (H / tiers) * 1.1;
+      const out = v().set(Math.cos(a) * Math.cos(droop), -Math.sin(droop), Math.sin(a) * Math.cos(droop)), base = v().set(0, y + H * 0.05 + off, 0);
+      const lift = droop - 0.35 - R.next() * 0.25, tip = v().set(Math.cos(a) * Math.cos(lift), -Math.sin(lift), Math.sin(a) * Math.cos(lift)), bent = base.clone().addScaledVector(out, len * 1.06 * 0.58);
       const nrm = (e: Vector3) => v().set(e.x, 0.5 * radius + (e.y - y) * 0.4, e.z).normalize(), shade = (e: Vector3) => 0.44 + 0.34 * f + 0.5 * Math.min(1, Math.hypot(e.x, e.z) / r) ** 1.4;
       // two halves folded down along the spine, so a bough has body from every side
       const wide = len * 0.5 + 0.03;
       for (const s of [-1, 1]) {
-        const side = v().set(-Math.sin(a) * s, -0.42, Math.cos(a) * s).normalize();
-        half(p, base, out, side, len * 1.06, wide, s, nrm, shade);
+        const side = v().set(-Math.sin(a) * s, -0.72, Math.cos(a) * s).normalize();
+        if (!near) half(p, base, out, side, len * 1.06, wide, s, nrm, shade);
+        else {
+          half(p, base, out, side, len * 1.06, wide, s, nrm, shade, 0, 0.58);
+          half(p, bent, tip, side, len * 1.06, wide, s, nrm, shade, 0.58, 1);
+        }
       }
     }
   }
@@ -295,6 +301,16 @@ export function boulderGeo(seed: number, far = false): BufferGeometry {
   return g;
 }
 
+/** One small stone, about one unit across, for the rows that mark a tribe's land. Its colour comes with each instance. */
+export function pebbleGeo(seed: number): BufferGeometry {
+  const g = worn(chiselled(seed, 1)), P = g.getAttribute('position') as BufferAttribute, C = new Float32Array(P.count * 3), c = new Color(STONES[0]!);
+  for (let i = 0; i < P.count; i++) C.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute('color', new BufferAttribute(C, 3));
+  g.setAttribute('surf', new BufferAttribute(surfCoords(P, g.getAttribute('normal') as BufferAttribute, g.getAttribute('color') as BufferAttribute, new Float32Array(P.count), false, null), 3));
+  for (let i = 0; i < P.count; i++) C.fill(0.62 + 0.38 * Math.min(1, Math.max(0, P.getY(i) + 0.6)), i * 3, i * 3 + 3);
+  return g;
+}
+
 /** A little clump flower: stem, two leaves, five petals and an eye. Petals take the instance colour. */
 export function flowerGeo(): BufferGeometry {
   const pos: number[] = [], nor: number[] = [], col: number[] = [], tint: number[] = [];
@@ -371,14 +387,16 @@ export function snowy<T extends Material>(m: T, amount = 1, paint = false, from 
   sw = modelMatrix * sw;
   vSnowP = vec4(sw.xz + sw.y, ${paint ? '1.0 - tint * 0.8' : '1.0'}, sw.y);
   // the snow belongs to the ground beneath: a tree flung through the sky over a green valley has none
-  vSnowP.w = min(sw.y, textureLod(uHeightS, sw.xz / ${N.toFixed(1)}, 0.0).r + 1.5); }`);
+  float under = textureLod(uHeightS, sw.xz / ${N.toFixed(1)}, 0.0).r;
+  vSnowP.w = under + clamp(sw.y - under, 0.0, 1.5) * 0.4;
+  ${paint ? '// paving, doorsteps and whatever lies about the yard is trodden and swept\n  vSnowP.z *= 0.12 + 0.88 * smoothstep(0.16, 0.42, sw.y - under);' : ''} }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vSnowP;\nuniform vec3 uTop, uHorizon;\nuniform float uCover;\nuniform sampler2D uNoiseS;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   float cover = max(uCover, smoothstep(3.7, 4.6, vSnowP.w)); // and all year on the peaks
   if (cover > 0.0) {
     float up = (vec4(normal, 0.0) * viewMatrix).y;
     float sn = cover * vSnowP.z * ${amount.toFixed(2)} * smoothstep(${from.toFixed(2)}, ${(from + 0.4).toFixed(2)}, up + (texture2D(uNoiseS, vSnowP.xy / 2.0).g - 0.5) * 0.7);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.86, 0.94), sn);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.80, 0.90), sn);
   }`)
       // things that poke up over the planet's edge fade into the sky behind them, which deepens below the horizon
       .replace('#include <fog_fragment>', `
@@ -485,7 +503,7 @@ export function treeShapes(): TreeParts[][] {
     ({ crown: pineCrown(n, m, w, y, H, seed), far: onTrunk(pineCrown(7, 6, far, y, H, seed), 0.4, r, [], seed + 1), trunk: trunkGeo(0.4, r, [], seed + 1), pine: true });
   return [
     [leafy(leafyA, 150, 0.125, 1, 0.62, 0.06), leafy(leafyB, 140, 0.12, 2, 0.8, 0.045), leafy(leafyC, 145, 0.12, 13, 0.6, 0.052)],
-    [pine(12, 9, 0.46, 0.44, 0.2, 1.36, 0.045, 5), pine(13, 8, 0.39, 0.37, 0.16, 1.55, 0.04, 7)],
+    [pine(15, 9, 0.46, 0.45, 0.2, 1.36, 0.045, 5), pine(17, 8, 0.39, 0.38, 0.16, 1.55, 0.04, 7)],
     [leafy(bushA, 72, 0.1, 9, 0.1, 0.026), leafy(bushB, 72, 0.095, 11, 0.1, 0.026)],
   ];
 }

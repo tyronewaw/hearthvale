@@ -14,7 +14,7 @@ for (let i = 0; i < argv.length; i++) {
 /** zoom, yaw, time of day, day (season = day / 3), and an offset of the focus from the Hearth. */
 const VIEWS = {
   village: [0.22, 0.7, 0.45, 4], close: [0.08, 1.1, 0.42, 4], wide: [0.6, 0.7, 0.4, 4], far: [1, 0.7, 0.45, 4],
-  low: [0, 2.6, 0.36, 4], shore: [0.12, 0.6, 0.42, 4, -1, 11], sea: [0.02, 5.6, 0.66, 4, 1, 13], lagoon: [0.1, 0.4, 0.45, 4, -6, 11], coast: [0.45, 5.2, 0.4, 4, 4, 14],
+  low: [0, 2.6, 0.36, 4], shore: [0.12, 0.6, 0.42, 4, 'beach'], sea: [0.02, 5.6, 0.66, 4, 'beach'], lagoon: [0.1, 3.4, 0.45, 4, 'beach'], coast: [0.45, 5.2, 0.4, 4, 4, 14],
   dawn: [0.2, 4.2, 0.262, 4], dusk: [0.2, 2.2, 0.735, 4], night: [0.22, 0.7, 0.93, 4], autumn: [0.3, 0.3, 0.45, 7], winter: [0.3, 0.3, 0.45, 10],
   field: [0.04, 0.9, 0.45, 4, 8, 0], harvest: [0.04, 0.9, 0.42, 7, 8, 0], stubble: [0.04, 0.9, 0.42, 10, 8, 0], sprout: [0.04, 0.9, 0.42, 1, 8, 0],
   twigs: [0.05, 0.3, 0.45, 10, 5, 5], spring: [0.2, 0.9, 0.42, 13], woods: [0.06, 5.4, 0.4, 4, -9, 4], peak: [0.3, 1.5, 0.42, 4, 'peak'], red: [0.25, 0.7, 0.45, 4, 'red'], hearth: [-1, 0.9, 0.44, 4],
@@ -51,7 +51,11 @@ try {
       const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128;
       let [x, y] = S.start;
       if (ox === 'peak') { let b = 0; S.h.forEach((v, i) => { if (v > b) { b = v; x = i % N; y = (i / N) | 0; } }); }
-      else if (ox === 'west' || ox === 'east') {
+      else if (ox === 'beach') { // the nearest shore to home
+        const [hx, hy] = S.start, at = (a, b) => S.h[((b + N) % N) * N + ((a + N) % N)];
+        let best = 1e9;
+        for (let i = -30; i <= 30; i++) for (let j = -30; j <= 30; j++) if (at(hx + i, hy + j) && !at(hx + i + 1, hy + j) && Math.hypot(i, j) < best) { best = Math.hypot(i, j); x = (hx + i + N) % N; y = (hy + j + N) % N; }
+      } else if (ox === 'west' || ox === 'east') {
         // a beach near home with the widest stretch of open sea towards the setting sun, or the rising moon
         const X = ox === 'west' ? -0.92 : 0.92, Z = 0.387, at = (a, b) => S.h[((Math.round(b) + N) % N) * N + ((Math.round(a) + N) % N)];
         const [hx, hy] = S.start;

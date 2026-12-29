@@ -34,7 +34,7 @@ export class Goods {
   private nb = 0;
 
   constructor(scene: Scene) {
-    const mat = snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.5);
+    const mat = snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.22);
     [this.logs, this.baskets] = [LOG.geo[0], PANNIER.geo[0]].map((g) => {
       const m = new InstancedMesh(g, mat, CAP);
       m.frustumCulled = false;

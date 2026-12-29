@@ -1,5 +1,6 @@
 import { Color, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
+import { sizeOf } from '../sim/village';
 import { CHUNK, CHUNKS, N, idx, wd, type State } from '../sim/world';
 import { barkDepth, boulderGeo, castsLeafShadow, flowerGeo, foliageMaterials, setBare, treeShapes } from './foliage';
 import { castsShadow } from './materials';
@@ -84,7 +85,7 @@ export class Flora {
   private dirty = true;
   private season = -1;
   private homesKey = '';
-  /** The homes standing on or next to each tile, for keeping trees off their roofs. */
+  /** The homes and buildings standing on or next to each tile, for keeping trees off their roofs and out of their yards. */
   private homesAt = new Map<number, { x: number; z: number; r: number }[]>();
 
   constructor(private S: State, scene: Scene, private q: Quality, private maps: GroundMaps) {
@@ -155,15 +156,16 @@ export class Flora {
     }
     let grown = 0;
     for (const b of this.S.homes) grown += b.id * 7 + b.lv + (b.up > 0 ? 3 : 0);
-    const homes = `${this.S.homes.length},${grown}`;
+    const homes = `${this.S.homes.length},${grown},${this.S.structs.length}`;
     if (homes !== this.homesKey) {
       this.homesKey = homes;
       this.dirty = true;
       this.homesAt.clear();
-      for (const b of this.S.homes)
-        for (let dy = -2; dy <= 2; dy++)
-          for (let dx = -2; dx <= 2; dx++) {
-            const t = idx(b.x + dx, b.y + dy), at = { x: b.x + 0.5, z: b.y + 0.5, r: CLEAR[b.lv + (b.up > 0 ? 1 : 0)]! };
+      const yards = [...this.S.homes.map((b) => ({ x: b.x, y: b.y, n: 1, r: CLEAR[b.lv + (b.up > 0 ? 1 : 0)]! })), ...this.S.structs.map((s) => ({ x: s.x, y: s.y, n: sizeOf(s), r: sizeOf(s) * 0.62 + 0.45 }))];
+      for (const b of yards)
+        for (let dy = -2; dy <= 1 + b.n; dy++)
+          for (let dx = -2; dx <= 1 + b.n; dx++) {
+            const t = idx(b.x + dx, b.y + dy), at = { x: b.x + b.n / 2, z: b.y + b.n / 2, r: b.r };
             const list = this.homesAt.get(t);
             if (list) list.push(at);
             else this.homesAt.set(t, [at]);

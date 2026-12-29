@@ -44,7 +44,9 @@ export class Clouds {
     for (const { k, x, z } of at) {
       // clouds part over whatever you are looking at, and thin away into the haze
       const r = Math.hypot(x - fx, z - fz), near = Math.min(1, Math.max(0, (r - 7 - dist * 0.12) / (6 + dist * 0.22))), far = Math.min(1, Math.max(0, (62 + dist * 0.3 - r) / 16));
-      const alpha = near * near * (3 - 2 * near) * far;
+      // from high up, look through a cloud at the ground behind it: the ones that would hide what you're looking at part too
+      const deep = cam.y > k.y + 1 ? cam.y / (cam.y - k.y) : 0, over = deep ? Math.hypot(cam.x + (x - cam.x) * deep - fx, cam.z + (z - cam.z) * deep - fz) : 1e9;
+      const alpha = near * near * (3 - 2 * near) * far * Math.min(1, Math.max(0, (over - dist * 0.7) / (dist * 0.5)));
       if (alpha <= 0) continue;
       // a cloud that drifts across the moon lights up at the edges
       eye.set(x - cam.x, k.y - bendDrop(x, z) - cam.y, z - cam.z).normalize();
