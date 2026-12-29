@@ -44,12 +44,12 @@ import type { HandPose } from './render/hand';
 import { better, meets, tilesUnder, type GroundHit, type Meet } from './input/picking';
 import { Ui, type BuildPick } from './ui/hud';
 import { Conscience } from './ui/conscience';
-import { Menu } from './ui/menu';
+import { Menu, esc } from './ui/menu';
 import { ON_OFF } from './ui/settings';
 import { recall, remember } from './prefs';
 import { Worlds, browserStore, cardOf, nameFor, nameOf as worldName, newId, type WorldCard } from './worlds';
 import { PetCard } from './ui/petcard';
-import { HNAME, PET_STAGE_SCALE, keen, lesson, openGround, petStage, taught, type Habit } from './sim/pet';
+import { HNAME, PET_STAGE_SCALE, keen, lesson, openGround, petFull, petStage, taught, wronged, type Habit } from './sim/pet';
 import type { Held, Home, Struct, Vill } from './sim/world';
 
 /** Debug and test hook used by scripts/smoke.mjs. */
@@ -542,7 +542,7 @@ const controls = new Controls(canvas, rig, {
   overPet: (cx, cy) => overPet(cx, cy),
   petSlap: (from, to) => {
     if (!sim.S.pet) return;
-    if (!lesson(sim.S)) conscience.note('unfair', true);
+    if (wronged(sim.S)) conscience.note('unfair', true);
     sim.petting = 0.9;
     sim.scold();
     rub.m = 0;
@@ -563,13 +563,13 @@ const controls = new Controls(canvas, rig, {
     rub.m = Math.min(1, rub.m + px / 620);
     rub.at = performance.now();
   },
-  petLet: () => {
-    // a pat teaches a little; a good long rub teaches much more
+  petLet: (pat) => {
+    // a pat is only friendly; a rub teaches, and a good long one teaches much more
     if (!sim.S.pet) return;
-    const h = lesson(sim.S);
+    const h = pat ? null : lesson(sim.S);
     if (h === 'mischief') conscience.note('praisebad', true);
     else if (h) conscience.note('teach');
-    sim.stroke(0.6 + rub.m * 0.9);
+    sim.stroke(pat ? BALANCE.petPat : 0.6 + rub.m * 0.9);
     R.pet.touch.joy = Math.max(R.pet.touch.joy, 0.8);
     sim.petting = 0.8;
     handAnim = { k: 'stroke', t: 0.5 };
@@ -807,6 +807,15 @@ function pour(dt: number): void {
   for (; pick.t >= every && sendable(); pick.t -= every) letGo(sim.release(each)!, 0.45);
 }
 
+/** Food held out right over the creature is taken out of the hand, not dropped on its back. */
+function handFed(obj: Held): boolean {
+  const P = sim.S.pet, at = controls.pointer;
+  if (!P || !at || petFull(P) || (obj.k !== 'food' && obj.k !== 'grain' && obj.k !== 'tree') || !petAt(at.x, at.y, 0.22 * PET_STAGE_SCALE[petStage(P)]!)) return false;
+  R.sent(obj);
+  sim.landed(obj, P.x, P.y, false);
+  return true;
+}
+
 /** One piece of an armful leaves the palm, scattered by `wide`, with this much of a throw behind it. */
 function letGo(obj: Held, wide: number, v = { vx: 0, vy: 0, vz: 0, thrown: false }, i = 0): void {
   // (people step down off the fingertips; everything else slides out of the palm)
@@ -814,6 +823,7 @@ function letGo(obj: Held, wide: number, v = { vx: 0, vy: 0, vz: 0, thrown: false
   const x = wrap(p.x + Math.cos(a) * r), z = wrap(p.z + Math.sin(a) * r), y = folk && !v.thrown ? Math.max(p.y, standY(sim.S, x, z) + VILL_CENTRE) : p.y + (v.thrown ? 0.1 + Math.random() * 0.25 : -0.05) * size;
   // each flies a little differently, so an armful spreads as it goes
   const turn = v.thrown ? (Math.random() - 0.5) * (folk ? 0.32 : 0.5) : 0, k = v.thrown ? (folk ? 0.88 + Math.random() * 0.24 : 0.8 + Math.random() * 0.34) : 1, c = Math.cos(turn) * k, s = Math.sin(turn) * k;
+  if (!v.thrown && handFed(obj)) return;
   const vx = v.vx * c - v.vz * s + Math.cos(a) * wide, vz = v.vx * s + v.vz * c + Math.sin(a) * wide, vy = v.vy * k;
   R.sent(obj);
   if (physics) physics.launch(obj, x, y, z, vx, vy, vz, v.thrown, v.thrown ? (Math.random() < 0.3 ? -1 : 1) * (0.5 + Math.random() * 1.3) : (Math.random() - 0.5) * 2);
@@ -863,6 +873,7 @@ function release(): void {
   // it leaves from exactly where it was hanging
   const { p, q } = R.heldAt, x = wrap(p.x), y = p.y, z = wrap(p.z);
   const obj = sim.release()!;
+  if (!v.thrown && handFed(obj)) return;
   if (physics) {
     physics.launch(obj, x, y, z, v.vx, v.vy, v.vz, v.thrown, 1, { x: q.x, y: q.y, z: q.z, w: q.w });
     if (v.thrown) physics.setWalls(walls(x, z));
@@ -963,6 +974,7 @@ const nearness = (x: number, z: number) => Math.max(0, 1 - Math.hypot(wd(rig.fx,
 function showLesson(rdt: number): void {
   const P = sim.S.pet;
   if (learned && (learned.t -= rdt) <= 0) learned = null;
+  R.pet.quiet = controls.touching || !!learned; // (the words over its head say it all)
   if (!P || !R.pet.centre.visible || (!controls.touching && !learned)) return ui.lesson(null);
   const h = R.pet.headAt, sc = PET_STAGE_SCALE[petStage(P)]!, r = canvas.getBoundingClientRect();
   pp.set(h.x, h.y + 0.3 * sc - bendDrop(h.x, h.z), h.z).project(rig.camera);
@@ -1757,11 +1769,11 @@ function tooltip(): string | null {
   if (controls.carrying) return null;
   if (inHand() && S.held?.k === 'v') return performance.now() - restedAt > 700 ? `<b>${S.held.v.tribe ? 'Red tribe villager' : nameOf(S.held.v)}</b><br>Click to put them down, or click as your hand swings to throw them` : null;
   if (controls.palming || rap) return !rap && performance.now() - restedAt > 900 ? '<b>Hand down</b><br>Sweep slowly to herd people along, fling to bowl them over<br>Click to knock on a home, or on the Hearth to call everyone' : null;
-  if (sendMode) return `<b>Send ${S.pet?.name ?? ''}</b><br>Click the land where it should go and stay`;
+  if (sendMode) return `<b>Send ${esc(S.pet?.name ?? '')}</b><br>Click the land where it should go and stay`;
   if (S.pet && overPet(ptr.x, ptr.y)) {
     // the pet's face matters more than words: the note waits until the hand has rested a moment
     if (controls.touching || learned || performance.now() - restedAt < 900) return null;
-    return `<b>${S.pet.name}</b><br>${HNAME[S.pet.act ? S.pet.act.id : 'wander']}<br>Hold and rub to praise it, swipe hard across it to scold`;
+    return `<b>${esc(S.pet.name)}</b><br>${HNAME[S.pet.act ? S.pet.act.id : 'wander']}<br>Hold and rub to praise it, swipe hard across it to scold`;
   }
   if (tool === 'hand') {
     const { v, store: s, flora: f, grain } = aimed;
@@ -1808,13 +1820,13 @@ function tooltip(): string | null {
   }
   if (b?.kind === 'struct' && b.tribe === 1)
     return b.k === 'shrine'
-      ? `<b>The Red tribe's shrine</b>${b.prog < 1 ? `<br>Building: ${Math.round(b.prog * 100)}%` : ''}<br>Homes near it are more loyal to their own ways`
+      ? `<b>The Red tribe's shrine</b>${b.prog < 1 ? `<br>Building: ${Math.floor(b.prog * 100)}%` : ''}<br>Homes near it are more loyal to their own ways`
       : `<b>The Red tribe's Hearth</b><br>${S.rival ? S.rival.joined : 0} of them have joined you so far` +
         (S.rival && S.rival.fest > 0 ? '<br>They are celebrating! Kindness counts double' : '');
   if (b?.kind === 'struct') {
-    const D = STRUCTS[b.k], n = workersAt(S, b), building = b.prog < 1 ? `<br>Building: ${Math.round(b.prog * 100)}%${lacking(b) > 0 ? `<br>${Math.floor(brought(b))} of ${D.wood} wood brought${S.wood < 1 ? '. The store is empty' : ''}` : ''}` : '';
+    const D = STRUCTS[b.k], n = workersAt(S, b), building = b.prog < 1 ? `<br>Building: ${Math.floor(b.prog * 100)}%${lacking(b) > 0 ? `<br>${Math.floor(brought(b))} of ${D.wood} wood brought${S.wood < 1 ? '. The store is empty' : ''}` : ''}` : '';
     if (b.k === 'pen')
-      return `<b>${S.pet ? S.pet.name + "'s pen" : D.name}</b>${building}<br>Sleeps here and rests twice as fast` +
+      return `<b>${S.pet ? esc(S.pet.name) + "'s pen" : D.name}</b>${building}<br>Sleeps here and rests twice as fast` +
         `<br>Bedding fertilises farms within ${BALANCE.penFertR} tiles`;
     if (b.k === 'nursery')
       return `<b>${D.name}</b>${building}<br>Homes within ${BALANCE.nurseryR} tiles have more children, and children come to play` +

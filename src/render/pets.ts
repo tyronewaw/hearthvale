@@ -2,7 +2,7 @@ import {
   BufferAttribute, CanvasTexture, CatmullRomCurve3, Group, IcosahedronGeometry, Mesh, Quaternion, SRGBColorSpace, Sphere, Sprite, SpriteMaterial,
   TubeGeometry, Vector3, type Bone, type Object3D, type Ray, type Scene,
 } from 'three';
-import { PET_STAGE_SCALE, alignment, petHolds, petStage, type Pet, type PetKind } from '../sim/pet';
+import { PET_STAGE_SCALE, alignment, lesson, lessonLeft, petHolds, petStage, type Pet, type PetKind } from '../sim/pet';
 import { isWater } from '../sim/terrain';
 import { wd, wrap, type State } from '../sim/world';
 import { bendDrop } from './bend';
@@ -114,11 +114,29 @@ function star(x: CanvasRenderingContext2D, col: string, points: number, R: numbe
 }
 
 /** A soft thought cloud with a painting in it, and two puffs trailing down to the pet. */
-function bubbleTexture(key: string): CanvasTexture {
+/** Steps the rim of a deed's disc runs down in. */
+const RIM = 20;
+function bubbleTexture(key: string, left = 0): CanvasTexture {
   const S = 256, c = document.createElement('canvas'), x = c.getContext('2d')!;
   c.width = c.height = S;
   x.scale(S / 2, S / 2);
   x.translate(1, 1);
+  if (left > 0) {
+    // what it has just done, on a disc whose gold rim runs down while it can still be taught
+    blot(x, '#6b4a3a', [[0, 0, 0.92]]);
+    blot(x, '#d9c8a8', [[0, 0, 0.87]]);
+    x.lineWidth = 0.17;
+    x.strokeStyle = '#f0a92c';
+    x.beginPath();
+    x.arc(0, 0, 0.785, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, left));
+    x.stroke();
+    blot(x, '#fffaf0', [[0, 0, 0.7]]);
+    x.scale(0.46, 0.46);
+    THOUGHTS[key]!(x);
+    const t = new CanvasTexture(c);
+    t.colorSpace = SRGBColorSpace;
+    return t;
+  }
   const puffs = [[-0.42, -0.2, 0.42], [0.02, -0.38, 0.46], [0.46, -0.22, 0.42], [0.34, 0.12, 0.4], [-0.28, 0.14, 0.42], [0.02, -0.1, 0.5], [-0.55, 0.66, 0.13], [-0.74, 0.86, 0.075]];
   blot(x, '#6b4a3a', puffs.map(([a, b, r]) => [a!, b!, r! + 0.045]));
   blot(x, '#fffaf0', puffs);
@@ -151,6 +169,8 @@ export class PetView {
   private anim: Animator | null = null;
   /** A foot has come down here (torus x/z): dust, sound. */
   onStep: ((x: number, y: number, z: number, stage: number, wet: boolean) => void) | null = null;
+  /** Words are showing over its head: no bubble as well. */
+  quiet = false;
   /** Stand still, for portraits. */
   calm = false;
   private want = '';
@@ -441,10 +461,11 @@ export class PetView {
 
     // thought bubble: what it wants, or what it's doing
     const n = P.need, want = A && A.ph !== 'go' ? null : n.food < 30 ? 'eat' : n.energy < 22 ? 'sleep' : n.fun < 25 ? 'play' : A ? (A.id === 'follow' ? 'love' : A.id) : null;
-    const key = want && THOUGHTS[want] ? want : null;
-    this.bubble.visible = !!key && !sleep;
+    // what it has just done comes first, for as long as it can be taught
+    const deed = lesson(S), left = deed && THOUGHTS[deed] ? Math.max(1, Math.ceil(lessonLeft(S) * RIM)) : 0, key = left ? deed : want && THOUGHTS[want] ? want : null;
+    this.bubble.visible = !!key && !sleep && !this.quiet;
     if (key) {
-      this.bubble.material.map = this.bubbleTex[key] ??= bubbleTexture(key);
+      this.bubble.material.map = this.bubbleTex[key + left] ??= bubbleTexture(key, left / RIM);
       this.bubble.material.needsUpdate = true;
       const bx = hx + 0.3 * sc, bz = hz, by = crown + 0.14 * sc;
       this.bubble.position.set(bx, by - bendDrop(bx, bz), bz);

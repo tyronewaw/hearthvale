@@ -56,9 +56,20 @@ export const BALANCE = {
   /** Seconds for a site to finish by itself, and per builder-second (proto). */
   selfBuild: 70,
   builderBuild: 14,
-  /** Pet growth: xp for young and grand (proto). */
+  /**
+   * Growing up: how grown a creature must be to be young, then grand; how much it grows a second just by living, and how much
+   * more a second your care can add. Care is banked up to `petCareMost`, so no fuss or feast hurries it: about two hours
+   * looked after, four left alone.
+   */
   petYoung: 40,
   petGrand: 160,
+  petAge: 1 / 90,
+  petCare: 1 / 90,
+  petCareMost: 6,
+  /** A pat (a click, not a rub) counts for this much of a stroke. Under half a stroke is friendly, but teaches nothing. */
+  petPat: 0.25,
+  /** It takes no more food when it is this full. */
+  petFull: 90,
   /** Seconds after an action that a stroke or scold still teaches it (proto). */
   teachWindow: 20,
   /** Seconds a sheep's fertiliser doubles a farm (proto). */

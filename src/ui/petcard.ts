@@ -66,9 +66,10 @@ export class PetCard {
     $('petp').classList.toggle('show', !!P);
     if (!P) return;
     const img = $<HTMLImageElement>('petImg');
-    if (img.dataset.k !== P.kind) {
-      img.dataset.k = P.kind;
-      img.src = picture(P.stage === 1 ? P.kind : `${P.kind}${P.stage}`);
+    const st = petStage(P), face = st === 1 ? P.kind : (`${P.kind}${st}` as const);
+    if (img.dataset.k !== face) {
+      img.dataset.k = face;
+      img.src = picture(face);
     }
     $('petName').textContent = P.name;
     const n = P.need, A = P.act;
@@ -76,9 +77,9 @@ export class PetCard {
       ', ' + (A ? HNAME[A.id].toLowerCase() : 'taking it easy');
     const al = alignment(P);
     $('petAlign').textContent = al > 0.6 ? 'Nature: kind' : al < -0.4 ? 'Nature: cheeky' : 'Nature: balanced';
-    const st = petStage(P), nx = [BALANCE.petYoung, BALANCE.petGrand][st];
-    $('petStage').textContent = STAGES[st] + ' ' + PETS[P.kind].name.toLowerCase();
-    $('petXp').textContent = nx ? `${Math.floor(P.xp)} of ${nx} to grow up` : 'fully grown';
+    const nx = [BALANCE.petYoung, BALANCE.petGrand][st];
+    $('petStage').textContent = STAGES[st]!;
+    $('petXp').textContent = nx ? `${Math.floor((P.xp / nx) * 100)}% grown` : 'fully grown';
     $('pnX').style.width = (nx ? Math.min(100, (P.xp / nx) * 100) : 100) + '%';
     $('pnF').style.width = n.food + '%';
     $('pnE').style.width = n.energy + '%';
