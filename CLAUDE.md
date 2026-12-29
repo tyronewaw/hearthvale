@@ -227,6 +227,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - `worldgen.ts` has a recipe for each (`LITTLE`, `GREAT`): bigger lands, ranges, plains and woods, not more of the same. The small one gives the same worlds as before, seed for seed.
   - You go higher to see all of it (`rig.top`, zoom about 1.61; 1 is the whole of a small one). Tuning by zoom still means the same height on both; `rig.height` is 0..1 of the way up.
   - Far things are cheaper: a third, least tree model (`leastAt`), light ground far off. From high up, trees at the planet's edge draw in to the ground (`facing` in `grove`), or they fray its outline.
+  - Every wide world has a wood near the first homes (`homeWood`, its own Rng): with plains this wide, one start in several was bare.
   - The Reds settle further off on a wide planet. Smoke section `sizes` swaps between both sizes, by shelf and by file.
 - **Rendering on a torus.** The camera focus stays in [0,N). Each frame, every chunk (and later every entity) is drawn at its nearest image to the focus: `focus + wd(focus, pos)`. Zoom limits, fog and the bend keep the view radius under N/2, so nothing is ever seen twice.
 - **The bend is visual only.** `y -= k·r²` around the focus, in a shared GLSL patch on every world material: use `bent(new Material())`. The patch also bends `worldPosition`, so shadows line up. CPU code (picking, screen positions) must subtract `bendDrop(x,z)` to match. Bent meshes set `frustumCulled = false`, because unbent bounds would cull geometry that bends down into view.
