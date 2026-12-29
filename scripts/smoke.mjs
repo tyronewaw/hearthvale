@@ -140,7 +140,7 @@ const sections = {
     };
     const click = async () => { await desk.mouse.down(); await desk.mouse.up(); await frames(desk, 2); };
     const S = (f) => desk.evaluate(f);
-    await desk.keyboard.press('4');
+    await desk.keyboard.press('2');
     await desk.click('#s-road');
     // a ring that comes round to where it began (it mustn't rub itself out), then taken up again
     const round = (i) => go(cx + Math.cos((i / 26) * Math.PI * 2) * 2.5, cy + Math.sin((i / 26) * Math.PI * 2) * 2.5);
@@ -689,11 +689,11 @@ const sections = {
       if (!s) continue;
       await stage(...s);
       // (somebody has to be in to come to the door)
-      if (name === 'home') await pg.evaluate(([x, y]) => { const S = window.__hv.sim().S, h = S.homes.find((b) => b.x === x - 0.5 && b.y === y - 0.5); for (const v of S.vills) if (v.home === h.id) { v.in = true; v.spot = v.goal = null; v.think = 999; } }, s);
+      if (name === 'home') await pg.evaluate(([x, y]) => { const S = window.__hv.sim().S, h = S.homes.find((b) => b.x === x - 0.5 && b.y === y - 0.5), t = S.vills.find((v) => v.id === 7000); window.__folk = S.vills.filter((v) => v.home === h.id).length; if (t) Object.assign(t, { home: h.id, type: 'resident', call: undefined }); for (const v of S.vills) if (v.home === h.id) { v.in = true; v.spot = v.goal = null; v.think = 999; } }, s);
       await aim([...s, 0.25]);
       await click();
       const did = await pg.waitForFunction(() => window.__hv.sim().S.vills.some((v) => v.call), null, { timeout: 15000, polling: 50 }).then(() => true, () => false);
-      ok(`left click on the ${name} knocks`, did, await look());
+      ok(`left click on the ${name} knocks`, did, { ...await look(), folk: await pg.evaluate(() => window.__folk) });
     }
 
     // the creature: stroked by rubbing, slapped by a hard swipe, never picked up; the right button leaves it alone
