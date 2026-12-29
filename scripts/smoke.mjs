@@ -515,6 +515,12 @@ const sections = {
       return { x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
     }, at);
     const load = () => pg.evaluate(() => { const S = window.__hv.sim().S, h = S.held; return { n: h ? 1 + (h.more?.length ?? 0) : 0, k: h?.k, trees: S.tree.reduce((a, t) => a + (t > 0), 0), flying: S.flying.length }; });
+    // (where every tree comes down, and what became of it: a count alone can't say why one is missing)
+    await pg.evaluate(() => {
+      const sim = window.__hv.sim(), was = sim.landed.bind(sim), S = sim.S, count = () => S.tree.reduce((a, t) => a + (t > 0), 0);
+      window.__came = [];
+      sim.landed = (o, x, y, thrown, ...r) => { const n = count(), w = S.wood; was(o, x, y, thrown, ...r); if (o.k === 'tree') window.__came.push({ x: +x.toFixed(1), y: +y.toFixed(1), thrown, stands: count() > n, wood: +(S.wood - w).toFixed(1), h: +window.__hv.groundAt(x, y).toFixed(1) }); };
+    });
     const before = await load();
     await pg.mouse.move(p.x, p.y);
     await frames(pg, 3);
@@ -545,7 +551,12 @@ const sections = {
     await pg.waitForFunction(() => window.__hv.sim().S.flying.length === 0, null, { timeout: 40000 }).catch(() => errors.push('gather: the trees never landed'));
     const after = await load();
     console.log('gathered', held.n, 'trees; standing before / while held / after:', before.trees, held.trees, after.trees);
-    if (after.trees < before.trees - 3) errors.push(`gather: ${before.trees - after.trees} trees were lost`);
+    // (one that comes down in the sea, or where there is no room, is wood for the store: all the others must stand)
+    const came = await pg.evaluate(() => window.__came), sunk = came.filter((c) => !c.stands && c.wood > 0).length;
+    if (came.length < held.n) errors.push(`gather: ${held.n} trees were in the hand and ${came.length} came down`);
+    if (came.some((c) => !c.stands && !c.wood)) errors.push(`gather: trees were lost: ${JSON.stringify(came.filter((c) => !c.stands && !c.wood))}`);
+    if (after.trees < before.trees - 3 - sunk) errors.push(`gather: ${before.trees - after.trees} trees are gone, and only ${sunk} of them became wood`);
+    if (sunk) console.log(sunk, 'became wood:', JSON.stringify(came.filter((c) => !c.stands)));
     await pg.close();
   },
 
