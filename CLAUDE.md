@@ -209,7 +209,7 @@ src/ui/       menu.ts (the main menu and the menu in the game), settings.ts (wha
 src/rack/     the test rack: moves.ts (the list of movements), stand.ts, main.ts
 src/main.ts   bootstrap, fixed-tick loop with speed ×1/2/4, event routing, window.__hv debug hook
 scripts/smoke.mjs  Playwright smoke test
-scripts/creatures/ sculpt.py (the clay kit), creatures.py (ape.py, ram.py, hen.py, bird.py, muzzle.py, body.py, hair.py), hand.py, and the villagers: folk.py
+scripts/creatures/ sculpt.py (the clay kit), creatures.py (ape.py, ram.py, hen.py, chick.py, cock.py, muzzle.py, body.py, hair.py), hand.py, and the villagers: folk.py
               (human.py the base body, people.py ours, wardrobe.py + cloth.py clothes, tresses.py hair, gear.py + grip.py tools and hands, bake.py)
 design/sheets/ the 2D character sheets the models are held to
 scripts/buildings/ carpentry.py (the building kit), buildings.py, textures.py
@@ -245,7 +245,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   soft shapes that melt together, each tied to a bone. One field gives the skin (marching cubes, simplified, pulled back onto the
   field), exact normals, bone weights, ambient occlusion and paint. `pack()` writes the `.bin` that `creature.ts` `unpack()` reads.
   - **Pets** walk upright with hands, like a god's giant creature. Nine models, each about 48k triangles of skin plus 2,000 to 8,700 loose
-    locks of hair or feathers. `ape.py`, `ram.py` and `hen.py` hold the three kinds (`bird.py` still makes the chick and the cock), `muzzle.py` the sheep's mouth, `body.py` what they share, `hair.py` grows the locks.
+    locks of hair or feathers. `ape.py`, `ram.py` and `hen.py` hold the three kinds (`chick.py` and `cock.py` borrow the hen's beak, feet and `Plumes`), `muzzle.py` the sheep's mouth, `body.py` what they share, `hair.py` grows the locks.
     `S.focus` spends more triangles where it matters (face, hands); overlapping `focus` spheres shred thin parts, and walls thinner than about 0.0055 break into holes.
     - **Laid open, then closed.** The skin is made with the arms held out (`S.lift`) and the mouth open (`S.drop_jaw`), so arms never fuse to
       the flanks nor lips to teeth; `S.rest` brings them back. Whatever hangs from the jaw is `on_jaw()`; the lips' corners are a `seam`.
@@ -265,8 +265,10 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Always check `--act trick,mischief,sleep,joy --view front,mug` after a change: raised arms, the open mouth and shut eyes are where faults show.
       Build several pets with one command; two running at once overwrite each other's `rig.json`.
     - **From a drawing** (phase 22). Each model is held to a 2D character sheet with rotations (`design/sheets/`, compare with `npm run turnaround`).
-      Done: all three apes, the lamb, the young ram, the young hen. The old ram shares the ram's clay until its own sheet is drawn; the chick and cock are the older models.
-      Still to draw: old ram, chick, cock, villagers (always clothed), homes, work buildings, the Red tribe.
+      Done: all nine creatures. Still to draw: villagers (always clothed), homes, work buildings, the Red tribe.
+      The last three sheets were drawn by FLUX.2 klein 4B (Apache-2.0, runs on a CPU): first one front view from words alone, then the turnaround with that picture as its *only* reference
+      (a second reference for the layout gets copied into the side views).
+      - The old ram's beard has two bones of its own (`beard`, `beard1`) on the head, not the jaw, so it hangs and swings, and `trim` in rig.json thins the coloured edge of round feathers.
       - A fleece (`curl` in rig.json) is drawn by the shader as wound curls. Hair of 0.24 and more counts as wool, so keep short fur under 0.22; wool shortens towards face and horns.
         The underside of the chin is face, not fleece: wool there sinks into the skin and shows as dark patches.
       - `S.crane` holds the head up off the chest while the skin is laid, so the throat is whole; `S.zip` gives the lips weights from the

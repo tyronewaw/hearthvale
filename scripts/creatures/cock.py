@@ -17,7 +17,7 @@ HS = 1.60
 J = dict(hip=(0.106, 0.368, -0.012), knee=(0.116, 0.268, 0.034), ankle=(0.112, 0.138, -0.034), toe=(0.120, 0.033, 0.006),
          spine=(0, 0.460, 0.004), chest=(0, 0.606, 0.016), neck=(0, 0.728, 0.010), head=(0, 0.872, 0.036),
          shoulder=(0.182, 0.680, -0.006), elbow=(0.268, 0.528, -0.034), wrist=(0.296, 0.404, 0.010))
-GREEN, TEAL, NIGHT, COPPER, GOLD, FLAME, RED = "#17443f", "#1f6a5c", "#0f2230", "#9c3f24", "#f0a02c", "#f8c04a", "#c9281f"
+GREEN, TEAL, NIGHT, COPPER, GOLD, FLAME, RED = "#11322f", "#174e44", "#0f2230", "#9c3f24", "#f0a02c", "#f8c04a", "#c9281f"
 
 
 def cock():
@@ -139,13 +139,18 @@ def cock():
         P.colour(P.noise(9, 1) * 0.6, TEAL)
         P.colour(P.mask(p[:, 1] - 0.470 + rag, 0.06) * 0.8, NIGHT)
         P.hair(1, 0)
-        P.locks(1, 0.062, "#c07038", 0.03)
+        P.locks(1, 0.062, "#ad6532", 0.03)
         P.slim = full(0.08)
         P.lie(1, np.stack([sx * 0.18, full(-0.92), full(-0.30)], 1))
         front = P.mask(-p[:, 2] + 0.050 + x * 0.30, 0.03) * (1 - arm)
         P.lie(front, np.stack([sx * 0.22, full(-0.95), full(0.02)], 1))
         low = P.mask(p[:, 1] - 0.430 + rag, 0.04)
         P.locks(low * (1 - arm), 0.054, "#7a5232", 0.03)
+        # where his wings lie against him the feathers grow close, and light finds its way in: when he ducks or reaches, it all shows
+        flank = P.ball((0.130, 0.560, -0.030), (0.090, 0.150, 0.130), 0.04, sym=True) * (1 - arm)
+        P.soft = P.soft * (1 - 0.45 * (1 - arm)) * (1 - 0.35 * flank)
+        P.fine = P.fine * (1 - 0.22 * flank)
+        P.colour(flank * 0.5, TEAL)
         # black down on the thighs
         bloom = np.maximum(P.limb(add(hp, (0.006, -0.03, 0)), (an[0], hem + 0.02, an[2] + 0.02), 0.130, 0.105, 0.004, sym=True) * P.mask(p[:, 1] - 0.318 + 0.05 * np.clip(p[:, 2] / 0.1, 0, 1) + rag * 0.4, 0.008), P.of("shin") > 0.4) * (1 - arm)
         P.colour(bloom, "#2b2f36")
@@ -161,13 +166,13 @@ def cock():
         P.lie(arm, np.stack([sx * 0.25, full(-0.90), full(-0.28)], 1))
         far = arm * np.clip((along - 0.12 + rag * 3) * 6, 0, 1)
         P.colour(far, GREEN)
-        P.locks(far, 0.044, "#2f7f6c")
+        P.locks(far, 0.044, "#235e50")
         paw = np.clip((P.of("hand", "fing", "tips", "thumb") - 0.5) * 5, 0, 1)
-        P.colour(paw, "#1b4b46")
-        P.locks(paw, 0.038, "#347f70", 0.02)
+        P.colour(paw, "#143834")
+        P.locks(paw, 0.038, "#265e53", 0.02)
         P.lie(paw, np.stack([sx * H.u[0], full(H.u[1]), full(H.u[2])], 1))
         th = P.of("thumb") > 0.6
-        P.locks(th, 0.024, "#347f70", 0.02)
+        P.locks(th, 0.024, "#265e53", 0.02)
         thumb = unit(A3(H(0.86, 0.74, -0.09)) - A3(H(0.42, 0.62, -0.05)))
         P.lie(th, np.stack([sx * thumb[0], full(thumb[1]), full(thumb[2])], 1))
         # the saddle: gold again over the rump, falling either side of the tail
@@ -189,8 +194,9 @@ def cock():
         P.colour(head, "#d8651f")
         P.colour(head * P.noise(24, 5) * 0.4, "#b8431a")
         P.locks(head, 0.034 * hs, "#f29a34", 0.02)
+        P.fine = P.fine * (1 - head * 0.20)
         P.slim = P.slim * (1 - head) + head * 0.6
-        P.lie(head, np.stack([sx * 0.45, full(-0.60), full(-0.70)], 1))
+        P.lie(head, np.stack([sx * np.interp(z[:, 2], (-0.03, 0.05), (0.12, 0.45)) * np.minimum(1, x * 20), full(-0.60), full(-0.60)], 1))
         throat = P.limb(P_(0, -0.034, 0.020), (0, 0.735, 0.090), 0.056, 0.070, 0.010) * (p[:, 2] > 0.02)
         P.locks(throat, 0.066, FLAME, 0.03)
         P.colour(throat, "#ffb03a")
@@ -242,13 +248,13 @@ def cock():
                 L = (0.180, 0.224, 0.248, 0.244, 0.216, 0.176)[i]
                 for back in (0, 1):
                     base = H(0.30 - 0.12 * t, v * 0.80, (0.18 if back == 0 else -0.16) + 0.03 * vary(i, back))
-                    F.add(s, base, H.u * math.cos(a) + H.v * math.sin(a), H.w * (1 if back == 0 else -1), L * (1 if back == 0 else 0.94), 0.052, tinge("#1d5a50", i + back * 7), "#123440", [(0, "hand"), (0.18, "hand"), (0.38, "fing"), (0.72, "tips"), (1, "tips")], 0.15, 0.05, 0.0, edge="#2f7a68")
-            for row, (num, L, col, tip, out_, up) in enumerate(((8, 0.270, "#174a46", "#10303a", 0.034, 0.0), (8, 0.180, "#1f5e52", "#153c40", 0.047, 0.012), (7, 0.105, "#256d5e", "#1a4a48", 0.058, 0.034))):
+                    F.add(s, base, H.u * math.cos(a) + H.v * math.sin(a), H.w * (1 if back == 0 else -1), L * (1 if back == 0 else 0.94), 0.052, tinge("#15433b", i + back * 7), "#123440", [(0, "hand"), (0.18, "hand"), (0.38, "fing"), (0.72, "tips"), (1, "tips")], 0.15, 0.05, 0.0, edge="#235a4d")
+            for row, (num, L, col, tip, out_, up) in enumerate(((8, 0.270, "#113734", "#10303a", 0.034, 0.0), (8, 0.180, "#17463d", "#153c40", 0.047, 0.012), (7, 0.105, "#1b5146", "#1a4a48", 0.058, 0.034))):
                 for i in range(num):
                     t = i / (num - 1)
                     base = E + (Wr - E) * (0.02 + 0.92 * t) + np.array([out_ * (0.55 + 0.45 * t), up, 0.034 - 0.085 * (1 - t) - 0.004 * row])
                     d = [0.02, -1.0, -0.42 + 0.34 * t]
-                    F.add(s, base, d, [1.0, 0.10, 0.62 - 0.80 * (1 - t)], L * (1 + 0.06 * vary(i, row)), 0.058 - 0.004 * row, tinge(col, i + row * 11), tip, [(0, "fore"), (1, "fore")], 0.1, 0.14, 0.10, rows=8, edge="#2f7a68")
+                    F.add(s, base, d, [1.0, 0.10, 0.62 - 0.80 * (1 - t)], L * (1 + 0.06 * vary(i, row)), 0.058 - 0.004 * row, tinge(col, i + row * 11), tip, [(0, "fore"), (1, "fore")], 0.1, 0.14, 0.10, rows=8, edge="#235a4d")
             # the tail, one half of it: great sickles that rise, part and fall in an arch, with shorter ones beneath
             tb = [(0, "tail0"), (0.2, "tail1"), (0.4, "tail2"), (0.7, "tail3"), (1, "tail4")]
             r0 = A3(tail[0]) + [0, 0.010, -0.010]
@@ -258,8 +264,8 @@ def cock():
                     a = a0 + (a1 - a0) * t
                     face = unit([0.62 - 0.25 * t, 0.12, 0.80])  # broad side to the front and to the flank alike
                     d = np.array([math.sin(a), math.cos(a), -0.40 + 0.10 * t - 0.16 * row])
-                    col, tip = (("#1c5f50", "#0f3340"), ("#1a5648", "#123a40"), ("#24493c", "#16282c"))[row]
-                    F.add(s, r0 + [0.012 + 0.020 * t, -0.010 * row - 0.014 * t, 0.010 * row], d, face, (L0 + (L1 - L0) * t) * (1 + 0.04 * vary(i, row)), wide * (1 - 0.12 * t), tinge(col, i + row * 5), tip, tb, 0.35 if row < 2 else 0.1, 0.0, 0.0, rows=15, edge="#2c7d68", arc=turn_ * (1 + 0.10 * vary(i, row + 3)))
+                    col, tip = (("#15463b", "#0f3340"), ("#134035", "#123a40"), ("#1b362c", "#16282c"))[row]
+                    F.add(s, r0 + [0.012 + 0.020 * t, -0.010 * row - 0.014 * t, 0.010 * row], d, face, (L0 + (L1 - L0) * t) * (1 + 0.04 * vary(i, row)), wide * (1 - 0.12 * t), tinge(col, i + row * 5), tip, tb, 0.35 if row < 2 else 0.1, 0.0, 0.0, rows=15, edge="#215c4d", arc=turn_ * (1 + 0.10 * vary(i, row + 3)))
         return F.out
 
     v = H.v * (1 if H.v[2] > 0 else -1)
