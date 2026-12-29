@@ -262,7 +262,7 @@ legacy/       the 2D prototype (design reference; do not edit)
       and each part sets off after the one before. Look at `racklook` sheets after any change, babies too.
   - **The hand** (`hand.py`): each joint has two bones, one that turns fully and one that turns half as far and swells, so a bent finger
     keeps its bulk. Creases, veins and prints are a relief map (`hand.webp`) projected on the back and palm. A light copy casts the shadow.
-    The long forearm fades into light; its far end is drawn on its own without depth, or the soft shading would darken the sky behind it.
+    The arm fades just past the bracelet (`CUFF`; the model's own forearm is longer); its far end is drawn on its own without depth, or the soft shading would darken the sky behind it.
   - **Villagers** (`folk.py`): man, woman, two elders and a child, shaped from MakeHuman's free (CC0) body, stockier and bigger-headed so they read from afar.
     Real faces that move, hair in locks, clothes dropped on by a cloth simulation (cached; about a minute each), five trades; pale so each brings their own colours.
     - Every finger has bones (15 a hand) and closes round its tool by touch (`grip.py`); `folk-hands.test.ts` checks tools sit in the palm.
@@ -348,7 +348,9 @@ legacy/       the 2D prototype (design reference; do not edit)
     pan the world, hold while carrying goods or leading the pet, cup under a blessing, stroke and slap on the pet. Villagers are pinched and hang
     below the fingertips (`pinch`); trees stand in the fist like a torch (`club`). On the pet, the palm goes where you point (`handTouch`), and to
     the crown of its head rather than over its face.
-  - It keeps a steady size on screen (scale ≈ 0.11 × camera distance), like a cursor, and the OS cursor is hidden over the world.
+  - **Its size is Black & White 2's** (the user: "same size as black and white 2 in close and large range"), measured from eleven of that game's screenshots, fingertip to wrist:
+    about a seventh of the screen's height close to, a tenth over a street, 7 to 9% from high up. `handSize` in `scale.ts`, with a test. It ends just past the bracelet (`CUFF`), closed by a warm glow, not in a long forearm.
+    The OS cursor is hidden over the world.
   - **It never sinks into anything** (`clearOf` in `hand.ts`, `under`/`roof` in `renderer.ts`): it feels the land, the roofs and the creature below it, forearm included, and comes up towards the eye, so it stays over what it points at.
     `hover()` sets its resting height: towards the eye for an empty hand, straight up for a laden one or from low down.
     A laden hand goes straight up instead. Pointing at a home puts it above that roof. On the creature its arm comes in from the side, clear of the face. Judge it over land with `playlook hand` (positive "under by" is buried), never only in mid-air with `handlook`.

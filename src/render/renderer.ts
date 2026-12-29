@@ -35,7 +35,7 @@ import { PetView } from './pets';
 import { Effects } from './effects';
 import { Border } from './border';
 import type { Quality } from './quality';
-import { WATER_Y, standY, surfaceY, yOf } from './scale';
+import { handSize, WATER_Y, standY, surfaceY, yOf } from './scale';
 import { RoadPlan } from './roads';
 import { Sky } from './sky';
 import { LightStroke } from './stroke';
@@ -89,8 +89,6 @@ export interface ViewState {
 const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(1, 1, 1);
 
 const heldFrom = new Vector3(), heldTurn = new Quaternion(), q4a = new Vector3(), rope = new Vector3(), LAMP = new Color('#ffd9a0');
-/** The hand keeps a steady size on screen, whatever the zoom. */
-export const handSize = (dist: number): number => Math.min(6, Math.max(1.05, dist * 0.13));
 /** Most trees, or rocks, drawn in the hand and the air at once. */
 const HELD_CAP = 110;
 
