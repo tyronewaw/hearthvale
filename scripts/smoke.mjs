@@ -3,6 +3,7 @@
 // Usage: npm run smoke            (builds first)
 //        npm run smoke -- --no-build
 //        npm run smoke -- --only=pet,rival   (just these sections, while fixing one)
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer as createHttp } from 'node:http';
@@ -24,7 +25,16 @@ mkdirSync('shots', { recursive: true });
 const server = await preview({ preview: { port: PORT, strictPort: true }, logLevel: 'warn' });
 
 const errors = [];
+// (said at once as well as at the end, so a run that is cut short still tells)
+errors.push = (...e) => { for (const t of e) console.error('✗ ' + t); return Array.prototype.push.apply(errors, e); };
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+
+// Whatever a section opens is shut when it ends, also when it fails: pages left playing slow down everything after them.
+const opened = new AsyncLocalStorage();
+for (const make of ['newPage', 'newContext']) {
+  const real = browser[make].bind(browser);
+  browser[make] = async (...a) => { const it = await real(...a); opened.getStore()?.push(it); return it; };
+}
 
 function watch(page, label, ignore = () => false) {
   page.on('console', (m) => {
@@ -494,6 +504,121 @@ const sections = {
     await ctx.close();
   },
 
+  // ---------- the main menu: a visit from the first evening on, and worlds that are never lost ----------
+  menu: async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), pg = await ctx.newPage(), bad = (t) => errors.push(`menu: ${t}`);
+    watch(pg, 'menu');
+    const ready = async () => {
+      await pg.waitForFunction(() => window.__hv?.ready && document.querySelector('#loading.done'), null, { timeout: 90000 });
+      await pg.evaluate(() => { window.__hv.renderer.draw = false; });
+    };
+    const world = () => pg.evaluate(() => { const S = window.__hv.sim().S; return { id: S.wid, name: S.name, seed: S.seed, t: S.t, food: S.food, homes: S.homes.length, vills: S.vills.length + S.flying.length }; });
+    const kept = () => pg.evaluate(() => localStorage.getItem('hearthvale-v3'));
+    const list = () => pg.$$eval('.worlds h3', (l) => l.map((h) => h.textContent));
+    const until = (f, what, arg) => pg.waitForFunction(f, arg, { timeout: 20000 }).catch(() => bad(what));
+    await open(pg, '');
+    await ready();
+    // the very first time: Begin, then the help, then the game
+    if (await pg.textContent('#m-go span') !== 'Begin') bad('a first visit did not offer Begin');
+    if (await kept()) bad('a world was saved before it was begun');
+    await snap(pg, 'menu-first');
+    await pg.click('#m-go');
+    await pg.click('#bStart');
+    await pg.click('#choose.show [data-k=monkey]');
+    await pg.click('#bChoose');
+    await until(() => !document.querySelector('#menu.show,.modal.show'), 'the game did not start');
+    await pg.evaluate(() => window.__hv.ff(150 * 2));
+    // Esc opens the menu and stops the clock; Esc again goes back
+    await pg.keyboard.press('Escape');
+    await until(() => document.querySelector('#menu.show.game'), 'Esc did not open the menu');
+    const still = await world();
+    await frames(pg, 12);
+    if ((await world()).t !== still.t) bad('the world went on behind the menu');
+    if (!/saved just now/.test(await pg.textContent('#m-go'))) bad('it did not say that the world was saved');
+    await snap(pg, 'menu-game');
+    await pg.keyboard.press('Escape');
+    await until((t) => !document.querySelector('#menu.show') && window.__hv.sim().S.t > t, 'Esc did not go back to the game', still.t);
+    // with something in hand, or another tool, Esc deals with that first
+    await pg.evaluate(() => window.__hv.setTool('build'));
+    await pg.keyboard.press('Escape');
+    if (await pg.evaluate(() => !!document.querySelector('#menu.show') || window.__hv.tool() !== 'hand')) bad('Esc should have put the tool away first');
+    // a new world: the old one goes on the shelf, whole
+    await pg.click('#bNew');
+    await pg.click('#m-new');
+    await pg.fill('#menuPage input', 'Testholm');
+    const first = await world(), text = await kept();
+    await Promise.all([pg.waitForEvent('load'), pg.click('#menuPage .acts .go')]);
+    await ready();
+    await until(() => document.querySelector('#choose.show') && !document.querySelector('#help.show,#menu.show'), 'the new world did not ask for a creature');
+    await pg.click('#bChoose');
+    const second = await world();
+    if (second.name !== 'Testholm' || second.id === first.id || second.seed === first.seed) bad(`the new world is ${JSON.stringify(second)}`);
+    const shelved = await pg.evaluate((id) => new Promise((yes) => { const o = indexedDB.open('hearthvale'); o.onsuccess = () => { const q = o.result.transaction('worlds').objectStore('worlds').get(id); q.onsuccess = () => { o.result.close(); yes(q.result?.raw); }; }; }), first.id);
+    if (!shelved || shelved !== text) bad('the old world is not on the shelf as it was');
+    await pg.evaluate(() => { window.__hv.ff(60); window.__hv.save(); });
+    // the title again after closing and opening the game: nothing that happens behind it is saved
+    await pg.goto(`${BASE}/?${RES}`, { waitUntil: 'commit' });
+    await ready();
+    const asleep = await kept();
+    if (!/Testholm/.test(await pg.textContent('#m-go'))) bad('Continue does not name the world');
+    await frames(pg, 30);
+    await pg.evaluate(() => { window.__hv.ff(150); window.__hv.save(); dispatchEvent(new Event('pagehide')); });
+    if (await kept() !== asleep) bad('the evening behind the menu was saved over the world');
+    await pg.click('#m-worlds');
+    await until(() => document.querySelectorAll('.worlds li').length === 2, 'both worlds should be listed');
+    console.log('worlds', await list());
+    await snap(pg, 'menu-worlds');
+    // back to the first, exactly as it was left
+    await Promise.all([pg.waitForEvent('load'), pg.click(`.worlds li[data-id="${first.id}"] [data-do=open]`)]);
+    await ready();
+    const back = await world();
+    console.log('left', first, 'and came back to', back);
+    if (back.id !== first.id || back.homes !== first.homes || back.vills !== first.vills || Math.abs(back.t - first.t) > 3 || Math.abs(back.food - first.food) > 20) bad('the first world did not come back as it was left');
+    // out to a file and in again as a world of its own; a broken file is turned down
+    await pg.keyboard.press('Escape');
+    await pg.click('#m-worlds');
+    await until(() => document.querySelectorAll('.worlds li').length === 2, 'both worlds should still be listed');
+    const [file] = await Promise.all([pg.waitForEvent('download'), pg.click(`.worlds li[data-id="${first.id}"] [data-do=file]`)]), path = await file.path();
+    console.log('saved to', file.suggestedFilename());
+    await pg.setInputFiles('#menuPage input[type=file]', { name: 'x.hearthvale', mimeType: 'application/json', buffer: Buffer.from('{"v":3,"seed":1}') });
+    await until(() => document.querySelector('.say.bad')?.textContent, 'a broken file was not turned down');
+    await pg.setInputFiles('#menuPage input[type=file]', path);
+    await until(() => document.querySelectorAll('.worlds li').length === 3, 'the file did not open');
+    // renaming and removing
+    await pg.click(`.worlds li[data-id="${first.id}"] [data-do=name]`);
+    await pg.fill('.asks input', 'Oldholm');
+    await pg.keyboard.press('Enter');
+    await until(() => document.querySelector('.worlds h3')?.textContent === 'Oldholm', 'the world was not renamed');
+    await pg.click(`.worlds li[data-id="${second.id}"] [data-do=drop]`);
+    await snap(pg, 'menu-remove');
+    if ((await list()).length !== 3) bad('a world went without being asked about');
+    await pg.click('.asks .warn');
+    await until(() => document.querySelectorAll('.worlds li').length === 2, 'the world was not removed');
+    if ((await list()).includes('Testholm')) bad('the wrong world was removed');
+    // the picture's detail: the game opens again with it, in the same world
+    await pg.click('#m-settings');
+    await pg.click('[data-id=detail][data-v=low]');
+    await snap(pg, 'menu-settings');
+    await Promise.all([pg.waitForEvent('load'), pg.click('#m-go')]);
+    await ready();
+    const last = await pg.evaluate(() => ({ tier: window.__hv.info().tier, name: window.__hv.sim().S.name, menu: !!document.querySelector('#menu.show') }));
+    if (last.tier !== 'low' || last.name !== 'Oldholm' || last.menu) bad(`after the setting: ${JSON.stringify(last)}`);
+    // the same game in a second tab: the first one stops, says so, and writes nothing more
+    await pg.evaluate(() => window.__hv.ff(20));
+    const tab = await ctx.newPage();
+    watch(tab, 'menu 2');
+    await open(tab, '');
+    await until(() => document.querySelector('#elsewhere.show'), 'the first tab did not notice the second');
+    await tab.click('#m-go');
+    await tab.waitForFunction(() => !document.querySelector('#menu.show'), null, { timeout: 20000 });
+    await tab.evaluate(() => { window.__hv.ff(30); window.__hv.save(); });
+    const theirs = await kept();
+    await pg.evaluate(() => { window.__hv.ff(5); window.__hv.save(); dispatchEvent(new Event('pagehide')); });
+    if (await kept() !== theirs) bad('two tabs wrote over each other');
+    await snap(pg, 'menu-elsewhere');
+    await ctx.close();
+  },
+
   // ---------- a damaged save offers the last good world ----------
   rescue: async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -776,7 +901,9 @@ try {
   await Promise.all([0, 1, 2].map(async () => {
     for (let k; (k = queue.shift());) {
       const t = Date.now();
-      await sections[k]().catch((e) => errors.push(`${k}: ${e.message}`));
+      const mine = [];
+      await opened.run(mine, sections[k]).catch((e) => errors.push(`${k}: ${e.message}`));
+      for (const it of mine) await it.close().catch(() => {});
       console.log(`· ${k}: ${((Date.now() - t) / 1000).toFixed(0)} s`);
     }
   }));

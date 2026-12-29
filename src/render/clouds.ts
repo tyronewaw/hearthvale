@@ -51,11 +51,14 @@ export class Clouds {
       // a cloud that drifts across the moon lights up at the edges
       eye.set(x - cam.x, k.y - bendDrop(x, z) - cam.y, z - cam.z).normalize();
       const moon = skyUniforms.uMoonUp.value * Math.max(0, eye.dot(skyUniforms.uMoon.value)) ** 24;
+      const low = Math.min(1, Math.max(0, (r - 16) / 34)) * Math.min(1, Math.max(0, 1 - (eye.y - 0.02) / 0.3));
       for (const p of k.puffs) {
         const top = Math.min(1, p.y * 0.75 + 0.35 + p.x * sun.x * 0.12);
         c.copy(DAY_LO).lerp(DAY_HI, top).lerp(DUSK_LO, dusk * (1 - top) * 0.9).lerp(DUSK_HI, dusk * top * 0.9);
         c.lerp(NIGHT_LO, night * (1 - top)).lerp(NIGHT_HI, night * top).lerp(MOONLIT, moon * (0.45 + 0.55 * top));
-        S.put(CELL.puff, x + p.x * k.s * 1.25, k.y + p.y * k.s, z + p.z * k.s, p.r * k.s * 1.5, c, alpha * 0.92, p.spin * 0.08 - 0.25, 0.86, 1.05 + moon * 1.6);
+        // low and far off, it takes the colour of the haze
+        c.lerp(skyUniforms.uHaze.value, low * (0.75 - 0.3 * top));
+        S.put(CELL.puff, x + p.x * k.s * 1.25, k.y + p.y * k.s, z + p.z * k.s, p.r * k.s * 1.5, c, alpha * (0.92 - 0.86 * low), p.spin * 0.08 - 0.25, 0.86, 1.05 + moon * 1.6);
       }
     }
     S.end();

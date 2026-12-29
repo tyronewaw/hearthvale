@@ -1,6 +1,8 @@
 /**
  * Quality tiers. Picked automatically (phones get `low`), overridable with ?q=low|medium|high.
  */
+import { recall } from '../prefs';
+
 export type Tier = 'low' | 'medium' | 'high';
 
 export interface Quality {
@@ -32,7 +34,7 @@ const TIERS: Record<Tier, Omit<Quality, 'tier' | 'pixelRatio'>> = {
 };
 
 export function detectQuality(): Quality {
-  const q = new URLSearchParams(location.search).get('q');
+  const q = new URLSearchParams(location.search).get('q') ?? recall('hearthvale-detail', 'auto');
   const coarse = matchMedia('(pointer: coarse)').matches;
   const cores = navigator.hardwareConcurrency || 4;
   const tier: Tier = q === 'low' || q === 'medium' || q === 'high' ? q : coarse ? 'low' : cores <= 4 ? 'medium' : 'high';

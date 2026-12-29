@@ -3,6 +3,8 @@
  * Everything is synthesised (no audio files). Browsers only allow audio after a user
  * gesture, so `unlock()` is called from the first pointer or key press.
  */
+import { recall, remember } from '../prefs';
+
 const SCALE = [262, 294, 330, 392, 440, 523, 587, 659, 784];
 const PREF = 'hearthvale-sound';
 
@@ -13,6 +15,9 @@ export class Audio {
   private beat = 0;
   private chime = 0;
   on: boolean;
+  /** How loud everything is (0..1), and whether the music plays. */
+  private loud = Number(recall('hearthvale-volume', '0.8'));
+  private tunes = recall('hearthvale-music', 'on') !== 'off';
 
   constructor() {
     let saved: string | null = null;
@@ -31,13 +36,32 @@ export class Audio {
         const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         this.ac = new Ctor();
         this.master = this.ac.createGain();
-        this.master.gain.value = 0.5;
+        this.master.gain.value = this.gain;
         this.master.connect(this.ac.destination);
       } catch {
         this.ac = null;
       }
     }
     if (this.ac?.state === 'suspended') this.ac.resume().catch(() => {});
+  }
+
+  private get gain(): number {
+    return 0.625 * this.loud;
+  }
+  get volume(): number {
+    return this.loud;
+  }
+  set volume(v: number) {
+    this.loud = Math.min(1, Math.max(0, v || 0));
+    remember('hearthvale-volume', String(this.loud));
+    if (this.master && this.ac) this.master.gain.setTargetAtTime(this.gain, this.ac.currentTime, 0.05);
+  }
+  get musical(): boolean {
+    return this.tunes;
+  }
+  set musical(v: boolean) {
+    this.tunes = v;
+    remember('hearthvale-music', v ? 'on' : 'off');
   }
 
   toggle(): boolean {
@@ -222,7 +246,7 @@ export class Audio {
   /** Gentle pentatonic music: a slow drone every 8 beats, scattered notes; lower and sparser at night. */
   music(rdt: number, night: boolean, festival: boolean): void {
     const ac = this.ready();
-    if (!ac || (this.musT -= rdt) > 0) return;
+    if (!ac || !this.tunes || (this.musT -= rdt) > 0) return;
     this.musT = festival ? 0.32 : 0.55;
     this.beat++;
     const t = ac.currentTime;

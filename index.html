@@ -12,6 +12,15 @@
 <body>
 <canvas id="cv" tabindex="0" aria-label="The world of Hearthvale"></canvas>
 <div id="loading"><div><i data-g="faith"></i><h1>Hearthvale</h1></div></div>
+<div id="menu">
+ <div id="banner">
+  <svg class="hung" viewBox="0 0 360 700" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="weave" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 1h2M2 3h2" stroke="#0a1228" stroke-opacity=".26"/><path d="M1 2v2M3 0v2" stroke="#fff" stroke-opacity=".055"/></pattern><linearGradient id="folds"><stop offset="0" stop-color="#0c1430" stop-opacity=".34"/><stop offset=".09" stop-color="#fff" stop-opacity=".05"/><stop offset=".24" stop-color="#0c1430" stop-opacity=".2"/><stop offset=".42" stop-color="#fff" stop-opacity=".07"/><stop offset=".63" stop-color="#0c1430" stop-opacity=".1"/><stop offset=".8" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#0c1430" stop-opacity=".36"/></linearGradient></defs><path class="fringe" d="M1 647L180 707L359 647"/><path class="fill" d="M0 34H360V640L180 700L0 640Z"/><path fill="url(#weave)" d="M0 34H360V640L180 700L0 640Z"/><path class="shade" d="M0 34H360V640L180 700L0 640Z"/><path class="stitch" d="M349 46H11V632L180 688L349 632Z"/><g class="paint"><path class="bone" d="M12 551H348M12 607H348"/><path class="gold" d="M18 599L36 565L54 599Z M54 599L72 565L90 599Z M90 599L108 565L126 599Z M126 599L144 565L162 599Z M162 599L180 565L198 599Z M198 599L216 565L234 599Z M234 599L252 565L270 599Z M270 599L288 565L306 599Z M306 599L324 565L342 599Z"/><path class="dark" d="M29 599L36 584L43 599Z M65 599L72 584L79 599Z M101 599L108 584L115 599Z M137 599L144 584L151 599Z M173 599L180 584L187 599Z M209 599L216 584L223 599Z M245 599L252 584L259 599Z M281 599L288 584L295 599Z M317 599L324 584L331 599Z"/><path class="bone fill2" d="M46 559L54 575L62 559Z M82 559L90 575L98 559Z M118 559L126 575L134 559Z M154 559L162 575L170 559Z M190 559L198 575L206 559Z M226 559L234 575L242 559Z M262 559L270 575L278 559Z M298 559L306 575L314 559Z"/><path class="bone swirl" d="M176 660c-9 1-17-6-17-15 0-11 9-19 20-19 13 0 23 9 23 21M176 645c4 0 6 5 1 6-6 1-10-5-8-10 3-8 17-8 21 1"/></g></svg>
+  <i class="pole"></i><div class="loops"><i style="left:6px"></i><i style="left:82px"></i><i style="left:159px"></i><i style="left:236px"></i><i style="left:312px"></i></div>
+  <div class="in"><h1 aria-label="Hearthvale"><svg viewBox="0 0 300 136" aria-hidden="true"><path class="rays" d="M192.4 78.8L218.9 67.8L190.3 66.6Z M189.5 64.4L210.6 45.0L183.3 53.6Z M181.7 51.8L195.0 26.4L172.2 43.8Z M170.2 42.7L173.9 14.2L158.5 38.4Z M156.2 38.0L150.0 10.0L143.8 38.0Z M141.5 38.4L126.1 14.2L129.8 42.7Z M127.8 43.8L105.0 26.4L118.3 51.8Z M116.7 53.6L89.4 45.0L110.5 64.4Z M109.7 66.6L81.1 67.8L107.6 78.8Z"/><path class="beads" d="M192.5 68.1L203.6 60.5L190.2 61.8Z M185.9 54.3L193.7 43.4L181.5 49.1Z M174.9 43.6L178.5 30.6L169.1 40.2Z M161.0 37.3L159.9 23.9L154.3 36.1Z M145.7 36.1L140.1 23.9L139.0 37.3Z M130.9 40.2L121.5 30.6L125.1 43.6Z M118.5 49.1L106.3 43.4L114.1 54.3Z M109.8 61.8L96.4 60.5L107.5 68.1Z"/><path class="disc" d="M117.3 95A36 36 0 1 1 182.7 95Z"/><path class="rim" d="M124.5 95A29.5 29.5 0 1 1 175.5 95"/><text x="150" y="119" text-anchor="middle" class="felt">Hearthvale</text><text x="150" y="119" text-anchor="middle" class="cloth2">Hearthvale</text><text x="150" y="119" text-anchor="middle" class="sewn">Hearthvale</text></svg></h1><nav id="menuList" aria-label="Main menu"></nav></div>
+ </div>
+ <div id="menuPage" class="cloth"></div>
+</div>
+<div id="veil"></div>
 <div id="left">
  <div id="hud" class="cloth">
   <div id="when"><div id="dial" aria-hidden="true"><i></i></div><div><b id="hs">Spring</b><span id="hd">Day 1</span></div></div>
@@ -80,7 +89,7 @@
   <div><dt>Hold on trees, rocks, wheat or the stores</dt><dd>gather an armful</dd></div>
   <div><dt>With a full hand</dt><dd>click to put down, hold to pour, flick to throw, right-drag to move the land</dd></div>
   <div><dt>Middle-drag, or hold <kbd>G</kbd></dt><dd>draw a blessing</dd></div>
-  <div><dt><kbd>Space</kbd></dt><dd>pause</dd></div>
+  <div><dt><kbd>Space</kbd> or <kbd>Esc</kbd></dt><dd>pause, or open the menu</dd></div>
   <div><dt><kbd>B</kbd></dt><dd>show or hide borders</dd></div>
  </dl>
  <details><summary>Draw your blessings</summary>
@@ -114,6 +123,12 @@
  <div class="acts"><label class="nm">Name <input id="petNameIn" maxlength="14" value="Wooly"></label><button class="btn go" id="bChoose">Choose</button></div>
 </div></div>
 
+<div id="elsewhere" class="modal"><div class="card cloth">
+ <h2>Your world is open in another tab</h2>
+ <p>It is safe, and it is being saved there. This tab has stopped, so that the two don’t write over each other.</p>
+ <div class="acts"><button class="btn go" id="bHere">Play here instead</button></div>
+</div></div>
+
 <div id="win" class="modal"><div class="card cloth">
  <h2>The valley sings</h2>
  <p id="winTxt">Your people fill the little world with song.</p>
@@ -124,12 +139,6 @@
  <h2 id="rescueDay">Your last good world</h2>
  <p id="rescueTxt"></p>
  <div class="acts"><button class="btn go" id="bRescue">Carry on</button><button class="btn" id="bFresh">Start a new world</button></div>
-</div></div>
-
-<div id="conf" class="modal"><div class="card cloth">
- <h2>Start a new world?</h2>
- <p>Your current world will be replaced by a fresh one.</p>
- <div class="acts"><button class="btn go" id="bYes">New world</button><button class="btn" id="bNo">Keep this one</button></div>
 </div></div>
 
 <script type="module" src="/src/main.ts"></script>
