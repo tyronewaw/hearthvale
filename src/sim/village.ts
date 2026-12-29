@@ -895,8 +895,9 @@ function greet(c: Ctx, v: Vill, dt: number): boolean {
 function drawn(c: Ctx, w: Vill, b: Home): boolean {
   const at = c.handGround, f = at ? feeling(w) : 0;
   if (Math.abs(f) < 0.25 || w.tribe !== 0 || w.spot || w.goal || tdist(b.x + 0.5, b.y + 0.5, at![0], at![1]) > 7) return false;
-  const d = tdist(w.x, w.y, at![0], at![1]), r = f > 0 ? 0.95 + (hash2(w.id, 51) % 100) / 70 : 3.3 + (hash2(w.id, 51) % 100) / 80;
-  if (f > 0 ? d < r : d > r) return false;
+  const d = tdist(w.x, w.y, at![0], at![1]), r = f > 0 ? 0.95 + (hash2(w.id, 51) % 100) / 70 : 3.2 + (hash2(w.id, 51) % 100) / 80;
+  // (the fearful don't dare stay away either: they come as near as they must)
+  if (f > 0 ? d < r : d > r + (hash2(w.id, 52) % 3 ? 3 : 0)) return false;
   const a = d < 0.05 ? w.id : Math.atan2(wd(at![1], w.y), wd(at![0], w.x));
   w.tx = wrap(at![0] + Math.cos(a) * r);
   w.ty = wrap(at![1] + Math.sin(a) * r);

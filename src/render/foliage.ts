@@ -450,6 +450,16 @@ function clears<T extends Material>(m: T, shadow = false): T {
   });
 }
 
+/** GLSL: where a god is feared most of a tree's sprays have dropped (a card at a time), and the crown's dark heart with them. Expects uLand. */
+const wither = (sheds: boolean): string => `#ifdef USE_INSTANCING
+  if (uv.x < 1.5) {
+    vec2 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+    float dying = clamp(-(textureLod(uLand, root / ${N}.0, 0.0).r * 2.55 - 1.28) * 1.4 - 0.15, 0.0, 1.0);
+    float spray = fract(sin(float(gl_VertexID / 6) * 12.9898 + dot(floor(mod(root, ${N}.0) * 2.0), vec2(3.1, 7.7))) * 43758.5);
+    ${sheds ? 'if (uv.x == 0.5 && uv.y == 0.5) transformed = mix(transformed, vec3(0.0, 0.5, 0.0), step(0.3, dying)); else' : ''} if (spray < dying * ${sheds ? '0.72' : '0.42'}) transformed = vec3(0.0, 0.5, 0.0);
+  }
+#endif`;
+
 /** Cards show the crown's shading from both sides, and light glows through leaves against the sun. */
 function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLambertMaterial {
   const m = snowy(sways(worldMat(new MeshLambertMaterial({ map, vertexColors: true, side: DoubleSide, alphaTest: 0.5, alphaToCoverage: true })), 'leaves', true), 0.85, false, 0.5);
@@ -459,6 +469,8 @@ function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLam
     // a far tree's trunk is part of this mesh: it takes no tint, and an opaque spot of the leaf picture
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWood;\nvarying vec2 vSoul;\nuniform sampler2D uLand;')
       .replace('#include <color_vertex>', `#include <color_vertex>\n  vWood = step(1.5, uv.x);\n  if (vWood > 0.5) { vColor.rgb = color; vMapUv = vec2(0.5); }\n#ifdef USE_INSTANCING\n  { vec2 at = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz; vSoul = vec2(textureLod(uLand, at / ${N}.0, 0.0).r * 2.55 - 1.28, fract(sin(dot(floor(mod(at, ${N}.0) * 2.0), vec2(12.99, 78.23))) * 4375.5)); }\n#else\n  vSoul = vec2(0.0);\n#endif`);
+    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+${wither(sheds)}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uBare;\nvarying float vWood;\nvarying vec2 vSoul;')
       .replace('#include <map_fragment>', `${sheds ? '  if (uBare > 0.5 && vWood < 0.5 && fwidth(vMapUv.x) + fwidth(vMapUv.y) == 0.0) discard;\n' : ''}#include <map_fragment>`)
@@ -469,9 +481,9 @@ function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLam
     // where you are loved the leaves are bright, and here and there a tree is in blossom; where you are feared they wither and drop
     float love = clamp(vSoul.x * 1.3, 0.0, 1.0), dread = clamp(-vSoul.x * 1.4, 0.0, 1.0);
     diffuseColor.rgb *= mix(vec3(1.0), vec3(1.22, 1.2, 0.86), love);
-    ${sheds ? 'diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.62, 0.30, 0.36), vec3(1.0, 0.86, 0.86), clamp(diffuseColor.g * 5.0, 0.0, 1.0)), step(0.62, vSoul.y) * smoothstep(0.2, 0.6, love) * (1.0 - uBare) * 0.9);' : ''}
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.115, 0.092, 0.082) * (0.6 + 1.6 * dot(diffuseColor.rgb, vec3(0.5))), dread * 0.88);
-    diffuseColor.a *= 1.0 - 0.4 * dread;
+    ${sheds ? 'diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.86, 0.34, 0.38), vec3(1.0, 0.74, 0.74), clamp(diffuseColor.g * 4.0, 0.0, 1.0)), step(0.62, vSoul.y) * smoothstep(0.2, 0.6, love) * (1.0 - uBare) * 0.9);' : ''}
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.185, 0.112, 0.062) * (0.55 + 1.9 * dot(diffuseColor.rgb, vec3(0.5))), dread * 0.9);
+    diffuseColor.a *= 1.0 - 0.25 * dread;
     float thin = diffuseColor.a;
     diffuseColor.a = clamp((diffuseColor.a * (1.0 + lod * ${sheds ? '(0.22 - 0.1 * uBare)' : '0.22'}) - 0.42) / max(fwidth(diffuseColor.a), 0.02) + 0.5, 0.0, 1.0);
 #ifdef ALPHA_TO_COVERAGE
@@ -489,7 +501,10 @@ function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLam
 }
 
 function leafDepth(map: CanvasTexture): MeshDepthMaterial {
-  return clears(sways(bent(new MeshDepthMaterial({ map, alphaTest: 0.4, side: DoubleSide })), 'leafdepth', true), true);
+  return extendShader(clears(sways(bent(new MeshDepthMaterial({ map, alphaTest: 0.4, side: DoubleSide })), 'leafdepth', true), true), 'wither', (sh) => {
+    sh.uniforms.uLand = groundUniforms.uLand;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D uLand;').replace('#include <begin_vertex>', `#include <begin_vertex>\n${wither(true)}`);
+  });
 }
 
 /** A trunk's shadow, which goes when its tree melts out of the way. */

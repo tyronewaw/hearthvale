@@ -524,6 +524,11 @@ export class GameRenderer {
       const v = pool[Math.floor(Math.random() * pool.length)];
       if (v) this.particles.emit('note', v.x, standY(S, v.x, v.y) + 0.7, v.y, 1);
     }
+    // sparks drift up out of ground that has cracked under a feared god
+    if (this.rig.dist < 34 && Math.random() < view.dt * 9) {
+      const r = 3 + this.rig.dist * 0.5, x = wrap(fx + (Math.random() - 0.5) * 2 * r), z = wrap(fz + (Math.random() - 0.5) * 2 * r);
+      if (S.land[idx(Math.floor(x), Math.floor(z))]! < -62) this.particles.emit('ember', x, standY(S, x, z) + 0.04, z, 1);
+    }
     this.particles.update(view.dt, fx, fz, 1 - this.sky.night);
 
     const dist = this.rig.dist, fog = this.scene.fog as Fog;
@@ -538,7 +543,7 @@ export class GameRenderer {
       const hh = S.h[idx(hover.vx, hover.vz)]!;
       this.marker.position.set(x, Math.max(yOf(hh), WATER_Y) + 0.75 + Math.sin(time * 5) * 0.08, z);
       this.marker.rotation.y = time * 1.5;
-      this.markerMat.color.set(tool === 'lower' ? '#7fc0f0' : tool === 'totem' ? '#e0533f' : '#ffd35a');
+      this.markerMat.color.set(view.warn ? '#ff4a30' : tool === 'lower' ? '#7fc0f0' : tool === 'totem' ? '#e0533f' : '#ffd35a');
     }
     // like eyes, the picture opens up a little when the light is low
     this.gl.toneMappingExposure = this.exposure * (1 + 0.35 * this.sky.low * (1 - this.sky.night));

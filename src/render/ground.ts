@@ -100,6 +100,7 @@ export const groundUniforms = {
 export const GROUND_GLSL = /* glsl */ `
 #ifndef PETAL
 #define PETAL 0.0
+#define PETAL_FAR 0.0
 #endif
 uniform sampler2D uNoise, uHeight, uShoreD, uWear, uLand;
 uniform vec3 uPal[9];
@@ -121,10 +122,15 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   float soul = gLand(p + (nMid.rb - 0.5) * 1.5);
   soul *= smoothstep(0.02, 0.1, abs(soul));
   float love = clamp(soul * 1.25, 0.0, 1.0), dread = clamp(-soul * 1.25, 0.0, 1.0);
-  grass = mix(grass, mix(vec3(0.125, 0.240, 0.040), vec3(0.330, 0.400, 0.095), clamp(flatness * 0.35 + (nMid.g - 0.5) * 1.3 + nBig.g * 0.5, 0.0, 1.0)), love * 0.75);
+  grass = mix(grass, mix(vec3(0.125, 0.240, 0.040), vec3(0.265, 0.390, 0.085), clamp(flatness * 0.35 + (nMid.g - 0.5) * 1.3 + nBig.g * 0.5, 0.0, 1.0)), love * 0.75);
   grass = mix(grass, mix(vec3(0.200, 0.172, 0.112), vec3(0.262, 0.232, 0.168), flatness), min(1.0, dread * 1.7) * 0.85);
-  float burnt = smoothstep(0.55, 0.45, nBig.g * 0.45 + nMid.r * 0.55 + (nFine.g - 0.5) * 0.16 + 0.32 - dread * 0.46) * smoothstep(0.15, 0.6, dread);
-  grass = mix(grass, vec3(0.040, 0.034, 0.034), burnt * 0.88);
+  // scorched patches with torn edges: rust round the rim, then charred stubble with ash caught in it
+  float char0 = nBig.g * 0.45 + nMid.r * 0.55 + (nFine.g - 0.5) * 0.24 + (nFine.b - 0.5) * 0.14 + 0.32 - dread * 0.46, dire = smoothstep(0.15, 0.6, dread);
+  float burnt = smoothstep(0.515, 0.475, char0) * dire;
+  grass = mix(grass, vec3(0.150, 0.082, 0.046), smoothstep(0.60, 0.50, char0) * dire * 0.75);
+  vec3 cinder = mix(vec3(0.058, 0.049, 0.047), vec3(0.030, 0.025, 0.025), smoothstep(0.35, 0.65, nFine.r));
+  cinder = mix(cinder, vec3(0.205, 0.192, 0.186), smoothstep(0.60, 0.74, nFine.g * 0.6 + nMid.b * 0.4) * 0.7);
+  grass = mix(grass, cinder, burnt * 0.92);
   grass *= 0.84 + 0.32 * nMid.g;
   // rock and scree on steep ground and high up, banded like bedded stone
   float steep = 1.0 - ny + (nMid.r - 0.5) * 0.14 + smoothstep(2.6, 4.4, y) * 0.12;
@@ -155,24 +161,27 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   c = mix(c, dirt, worn * 0.95);
   // snow lies on open ground in winter, and on the highest peaks all year
   float peak = smoothstep(3.98, 4.5, y + (nBig.g - 0.5) * 1.1 + (nMid.r - 0.5) * 0.7 + (nFine.g - 0.5) * 0.3 - steep * 1.9);
-  float snow = max(peak, uCover * (1.0 - love * 0.9 * smoothstep(0.60, 0.68, nMid.g * 0.7 + nBig.r * 0.3)) * (1.0 - burnt * 0.6) * smoothstep(0.34, 0.2, steep) * (1.0 - worn * 0.75) * smoothstep(0.1, 0.4, nMid.r + 0.25));
+  float snow = max(peak, uCover * (1.0 - love * 0.9 * smoothstep(0.605, 0.635, nMid.g * 0.7 + nBig.r * 0.3 + (nFine.g - 0.5) * 0.1)) * (1.0 - burnt * smoothstep(0.40, 0.50, nFine.g * 0.5 + nMid.g * 0.5)) * (1.0 - dread * 0.25) * smoothstep(0.34, 0.2, steep) * (1.0 - worn * 0.75) * smoothstep(0.1, 0.4, nMid.r + 0.25));
   // beach: sand near the sea while the ground is low
   float beach = smoothstep(-1.75, -0.85, shore + (nMid.r - 0.5) * 1.3) * smoothstep(1.0, 0.62, y);
   beach = max(beach, smoothstep(0.42, 0.3, y));
   vec3 sand = uPal[5] * (0.86 + 0.2 * nMid.g) * (0.94 + 0.12 * nFine.b);
   c = mix(c, sand, beach);
   snow *= 1.0 - beach * smoothstep(0.62, 0.3, y);
-  c = mix(c, uPal[7] * mix(vec3(0.62, 0.7, 0.84), vec3(0.94), smoothstep(0.2, 0.75, nMid.g * 0.6 + nBig.g * 0.4)), snow);
+  c = mix(c, uPal[7] * mix(vec3(0.62, 0.7, 0.84), vec3(0.94), smoothstep(0.2, 0.75, nMid.g * 0.6 + nBig.g * 0.4)) * mix(vec3(1.0), vec3(0.66, 0.63, 0.63), dread * (0.55 + 0.6 * (nFine.r - 0.5))), snow);
   // loved ground flowers: drifts of white, pink and gold, thick here and thin there
   if (love > 0.12) {
     vec2 cell = p * 4.0 + (nMid.gb - 0.5) * 1.2, id = floor(cell);
     vec3 q = fract(vec3(mod(id, GN * 4.0).xyx) * vec3(0.1031, 0.1030, 0.0973));
     q += dot(q, q.yzx + 33.33);
     vec3 rnd = fract((q.xxy + q.yzz) * q.zyx);
-    float drift = smoothstep(0.46, 0.66, nBig.b * 0.4 + nMid.r * 0.6 + love * 0.08);
-    float bloom = step(rnd.z, drift * drift * 0.8 + 0.015) * smoothstep(0.12, 0.45, love) * (1.0 - rocky) * (1.0 - beach) * (1.0 - snow) * (1.0 - smoothstep(0.2, 0.42, tread)) * (1.0 - wear.g);
+    float drift = smoothstep(0.52, 0.66, nBig.b * 0.3 + nMid.r * 0.7 + love * 0.05);
+    float open = smoothstep(0.12, 0.45, love) * (1.0 - rocky) * (1.0 - beach) * (1.0 - snow) * (1.0 - smoothstep(0.2, 0.42, tread)) * (1.0 - wear.g);
     float d = length(fract(cell) - 0.24 - 0.52 * rnd.xy);
-    vec3 petal = nBig.r + (rnd.x - 0.5) * 0.25 > 0.52 ? vec3(0.95, 0.92, 0.84) : nMid.b > 0.5 ? vec3(0.93, 0.55, 0.62) : vec3(0.95, 0.74, 0.24);
+    // each drift keeps to a colour or two; from far off it melts into a soft wash of them
+    vec3 petal = nBig.r + (rnd.x - 0.5) * 0.1 > 0.52 ? vec3(0.95, 0.92, 0.84) : nBig.g + (rnd.y - 0.5) * 0.1 > 0.5 ? vec3(0.93, 0.55, 0.62) : vec3(0.95, 0.74, 0.24);
+    float bloom = step(rnd.z, drift * 0.85 + 0.004) * open * (1.0 - PETAL_FAR);
+    c = mix(c, petal, drift * drift * open * 0.3 * PETAL_FAR);
     c = mix(c, mix(petal, vec3(0.85, 0.52, 0.06), smoothstep(0.09, 0.05, d)), bloom * smoothstep(0.1 + 0.12 * rnd.y, 0.06 + 0.1 * rnd.y, d) * PETAL);
   }
   // the sea floor, and a dark wet line where the waves reach

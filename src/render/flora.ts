@@ -271,7 +271,7 @@ export class Flora {
           const n = 7 + ((h >>> 5) % 6), cx = x + 0.35 + ((h >>> 8) % 31) / 100, cz = y + 0.35 + ((h >>> 13) % 31) / 100;
           for (let j = 0; j < n && nf < this.flowers.instanceMatrix.count; j++) {
             const hj = hash2(x * 7 + j, y * 13 + j * 3), a = ((hj % 628) / 100), r = 0.42 * Math.sqrt(((hj >>> 10) % 100) / 100);
-            const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, gy = surfaceY(S, px, pz), sc = (0.46 + ((hj >>> 17) % 50) / 160) * (bloom ? 1.3 : 1);
+            const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, gy = surfaceY(S, px, pz), sc = (0.46 + ((hj >>> 17) % 50) / 160) * (bloom ? 0.92 : 1);
             if (this.maps.sandy(px, pz, gy) || (bloom && this.maps.kept(px, pz))) continue;
             q4.setFromAxisAngle(v3.set(Math.cos(a), 6, Math.sin(a)).normalize(), a * 3);
             m4.compose(v3.set(ox + px, gy - 0.01, oz + pz), q4, s3.setScalar(sc));

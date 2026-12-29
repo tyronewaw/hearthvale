@@ -5,7 +5,7 @@ import {
 } from 'three';
 import { hash2, Rng } from '../sim/rng';
 import { isWater } from '../sim/terrain';
-import { season, tdist, wd, wrap, type State, type Struct } from '../sim/world';
+import { idx, season, tdist, wd, wrap, type State, type Struct } from '../sim/world';
 import { bent } from './bend';
 import { sight } from './casters';
 import { worldMat } from './materials';
@@ -201,7 +201,9 @@ export class Effects {
         const x = fx + f.x + Math.sin(time * 0.4 + f.p) * 1.5, z = fz + f.z + Math.cos(time * 0.33 + f.p) * 1.5;
         const g = standY(S, wrap(x), wrap(z));
         const blink = Math.sin(time * 2.3 + f.p * 3) > -0.2;
-        pos.setXYZ(i, x, g > 0.2 && blink ? g + f.h + Math.sin(time + f.p) * 0.2 : -100, z);
+        // (they keep away from land that dreads its god)
+        const glad = S.land[idx(Math.floor(wrap(x)), Math.floor(wrap(z)))]! > -30;
+        pos.setXYZ(i, x, g > 0.2 && blink && glad ? g + f.h + Math.sin(time + f.p) * 0.2 : -100, z);
       });
       pos.needsUpdate = true;
     }

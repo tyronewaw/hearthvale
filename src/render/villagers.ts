@@ -242,7 +242,7 @@ export class Villagers {
     // the hand of their god, close enough to touch
     if (hand) {
       const bold = r(6);
-      if (gd < (god!.miracle ? 5 : Math.abs(soul) > 0.25 ? 4 : 2.6) * (0.7 + 0.6 * bold)) {
+      if (gd < (god!.miracle ? 5 : soul < -0.25 ? 6 : soul > 0.25 ? 4 : 2.6) * (0.7 + 0.6 * bold)) {
         const yaw = towards(x, z, god!.x, god!.z), look = hand;
         if (god!.miracle) return { clip: bold < 0.45 && !v.arms ? 'bow' : 'awe', yaw, look };
         if (soul < -0.15) return { clip: v.arms ? 'cradle' : bold < 0.45 ? 'cower' : bold < 0.8 && soul < -0.3 ? 'bow' : 'awe', yaw, look: bold > 0.8 ? look : undefined };
