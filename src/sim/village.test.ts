@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import { BMAX } from './defs';
 import { Sim, growthMultiplier, homeGrowth } from './sim';
-import { calcCrops, fields, footprint, land, levelFor, mkV, moveTo, newHome, placeStruct, popCount, rebuildMap, recheck, sizeOf, validSite } from './village';
+import { calcCrops, destroyStruct, fields, footprint, land, levelFor, mkV, moveTo, newHome, placeStruct, popCount, rebuildMap, recheck, sizeOf, validSite } from './village';
 import { emptyState } from './worldgen';
 import { DAY, N, TICK, idx } from './world';
 
@@ -17,6 +17,20 @@ function flatSim(h = 2): Sim {
 const run = (sim: Sim, seconds: number) => {
   for (let i = 0; i < seconds / TICK; i++) sim.tick();
 };
+
+describe('losing a workplace', () => {
+  it('sends a sleeping worker back to being a resident, so the morning still lets them out', () => {
+    const sim = flatSim(), home = newHome(sim, 20, 20, 3, 0), farm = placeStruct(sim, 'farm', 26, 20, 1)!;
+    const w = sim.S.vills.find((v) => v.home === home.id)!;
+    Object.assign(w, { type: 'worker', role: 'farmer', job: farm.id, in: true });
+    destroyStruct(sim, farm);
+    expect([w.type, w.job, w.home]).toEqual(['resident', null, home.id]);
+    const roamer = mkV(sim, 'worker', 30, 30, { job: farm.id });
+    sim.S.vills.push(roamer);
+    destroyStruct(sim, farm);
+    expect(roamer.type).toBe('settler');
+  });
+});
 
 describe('fields and levels', () => {
   it('counts the open flat 5×5 around a home', () => {
@@ -38,7 +52,7 @@ describe('fields and levels', () => {
   });
 
   it('the land allows bigger homes at the prototype thresholds, with a tent for one before them', () => {
-    expect([0, 1, 2, 4, 5, 8, 9, 13, 14, 18, 19, 24, 25].map(levelFor)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6]);
+    expect([0, 1, 3, 4, 8, 9, 13, 14, 18, 19, 24, 25].map(levelFor)).toEqual([0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6]);
   });
 });
 

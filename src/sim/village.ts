@@ -239,7 +239,7 @@ export function destroyStruct(c: Ctx, s: Struct): void {
   for (const v of S.vills)
     if (v.job === s.id) {
       v.job = null;
-      v.type = 'settler';
+      v.type = v.home === null ? 'settler' : 'resident'; // (a settler asleep indoors would never be let out again)
       v.role = 'settler';
     }
   if (s.tribe === 0) toast(c, STRUCTS[s.k].name + ' was lost');
@@ -946,6 +946,13 @@ export function popCount(S: State): number {
   return tribePop(S, 0);
 }
 
+/** How many of a tribe are under 48, and so may still have children or have them yet to come. */
+export function youngOf(S: State, t: Tribe): number {
+  let n = 0;
+  for (const v of S.vills) if (v.tribe === t && years(S, v) < 48) n++;
+  return n;
+}
+
 /** A tribe's population. Villagers in the hand or in the air count for the tribe they belong to. */
 export function tribePop(S: State, t: Tribe): number {
   let p = 0;
@@ -1210,6 +1217,7 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
   const v = obj.v;
   v.x = v.px = v.tx = x;
   v.y = v.py = v.ty = y;
+  v.in = false;
   v.goal = null;
   v.spot = null;
   v.st = '';
@@ -1337,6 +1345,8 @@ export function influenceField(S: State, tribe: Tribe): Float32Array {
 export function convertVill(c: Ctx, v: Vill): void {
   if (v.tribe === 0) return;
   v.tribe = 0;
+  const mate = c.who.get(v.mate);
+  if (mate && mate.tribe === 1) v.mate = mate.mate = 0; // each is free to find somebody new
   if (v.home !== null && homeById(c.S, v.home)?.tribe === 1) moveOut(c, v);
   v.bel = Math.max(v.bel, 60);
   if (c.S.rival) c.S.rival.joined++;
@@ -1352,7 +1362,8 @@ export function convertHome(c: Ctx, b: Home): void {
   if (b.tribe === 0) return;
   b.tribe = 0;
   b.bel = 0;
-  for (const v of S.vills) if (v.home === b.id) {
+  const held = S.held?.k === 'v' ? [S.held.v] : [], flying = S.flying.flatMap((f) => (f.k === 'v' ? [f.v] : []));
+  for (const v of [...S.vills, ...held, ...flying]) if (v.home === b.id) {
     v.tribe = 0;
     v.bel = Math.max(v.bel, 60); // you have just won them over
   }

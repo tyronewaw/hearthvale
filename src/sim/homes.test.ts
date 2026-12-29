@@ -91,7 +91,7 @@ describe('homes grow step by step', () => {
     expect(b.up).toBe(0.5);
     for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (dx || dy) S.tree[idx(60 + dx, 60 + dy)] = 1;
     recheck(sim);
-    expect([b.lv, b.up, b.pop]).toEqual([0, 0, 1]);
+    expect([b.lv, b.up, b.pop]).toEqual([1, 0, 3]);
   });
 
   it('a couple: one pitches the tent, the other waits close by and moves in once it is a tepee', () => {

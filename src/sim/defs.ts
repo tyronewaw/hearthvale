@@ -4,8 +4,8 @@
 export const BN = ['Tiny tent', 'Tepee', 'Small hut', 'Medium hut', 'Large house', 'Longhouse', 'Great lodge'] as const;
 /** Most people each size holds (the prototype's 2, 4, 7, 11, 16, 24, made roomier for families, after the tent for one). */
 export const BMAX = [1, 3, 6, 9, 13, 18, 24] as const;
-/** Open flat fields (of the 5×5 around a home) each size needs (proto, with the tent put in front). */
-export const BTH = [0, 2, 5, 9, 14, 19, 25] as const;
+/** Open flat fields (of the 5×5 around a home) each size needs. From the small hut up these are the prototype's, so no home in an older save has to shrink. */
+export const BTH = [0, 1, 4, 9, 14, 19, 25] as const;
 /** The biggest home. */
 export const LODGE = BN.length - 1;
 

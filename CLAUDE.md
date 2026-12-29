@@ -436,7 +436,8 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **The Red tribe** (phase 10, the user's design choice: "win them over"). Nobody fights.
   - Every home, struct and villager has `tribe` (0 ours, 1 Red). Red homes also have `bel` (0..100, how won over they are). `fixTribes` gives pre-tribe saves tribe 0.
   - **Where they live.** New worlds spawn them at least `rivalMinDist` (40) tiles from our start, inland, in a flattened clearing with a Hearth, four homes and wanderers. Older saves meet them on load (`ensureRival`); a planet with no room never gets them (`hinted.noRival`).
-  - **How they live.** They grow without hunger (`rivalGrowth`), only settle within `rivalRange` (14) of their Hearth, never join our homes, stop at `rivalMax` (160) people, and have no jobs. Every `rivalElderEvery` seconds their elder smooths a gentle slope near their Hearth (through `petLevel`/`safeReshape`).
+  - **How they live.** They grow without hunger (`rivalGrowth`), only settle within `rivalRange` (14) of their Hearth, never join our homes, and have no jobs. They stop having children while
+    60% of `rivalMax` (160) are under 48 (`rivalYoung`), so they hover between about 165 and 235; counting everyone would stop all births at once and the tribe would age and die out together. Every `rivalElderEvery` seconds their elder smooths a gentle slope near their Hearth (through `petLevel`/`safeReshape`).
   - **Winning them over.**
     - Belief grows per second with our homes within 12 tiles (by level and closeness) and our Shrines, and during festivals. It fades on its own, and faster near their Hearth (`beliefRate`).
     - Blessings within their radius + 4 add 15. A festival adds 15 to every Red home that can see us. The pet dancing, playing or casting nearby adds 6, and its mischief subtracts 6.
@@ -456,7 +457,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Red homes within 8 tiles of it lose 0.12 belief a second more.
     - Its crystal glows warm red. The pet's Build trick ignores Red sites, and Red buildings finish without a toast.
   - **Mood.** `rivalMood(S, home)` puts one line of advice in a Red home's tooltip: celebrating, pet mischief, no homes nearby, homes too small, no Shrine nearby, loyal core, or warming.
-  - **Balance probe.** With families (phase 22): about 580 people on day 11, 1,500 on day 14 and 3,500 by day 23 (seeds vary). The Red tribe reaches about 175 by day 6, and a player who just expands wins them over around day 20.
+  - **Balance probe.** With families (phase 22): about 600 people on day 11, 1,300 on day 14 and 3,800 by day 23 (seeds vary). The Red tribe reaches about 110 by day 6 and 170 to 220 by day 12, and a player who just expands wins them over around day 23. In worlds left alone for forty days they carry on (three seeds).
     - The probe's scripted player only acts for our tribe, never digs under its own buildings, and searches outwards from the Hearth for the nearest valid site (40 random tries rarely found a free 2×2 in a crowded village).
 - **Our tribe is blue (user's choice).** Villagers wear tribe-blue clothing, from the prototype's `TRIBE` blues (#3f6fc4, #3566b0, #4a7fd6, #2f5ea8) and faded shades of them, under a hide mantle. Jobs show as accents on top of the blue: farmer straw hat, forester green cap, fisher teal hat, builder orange headband and tool, priest white robe trim with a feather headdress. That way the whole tribe reads as one blue people from afar, and jobs are still clear up close. Blue also tints tribe flags and festival bunting. A future rival tribe gets a different colour.
 

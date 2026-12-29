@@ -785,7 +785,7 @@ const DANCE: Record<PetKind, PoseFn> = {
   },
   /** Sheep do a reel: a fist on one hip, the other arm curved overhead, kicking from the knee; then a jig, head tossing. */
   sheep(m, a) {
-    const p = new Pose(), { shoulder, hipY, top, L, stage } = a.at, t = m.t * [7.0, 6.2, 4.8][stage]!, s = sin(t), hop = abs(cos(t)), side = figure(m.t, 3.4) * 2 - 1, jig = figure(m.t + 2, 6.8);
+    const p = new Pose(), { shoulder, hipY, top, L, stage } = a.at, t = m.t * [7.0, 6.2, 4.8][stage]!, s = sin(t), hop = abs(cos(t)), side = figure(m.t, 3.4, [0.08, 0.11, 0.18][stage]!) * 2 - 1, jig = figure(m.t + 2, 6.8);
     p.hip = [side * -0.05 * (1 - jig), -0.12 + hop * (stage === 2 ? 0.07 : 0.13), 0];
     p.hipR = [-0.03, side * 0.22 * (1 - jig) + s * 0.12 * jig, side * 0.05];
     p.set('spine', -0.03, 0, -side * 0.08 * (1 - jig)).set('chest', -0.1, -side * 0.12 * (1 - jig), -side * 0.06 * (1 - jig)).set('neck', 0.05 - jig * hop * 0.15)
@@ -839,10 +839,10 @@ const DANCE: Record<PetKind, PoseFn> = {
   },
 };
 
-/** 0 for the first figure of a dance, 1 for the second, easing over between them. */
-function figure(t: number, long: number): number {
+/** 0 for the first figure of a dance, 1 for the second, easing over between them (a heavy old creature takes longer over it). */
+function figure(t: number, long: number, ease = 0.08): number {
   const u = floorMod(t / long);
-  return smooth(0.42, 0.5, u) * (1 - smooth(0.92, 1, u));
+  return smooth(0.5 - ease, 0.5, u) * (1 - smooth(1 - ease, 1, u));
 }
 
 /** Which movement goes with what it's doing: each kind helps, and misbehaves, in its own way. */
@@ -1171,12 +1171,12 @@ p.reach('R', [mix(0.03, -shoulder.x * (1.9 + 0.7 * way), out) - sin(out * PI) * 
   },
   /** Settles down on her legs, wriggles, strains… and up she jumps, out it rolls, and she has to look twice. */
   egg(m, a) {
-    const p = new Pose(), t = m.t, { L, stage } = a.at, K = (...k: number[]) => keys(t, ...k), sit = K(0, 0, 0.62, 1, 1.72, 1.03, 1.86, 0), wrig = sin(t * 15) * K(0.5, 0, 0.7, 1, 1.0, 0.8, 1.15, 0.15, 1.74, 0), hard = K(1.0, 0, 1.5, 1, 1.7, 1.1, 1.8, 0), pop = K(1.72, 0, 1.86, 1, 2.0, 1, 2.2, 0), look = K(2.0, 0, 2.24, 1, 2.66, 1, 2.86, 0), proud = K(2.68, 0, 2.95, 1), flap = sin(t * 24), T = tremor(t) * hard, up = sin(PI * smooth(1.76, 1.98, t));
+    const p = new Pose(), t = m.t, { L, stage } = a.at, K = (...k: number[]) => keys(t, ...k), sit = K(0, 0, 0.62, 1, 1.72, 1.03, 1.86, 0), wrig = sin(t * 15) * K(0.5, 0, 0.7, 1, 1.0, 0.8, 1.15, 0.15, 1.74, 0), hard = K(1.0, 0, 1.5, 1, 1.7, 1.1, 1.8, 0), pop = K(1.72, 0, 1.86, 1, 2.0, 1, 2.2, 0), look = K(2.0, 0, 2.24, 1, 2.46, 1, 2.86, 0), proud = K(2.52, 0, 2.9, 1), flap = sin(t * 24), T = tremor(t) * hard, up = sin(PI * smooth(1.76, 1.98, t));
     // her weight goes back over her heels as she lowers herself, and her feet stay where they are
     p.hips(wrig * 0.09, -0.02 - 0.45 * sit + 0.06 * pop - look * 0.14, -0.3 * sit - look * 0.16, 0.1 * sit - 0.08 * pop + 0.5 * look - 0.08 * proud, wrig * 0.09, wrig * 0.07);
-    p.set('spine', 0.03 + 0.05 * sit + 0.16 * look).set('chest', -0.12 * hard + 0.1 * look - 0.14 * proud).set('neck', 0.2 * hard + 0.42 * look - 0.1 * proud + T * 0.02).set('head', -0.2 * hard + 0.16 * look - 0.05 * proud, 0, 0.3 * K(2.2, 0, 2.32, 1, 2.44, 1, 2.52, -1, 2.7, -1, 2.8, 0));
+    p.set('spine', 0.03 + 0.05 * sit + 0.16 * look).set('chest', -0.12 * hard + 0.1 * look - 0.14 * proud).set('neck', 0.2 * hard + 0.42 * look - 0.1 * proud + T * 0.02).set('head', -0.2 * hard + 0.16 * look - 0.05 * proud, 0, 0.3 * K(2.16, 0, 2.27, 1, 2.34, 1, 2.46, -1, 2.56, -1, 2.72, 0));
     // the wings puff out as she settles, fly up with the surprise, and spread when she sees it: never quite together
-    const w = stage ? 1 : 0, out = (late: number) => 0.2 * sit + hard * 0.14 + K(1.74 + late, 0, 1.9 + late, 1, 2.06, 0.9, 2.26, 0) * (0.72 + 0.22 * flap) + K(2.66 + late, 0, 2.94, 1) * 0.42;
+    const w = stage ? 1 : 0, out = (late: number) => 0.2 * sit + hard * 0.14 + K(1.74 + late, 0, 1.9 + late, 1, 2.06, 0.9, 2.26, 0) * (0.72 + 0.22 * flap) + K(2.5 + late, 0, 2.9, 1) * 0.42;
     p.set('armL', 0.1 + 0.5 * w, 0, -0.06 - 0.2 * w + out(0)).set('armR', 0.1 + 0.5 * w, 0, 0.06 + 0.2 * w - out(0.05) * 0.78);
     p.both('fore', -0.14 - 0.76 * w * (1 - 0.7 * max(pop, proud))).both('hand', 0.12 + 0.5 * w * (1 - max(pop, proud)));
     for (let i = 0; i < 3; i++) p.set('tail' + i, 0.12 * hard + 0.08 * look, wrig * 0.15);

@@ -74,6 +74,8 @@ export const BALANCE = {
   rivalMinDist: 40,
   /** They stop growing at this many people, keep at most this many wanderers, and grow at this rate (they never go hungry). */
   rivalMax: 160,
+  /** They have no more children while this share of rivalMax are under 48: it settles between about 165 and 235 of them. */
+  rivalYoung: 0.6,
   rivalSettlers: 24,
   rivalGrowth: 0.85,
   /** Seconds between their elder smoothing a patch of land for them. */

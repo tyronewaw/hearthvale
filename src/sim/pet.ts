@@ -515,7 +515,7 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
       n.food = Math.min(100, n.food + 25);
     } else if (k === 'monkey') {
       const v = S.vills.find((o) => o.id === a.v);
-      if (v && tdist(v.x, v.y, P.x, P.y) < 2) {
+      if (v && !v.in && tdist(v.x, v.y, P.x, P.y) < 2) {
         const ang = P.face + (R.next() - 0.5) * 0.8; // overarm, the way it's facing
         c.fling(v, Math.cos(ang) * 5, Math.sin(ang) * 5);
         msg = `${P.name} threw a villager!`;

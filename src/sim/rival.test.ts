@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import { finishAct, type PetAct } from './pet';
+import { bornAgo } from './people';
 import { QUESTS } from './quests';
 import { beliefRate, festivalImpress, fixTribes, rivalMood, rivalShrine, stepRival } from './rival';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
-import { convertHome, inInfluence, influenceField, mkV, newHome, placeStruct, popCount, rivalHearth, tribePop } from './village';
+import { convertHome, convertVill, inInfluence, influenceField, mkV, newHome, placeStruct, popCount, rivalHearth, tribePop } from './village';
 import { emptyState } from './worldgen';
 import { DAY, N, TICK, idx, tdist } from './world';
 
@@ -159,6 +160,29 @@ describe('winning them over', () => {
     red.grow = 0;
     run(sim, 20);
     expect(red.grow).toBe(0);
+  });
+
+  it('a village full of old people still has children, or the whole tribe would die out together', () => {
+    const sim = redSim(), S = sim.S, red = S.homes.find((b) => b.tribe === 1)!;
+    for (let i = 0; i < BALANCE.rivalMax; i++) S.vills.push(mkV(sim, 'worker', 90, 90, { tribe: 1, sex: 0, dizzy: 1e9, born: bornAgo(S, 52) }));
+    red.grow = 0;
+    run(sim, 20);
+    expect(red.grow).toBeGreaterThan(0);
+  });
+
+  it('a Red villager in your hand comes along when their home joins', () => {
+    const sim = redSim(), S = sim.S, red = S.homes.find((b) => b.tribe === 1)!, v = S.vills.find((o) => o.home === red.id)!;
+    S.vills = S.vills.filter((o) => o !== v);
+    S.held = { k: 'v', v };
+    convertHome(sim, red);
+    expect(v.tribe).toBe(0);
+  });
+
+  it('winning over one of a couple sets both free to find somebody new', () => {
+    const sim = redSim(), S = sim.S, a = S.vills.find((v) => v.tribe === 1 && v.mate)!, b = S.vills.find((v) => v.id === a.mate)!;
+    run(sim, 0.2);
+    convertVill(sim, a);
+    expect([a.mate, b.mate, b.tribe]).toEqual([0, 0, 1]);
   });
 });
 

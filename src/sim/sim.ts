@@ -16,7 +16,7 @@ import { festivalImpress, fixTribes, spawnRival, stepRival } from './rival';
 import { bump, level, rise } from './terrain';
 import {
   blueHomes, builtPen, calcCrops, centreX, centreY, sizeOf, voice, destroyHome, grabFlora, grabVillager, impress, land, marvel, nudgeNature, scoop, mkV, placeStruct, popCount, rebuildMap, recheck,
-  roleCount, spark, stepV, goOut, tribePop, validSite, finish, type Ctx,
+  roleCount, spark, stepV, goOut, validSite, youngOf, finish, type Ctx,
 } from './village';
 import { generateWorld } from './worldgen';
 import {
@@ -161,8 +161,9 @@ export class Sim implements Ctx, PetCtx {
       S.hinted.food = 1;
       this.emit({ k: 'toast', msg: 'Food is running low, so families grow slowly. Build a Farm or Fishing hut' });
     }
-    // (the Red tribe never goes hungry, grows a little slower and stops at rivalMax people)
-    const smRed = B.growSeason[se]! * B.rivalGrowth * (S.rival && S.rival.fest > 0 ? B.rivalFestGrowth : 1), redFull = S.rival && !S.rival.united ? tribePop(S, 1) >= B.rivalMax : true;
+    // (the Red tribe never goes hungry and grows a little slower. What stops it is how many of them are still young:
+    // counting everyone would halt every birth at once, and they would all grow old together and die out)
+    const smRed = B.growSeason[se]! * B.rivalGrowth * (S.rival && S.rival.fest > 0 ? B.rivalFestGrowth : 1), redFull = S.rival && !S.rival.united ? youngOf(S, 1) >= B.rivalMax * B.rivalYoung : true;
     for (const b of S.homes) if (b.nest > 0 && b.grow < 3 && b.pop < BMAX[b.lv]! && !(b.tribe === 1 && redFull)) b.grow += homeGrowth(S, b, b.tribe === 1 ? smRed : sm) * b.nest * dt;
 
     // The Red tribe (once a second)
