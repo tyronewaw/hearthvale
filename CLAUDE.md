@@ -434,6 +434,9 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **State:** `S.zones` (fires, domes, rain), `S.strikes` (on their way down), `S.burnt`, `S.wet`, `S.ripe` (tile to the second it ends). Everything seen comes from these and `{k:'strike'}`.
   - **Colour.** Anything brighter than about 1 glows, and glowing orange turns pale pink: fire peaks near 0.9 to 1.25 with only its heart above 1. Coloured light on green grass comes out
     lime, so `wonderLight()` in `ground.ts` lights a mostly grey ground instead.
+  - **How they look** (`wonders.ts`). Each is judged against its opposite and against its own other use, so no two read alike. Water thrown is a crown (`Rush`, a torn ring of water whose foot follows the land),
+    Shield thrown is the same ring as a wall of air, which lays grass and wheat flat (`gust`, `nap.sweep`). Fire that meets a wall is a `snuff` (flares, then dark smoke), and fire that meets water a `douse` (steam).
+    Meteors (`chiselled`, `pitted`) glow only where they face the way they fall. Fireworks take their colours in turn, or two running come out alike.
   - Using any miracle near the creature teaches it.
 - **Quests** are the prototype's chain plus new ones. "A real village" asks for goal/5 (200) and the last quest for the goal (1000). Each gives faith, and finishing them all shows the win screen (play continues).
   - Quests have stable ids. Saves store `qv` (`QUEST_VERSION`); `remapQuest()` maps an index from an older chain to the same quest in today's chain (v2 saves and pre-phase-9 v3 saves use chain 1). New quests that land before the player's current one are skipped. When you change the chain, bump `QUEST_VERSION` and add the old id list to `CHAINS`.
