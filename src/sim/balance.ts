@@ -202,8 +202,8 @@ export const BALANCE = {
   harm: { thrown: 15, thrownR: 5, thrownSee: 5, wreck: 30, wreckR: 8, wreckSee: 10 },
   /** What the land shows of it (sim/land.ts): points a second it moves, a deed's mark, and how long that takes to lose a point. */
   land: { grow: 1, mark: 30, fade: 10 },
-  /** People stop and greet the hand from this near, for so long, and then not again for a while. */
-  hail: { near: 2.6, seconds: 1.6, every: 20 },
+  /** People stop and greet the hand from this near, for so long (longer to bow to the ground), and then not again for a while. */
+  hail: { near: 2.6, seconds: 2.2, bow: 4.2, every: 20 },
   /** Belief everyone gains when something they wanted is put right. */
   thanks: 14,
   /** Prayer power a second from each person at prayer (a priest gives priestFaith). */

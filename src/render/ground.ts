@@ -90,6 +90,7 @@ export const groundUniforms = {
   uHeight: { value: null as Texture | null },
   uShoreD: { value: null as Texture | null },
   uWear: { value: null as Texture | null },
+  uLand: { value: null as Texture | null },
   uTime: { value: 0 },
   uPal: { value: KEYS.map(() => new Vector3()) },
   uCover: { value: 0 },
@@ -97,12 +98,17 @@ export const groundUniforms = {
 
 /** GLSL: map lookups and the ground's painted colour, periodic in the planet's size. */
 export const GROUND_GLSL = /* glsl */ `
-uniform sampler2D uNoise, uHeight, uShoreD, uWear;
+#ifndef PETAL
+#define PETAL 0.0
+#endif
+uniform sampler2D uNoise, uHeight, uShoreD, uWear, uLand;
 uniform vec3 uPal[9];
 uniform float uCover, uTime;
 const float GN = ${N}.0;
 vec2 gHeight(vec2 p) { return textureLod(uHeight, (p + ${(0.5 / SUB).toFixed(4)}) / GN, 0.0).rg; }
 float gShore(vec2 p) { return textureLod(uShoreD, (p + 0.25) / GN, 0.0).r; }
+// how the land feels about its god: -1 dread to 1 love (sim/land.ts)
+float gLand(vec2 p) { return textureLod(uLand, p / GN, 0.0).r * 2.55 - 1.28; }
 vec2 gWear(vec2 p) { return textureLod(uWear, (p + ${(0.5 / SUB).toFixed(4)}) / GN, 0.0).rg; }
 // Returns the colour; mask.x is how much grass can grow here, mask.y how rocky it is, mask.z how deep the snow lies.
 vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMid, vec4 nFine, out vec3 mask) {
@@ -111,6 +117,14 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   vec3 grass = mix(uPal[0], uPal[1], smoothstep(0.28, 0.78, nBig.r * 0.7 + nMid.g * 0.3));
   grass = mix(grass, uPal[2], flatness * (0.35 + 0.35 * nBig.g));
   grass = mix(grass, uPal[3], smoothstep(1.6, 3.6, y + (nMid.r - 0.5)));
+  // where you are loved the turf is lush and bright; where you are feared it dries, then blackens in patches
+  float soul = gLand(p + (nMid.rb - 0.5) * 1.5);
+  soul *= smoothstep(0.02, 0.1, abs(soul));
+  float love = clamp(soul * 1.25, 0.0, 1.0), dread = clamp(-soul * 1.25, 0.0, 1.0);
+  grass = mix(grass, mix(vec3(0.125, 0.240, 0.040), vec3(0.330, 0.400, 0.095), clamp(flatness * 0.35 + (nMid.g - 0.5) * 1.3 + nBig.g * 0.5, 0.0, 1.0)), love * 0.75);
+  grass = mix(grass, mix(vec3(0.200, 0.172, 0.112), vec3(0.262, 0.232, 0.168), flatness), min(1.0, dread * 1.7) * 0.85);
+  float burnt = smoothstep(0.55, 0.45, nBig.g * 0.45 + nMid.r * 0.55 + (nFine.g - 0.5) * 0.16 + 0.32 - dread * 0.46) * smoothstep(0.15, 0.6, dread);
+  grass = mix(grass, vec3(0.040, 0.034, 0.034), burnt * 0.88);
   grass *= 0.84 + 0.32 * nMid.g;
   // rock and scree on steep ground and high up, banded like bedded stone
   float steep = 1.0 - ny + (nMid.r - 0.5) * 0.14 + smoothstep(2.6, 4.4, y) * 0.12;
@@ -135,12 +149,13 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   vec3 dirt = uPal[6] * (0.74 + 0.36 * nMid.g) * (0.82 + 0.36 * nFine.b);
   // pale where feet have packed it hard, dark and crumbly along the turf's edge
   dirt *= mix(0.74, 1.08, smoothstep(0.5, 0.95, tread));
+  dirt = mix(dirt * mix(vec3(1.0), vec3(1.16, 1.1, 0.98), love), dirt * vec3(0.42, 0.39, 0.40), dread * 0.8);
   // the grass beside a path is trampled and dry before it gives way
-  c = mix(c, uPal[1] * (0.62 + 0.3 * nFine.g), smoothstep(0.2, 0.46, tread) * 0.5 * (1.0 - rocky));
+  c = mix(c, uPal[1] * (0.62 + 0.3 * nFine.g), smoothstep(0.2, 0.46, tread) * 0.5 * (1.0 - rocky) * (1.0 - dread));
   c = mix(c, dirt, worn * 0.95);
   // snow lies on open ground in winter, and on the highest peaks all year
   float peak = smoothstep(3.98, 4.5, y + (nBig.g - 0.5) * 1.1 + (nMid.r - 0.5) * 0.7 + (nFine.g - 0.5) * 0.3 - steep * 1.9);
-  float snow = max(peak, uCover * smoothstep(0.34, 0.2, steep) * (1.0 - worn * 0.75) * smoothstep(0.1, 0.4, nMid.r + 0.25));
+  float snow = max(peak, uCover * (1.0 - love * 0.55 * smoothstep(0.35, 0.65, nMid.g + nBig.r * 0.3)) * (1.0 - burnt * 0.6) * smoothstep(0.34, 0.2, steep) * (1.0 - worn * 0.75) * smoothstep(0.1, 0.4, nMid.r + 0.25));
   // beach: sand near the sea while the ground is low
   float beach = smoothstep(-1.75, -0.85, shore + (nMid.r - 0.5) * 1.3) * smoothstep(1.0, 0.62, y);
   beach = max(beach, smoothstep(0.42, 0.3, y));
@@ -148,6 +163,18 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   c = mix(c, sand, beach);
   snow *= 1.0 - beach * smoothstep(0.62, 0.3, y);
   c = mix(c, uPal[7] * mix(vec3(0.62, 0.7, 0.84), vec3(0.94), smoothstep(0.2, 0.75, nMid.g * 0.6 + nBig.g * 0.4)), snow);
+  // loved ground flowers: drifts of white, pink and gold, thick here and thin there
+  if (love > 0.12) {
+    vec2 cell = p * 4.0 + (nMid.gb - 0.5) * 1.2, id = floor(cell);
+    vec3 q = fract(vec3(mod(id, GN * 4.0).xyx) * vec3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    vec3 rnd = fract((q.xxy + q.yzz) * q.zyx);
+    float drift = smoothstep(0.46, 0.66, nBig.b * 0.4 + nMid.r * 0.6 + love * 0.08);
+    float bloom = step(rnd.z, drift * drift * 0.8 + 0.015) * smoothstep(0.12, 0.45, love) * (1.0 - rocky) * (1.0 - beach) * (1.0 - snow) * (1.0 - smoothstep(0.2, 0.42, tread)) * (1.0 - wear.g);
+    float d = length(fract(cell) - 0.24 - 0.52 * rnd.xy);
+    vec3 petal = nBig.r + (rnd.x - 0.5) * 0.25 > 0.52 ? vec3(0.95, 0.92, 0.84) : nMid.b > 0.5 ? vec3(0.93, 0.55, 0.62) : vec3(0.95, 0.74, 0.24);
+    c = mix(c, mix(petal, vec3(0.85, 0.52, 0.06), smoothstep(0.09, 0.05, d)), bloom * smoothstep(0.1 + 0.12 * rnd.y, 0.06 + 0.1 * rnd.y, d) * PETAL);
+  }
   // the sea floor, and a dark wet line where the waves reach
   c = mix(c, uPal[8] * (0.8 + 0.4 * nMid.g), smoothstep(-0.25, -0.62, y));
   float damp = smoothstep(0.255, 0.2, y + (nMid.g - 0.5) * 0.06);
@@ -155,7 +182,7 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   // pebbles and broken shell along the tide line
   float tide = smoothstep(0.045, 0.0, abs(y - 0.33 - (nBig.r - 0.5) * 0.12)) * smoothstep(0.45, 0.6, nMid.b);
   c = mix(c, mix(vec3(0.2, 0.19, 0.18), vec3(0.62, 0.58, 0.52), step(0.5, nFine.r)), tide * smoothstep(0.66, 0.74, nFine.g) * 0.75);
-  mask = vec3((1.0 - beach) * (1.0 - rocky) * (1.0 - snow * 0.92) * (1.0 - smoothstep(0.26, 0.5, tread)) * (1.0 - wear.g), rocky, snow);
+  mask = vec3((1.0 - beach) * (1.0 - rocky) * (1.0 - snow * 0.92) * (1.0 - smoothstep(0.26, 0.5, tread)) * (1.0 - wear.g) * (1.0 - 0.72 * dread), rocky, snow);
   return c;
 }
 `;
@@ -173,6 +200,10 @@ export class GroundMaps {
   private hf = new Uint16Array(G * G * 2);
   private sf = new Uint16Array(SH * SH);
   private wear = new Uint8Array(G * G * 2);
+  private soul = new Uint8Array(N * N).fill(128);
+  private soulNow = new Float32Array(N * N);
+  private soulAt = 0;
+  private lTex = mapTexture(this.soul, N, false);
   private hTex = mapTexture(this.hf, G, true);
   private sTex = mapTexture(this.sf, SH, false);
   private wTex = mapTexture(this.wear, G, true);
@@ -189,6 +220,7 @@ export class GroundMaps {
     groundUniforms.uHeight.value = this.hTex;
     groundUniforms.uShoreD.value = this.sTex;
     groundUniforms.uWear.value = this.wTex;
+    groundUniforms.uLand.value = this.lTex;
     this.setState(S);
   }
 
@@ -197,6 +229,9 @@ export class GroundMaps {
     for (let c = 0; c < CHUNKS * CHUNKS; c++) this.sample(c);
     this.shoreAt = this.wearAt = 0;
     this.wearSig = '';
+    this.soulNow.set(S.land);
+    this.soulAt = 0;
+    this.bakeSoul(1);
     this.bakeShore();
   }
 
@@ -235,12 +270,38 @@ export class GroundMaps {
     return y < 0.9 && DataUtils.fromHalfFloat(this.sf[j * SH + i]!) > -1.6;
   }
 
+  /** The land's feelings, eased towards what they are now, so a mark spreads rather than appears. */
+  private bakeSoul(k: number): void {
+    const to = this.S.land, now = this.soulNow;
+    let still = true;
+    for (let i = 0; i < now.length; i++) {
+      const d = to[i]! - now[i]!;
+      if (!d) continue;
+      now[i] = Math.abs(d) < 0.6 ? to[i]! : now[i]! + d * k;
+      still &&= now[i] === to[i];
+      this.soul[i] = 128 + Math.round(now[i]!);
+    }
+    if (k === 1) for (let i = 0; i < now.length; i++) this.soul[i] = 128 + now[i]!;
+    this.lTex.needsUpdate = true;
+    this.soulStill = still;
+  }
+  private soulStill = false;
+  /** The land feels differently somewhere. */
+  stirred(): void {
+    this.soulStill = false;
+  }
+
   /** Counts up each time the paths change. */
   trodAnew = 0;
 
   /** Whether feet have worn the ground bare here. */
   trodden(x: number, z: number): boolean {
     return this.wear[((Math.round(z * SUB) % G) * G + (Math.round(x * SUB) % G)) * 2]! > 90;
+  }
+
+  /** Whether this is a path, a yard or a field, where no wild flower would be left standing. */
+  kept(x: number, z: number): boolean {
+    return this.trodden(x, z) || this.wear[((Math.round(z * SUB) % G) * G + (Math.round(x * SUB) % G)) * 2 + 1]! > 90;
   }
 
   /** Signed distance to the shoreline in tiles: positive out at sea, negative inland. */
@@ -393,6 +454,10 @@ export class GroundMaps {
       KEYS.forEach((_, i) => groundUniforms.uPal.value[i]!.lerpVectors(this.from[i]!, this.to[i]!, this.blend));
       const goal = PALS[this.season]!.cover;
       groundUniforms.uCover.value += (goal - groundUniforms.uCover.value) * (this.blend >= 1 ? 1 : Math.min(1, dt * 1.6));
+    }
+    if (!this.soulStill && time > this.soulAt) {
+      this.soulAt = time + 0.1;
+      this.bakeSoul(0.09);
     }
     // the shoreline follows land edits a few times a second
     if (this.shoreAt && time > this.shoreAt) {

@@ -455,16 +455,23 @@ function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLam
   const m = snowy(sways(worldMat(new MeshLambertMaterial({ map, vertexColors: true, side: DoubleSide, alphaTest: 0.5, alphaToCoverage: true })), 'leaves', true), 0.85, false, 0.5);
   return extendShader(held ? m : clears(m), 'leafy' + sheds, (sh) => {
     sh.uniforms.uBare = bare.uBare;
+    sh.uniforms.uLand = groundUniforms.uLand;
     // a far tree's trunk is part of this mesh: it takes no tint, and an opaque spot of the leaf picture
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWood;')
-      .replace('#include <color_vertex>', '#include <color_vertex>\n  vWood = step(1.5, uv.x);\n  if (vWood > 0.5) { vColor.rgb = color; vMapUv = vec2(0.5); }');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWood;\nvarying vec2 vSoul;\nuniform sampler2D uLand;')
+      .replace('#include <color_vertex>', `#include <color_vertex>\n  vWood = step(1.5, uv.x);\n  if (vWood > 0.5) { vColor.rgb = color; vMapUv = vec2(0.5); }\n#ifdef USE_INSTANCING\n  { vec2 at = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz; vSoul = vec2(textureLod(uLand, at / ${N}.0, 0.0).r * 2.55 - 1.28, fract(sin(dot(floor(mod(at, ${N}.0) * 2.0), vec2(12.99, 78.23))) * 4375.5)); }\n#else\n  vSoul = vec2(0.0);\n#endif`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uBare;\nvarying float vWood;')
+      .replace('#include <common>', '#include <common>\nuniform float uBare;\nvarying float vWood;\nvarying vec2 vSoul;')
       .replace('#include <map_fragment>', `${sheds ? '  if (uBare > 0.5 && vWood < 0.5 && fwidth(vMapUv.x) + fwidth(vMapUv.y) == 0.0) discard;\n' : ''}#include <map_fragment>`)
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
       // keep leaves crisp and crowns full however small they are drawn
       .replace('#include <alphatest_fragment>', `
   if (vWood > 0.5) { diffuseColor.rgb = vColor.rgb; diffuseColor.a = 1.0; } else { float lod = max(0.0, 0.5 * log2(max(dot(dFdx(vMapUv), dFdx(vMapUv)), dot(dFdy(vMapUv), dFdy(vMapUv))) * 65536.0));
+    // where you are loved the leaves are bright, and here and there a tree is in blossom; where you are feared they wither and drop
+    float love = clamp(vSoul.x * 1.3, 0.0, 1.0), dread = clamp(-vSoul.x * 1.4, 0.0, 1.0);
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(1.22, 1.2, 0.86), love);
+    ${sheds ? 'diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.62, 0.30, 0.36), vec3(1.0, 0.86, 0.86), clamp(diffuseColor.g * 5.0, 0.0, 1.0)), step(0.62, vSoul.y) * smoothstep(0.2, 0.6, love) * (1.0 - uBare) * 0.9);' : ''}
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.115, 0.092, 0.082) * (0.6 + 1.6 * dot(diffuseColor.rgb, vec3(0.5))), dread * 0.88);
+    diffuseColor.a *= 1.0 - 0.4 * dread;
     float thin = diffuseColor.a;
     diffuseColor.a = clamp((diffuseColor.a * (1.0 + lod * ${sheds ? '(0.22 - 0.1 * uBare)' : '0.22'}) - 0.42) / max(fwidth(diffuseColor.a), 0.02) + 0.5, 0.0, 1.0);
 #ifdef ALPHA_TO_COVERAGE

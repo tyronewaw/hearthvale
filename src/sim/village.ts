@@ -888,7 +888,7 @@ function greet(c: Ctx, v: Vill, dt: number): boolean {
     return true;
   }
   if (!at || v.hail < 0 || v.tribe !== 0 || v.type === 'worker' || v.st === 'pray' || v.st === 'work' || v.grief > 0 || v.rush || v.carry || v.love > 0 || c.S.fest > 0 || Math.abs(feeling(v)) < 0.12 || tdist(v.x, v.y, at[0], at[1]) > B.near) return false;
-  v.hail = B.seconds;
+  v.hail = feeling(v) < 0 ? B.bow : B.seconds;
   return true;
 }
 

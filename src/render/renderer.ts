@@ -286,6 +286,10 @@ export class GameRenderer {
       this.flora.markDirty();
       this.border.shaken = true;
     } else if (e.k === 'flora') this.flora.markDirty();
+    else if (e.k === 'land') {
+      this.maps.stirred();
+      this.flora.stirred();
+    }
     else if (e.k === 'spark') this.particles.emit(e.kind, e.x, standY(this.S, e.x, e.y) + (e.kind === 'splash' ? 0.05 : 0.55), e.y, e.n);
   }
 
