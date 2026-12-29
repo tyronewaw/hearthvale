@@ -8,13 +8,13 @@ const { page, finish } = await openStage({ width: 1440, height: 860, scale });
 try {
   await page.evaluate(() => {
     const hv = window.__hv, sim = hv.sim(), S = sim.S, r = hv.rig, [x, y] = S.start;
-    S.t = 150 * 0.3;
+    window.__hv.setTime(150 * 0.3);
     hv.ff(150 * 2.4);
     sim.sandbox = false;
     S.wood = 86; S.faith = 143;
     sim.choosePet('sheep', 'Wooly', x + 2, y - 2);
     S.pet.tricks = ['bloom']; S.pet.xp = 22;
-    S.t = 150 * 2.42;
+    window.__hv.setTime(150 * 2.42);
     r.fx = x; r.fz = y; r.zoom = 0.2; r.yaw = 0.7; r.apply();
     window.__settle(40);
   });

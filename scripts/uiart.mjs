@@ -7,10 +7,10 @@ import { openStage } from './stage.mjs';
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const size = Number(arg('--size', 256)), only = arg('--only', '').split(',').filter(Boolean);
 const ITEMS = [
-  ...['hearth', 'farm', 'lumber', 'fish', 'shrine', 'pen'].map((k) => ({ name: k, struct: k })),
+  ...['hearth', 'farm', 'lumber', 'fish', 'shrine', 'nursery', 'pen'].map((k) => ({ name: k, struct: k })),
   // (each growth stage has its own look: 0 baby, 1 young, 2 grand; the menus use 1)
   ...['sheep', 'monkey', 'chicken'].flatMap((k) => [0, 1, 2].map((stage) => ({ name: stage === 1 ? k : k + stage, pet: k, stage }))),
-  { name: 'hut', home: 2, size: 512 }, // for the app icon (scripts/icons.mjs)
+  { name: 'hut', home: 3, size: 512 }, // for the app icon (scripts/icons.mjs)
 ].filter((i) => !only.length || only.includes(i.name));
 const { page, finish } = await openStage({ width: 480, height: 480 });
 try {
@@ -43,7 +43,7 @@ try {
       if (it.pet) { R.pet.calm = true; for (let i = 0; i < 200 && !R.pet.ready(it.pet, it.stage); i++) { window.__settle(1); await new Promise((f) => setTimeout(f, 30)); } }
       window.__settle(it.home ? 70 : 40);
       const sc = it.pet ? [1, 1.9, 3][it.stage] : 1, g = it.pet ? R.pet.centre.y - R.pet.creature.rig.top * sc * 0.5 : r.fy, apply = r.apply;
-      const [d, up, look] = it.pet ? [2.2, 0.8, 0.5].map((v) => v * sc) : it.home ? [2.0, 0.85, 0.44] : [3.4, 2.5, 0.42];
+      const [d, up, look] = it.pet ? [2.2, 0.8, 0.5].map((v) => v * sc) : it.home ? [3.1, 1.25, 0.68] : [3.4, 2.5, 0.42];
       r.apply = r.update = () => { cam.position.set(x + (it.pet ? 0 : d * 0.55), g + up, y + d); cam.lookAt(x, g + look, y); cam.updateMatrixWorld(); };
       window.__step(16);
       r.apply = apply;

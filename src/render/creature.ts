@@ -31,6 +31,12 @@ export interface Rig {
   grain?: number;
   /** How golden its shade is, 0..1. */
   warm?: number;
+  /** How much its dark feathers shimmer green and violet (1 for a cock, little for a hen). */
+  iris?: number;
+  /** How far its hair gathers into broad pointed clumps, like leaves, 0..1. */
+  clump?: number;
+  /** How dark its hair is at the roots, 0..1 (1: no darker than the rest). */
+  root?: number;
   /** How closely its horns are ringed (1 if not said). */
   rings?: number;
   /** Its row of teeth (see `uTeeth`). */
@@ -260,10 +266,11 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
   if (crKind > 6.5 && crKind < 7.5) ${IRIS}
   if (crKind > 7.5 || (crKind > 3.5 && crKind < 4.5)) totalEmissiveRadiance += diffuseColor.rgb * crLight * (crKind > 7.5 ? 0.22 : 0.07); // light finds its way into an open mouth
   if (crKind < 0.5) totalEmissiveRadiance += diffuseColor.rgb * vec3(0.55, 0.16, 0.10) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 2.5) * 0.4 * crLight;`)
-      .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float uRings;\nuniform float uTeeth[4];\nuniform float uGrain;\nuniform float uWarm;\nuniform float crLight;').replace('#include <lights_fragment_end>', WARM);
+      .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float uRings;\nuniform float uTeeth[4];\nuniform float uGrain;\nuniform float uWarm;\nuniform float uIris;\nuniform float crLight;').replace('#include <lights_fragment_end>', WARM);
     sh.uniforms.uCrScale = shared.uCrScale;
     sh.uniforms.uGrain = shared.uGrain;
     sh.uniforms.uWarm = shared.uWarm;
+    sh.uniforms.uIris = shared.uIris;
     sh.uniforms.uRings = shared.uRings;
     sh.uniforms.uTeeth = shared.uTeeth;
     sh.uniforms.crLight = shared.crLight;
@@ -276,6 +283,8 @@ const shared = {
   uGrain: { value: 1 },
   /** How golden the shade is, 0..1 (a chick's down). */
   uWarm: { value: 0 },
+  /** How green and violet dark feathers turn in the light. */
+  uIris: { value: 1 },
   /** How closely a horn is ringed. */
   uRings: { value: 1 },
   /** The row of teeth: how wide and how deep its arch is, where its middle lies, and the angle from one to the next. */
@@ -287,6 +296,8 @@ const shared = {
   uStrand: { value: 150 },
   uCurl: { value: 0 },
   uLock: { value: 0 },
+  uClump: { value: 0 },
+  uRoot: { value: 0.62 },
   /** The way the pet leans into its movement: hair trails behind. */
   uDrag: { value: new Vector3() },
 };
@@ -359,11 +370,11 @@ ${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
     }
     ld = sqrt(ld);
     float full = mix((0.72 + 0.28 * lh.w) * (1.0 - 0.38 * smoothstep(0.2, 0.95, ld)), (0.72 + 0.28 * lh.w) * (1.0 - 0.42 * smoothstep(0.3, 1.0, ld)), wool);
-    full = mix(full, 0.9 + 0.1 * lh.w, crShort);
+    full = mix(full, 0.96 + 0.04 * lh.w, crShort);
     float px = length(fwidth(vRest)), crFar = smoothstep(0.004, 0.011, px);
     float crCalm = smoothstep(0.0022, 0.006, px) * (1.0 - wool); // from further off the locks close up into one coat
     full = mix(full, 0.86 + 0.06 * lh.w, crCalm * 0.85);
-    crLean *= 1.0 - 0.8 * crCalm;
+    crLean *= (1.0 - 0.8 * crCalm) * (1.0 - 0.85 * crShort);
     // strands (seen from the side they broaden, or the gaps between layers would show): fine ones, finer still where the coat is short
     float fine = uStrand * mix(mix(1.7, 2.4, crShort), 0.62, wool), fw = px * fine, graze = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
     vec3 q = vRest * fine, fc = floor(q - 0.5);
@@ -385,11 +396,13 @@ ${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
       }
     }
     // a curl wound into the face of every lock, spun from fine fibres
-    float fibre = sin(ld * 34.0 + atan(crLean.y, crLean.x + crLean.z) * 3.0 + (crNoise(vOut * 170.0) - 0.5) * 9.0 + lh.x * 6.28) * (1.0 - smoothstep(0.7, 2.0, fwidth(ld) * 34.0));
-    if (wool > 0.0) id = mix(id, 0.5 + 0.17 * fibre + (mix((0.08 + 0.2 * lh.z) * sin(ld * 19.0 + lh.x * 6.28 + atan(crLean.y, crLean.x + crLean.z) + (crNoise(vOut * 120.0) - 0.5) * 3.0), 0.16 * sin(wave * 2.0 + lh.x * 6.28 + (crLean.x + crLean.z) * 4.0), uLock) + 0.5 * (crNoise(vOut * 170.0) - 0.5) + 0.45 * (crNoise(vOut * 480.0) - 0.5)) * (1.0 - crFar), wool);
+    // (wound either way, tight or loose, so no two are the same stamp)
+    float turn = (lh.z > 0.5 ? 1.0 : -1.0) * atan(crLean.y, crLean.x + crLean.z), wind = 11.0 + 13.0 * fract(lh.y * 5.3);
+    float fibre = sin(ld * 34.0 + turn * 3.0 + (crNoise(vOut * 170.0) - 0.5) * 9.0 + lh.x * 6.28) * (1.0 - smoothstep(0.7, 2.0, fwidth(ld) * 34.0));
+    if (wool > 0.0) id = mix(id, 0.5 + 0.24 * fibre + (mix((0.08 + 0.2 * lh.z) * sin(ld * wind + lh.x * 6.28 + turn + (crNoise(vOut * 120.0) - 0.5) * 3.0), 0.16 * sin(wave * 2.0 + lh.x * 6.28 + (crLean.x + crLean.z) * 4.0), uLock) + 0.5 * (crNoise(vOut * 170.0) - 0.5) + 0.45 * (crNoise(vOut * 480.0) - 0.5)) * (1.0 - crFar), wool);
     float mass = clamp((full * 0.86 * dens - vShell) / max(fwidth(full) * 0.7, 0.03) + 0.5, 0.0, 1.0);
     // fleece is a crowd of round tufts, packed solid beneath and standing clear of each other at the top
-    float tuft = mix(1.25, 0.34 + 0.24 * lh.w, smoothstep(0.25, 1.0, vShell)) * smoothstep(0.0, 0.5, dens) + 0.3 * graze * graze + ((crNoise(vOut * 420.0) - 0.5) * 0.3 + (crNoise(vOut * 900.0) - 0.5) * 0.42 * vShell + fibre * 0.1 * vShell) * (1.0 - crFar) - ld;
+    float tuft = mix(1.25, 0.34 + 0.24 * lh.w, smoothstep(0.25, 1.0, vShell)) * smoothstep(0.0, 0.5, dens) * mix(1.0, smoothstep(0.24, 0.50, vMade.y), smoothstep(0.05, 0.35, vShell)) + 0.06 * graze * graze + ((crNoise(vOut * 420.0) - 0.5) * 0.3 + (crNoise(vOut * 900.0) - 0.5) * 0.75 * vShell + fibre * 0.1 * vShell) * (1.0 - crFar) - ld;
     mass = mix(mass, clamp(tuft / max(fwidth(ld) * 0.8, 0.05) + 0.5, 0.0, 1.0), wool);
     cov = mix(cov, mass, blur);
     if (cov < 0.06) discard;
@@ -397,11 +410,11 @@ ${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
     ${NATURE}
     float shade = mix(0.55, 1.0, vMade.x), deep = clamp(vShell / max(0.2, full), 0.0, 1.0);
     // dark at the roots, light at the tips, each strand and lock its own tone
-    float tone = mix(mix(0.58, 0.74, wool), mix(1.38, 1.15, wool), mix(mix(deep * deep, 0.62, crShort), 1.0 - smoothstep(0.15, 0.95, ld), wool)) * mix(0.72 + 0.56 * id, 0.66 + 0.68 * id, wool) * mix(0.88 + 0.24 * lh.y, 0.93 + 0.14 * lh.y, wool);
+    float tone = mix(mix(0.58, 0.62, wool), mix(1.38, 1.14, wool), mix(mix(deep * deep, 0.62, crShort), 1.0 - smoothstep(0.15, 0.95, ld), wool)) * mix(0.72 + 0.56 * id, 0.72 + 0.56 * id, wool) * mix(mix(0.88, 0.97, crShort) + mix(0.24, 0.06, crShort) * lh.y, 0.93 + 0.14 * lh.y, wool);
     diffuseColor.rgb *= shade * mix(1.0, tone, 0.25 + 0.75 * dens);
   }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   // light catches the round of each lock
-  normal = normalize(mix(normal, vComb, 0.3) + (viewMatrix * vec4(crLean, 0.0)).xyz * (0.2 + 0.35 * uCurl * step(0.24, vMade.y)) * dens);`).replace('#include <lights_fragment_end>', `${WARM}
+  normal = normalize(mix(normal, vComb, 0.3) + (viewMatrix * vec4(crLean, 0.0)).xyz * (0.2 + 0.42 * uCurl * step(0.24, vMade.y)) * dens);`).replace('#include <lights_fragment_end>', `${WARM}
 #if NUM_DIR_LIGHTS > 0
   {
     // hair shines in bands across its length
@@ -487,7 +500,7 @@ float ldFold(vec3 q) {
 }
 float ldRelief(vec3 q) { return crNoise(q * vec3(9.0, 26.0, 9.0)) * 0.10 * uLid.y - ldFold(q); }`).replace('#include <color_fragment>', `#include <color_fragment>
   vec3 ldQ = vLid / uLid.x;
-  float ldRim = 1.0 - smoothstep(0.03, 0.10, abs(ldQ.y));
+  float ldRim = 1.0 - smoothstep(0.05, 0.13, abs(ldQ.y));
   {
     float fold = ldFold(ldQ), n = crNoise(ldQ * 3.1), fine = crNoise(ldQ * vec3(9.0, 26.0, 9.0));
     diffuseColor.rgb *= (0.88 + 0.24 * n) * (0.94 + 0.12 * fine) * mix(vec3(1.0), vec3(0.42, 0.34, 0.36), fold * 0.75);
@@ -602,11 +615,24 @@ export class Creature {
     return new Creature(name, await r.arrayBuffer(), layers);
   }
 
+  /** For the test rack: all of it, only its skin, or a ghost of its skin (to see the skeleton through). */
+  show(look: 'all' | 'skin' | 'ghost'): void {
+    if (this.fur) this.fur.visible = look === 'all';
+    if (this.locks) this.locks.visible = look === 'all';
+    const m = this.skin.material as MeshStandardMaterial, ghost = look === 'ghost';
+    m.transparent = ghost;
+    m.opacity = ghost ? 0.3 : 1;
+    m.depthWrite = !ghost;
+    m.needsUpdate = true;
+  }
+
   /** Before drawing: how big it is, how lit the day is, and fewer layers of hair when it's small on screen. */
   dress(scale: number, day: number, camDist: number, drag: Vector3, eye: Vector3): void {
+    this.worn = [scale, day, camDist, drag, eye];
     shared.uCrScale.value = scale;
     shared.uGrain.value = this.rig.grain ?? 1;
     shared.uWarm.value = this.rig.warm ?? 0;
+    shared.uIris.value = this.rig.iris ?? 1;
     shared.uRings.value = this.rig.rings ?? 1;
     if (this.rig.teeth) shared.uTeeth.value = this.rig.teeth;
     shared.crLight.value = 0.12 + 0.88 * day;
@@ -614,6 +640,8 @@ export class Creature {
     shared.uStrand.value = 190 * this.rig.strand;
     shared.uCurl.value = this.rig.curl ?? 0;
     shared.uLock.value = this.rig.lock ?? 0;
+    shared.uClump.value = this.rig.clump ?? 0;
+    shared.uRoot.value = this.rig.root ?? 0.62;
     shared.uDrag.value.copy(drag);
     if (this.locks) {
       const g = this.locks.geometry as InstancedBufferGeometry, all = g.userData.locks as number, k = Math.max(0.22, Math.min(1, (scale * 11) / Math.max(1, camDist)));
@@ -623,6 +651,15 @@ export class Creature {
       this.root.worldToLocal(lockUniforms.uEye.value.copy(eye));
     }
     if (this.fur) (this.fur.geometry as InstancedBufferGeometry).instanceCount = Math.max(4, Math.min(this.layers, Math.round((this.layers * scale * 9) / Math.max(1, camDist))));
+  }
+
+  private worn: Parameters<Creature['dress']> | null = null;
+  /** All creatures share their settings: with several on stage at once, each must put its own back just before it's drawn. */
+  shareStage(): void {
+    const mine = () => {
+      if (this.worn) this.dress(...this.worn);
+    };
+    this.root.traverse((o) => (o.onBeforeRender = mine));
   }
 
   dispose(): void {

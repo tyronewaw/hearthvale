@@ -140,8 +140,14 @@ function core(p: Part, g: BufferGeometry, shade: (y: number) => number): void {
 type Blob = readonly [x: number, y: number, z: number, r: number];
 
 /** A leafy crown over several round clumps. `n` cards in all, each `size` across (half-width). */
-export function leafyCrown(blobs: readonly Blob[], n: number, size: number, seed: number, round = 1): BufferGeometry {
+export function leafyCrown(clumps: readonly Blob[], n: number, size: number, seed: number, round = 1): BufferGeometry {
   const p = part(), R = new Rng(seed), mid = v();
+  // no clump is a ball: smaller sprays break out of each, most of them upwards and outwards, and leave the outline ragged
+  const blobs: Blob[] = clumps.map((b) => [...b] as Blob), way = new Rng(seed + 77);
+  for (const [x, y, z, r] of clumps) for (let i = 0; i < 3; i++) {
+    const a = Math.atan2(z, x) + (way.next() - 0.5) * 3.4 + i * 2.1, up = -0.25 + way.next() * 0.95, f = Math.sqrt(1 - Math.min(0.9, up * up)), far = r * (0.86 + way.next() * 0.3);
+    blobs.push([x + Math.cos(a) * f * far, y + up * far, z + Math.sin(a) * f * far, r * (0.30 + way.next() * 0.22)]);
+  }
   let area = 0, lo = 1e9, hi = -1e9;
   for (const [x, y, z, r] of blobs) {
     mid.add(v().set(x, y, z).multiplyScalar(r * r));
@@ -157,21 +163,21 @@ export function leafyCrown(blobs: readonly Blob[], n: number, size: number, seed
   };
   for (const [x, y, z, r] of blobs) {
     // a small dark heart: deep shade seen through the gaps, never a ball showing at the rim
-    const g = new IcosahedronGeometry(r * (round ? 0.62 : 0.72), round).translate(x, y, z);
-    core(p, g, (yy) => 0.16 + 0.2 * Math.max(0, (yy - lo) / (hi - lo)));
+    const g = new IcosahedronGeometry(r * (round ? 0.52 : 0.68), round).scale(1, 0.8, 1).translate(x, y, z);
+    if (r > 0.105) core(p, g, (yy) => 0.24 + 0.24 * Math.max(0, (yy - lo) / (hi - lo)));
   }
   for (const b of blobs) {
-    const [x, y, z, r] = b, c = v().set(x, y, z), k = Math.max(4, Math.round((n * r * r) / area)), turn = R.next() * 6.28;
+    const [x, y, z, r] = b, c = v().set(x, y, z), k = Math.max(4, Math.round((n * r * r) / area)), turn = R.next() * 6.28, wide = 0.9 + R.next() * 0.3, tall = 0.74 + R.next() * 0.3;
     for (let i = 0; i < k; i++) {
       // evenly spread directions (a golden spiral), jittered
       const h = 1 - (2 * (i + 0.5)) / k, a = i * 2.39996 + turn, s = Math.sqrt(1 - h * h);
       const d = v().set(Math.cos(a) * s + (R.next() - 0.5) * 0.3, h * 0.96 + 0.04, Math.sin(a) * s + (R.next() - 0.5) * 0.3).normalize();
-      const q = c.clone().addScaledVector(d, r * (0.68 + R.next() * 0.36));
+      const q = c.clone().addScaledVector(v().set(d.x * wide, d.y * tall, d.z * (2 - wide)), r * (R.next() < 0.14 ? 1.12 + R.next() * 0.22 : 0.64 + R.next() * 0.4));
       // skip cards buried inside another clump
       if (blobs.some((o) => o !== b && Math.hypot(q.x - o[0], q.y - o[1], q.z - o[2]) < o[3] * 0.72)) continue;
       const tip = d.clone().add(v().set(R.next() - 0.5, R.next() - 0.5, R.next() - 0.5).multiplyScalar(0.75)).normalize();
       const u = v().crossVectors(tip, Math.abs(tip.y) > 0.9 ? v().set(1, 0, 0) : v().set(0, 1, 0)).normalize(), w = v().crossVectors(tip, u), roll = R.next() * 6.28;
-      const uu = u.clone().multiplyScalar(Math.cos(roll)).addScaledVector(w, Math.sin(roll)), ww = v().crossVectors(tip, uu), sz = size * (0.82 + R.next() * 0.36);
+      const uu = u.clone().multiplyScalar(Math.cos(roll)).addScaledVector(w, Math.sin(roll)), ww = v().crossVectors(tip, uu), sz = size * (0.66 + 0.7 * Math.pow(R.next(), 1.4));
       card(p, q, uu.multiplyScalar(sz), ww.multiplyScalar(sz), (e) => e.clone().sub(mid).normalize().lerp(e.clone().sub(c).normalize(), 0.5).normalize(), ((lift) => (e: Vector3) => shade(e) * lift)(0.8 + 0.34 * R.next()));
     }
   }
@@ -179,9 +185,9 @@ export function leafyCrown(blobs: readonly Blob[], n: number, size: number, seed
 }
 
 /** Half a bough: from its spine (the middle of the texture) out to one edge. */
-function half(p: Part, base: Vector3, out: Vector3, side: Vector3, len: number, wide: number, s: number, nrm: (q: Vector3) => Vector3, shade: (q: Vector3) => number): void {
-  for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]] as const) {
-    const q = base.clone().addScaledVector(side, a * wide).addScaledVector(out, b * len), n = nrm(q), k = shade(q);
+function half(p: Part, base: Vector3, out: Vector3, side: Vector3, len: number, wide: number, s: number, nrm: (q: Vector3) => Vector3, shade: (q: Vector3) => number, from = 0, to = 1): void {
+  for (const [a, e] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]] as const) {
+    const b = e ? to : from, q = base.clone().addScaledVector(side, a * wide).addScaledVector(out, e * (to - from) * len), n = nrm(q), k = shade(q);
     p.pos.push(q.x, q.y, q.z);
     p.nor.push(n.x, n.y, n.z);
     p.uv.push(0.5 + a * 0.5 * s, b);
@@ -189,22 +195,28 @@ function half(p: Part, base: Vector3, out: Vector3, side: Vector3, len: number, 
   }
 }
 
-/** A conifer: rings of drooping boughs round a dark core, shorter towards the top. */
+/** A conifer: boughs that hang under their own weight and lift at the tips, one above another up a dark stem, shorter towards the top. */
 export function pineCrown(tiers: number, boughs: number, radius: number, y0: number, y1: number, seed: number): BufferGeometry {
   const p = part(), R = new Rng(seed), H = y1 - y0;
-  const cone = new CylinderGeometry(0.01, radius * 0.4, H * 0.92, 7, 1, true).translate(0, y0 + H * 0.47, 0);
-  core(p, cone, (y) => 0.34 + 0.2 * ((y - y0) / H));
+  const cone = new CylinderGeometry(0.01, radius * 0.3, H * 0.92, 7, 1, true).translate(0, y0 + H * 0.47, 0);
+  core(p, cone, (y) => 0.2 + 0.16 * ((y - y0) / H));
+  const near = boughs > 6;
   for (let t = 0; t < tiers; t++) {
     const f = t / (tiers - 1), y = y0 + H * (0.04 + f * 0.88), r = radius * Math.pow(1 - f, 0.86) + 0.05, n = Math.max(4, Math.round(boughs * (1 - f * 0.5))), turn = R.next() * 6.28;
     for (let i = 0; i < n; i++) {
-      const a = turn + ((i + (R.next() - 0.5) * 0.6) / n) * Math.PI * 2, droop = 0.5 - f * 0.85 + (R.next() - 0.5) * 0.24, len = r * (0.84 + R.next() * 0.34);
-      const out = v().set(Math.cos(a) * Math.cos(droop), -Math.sin(droop), Math.sin(a) * Math.cos(droop)), base = v().set(0, y + H * 0.05, 0);
+      const a = turn + ((i + (R.next() - 0.5) * 0.6) / n) * Math.PI * 2, droop = 0.62 - f * 0.8 + (R.next() - 0.5) * 0.3, len = r * (0.8 + R.next() * 0.42), off = (R.next() - 0.5) * (H / tiers) * 1.1;
+      const out = v().set(Math.cos(a) * Math.cos(droop), -Math.sin(droop), Math.sin(a) * Math.cos(droop)), base = v().set(0, y + H * 0.05 + off, 0);
+      const lift = droop - 0.35 - R.next() * 0.25, tip = v().set(Math.cos(a) * Math.cos(lift), -Math.sin(lift), Math.sin(a) * Math.cos(lift)), bent = base.clone().addScaledVector(out, len * 1.06 * 0.58);
       const nrm = (e: Vector3) => v().set(e.x, 0.5 * radius + (e.y - y) * 0.4, e.z).normalize(), shade = (e: Vector3) => 0.44 + 0.34 * f + 0.5 * Math.min(1, Math.hypot(e.x, e.z) / r) ** 1.4;
       // two halves folded down along the spine, so a bough has body from every side
       const wide = len * 0.5 + 0.03;
       for (const s of [-1, 1]) {
-        const side = v().set(-Math.sin(a) * s, -0.42, Math.cos(a) * s).normalize();
-        half(p, base, out, side, len * 1.06, wide, s, nrm, shade);
+        const side = v().set(-Math.sin(a) * s, -0.72, Math.cos(a) * s).normalize();
+        if (!near) half(p, base, out, side, len * 1.06, wide, s, nrm, shade);
+        else {
+          half(p, base, out, side, len * 1.06, wide, s, nrm, shade, 0, 0.58);
+          half(p, bent, tip, side, len * 1.06, wide, s, nrm, shade, 0.58, 1);
+        }
       }
     }
   }
@@ -230,7 +242,7 @@ export function trunkGeo(h: number, r: number, crown: readonly Blob[], seed: num
     out.push(g);
   };
   const top = v().set((R.next() - 0.5) * 0.1 * h, h, (R.next() - 0.5) * 0.1 * h);
-  limb(v().set(0, -0.12, 0), top, r, r * 0.62, 7, 1.1);
+  limb(v().set(0, -0.12, 0), top, r, r * 0.46, 7, 1.1);
   // a bough to the heart of every clump of leaves, forking off the trunk at different heights
   crown.forEach(([x, y, z], i) => {
     const s = top.clone().multiplyScalar(0.66 + ((i * 0.37) % 0.3)), e = v().set(x, y, z), mid = s.clone().lerp(e, 0.5).add(v().set(x * 0.18, -0.03, z * 0.18));
@@ -292,6 +304,16 @@ export function boulderGeo(seed: number, far = false): BufferGeometry {
     const moss = Math.min(1, Math.max(0, up * 1.3 + patch * 0.42 - 0.85)) * 0.45;
     C.set([s * (1 - moss * 0.42), s * (1 - moss * 0.12), s * (1 - moss * 0.68)], i * 3);
   }
+  return g;
+}
+
+/** One small stone, about one unit across, for the rows that mark a tribe's land. Its colour comes with each instance. */
+export function pebbleGeo(seed: number): BufferGeometry {
+  const g = worn(chiselled(seed, 1)), P = g.getAttribute('position') as BufferAttribute, C = new Float32Array(P.count * 3), c = new Color(STONES[0]!);
+  for (let i = 0; i < P.count; i++) C.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute('color', new BufferAttribute(C, 3));
+  g.setAttribute('surf', new BufferAttribute(surfCoords(P, g.getAttribute('normal') as BufferAttribute, g.getAttribute('color') as BufferAttribute, new Float32Array(P.count), false, null), 3));
+  for (let i = 0; i < P.count; i++) C.fill(0.62 + 0.38 * Math.min(1, Math.max(0, P.getY(i) + 0.6)), i * 3, i * 3 + 3);
   return g;
 }
 
@@ -371,14 +393,16 @@ export function snowy<T extends Material>(m: T, amount = 1, paint = false, from 
   sw = modelMatrix * sw;
   vSnowP = vec4(sw.xz + sw.y, ${paint ? '1.0 - tint * 0.8' : '1.0'}, sw.y);
   // the snow belongs to the ground beneath: a tree flung through the sky over a green valley has none
-  vSnowP.w = min(sw.y, textureLod(uHeightS, sw.xz / ${N.toFixed(1)}, 0.0).r + 1.5); }`);
+  float under = textureLod(uHeightS, sw.xz / ${N.toFixed(1)}, 0.0).r;
+  vSnowP.w = under + clamp(sw.y - under, 0.0, 1.5) * 0.4;
+  ${paint ? '// paving, doorsteps and whatever lies about the yard is trodden and swept\n  vSnowP.z *= 0.12 + 0.88 * smoothstep(0.16, 0.42, sw.y - under);' : ''} }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vSnowP;\nuniform vec3 uTop, uHorizon;\nuniform float uCover;\nuniform sampler2D uNoiseS;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   float cover = max(uCover, smoothstep(3.7, 4.6, vSnowP.w)); // and all year on the peaks
   if (cover > 0.0) {
     float up = (vec4(normal, 0.0) * viewMatrix).y;
     float sn = cover * vSnowP.z * ${amount.toFixed(2)} * smoothstep(${from.toFixed(2)}, ${(from + 0.4).toFixed(2)}, up + (texture2D(uNoiseS, vSnowP.xy / 2.0).g - 0.5) * 0.7);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.86, 0.94), sn);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.80, 0.90), sn);
   }`)
       // things that poke up over the planet's edge fade into the sky behind them, which deepens below the horizon
       .replace('#include <fog_fragment>', `
@@ -405,37 +429,31 @@ export function setClearView(dist: number, cam: Camera): void {
   eyeProj.value.copy(cam.projectionMatrix);
 }
 
-/** A tree between the camera and what you're looking at sheds its leaves one by one until it's gone, and so does its shadow.
- * Crowns lose whole cards (six vertices each); trunks dissolve. */
-function clears<T extends Material>(m: T, kind: 'leaves' | 'bark', shadow = false): T {
-  return extendShader(m, 'clears' + kind + shadow, (sh) => {
+/** A tree between the camera and what you're looking at draws down into the ground, and so does its shadow. (It shrinks
+ * rather than dissolves, because one caught halfway then still looks like a tree, only a smaller one.) */
+function clears<T extends Material>(m: T, shadow = false): T {
+  return extendShader(m, 'clears' + shadow, (sh) => {
     sh.uniforms.uClear = clearView;
     sh.uniforms.uEyeView = eyeView;
     sh.uniforms.uEyeProj = eyeProj;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vClear;\nuniform float uClear;\nuniform mat4 uEyeView, uEyeProj;').replace('#include <begin_vertex>', `#include <begin_vertex>
-  vClear = 0.0;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uClear;\nuniform mat4 uEyeView, uEyeProj;').replace('#include <begin_vertex>', `#include <begin_vertex>
 #ifdef USE_INSTANCING
   if (uClear > 0.0) {
     vec4 heart = uEyeView * (instanceMatrix * vec4(0.0, 0.75, 0.0, 1.0)), onScreen = uEyeProj * heart;
     float far = -heart.z;
     vec2 at = onScreen.xy / max(onScreen.w, 0.01);
     // a tree behind the camera hides nothing, but its shadow stays only if it's well clear
-    vClear = max(smoothstep(0.83, 0.79, far / uClear) * smoothstep(0.88, 0.84, length(at * vec2(0.85, 0.8))) * step(0.0, far), smoothstep(1.9, 1.7, far) * step(${shadow ? '-0.5' : '-9.0'}, far));
-${kind === 'leaves' ? `    float cardId = float(gl_VertexID / 6);
-    bool heartwood = abs(uv.x - 0.5) + abs(uv.y - 0.5) < 0.001;
-    if (vClear > (heartwood ? 0.05 : 0.02 + 0.97 * fract(sin(cardId * 12.9898) * 43758.5453))) transformed = vec3(0.0, -90.0, 0.0);` : ''}
+    float gone = max(smoothstep(0.83, 0.79, far / uClear) * smoothstep(0.88, 0.84, length(at * vec2(0.85, 0.8))) * step(0.0, far), smoothstep(1.9, 1.7, far) * step(${shadow ? '-0.5' : '-9.0'}, far));
+    transformed *= 1.0 - gone;
   }
 #endif`);
-    if (kind === 'bark') sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vClear;').replace('#include <map_fragment>', `
-  if (vClear > 0.01 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < vClear) discard;
-#include <map_fragment>`);
   });
 }
 
 /** Cards show the crown's shading from both sides, and light glows through leaves against the sun. */
 function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLambertMaterial {
   const m = snowy(sways(worldMat(new MeshLambertMaterial({ map, vertexColors: true, side: DoubleSide, alphaTest: 0.5, alphaToCoverage: true })), 'leaves', true), 0.85, false, 0.5);
-  return extendShader(held ? m : clears(m, 'leaves'), 'leafy' + sheds, (sh) => {
+  return extendShader(held ? m : clears(m), 'leafy' + sheds, (sh) => {
     sh.uniforms.uBare = bare.uBare;
     // a far tree's trunk is part of this mesh: it takes no tint, and an opaque spot of the leaf picture
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWood;')
@@ -447,8 +465,13 @@ function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLam
       // keep leaves crisp and crowns full however small they are drawn
       .replace('#include <alphatest_fragment>', `
   if (vWood > 0.5) { diffuseColor.rgb = vColor.rgb; diffuseColor.a = 1.0; } else { float lod = max(0.0, 0.5 * log2(max(dot(dFdx(vMapUv), dFdx(vMapUv)), dot(dFdy(vMapUv), dFdy(vMapUv))) * 65536.0));
+    float thin = diffuseColor.a;
     diffuseColor.a = clamp((diffuseColor.a * (1.0 + lod * ${sheds ? '(0.22 - 0.1 * uBare)' : '0.22'}) - 0.42) / max(fwidth(diffuseColor.a), 0.02) + 0.5, 0.0, 1.0);
 #ifdef ALPHA_TO_COVERAGE
+    // bare twigs too small to make out are a soft grey-brown mist, not a scatter of black dots
+    float mist = ${sheds ? 'uBare' : '0.0'} * smoothstep(0.7, 2.0, lod);
+    diffuseColor.a = mix(diffuseColor.a, min(thin * (1.15 + 0.3 * lod), 0.8), mist);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.36, 0.33), mist * 0.6);
     if (diffuseColor.a < 0.08) discard;
     diffuseColor.a = max(diffuseColor.a, 0.12);
 #else
@@ -459,12 +482,12 @@ function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLam
 }
 
 function leafDepth(map: CanvasTexture): MeshDepthMaterial {
-  return clears(sways(bent(new MeshDepthMaterial({ map, alphaTest: 0.4, side: DoubleSide })), 'leafdepth', true), 'leaves', true);
+  return clears(sways(bent(new MeshDepthMaterial({ map, alphaTest: 0.4, side: DoubleSide })), 'leafdepth', true), true);
 }
 
 /** A trunk's shadow, which goes when its tree melts out of the way. */
 export function barkDepth(): MeshDepthMaterial {
-  return clears(sways(bent(new MeshDepthMaterial()), 'barkdepth'), 'bark', true);
+  return clears(sways(bent(new MeshDepthMaterial()), 'barkdepth'), true);
 }
 
 export interface TreeParts {
@@ -489,7 +512,7 @@ export function treeShapes(): TreeParts[][] {
     ({ crown: pineCrown(n, m, w, y, H, seed), far: onTrunk(pineCrown(7, 6, far, y, H, seed), 0.4, r, [], seed + 1), trunk: trunkGeo(0.4, r, [], seed + 1), pine: true });
   return [
     [leafy(leafyA, 150, 0.125, 1, 0.62, 0.06), leafy(leafyB, 140, 0.12, 2, 0.8, 0.045), leafy(leafyC, 145, 0.12, 13, 0.6, 0.052)],
-    [pine(12, 9, 0.46, 0.44, 0.2, 1.36, 0.045, 5), pine(13, 8, 0.39, 0.37, 0.16, 1.55, 0.04, 7)],
+    [pine(15, 9, 0.46, 0.45, 0.2, 1.36, 0.045, 5), pine(17, 8, 0.39, 0.38, 0.16, 1.55, 0.04, 7)],
     [leafy(bushA, 72, 0.1, 9, 0.1, 0.026), leafy(bushB, 72, 0.095, 11, 0.1, 0.026)],
   ];
 }
@@ -523,7 +546,7 @@ export function foliageMaterials(): FoliageMaterials {
   twigMap = sprayTexture('twig');
   return (mats = {
     leaf: leafMaterial(leafT, true), pine: leafMaterial(pineT, false),
-    bark: clears(sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark'), 'bark'),
+    bark: clears(sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark')),
     held: { leaf: leafMaterial(leafT, true, true), pine: leafMaterial(pineT, false, true), bark: sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark') },
     rock: snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true })))),
     flower: extendShader(sways(tintable(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), 'flower'), 'flowerlit', (sh) => {

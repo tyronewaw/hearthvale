@@ -43,13 +43,14 @@ describe('tree spread', () => {
 
   it('the sim spreads trees over time and reports them as flora events', () => {
     const sim = Sim.newWorld(3);
-    const n0 = count(sim.S.tree);
-    let flora = 0;
+    let flora = 0, grew = 0;
     for (let i = 0; i < 600; i++) {
+      const was = sim.S.tree.slice();
       sim.tick();
+      sim.S.tree.forEach((v, t) => (grew += v && !was[t] ? 1 : 0));
       for (const e of sim.drain()) if (e.k === 'flora') flora += e.tiles.length;
     }
-    expect(count(sim.S.tree) - n0).toBe(flora);
+    expect(grew).toBe(flora);
     expect(flora).toBeGreaterThan(0);
   });
 

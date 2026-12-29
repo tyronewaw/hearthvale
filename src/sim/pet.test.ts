@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
-import { HABITS, alignment, mkPet, petStage, teach, watchLearn, type Habit } from './pet';
+import { HABITS, PET_STAGE_SCALE, SNATCH, alignment, mkPet, petHolds, petPulls, petStage, startAct, teach, watchLearn, type Habit } from './pet';
 import { Sim } from './sim';
-import { centreX, centreY } from './village';
+import { centreX, centreY, girthOf, mkV, newHome } from './village';
 import { emptyState } from './worldgen';
-import { N, TICK, tdist } from './world';
+import { N, TICK, idx, tdist, wd } from './world';
 
 function petSim(kind: 'sheep' | 'monkey' | 'chicken' = 'sheep', x = 20, y = 20): Sim {
   const S = emptyState(9);
@@ -171,5 +171,78 @@ describe('walking round buildings', () => {
     }
     expect(near).toBeGreaterThan(1.3);
     expect(P.act?.ph).toBe('do');
+  });
+});
+
+describe('what it does, step by step', () => {
+  const until = (sim: Sim, done: () => boolean, seconds = 40) => {
+    for (let i = 0; i < seconds / TICK && !done(); i++) sim.tick();
+    expect(done()).toBe(true);
+  };
+
+  it('the monkey takes hold of somebody, throws them the way it faces, and laughs about it', () => {
+    const sim = petSim('monkey', 20, 20), S = sim.S, P = S.pet!, v = mkV(sim, 'settler', 23, 20);
+    S.vills.push(v);
+    startAct(sim, 'mischief');
+    expect(P.act).toMatchObject({ id: 'mischief', v: v.id });
+    until(sim, () => P.act?.ph === 'do');
+    expect(petHolds(S)).toBeNull(); // still bending down for them
+    until(sim, () => petHolds(S) === v.id);
+    expect(P.act!.t).toBeLessThanOrEqual(SNATCH);
+    expect(tdist(v.x, v.y, P.x, P.y)).toBeLessThan(1e-6);
+    let launch: { vx: number; vz: number } | undefined;
+    until(sim, () => {
+      launch ??= sim.drain().find((e) => e.k === 'launch') as typeof launch;
+      return !!launch;
+    });
+    expect(Math.cos(Math.atan2(launch!.vz, launch!.vx) - P.face)).toBeGreaterThan(Math.cos(0.41));
+    expect(petHolds(S)).toBeNull();
+    // it's done, and can be scolded for it, while it holds its belly
+    expect(P.act).toMatchObject({ id: 'mischief', step: 1 });
+    expect(P.last?.id).toBe('mischief');
+    const act = P.act;
+    run(sim, BALANCE.petGloat + 0.2);
+    expect(P.act).not.toBe(act);
+  });
+
+  it('a monkey big enough pulls up the very tree it walked to', () => {
+    const sim = petSim('monkey', 20, 20), S = sim.S, P = S.pet!, t = idx(23, 20);
+    S.tree[t] = 1;
+    P.xp = BALANCE.petYoung + 1;
+    P.stage = 1;
+    startAct(sim, 'help');
+    expect(petPulls(S)).toBe(-1);
+    until(sim, () => P.act?.ph === 'do');
+    expect(petPulls(S)).toBe(t);
+    until(sim, () => petPulls(S) === -1, 6);
+    expect(S.tree[t]).toBe(0);
+  });
+
+  it('gets to its feet before it does anything else after a sleep, and when it is woken', () => {
+    const sim = petSim('sheep'), P = sim.S.pet!;
+    startAct(sim, 'sleep');
+    until(sim, () => P.act?.id === 'sleep' && P.act.ph === 'do');
+    P.need.energy = 99.5;
+    sim.tick();
+    expect(P.act).toMatchObject({ id: 'sleep', step: 1 });
+    run(sim, BALANCE.petRise[2]! + 0.2);
+    expect(P.act?.id === 'sleep' && !!P.act.step).toBe(false);
+    P.act = { id: 'sleep', ph: 'do', tx: P.x, ty: P.y, t: 999, go: 0, tile: [20, 20] };
+    sim.scold();
+    expect(P.act).toMatchObject({ id: 'sleep', step: 1 });
+  });
+
+  it('the hen walks right up to the wall of the home it pecks, and faces it', () => {
+    for (const [stage, xp] of [[0, 0], [1, BALANCE.petYoung + 1], [2, BALANCE.petGrand + 1]] as const) {
+      const sim = petSim('chicken', 20, 20), S = sim.S, P = S.pet!, b = newHome(sim, 25, 21, 6), [cx, cy, girth] = girthOf(b);
+      P.xp = xp;
+      P.stage = stage;
+      startAct(sim, 'mischief');
+      expect(P.act).toMatchObject({ id: 'mischief', b: b.id });
+      until(sim, () => P.act?.ph === 'do');
+      const k = PET_STAGE_SCALE[stage]!;
+      expect(tdist(P.x, P.y, cx, cy) - girth).toBeLessThan(0.62 * k);
+      expect(Math.cos(P.face - Math.atan2(wd(P.y, cy), wd(P.x, cx)))).toBeGreaterThan(0.97);
+    }
   });
 });

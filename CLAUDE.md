@@ -1,6 +1,6 @@
 # Hearthvale
 
-A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and keyboard first; phones only need to keep working, with no new phone-specific work). It looks like Populous: The Beginning (a small curved planet, terrain you reshape live, round thatched huts, little tribespeople) and plays like Black & White 2 (a physical god hand, a creature you raise and teach). The style is stylised low-poly with soft light. Nobody dies.
+A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and keyboard first; phones only need to keep working, with no new phone-specific work). It looks like Populous: The Beginning (a small curved planet, terrain you reshape live, round thatched huts, little tribespeople) and plays like Black & White 2 (a physical god hand, a creature you raise and teach). The style is stylised low-poly with soft light. Villagers live, have families and, like Black & White 2's, die of old age (a switch: `RULES.death`); nothing else kills.
 
 - **Design reference:** `legacy/index.html` is the original 2D pixel prototype, unchanged and playable at `/legacy/`. When porting a rule, read it there first; it is the spec.
 - **Plan:** an 8-phase rebuild; each phase ends playable and gets its own branch and PR. Done so far: phase 1 (curved wrap-around terrain and land editing), phase 2 (water, sky, day/night, seasons, shadows, trees), phase 3 (huts, villagers, growth, economy, building, saves), phase 4 (the 3D god hand with Rapier physics throws), phase 5 (the god pet) and phase 6 (blessings, quests, sound, prototype save migration). Phase 7 (performance: chunk frustum culling with the bend, tree LOD) and phase 8 (installable PWA that plays offline) are done; all eight planned phases are merged to main. The user chose these and they were built after that:
@@ -25,6 +25,10 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
     a god with a nature and two voices to argue about it, and a village that lives.
   - phase 21: the pets again ("looping until you can hold them against B&W2's pet models and say they're better"), this time judged beside
     real pictures of that game: all nine sculpted anew with loose hair and feathers, muscle, great hands, and faces, mouths and dances of their own.
+  - phase 22: the people, their homes and the creatures, after Black & White 2 (the user's asks): villagers who age, marry, have children and die of old
+    age; belief and prayer power as in that game; all new villager bodies and movement; homes that grow in seven steps from a one-person tent;
+    creatures that move like animals, and a test rack to watch them on; and models based on 2D character sheets, drawn first ("use character
+    sheets for the models on everything … 2d designed with rotations"). The user says "creature", not "pet".
   - phase 23: more to do with the god hand (the user approved a four-agent design, linked in the PR). Blessings drawn on the land; then gathering by the
     armful ("use Black and White 2's designs… left click hold, particles, AoE effect while picking up an area of rocks or grain… AoE increases based on power").
     Still to come, once phase 22's villagers are merged: the hand laid down and knocking, gathering villagers, and a reach that fades past the border.
@@ -38,7 +42,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (input, tour, village, phone, blessings, gather, migration, pet, rival, tiers, pwa, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (input, tour, village, phone, blessings, gather, migration, rescue, pet, rival, tiers, pwa, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -46,21 +50,27 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
   Run it after changing a building or pet. `npm run uishots` photographs every panel and dialog.
 - `node scripts/icons.mjs` regenerates `public/icons/*.png` from `scripts/hut.webp` (made by `uiart`).
 - `npm run perf` checks draw calls and triangles against the budgets on every tier at three zooms (`--parts` breaks them down), with a grown village.
+  `--save crowd.json` measures a big village instead, against budgets of its own (make one with `SAVE=/tmp/crowd.json DAYS=14 npm run balance`).
 - `npm run buildshots` renders every building (home levels, work buildings, a site at three stages, Red homes) into `shots/buildings.png`, for reviewing building art.
 - `npm run petshots` renders every pet species at every growth stage into `shots/pets-growth.jpg` (3×3), for reviewing pet art.
 - Close looks, all with the clock stepped by hand (`scripts/stage.mjs`), so each is quick and repeatable; usage at the top of each script:
   - `npm run petlook -- monkey1 --act idle,eat@1.2,dance --view front,side,back,face,head,mug,profile,hand,palm,foot [--seq 8] [--size 900] [--tod 0.93] [--calm] [--al -1|1]` → `shots/pet-<name>.jpg`
+  - `npm run racklook -- monkey1 --moves walk,yawn,eat [--frames 7] [--cols 7] [--zoom 0.35]` → a contact sheet of movements from the test rack.
+  - `npm run turnaround -- monkey1 [--rows turn,face] [--no-sheet]` puts a creature under its drawing in `design/sheets/`, turned the same ways.
+  - `npm run folklook -- man:ac woman:bd:priest child@walk [--view front,side,mug] [--act …] [--seq 8]` → `shots/folk-<tag>.jpg` (letters are clothes and hair).
   - `npm run handlook -- [pose …] --view game,top,palm,thumb,close,front,nails [--god -1|1] [--power 1]` → `shots/hand.jpg`
   - `npm run playlook -- [stroke slap leash grab tree store gather gatherfilm miracles draw folk nature]` (`gather --what tree,rock,grain,wood --best 900 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
-  - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night]`
+  - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night] [--same] [--grow 0..5 [--red]]` (`--same` compares sizes; `--grow` shows a home turning into the next)
+- The test rack is `rack.html` (`src/rack/`): any creature, any movement, slow motion, close-ups. `node scripts/racksite.mjs [folder]` builds it as a site of its own.
 - `npm run voicesheet` rewrites the villager voice sheet (`voices/`) from `src/audio/voice-lines.json`; `npm run voices -- <zip or folder>` turns recordings (the user's, or `scripts/voicegen/` output) into game clips.
 - `npm run voicepreview` strings the clips together as the game plays them, for listening: `shots/voices-preview.mp3` (villagers) and `shots/pet-<kind>.mp3` (each pet's sounds at young pitch, then some at baby and grand pitch).
 - `scripts/voicegen/` (Python, `pip install -r scripts/voicegen/requirements.txt`, about 7 GB with PyTorch plus the 4.7 GB model): `design.py` designs the voices, and `gen.py` makes lines, best of N takes. Usage is in each file's docstring. Use the cloud environment **hearthvale**, which allows HuggingFace (huggingface.co and us.aws.cdn.hf.co).
 - `scripts/voicegen/animals.py <sources.json> <out> [ast dir]` cuts pet sounds from real recordings (usage in its docstring).
   `voices/animal-sources.json` lists the recordings the shipped sheep and hen clips come from.
-- **Models are made by Python scripts** (needs `numpy scipy scikit-image fast-simplification pillow`, and `bpy` only for `--preview`; no GPU):
+- **Models are made by Python scripts** (needs `numpy scipy scikit-image fast-simplification pillow`; the villagers also need
+  `bpy xatlas meshoptimizer` and the data in `pip install --no-deps anny==0.6.2`; no GPU):
   - `scripts/creatures/creatures.py [monkey1 …]` the pets, `folk.py` the villagers, `hand.py` the god hand (10 s each; a pet takes longer, so name the ones you changed)
-  - `scripts/buildings/buildings.py [home5 …]` the buildings, `textures.py` their painted surfaces
+  - `scripts/buildings/buildings.py [home5 …]` the buildings, `textures.py` their painted surfaces, `clay.py` the Red tribe's, `parts.py` what both share
   - They write `src/assets/{creatures,folk,hand,buildings}` and `surfaces.webp`. Run `npm run uiart` afterwards for the menu pictures.
 - `npm run balance` runs a headless scripted player for `DAYS` (default 30) and writes a day-by-day table to `shots/balance.txt`. It takes about 3 s.
 - Add `?fresh` to start a new world instead of loading the save, and `?nosave` to stop autosaving.
@@ -84,7 +94,10 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   village.ts  the prototype's village rules on the torus: fields, levelFor, recheck, findSpot,
               settlers/residents/workers/builders, production, syncResidents, popCount,
               validSite/placeStruct, the hand's grab/land rules. Works on a Ctx (the Sim).
-  save.ts     serialize/deserialize (localStorage hearthvale-v3; maps as base64)
+  people.ts   who people are: age (`years`, `bornAgo`), names, love, children, mourning, graves, moving house (`fixPeople` for older saves)
+  belief.ts   what people believe (`awe`), prayer power (`powerCap`, `might`), and what the village asks for (`WANTS`)
+  homes.ts    homes worked up from one size to the next by the people in them
+  save.ts     serialize/deserialize (localStorage hearthvale-v3; maps as base64), and the spare copies (`openSave`, `keepSave`, `lastGood`)
   pet.ts      the god pet (prototype mkPet/startAct/finishAct/stepPet/teach/watchLearn): needs,
               habit-weighted action choice, species help/mischief, tricks, stages, leash, droppings,
               petCatch (trees dropped on it are snacks, gently dropped villagers are playmates)
@@ -101,6 +114,7 @@ src/render/   three.js only, and it reads sim state
   materials.ts worldMat() = CSM hookup + bend, extendShader(), castsShadow() (bent depth material)
   quality.ts  tiers: low / medium (one shadow map) and high (CSM); auto-detected, ?q= overrides
   ground.ts   the maps every ground shader reads (heights, shore distance, paths and yards, seasons, snow cover) and the ground's GLSL
+  turf.ts     the ground up close: painted blades and grit, drawn on a canvas at start; the terrain lays it twice at two sizes so it never tiles
   grass.ts    grass round the camera: tufts on a planet-fixed grid, placed and bent entirely in the vertex shader
   skycolour.ts the sky's colour as GLSL, shared by the dome, the sea's reflections and the haze on things past the planet's edge
   sky.ts      day/night: sun/moon key light, hemisphere fill, sky and fog colours, stars, shadows
@@ -120,7 +134,11 @@ src/render/   three.js only, and it reads sim state
   crops.ts    wheat that grows, ripens, is cut and bows in the wind, on tilled ridges
   goods.ts    the store's piles of logs and baskets by the Hearth, and armfuls in the hand or the air
   folk.ts     the villagers' bodies, looks, hats and tools; skinning on the graphics card from a texture of baked poses
-  folk-anim.ts the villagers' clips (walk, haul, chop, hammer, talk, sit, dance, swim, held…), worked out in code
+  folk-rig.ts the villagers' skeleton: a pose is a list of plain numbers, `solve` turns it into bones (feet and hands reach for their targets)
+  folk-clips.ts everything they do, written by hand as movement; folk-bake.ts keeps every clip in a texture for those further off;
+              folk-live.ts works out those close by each frame: planted feet, one act flowing into the next, eyes before head, swinging cloth
+  graves.ts   the burial ground
+  casters.ts  draws into each shadow map only what can throw a shadow into its part of the view
   villagers.ts who does what and where: picks each villager's clip, look and level of detail, blob shadows, pick()
   particles.ts pooled particles: lit (smoke, puffs, leaves, splashes) and glowing (sparks, hearts…)
   effects.ts  rain clouds and streaks, festival bunting and lanterns (ours, and the Red tribe's in their colours), fireflies, blessing radius cursor
@@ -130,6 +148,9 @@ src/render/   three.js only, and it reads sim state
   locks.ts    the pets' loose hair and feathers: ribbons the shader cuts into strands, or into one feather each
   creature-anim.ts the pets' poses and gaits, blended, with springs for ears, tail, comb and belly, and where they look;
               each of the nine has its own way of standing (`stance`) and walking (`GAIT`)
+  creature-pose.ts what a pose is, and the helpers that shape movement (`keys`, `stroke`, `tremor`…)
+  creature-idle.ts the little things it does while it stands about: stretch, yawn, scratch, shake
+  pet-props.ts what it holds: its meal, sticks, seeds, a watering can
   pets.ts     PetView: which creature, where, how big, what it is feeling; footprints, nature, thought bubble, pick()
   hand.ts     the god hand: sculpted, skinned, eight blended poses, a painted sun, leans with motion, casts a shadow
   miracle.ts  blessings as balls of light: held, poured, thrown, bursting
@@ -152,9 +173,12 @@ src/audio/    audio.ts  synthesised WebAudio sound effects and generative music 
 src/ui/       hud.ts (HUD, quest panel, toolbar, toasts, modals, win), icons.ts (drawn icons and pictures), styles.css,
               conscience.ts (Glim and Pocket, the two small voices),
               petcard.ts (pet card + choose screen; portraits per species and stage from src/assets/ui)
+src/rack/     the test rack: moves.ts (the list of movements), stand.ts, main.ts
 src/main.ts   bootstrap, fixed-tick loop with speed ×1/2/4, event routing, window.__hv debug hook
 scripts/smoke.mjs  Playwright smoke test
-scripts/creatures/ sculpt.py (the clay kit), creatures.py (ape.py, ram.py, bird.py, body.py, hair.py), folk.py, hand.py
+scripts/creatures/ sculpt.py (the clay kit), creatures.py (ape.py, ram.py, hen.py, bird.py, muzzle.py, body.py, hair.py), hand.py, and the villagers: folk.py
+              (human.py the base body, people.py ours, wardrobe.py + cloth.py clothes, tresses.py hair, gear.py + grip.py tools and hands, bake.py)
+design/sheets/ the 2D character sheets the models are held to
 scripts/buildings/ carpentry.py (the building kit), buildings.py, textures.py
 legacy/       the 2D prototype (design reference; do not edit)
 ```
@@ -177,6 +201,8 @@ legacy/       the 2D prototype (design reference; do not edit)
     twig texture (`setBare`). `alphaToCoverage` needs multisampling: the low tier turns it off (`renderer.ts`), or leaves punch holes in the canvas.
   - **Haze:** things that stick up past the planet's edge fade to the sky behind them (the fog patch in `snowy()`), not to the paler fog colour.
   - **Light:** Neutral tone mapping (`?tm=none|aces|agx|neutral`, `?ex=` to compare), a warm sun, cool shadows; at night colours drain and the fires lead.
+  - **Land** (phase 22): a median pass in `worldgen.ts` keeps hills broad and calm, `shelve()` in `scale.ts` lets beaches slope gently and `wander()` keeps the shore off the grid;
+    high ground is bare stone with snow on top. Paths go round trees and rocks. `borderstones.ts` lays the row of small stones along each tribe's land, some rubbed with its dye.
   - **Groves:** worldgen gathers trees into woods and clearings, pines on high ground and flowers in drifts (its own Rng, so terrain seeds are unchanged).
     What stands on a tile is `treeKind()` (`render/flora.ts`): pines high up, small trees by the sea where a bush would hang over the bank.
     Bushes lean with the slope, and flowers keep off the sand (`GroundMaps.sandy`).
@@ -186,7 +212,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   soft shapes that melt together, each tied to a bone. One field gives the skin (marching cubes, simplified, pulled back onto the
   field), exact normals, bone weights, ambient occlusion and paint. `pack()` writes the `.bin` that `creature.ts` `unpack()` reads.
   - **Pets** walk upright with hands, like a god's giant creature. Nine models, each about 48k triangles of skin plus 2,000 to 8,700 loose
-    locks of hair or feathers. `ape.py`, `ram.py` and `bird.py` hold the three kinds, `body.py` what they share, `hair.py` grows the locks.
+    locks of hair or feathers. `ape.py`, `ram.py` and `hen.py` hold the three kinds (`bird.py` still makes the chick and the cock), `muzzle.py` the sheep's mouth, `body.py` what they share, `hair.py` grows the locks.
     `S.focus` spends more triangles where it matters (face, hands); overlapping `focus` spheres shred thin parts, and walls thinner than about 0.0055 break into holes.
     - **Laid open, then closed.** The skin is made with the arms held out (`S.lift`) and the mouth open (`S.drop_jaw`), so arms never fuse to
       the flanks nor lips to teeth; `S.rest` brings them back. Whatever hangs from the jaw is `on_jaw()`; the lips' corners are a `seam`.
@@ -205,13 +231,23 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Coats use `alphaToCoverage`. `uiart` turns it off for the portraits, or they come out see-through.
     - Always check `--act trick,mischief,sleep,joy --view front,mug` after a change: raised arms, the open mouth and shut eyes are where faults show.
       Build several pets with one command; two running at once overwrite each other's `rig.json`.
+    - **From a drawing** (phase 22). Each model is held to a 2D character sheet with rotations (`design/sheets/`, compare with `npm run turnaround`).
+      Done: all three apes, the lamb, the young ram, the young hen. The old ram shares the ram's clay until its own sheet is drawn; the chick and cock are the older models.
+      Still to draw: old ram, chick, cock, villagers (always clothed), homes, work buildings, the Red tribe.
+      - A fleece (`curl` in rig.json) is drawn by the shader as wound curls. Hair of 0.24 and more counts as wool, so keep short fur under 0.22; wool shortens towards face and horns.
+        The underside of the chin is face, not fleece: wool there sinks into the skin and shows as dark patches.
+      - `S.crane` holds the head up off the chest while the skin is laid, so the throat is whole; `S.zip` gives the lips weights from the
+        seam itself, so a mouth truly shuts; `settle()` smooths its corners; `nod()` scatters locks with the head back, so fur grows under the chin.
+      - `hair.within` keeps a lock's colour to its own patch; `clump` and `root` (rig.json) set how locks gather and how dark they are at the root.
+    - **Movement** (phase 22): the user said some looked "like yoga poses". Nothing is held: a stretch creeps on and trembles, the two sides are never alike,
+      and each part sets off after the one before. Look at `racklook` sheets after any change, babies too.
   - **The hand** (`hand.py`): each joint has two bones, one that turns fully and one that turns half as far and swells, so a bent finger
     keeps its bulk. Creases, veins and prints are a relief map (`hand.webp`) projected on the back and palm. A light copy casts the shadow.
     The long forearm fades into light; its far end is drawn on its own without depth, or the soft shading would darken the sky behind it.
-  - **Villagers** (`folk.py`): man, woman, elder and child, two looks each, five trades; left pale so each brings their own colours.
-    Big heads that read from afar; eyes, brows and mouths are painted in the shader (`FACES` sets how childlike and how soft).
-    Hair is laid in locks (`tress`, `lock`). Clothes take the weights of the body beneath (`like`), or skin shows through.
-    Animated on the graphics card from one texture of baked poses, three levels of detail.
+  - **Villagers** (`folk.py`): man, woman, two elders and a child, shaped from MakeHuman's free (CC0) body, stockier and bigger-headed so they read from afar.
+    Real faces that move, hair in locks, clothes dropped on by a cloth simulation (cached; about a minute each), five trades; pale so each brings their own colours.
+    - Every finger has bones (15 a hand) and closes round its tool by touch (`grip.py`); `folk-hands.test.ts` checks tools sit in the palm.
+    - Four levels of detail. In `folklook` always give a body its clothes (letter a or b).
   - **Buildings** (`scripts/buildings/`): built like carpentry, straw by straw. Vertices carry a painted material (`surf`), baked shade and a
     tribe mask. Three levels of detail each.
   - A model that hasn't arrived yet draws nothing and appears when it loads. Everything is precached for offline play (dist is about 25 MB).
@@ -229,11 +265,24 @@ legacy/       the 2D prototype (design reference; do not edit)
   - The land is drawn once round the planet, and its rim can lie past the last tile: beyond 56 tiles the water is always open sea (`wPast`), or there are holes in the edge.
   Views for checking: `node scripts/skysteps.mjs` holds the clock at any moment of dusk, dawn or the month; `npm run look -- sunset sundown afterglow moonrise fullmoon stars fardusk farnight`.
 - **Entity references are ids.** `Vill.job` and `Vill.home` hold ids, which keeps saves plain. The tile→building map (`bmap`) and the crop set are derived in the Sim, not saved.
-- **Hunger slows growth to a 10% floor** (`BALANCE.hungerFloor`). The prototype stopped growth entirely at 0 food; the cosy rule says hunger only slows it. **The goal is 1000 villagers** (the prototype's 500 ×2 for four times the land). The balance probe reaches 500 around day 10 and 1000 around day 18.
+- **Hunger slows growth to a 25% floor** (`BALANCE.hungerFloor`). The prototype stopped growth entirely at 0 food; the cosy rule says hunger only slows it. **The goal is 1000 villagers** (the prototype's 500 ×2 for four times the land). The balance probe reaches 500 around day 11 and 1000 around day 14.
+- **People** (phase 22, after Black & White 2; `people.ts`). Everyone is a real person (`Vill`) all the time, indoors (`in`) or out; `Home.pop` is only a count.
+  - Childhood is short (`BALANCE.year`, 15 s a year to 16), grown life long (`grownYear`, 30 s): about thirty minutes in all. The first six have fixed ages (`FOUNDERS`).
+  - They fall in love, marry and have children when their home has room. The hand can make a match by putting two together. A Nursery helps births and minds children.
+  - The very old walk to the burial ground, the family comes to say goodbye, and a grave stays (`mostGraves` 48). `RULES.death = false` makes them
+    begin again as a baby instead. Miracles that lengthen life are planned, but the user said not yet.
+  - **Belief** (`belief.ts`): everyone believes a certain amount. Wonders, gifts and prayer raise it, repeats less and less, and it fades. All of it together
+    sets how fast prayer power gathers, how much can be held and how mighty miracles are. The village asks for what it lacks (`WANTS`, flags in the HUD).
+- **Homes grow in seven steps** (`BN`: tiny tent for one, tepee, small hut, medium hut, large house, longhouse, great lodge). The land sets how far a home could go
+  (`Home.land`, `BTH`), its people have to want the room (`homeNeeds`) and work it up (`homeWork`), carrying the timber themselves.
+- **Big villages.** `casters.ts` culls shadow casters per shadow map, far homes and people drop detail, only `festFire` people dance at the Hearth
+  and visits thin out over `visitFull`, so nearly 2,000 people still draw and step quickly.
+- **Safe worlds.** `openSave` tries a world for a moment before trusting it. An older version's save is kept before it's changed, two good copies
+  are kept by turns, and a save that won't start brings up a card offering the last good one. Smoke section `rescue`.
 - **Villagers render cheaply.** One instanced mesh per body and level of detail, skinned in the vertex shader. Only villagers within the view
   radius are drawn, nearest first, up to 900 (500 on low); near ones cast real shadows, the rest get blobs. Positions interpolate between
   ticks (`px`/`py` → `x`/`y`, wrap-aware).
-- **Village life** (phase 20, sim side in `village.ts`): people walk round buildings (`HOME_GIRTH`), visit the Hearth, chat in pairs, go home at
+- **Village life** (phase 20, sim side in `village.ts`): people walk round buildings (`HOME_GIRTH`), boulders and trunks, visit the Hearth, chat in pairs, go home at
   dusk and gather at festivals. They look up at the hand and make way for the pet.
 - **Buildings** (phase 13: the user asked for buildings "like Populous: The Beginning"). These are *original* designs with that chunky, hand-built tribal feel, not copies of that game's art.
   - **Models.** Layered thatch, wattle and daub with painted patterns, posts, porches and rope; the great lodge is a cluster of roofs in a
@@ -372,8 +421,10 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Culling.** `GameRenderer.cull()` tests each of the 64 chunks against the camera frustum using its *bent* bounds: the drop is lowest at the far corner and highest at the near one, plus 2.2 headroom for trees and huts. The terrain hides culled chunks, and the flora only lays out instances in visible chunks. Instanced meshes stay `frustumCulled = false` because their bounds are unbent.
 - **Tree LOD.** Trees beyond `quality.trees` units (26 / 20 / 11) from the camera use a lighter crown with a plain cheap trunk; it also stands in for the near crowns in the shadow pass. The flora re-lays out when the visible chunk set or the camera's 4-unit LOD cell changes.
 - **Budgets (`npm run perf`, 1280×800, village of about 80; it fails when over).** For the world alone; the god hand may add 8 calls / 50k and an armful
-  of 24 trees 16 / 80k more. (Until phase 23 the probe never drew the hand, because the loading screen caught the mouse: older figures leave it out.) High 230 calls / 2.2M triangles, medium 160 / 1.25M,
-  low 145 / 1.15M (raised in phase 19: grass, leaf-card trees and a finer terrain mesh; the game is PC-only and the user's GPU is an RX 7900 XTX).
+  of 24 trees 16 / 80k more. (Until phase 23 the probe never drew the hand, because the loading screen caught the mouse: older figures leave it out.) High 250 calls / 1.95M triangles, medium 180 / 1.2M,
+  low 145 / 1.1M (raised in phase 19: grass, leaf-card trees and a finer terrain mesh; the game is PC-only and the user's GPU is an RX 7900 XTX).
+  - phase 22: high 1.05M–1.50M (174–201 calls) of 250 / 1.95M; medium 0.68–0.88M (131–139) of 180 / 1.2M; low 0.57–0.77M (84–129) of 145 / 1.1M. Trees take their light shape by true distance from the camera, height included.
+    A village of 1,939 people (`--save`): high 3.2–4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.
   - phase 21 (pets with loose hair): high 1.54M–2.11M (222–228 calls); medium 0.90–1.13M (140–154); low 0.82–0.99M (111–124).
   - phase 20 (every model sculpted): high 1.53M–2.10M (222–228 calls); medium 0.90–1.12M (140–154); low 0.81–0.98M (111–129). Nose to nose with
     the pet adds up to 340k. Boulders past the trees' LOD distance use one light shape (`boulderGeo(seed, true)`).
@@ -388,7 +439,8 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **The Red tribe** (phase 10, the user's design choice: "win them over"). Nobody fights.
   - Every home, struct and villager has `tribe` (0 ours, 1 Red). Red homes also have `bel` (0..100, how won over they are). `fixTribes` gives pre-tribe saves tribe 0.
   - **Where they live.** New worlds spawn them at least `rivalMinDist` (40) tiles from our start, inland, in a flattened clearing with a Hearth, four homes and wanderers. Older saves meet them on load (`ensureRival`); a planet with no room never gets them (`hinted.noRival`).
-  - **How they live.** They grow without hunger (`rivalGrowth`), only settle within `rivalRange` (14) of their Hearth, never join our homes, stop at `rivalMax` (160) people, and have no jobs. Every `rivalElderEvery` seconds their elder smooths a gentle slope near their Hearth (through `petLevel`/`safeReshape`).
+  - **How they live.** They grow without hunger (`rivalGrowth`), only settle within `rivalRange` (14) of their Hearth, never join our homes, and have no jobs. They stop having children while
+    60% of `rivalMax` (160) are under 48 (`rivalYoung`), so they hover between about 165 and 235; counting everyone would stop all births at once and the tribe would age and die out together. Every `rivalElderEvery` seconds their elder smooths a gentle slope near their Hearth (through `petLevel`/`safeReshape`).
   - **Winning them over.**
     - Belief grows per second with our homes within 12 tiles (by level and closeness) and our Shrines, and during festivals. It fades on its own, and faster near their Hearth (`beliefRate`).
     - Blessings within their radius + 4 add 15. A festival adds 15 to every Red home that can see us. The pet dancing, playing or casting nearby adds 6, and its mischief subtracts 6.
@@ -408,12 +460,12 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Red homes within 8 tiles of it lose 0.12 belief a second more.
     - Its crystal glows warm red. The pet's Build trick ignores Red sites, and Red buildings finish without a toast.
   - **Mood.** `rivalMood(S, home)` puts one line of advice in a Red home's tooltip: celebrating, pet mischief, no homes nearby, homes too small, no Shrine nearby, loyal core, or warming.
-  - **Balance probe.** With 2×2 buildings: 500 people around day 10 and 1000 around day 18 (seeds vary; phase 19's groves changed where trees stand). The Red tribe caps at 160 by day 3, and a player who just expands wins them over around days 25–30.
+  - **Balance probe.** With families (phase 22): about 600 people on day 11, 1,300 on day 14 and 3,800 by day 23 (seeds vary). The Red tribe reaches about 110 by day 6 and 170 to 220 by day 12, and a player who just expands wins them over around day 23. In worlds left alone for forty days they carry on (three seeds).
     - The probe's scripted player only acts for our tribe, never digs under its own buildings, and searches outwards from the Hearth for the nearest valid site (40 random tries rarely found a free 2×2 in a crowded village).
 - **Our tribe is blue (user's choice).** Villagers wear tribe-blue clothing, from the prototype's `TRIBE` blues (#3f6fc4, #3566b0, #4a7fd6, #2f5ea8) and faded shades of them, under a hide mantle. Jobs show as accents on top of the blue: farmer straw hat, forester green cap, fisher teal hat, builder orange headband and tool, priest white robe trim with a feather headdress. That way the whole tribe reads as one blue people from afar, and jobs are still clear up close. Blue also tints tribe flags and festival bunting. A future rival tribe gets a different colour.
 
 ## Conventions
-- Cosy rules: nobody dies, hunger only slows growth, throws always land safely.
+- Cosy rules: people only ever die of old age (`RULES.death`), hunger only slows growth, throws always land safely.
 - Keep `src/sim` deterministic: seeded `Rng`, with no wall-clock time.
 - Write tests for every ported rule in `src/sim/*.test.ts`. After changing render or input, run `npm run smoke` and look at the screenshots.
 - Record every third-party asset and its licence in `ASSETS.md`. Only CC0, or licences that allow redistribution, after checking.

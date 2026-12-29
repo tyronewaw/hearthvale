@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import { BMAX } from './defs';
 import { Sim, growthMultiplier, homeGrowth } from './sim';
-import { calcCrops, fields, footprint, land, levelFor, mkV, newHome, placeStruct, popCount, rebuildMap, recheck, sizeOf, validSite } from './village';
+import { calcCrops, destroyStruct, fields, footprint, land, levelFor, mkV, moveTo, newHome, placeStruct, popCount, rebuildMap, recheck, sizeOf, validSite } from './village';
 import { emptyState } from './worldgen';
 import { DAY, N, TICK, idx } from './world';
 
@@ -17,6 +17,20 @@ function flatSim(h = 2): Sim {
 const run = (sim: Sim, seconds: number) => {
   for (let i = 0; i < seconds / TICK; i++) sim.tick();
 };
+
+describe('losing a workplace', () => {
+  it('sends a sleeping worker back to being a resident, so the morning still lets them out', () => {
+    const sim = flatSim(), home = newHome(sim, 20, 20, 3, 0), farm = placeStruct(sim, 'farm', 26, 20, 1)!;
+    const w = sim.S.vills.find((v) => v.home === home.id)!;
+    Object.assign(w, { type: 'worker', role: 'farmer', job: farm.id, in: true });
+    destroyStruct(sim, farm);
+    expect([w.type, w.job, w.home]).toEqual(['resident', null, home.id]);
+    const roamer = mkV(sim, 'worker', 30, 30, { job: farm.id });
+    sim.S.vills.push(roamer);
+    destroyStruct(sim, farm);
+    expect(roamer.type).toBe('settler');
+  });
+});
 
 describe('fields and levels', () => {
   it('counts the open flat 5×5 around a home', () => {
@@ -37,8 +51,8 @@ describe('fields and levels', () => {
     expect(fields(sim, 0, 0)).toBe(24);
   });
 
-  it('levels follow the prototype thresholds', () => {
-    expect([0, 3, 4, 8, 9, 13, 14, 18, 19, 24, 25].map(levelFor)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5]);
+  it('the land allows bigger homes at the prototype thresholds, with a tent for one before them', () => {
+    expect([0, 1, 3, 4, 8, 9, 13, 14, 18, 19, 24, 25].map(levelFor)).toEqual([0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6]);
   });
 });
 
@@ -47,7 +61,7 @@ describe('home growth', () => {
     const sim = flatSim(), S = sim.S;
     S.food = BALANCE.foodFull;
     S.t = DAY * 0.5; // spring
-    const b = newHome(sim, 20, 20, 1);
+    const b = newHome(sim, 20, 20, BMAX[6]);
     const sm = growthMultiplier(S);
     const g0 = homeGrowth(S, b, sm);
     expect(g0).toBeCloseTo((BALANCE.growBase + BALANCE.growPerLevel * 5) * BALANCE.growSeason[0]!);
@@ -78,11 +92,11 @@ describe('home growth', () => {
   it('a full home sends settlers out to found new homes', () => {
     const sim = flatSim(), S = sim.S;
     S.food = 200;
-    const b = newHome(sim, 30, 30, BMAX[5] - 0.01);
-    const before = S.vills.length;
+    const b = newHome(sim, 30, 30, BMAX[6]);
+    expect(b.pop).toBe(BMAX[6]);
     run(sim, 2);
-    expect(S.vills.filter((v) => v.type === 'settler').length).toBeGreaterThan(before);
-    expect(b.pop).toBeLessThan(BMAX[5]);
+    expect(S.vills.filter((v) => v.type === 'settler').length).toBeGreaterThan(0);
+    expect(b.pop).toBeLessThan(BMAX[6]);
   });
 });
 
@@ -99,11 +113,11 @@ describe('land changes', () => {
 
   it('a home shrinks when its fields are built over or forested', () => {
     const sim = flatSim(), S = sim.S;
-    const b = newHome(sim, 50, 50, 1);
-    expect(b.lv).toBe(5);
+    const b = newHome(sim, 50, 50, BMAX[6]);
+    expect(b.lv).toBe(6);
     for (let dx = -2; dx <= 2; dx++) S.tree[idx(50 + dx, 48)] = 1;
     recheck(sim);
-    expect(b.lv).toBe(4); // 20 fields
+    expect(b.lv).toBe(5); // 20 fields
   });
 });
 
@@ -184,13 +198,13 @@ describe('jobs and production', () => {
 });
 
 describe('a fresh world', () => {
-  it('starts with a Hearth and five settlers, who found homes on their own', () => {
+  it('starts with a Hearth and three young couples, who found homes on their own', () => {
     const sim = Sim.newWorld(42);
     expect(sim.S.structs.filter((s) => s.k === 'hearth' && s.tribe === 0)).toHaveLength(1);
-    expect(sim.S.vills.filter((v) => v.tribe === 0)).toHaveLength(5);
+    expect(sim.S.vills.filter((v) => v.tribe === 0 && v.mate > 0)).toHaveLength(6);
     run(sim, DAY * 2);
     expect(sim.S.homes.length).toBeGreaterThan(0);
-    expect(sim.S.popNow).toBeGreaterThanOrEqual(5);
+    expect(sim.S.popNow).toBeGreaterThanOrEqual(8);
   });
 
   it('is deterministic: the same seed and ticks give the same village', () => {
@@ -256,5 +270,21 @@ describe('bigger buildings (2×2)', () => {
     const v = mkV(sim, 'settler', 5, 5);
     land(sim, { k: 'v', v }, 21.8, 21.8, false); // the far corner tile
     expect(v.job).toBe(farm.id);
+  });
+});
+
+describe('walking', () => {
+  it('goes round a boulder, and stands beside one rather than in it', () => {
+    const sim = flatSim(), S = sim.S;
+    S.rock[idx(20, 20)] = 2;
+    const w = mkV(sim, 'settler', 17.5, 20.5);
+    [w.tx, w.ty] = [23.5, 20.55];
+    let near = 9;
+    for (let i = 0; i < 200 && !moveTo(sim, w, TICK, 1, false); i++) near = Math.min(near, Math.hypot(w.x - 20.5, w.y - 20.5));
+    expect(near).toBeGreaterThan(0.4);
+    expect(w.x).toBeCloseTo(23.5, 1);
+    [w.tx, w.ty] = [20.6, 20.5];
+    for (let i = 0; i < 200 && !moveTo(sim, w, TICK, 1, false); i++);
+    expect(Math.hypot(w.x - 20.5, w.y - 20.5)).toBeGreaterThan(0.4);
   });
 });

@@ -1,5 +1,6 @@
 // Close looks at the god pet, with the clock stepped by hand: a contact sheet of poses into shots/pet-<name>.jpg.
 // Usage: npm run petlook -- monkey1 [monkey2 …] [--act idle,walk,eat@1.2] [--view front,side,back,face,head,mug,profile,other,hand,palm,foot] [--size 480] [--seq 8] [--al 1|-1]
+//   Besides what it does in the game: walk, run, joy, hurt, and going from one to another: turn, stop, go, round.
 //   act@t is the pose t seconds into the act; --seq N draws N frames in a row of each act, for judging motion.
 import { writeFileSync } from 'node:fs';
 import { openStage } from './stage.mjs';
@@ -21,9 +22,27 @@ try {
       for (let j = 3; j <= 30; j++) for (let i = -11; i <= 11; i++) { const k = at(S.start[0] + i, S.start[1] + j); S.h[k] = h; S.tree[k] = 0; tiles.push(k); }
       sim.emit({ k: 'terrain', tiles }); sim.emit({ k: 'flora', tiles });
     };
+    /** Little journeys, to see one movement become the next: where it is, which way it means to face and whether it walks, t seconds in. */
+    const TRIPS = {
+      turn: (t) => [0, 0, t > 0.2 ? 2.1 : 0, false],
+      stop: (t) => [0, Math.min(t, 0.8) * 0.95, 0, t < 0.8],
+      go: (t) => { const u = Math.max(0, t - 0.2); return [Math.sin(2) * u * 0.95, Math.cos(2) * u * 0.95, u ? 2 : 0, u > 0]; },
+      round: (t) => [1.6 - 1.6 * Math.cos(t * 0.6), 1.6 * Math.sin(t * 0.6), t * 0.6, true],
+    };
     window.__pose = async ({ kind, stage, act, at, view, al, tod, calm, first, gap }) => {
       const [sx, sy] = S.start, r = hv.rig, R = hv.renderer;
-      if (act === 'walk' || act === 'run') window.__plain();
+      if (act === 'walk' || act === 'run' || TRIPS[act]) window.__plain();
+      if (TRIPS[act] && first) {
+        const upd = R.pet.update, k = [1, 1.9, 3][stage];
+        let t = 0, was = null;
+        R.pet.update = function (S2, fx, fz, time, ...rest) {
+          const P = S.pet;
+          t += Math.min(0.1, time - (was ?? time)); was = time;
+          const [x, y, a, mv] = TRIPS[act](window.__trip ? t : ((t = 0), 0));
+          P.x = P.px = sx + 0.5 + x * k; P.y = P.py = sy + 5.5 + y * k; P.face = Math.PI / 2 - a; P.mv = mv;
+          return upd.call(this, S2, fx, fz, time, ...rest);
+        };
+      }
       if (first) {
         S.t = 150 * 3 + tod * 150;
         sim.choosePet(kind, kind, sx + 0.5, sy + 5.5);
@@ -38,7 +57,7 @@ try {
       const P = S.pet, walk = act === 'walk' || act === 'run', cam = r.camera, top = R.pet.creature.rig.top * [1, 1.9, 3][stage];
       const upd = R.pet.update;
       if (window.__act !== act + at + stage + kind) { P.x = P.px = sx + 0.5; P.y = P.py = sy + 5.5; P.face = Math.PI / 2; } // each act starts from the same spot, facing us
-      P.act = walk || act === 'idle' || act === 'joy' || act === 'hurt' ? null : P.act?.id === act && window.__act === act + at + stage + kind ? P.act : { id: act, ph: 'do', t: 0, tx: P.x, ty: P.y }; // (the same act keeps its clock)
+      P.act = walk || TRIPS[act] || act === 'idle' || act === 'joy' || act === 'hurt' ? null : P.act?.id === act && window.__act === act + at + stage + kind ? P.act : { id: act, ph: 'do', t: 0, tx: P.x, ty: P.y }; // (the same act keeps its clock)
       if (window.__act !== act + at + stage + kind) { window.__act = act + at + stage + kind; window.__settle(1); if (act !== 'idle') window.__settle(Math.max(1, Math.round((at || 1) / 0.05)), 50); else window.__settle(12); }
       R.pet.touch.joy = act === 'joy' ? 1 : 0; R.pet.touch.hurt = act === 'hurt' ? 1 : 0;
       if (act === 'joy' || act === 'hurt') window.__settle(15);
@@ -51,6 +70,7 @@ try {
         };
         window.__settle(gap ? 1 : 14, gap || 50);
       } else P.mv = false;
+      window.__trip = true;
       const apply = r.apply, place = () => {
         const g = R.pet.centre.y - top * (act === 'sleep' ? 0.18 : 0.5), a = { front: 0.5, side: 1.5, back: 2.7, face: 0.32, head: 0, mug: 0.25, profile: 1.25, other: -0.7 }[view], mug = view === 'mug' || view === 'profile', face = view === 'face' || view === 'head' || mug;
         const x = r.fx + (P.x - r.fx), z = r.fz + (P.y - r.fz);

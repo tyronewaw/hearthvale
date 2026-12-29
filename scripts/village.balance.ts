@@ -2,13 +2,16 @@
  * Balance probe: a scripted, reasonably diligent player on a fresh planet. Every few
  * seconds it flattens land around homes, feeds trees to the Hearth, builds farms and
  * lumber camps, and staffs them. Prints one row per in-game day.
- *   npm run balance            (DAYS=40 SEED=42 to change)
+ *   npm run balance            (DAYS=40 SEED=42 to change; SAVE=file writes the village as a save, for `npm run perf -- --save file`)
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';
-import { BMAX } from '../src/sim/defs';
+import { BMAX, STRUCTS } from '../src/sim/defs';
 import { Sim } from '../src/sim/sim';
 import { bump } from '../src/sim/terrain';
+import { powerCap, wants } from '../src/sim/belief';
+import { ADULT, ELDER, years } from '../src/sim/people';
+import { serialize } from '../src/sim/save';
 import { hearth, tribePop, validSite, workersAt } from '../src/sim/village';
 import { DAY, TICK, idx, tdist, wrap } from '../src/sim/world';
 
@@ -16,8 +19,8 @@ const DAYS = Number(process.env.DAYS ?? 30), SEED = Number(process.env.SEED ?? 4
 
 it(`balance: ${DAYS} days, seed ${SEED}`, () => {
   const sim = Sim.newWorld(SEED), S = sim.S, R = sim.rng;
-  const rows: string[] = ['day   pop homes  sett  maxLv   food   wood  faith  farms workers   red joined'];
-  let next = 0;
+  const rows: string[] = ['day   pop homes  sett maxLv   food   wood  power    cap belief  bel%  pray  farms  work   red joined  kid% old%  couples nurs shrn  mood  want   homes by size'];
+  let next = 0, prayed = 0;
   const flattenAround = () => {
     // Pick a home and level one stray vertex in its 5×5 to the home's height (1 faith a step).
     const ours = S.homes.filter((o) => o.tribe === 0), b = ours[R.int(Math.max(1, ours.length))];
@@ -37,10 +40,15 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
       }
     }
   };
-  const settler = () => S.vills.find((v) => v.type === 'settler' && v.tribe === 0 && v.dizzy <= 0);
+  // whoever is free and grown up: wanderers first, then people off work
+  const settler = () => {
+    const free = S.vills.filter((v) => (v.type === 'settler' || (v.type === 'resident' && !v.in)) && v.tribe === 0 && v.dizzy <= 0 && years(S, v) >= ADULT && years(S, v) < 50);
+    return free.find((v) => v.type === 'settler') ?? free[0];
+  };
   const TPD = Math.round(DAY / TICK); // ticks per day (150 / 0.1 is not an exact float)
   for (let i = 0; i < DAYS * TPD; i++) {
     sim.tick();
+    prayed = Math.max(prayed, S.praying);
     const t = i * TICK;
     if (t >= next) {
       next = t + 4;
@@ -54,12 +62,13 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
         if (best && sim.grabTree(...best)) sim.drop(H.x + 0.5, H.y + 0.5);
       }
       const farms = S.structs.filter((s) => s.k === 'farm' && s.tribe === 0), lumbers = S.structs.filter((s) => s.k === 'lumber' && s.tribe === 0);
-      const want = farms.length < 1 + Math.floor(S.popNow / 60) || (S.food < 30 && farms.length < 2 + S.popNow / 25) ? 'farm' : lumbers.length < 1 + Math.floor(S.popNow / 150) ? 'lumber' : null;
-      if (H && want && S.wood >= (want === 'farm' ? 10 : 6)) {
+      const want = farms.length < 1 + Math.floor(S.popNow / 60) || (S.food < 30 && farms.length < 2 + S.popNow / 25) ? 'farm' : lumbers.length < 1 + Math.floor(S.popNow / 150) ? 'lumber'
+        : (S.wants.play ?? 0) > 0.4 ? 'nursery' : (S.wants.pray ?? 0) > 0.4 ? 'shrine' : null;
+      if (H && want && S.wood >= STRUCTS[want].wood) {
         // look outwards from the Hearth for the nearest spot with room (as a player would)
         let site: [number, number] | null = null, bd = 1e9;
-        for (let y = H.y - 18; y <= H.y + 18; y++)
-          for (let x = H.x - 18; x <= H.x + 18; x++) {
+        for (let y = H.y - 30; y <= H.y + 30; y++)
+          for (let x = H.x - 30; x <= H.x + 30; x++) {
             const d = tdist(x, y, H.x, H.y) + R.next() * 2;
             if (d < bd && validSite(sim, want, wrap(x), wrap(y))) {
               bd = d;
@@ -68,8 +77,13 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
           }
         if (site) sim.build(want, ...site);
       }
+      // a blessing now and then, when there's power to spare
+      if (S.faith > 60 && R.next() < 0.05) {
+        const b = S.homes.filter((o) => o.tribe === 0)[0], id = S.best >= 280 && S.faith > 120 ? 'fest' : S.best >= 110 && S.faith > 80 ? 'rain' : 'bloom';
+        if (b) sim.useTool(id, b.x, b.y);
+      }
       for (const s of S.structs) {
-        if (s.tribe !== 0) continue; // the player only staffs our own buildings
+        if (s.tribe !== 0 || !STRUCTS[s.k].cap) continue; // the player only staffs our own buildings
         const cap = s.k === 'hearth' ? 2 : s.k === 'farm' ? 3 : 2;
         if (workersAt(S, s) < cap) {
           const v = settler();
@@ -79,14 +93,18 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
     }
     if ((i + 1) % TPD === 0) {
       const d = (i + 1) / TPD;
-      rows.push([d, S.popNow, S.homes.filter((b) => b.tribe === 0).length, S.vills.filter((v) => v.type === 'settler' && v.tribe === 0).length, S.maxLv,
-        Math.round(S.food), Math.round(S.wood), Math.round(S.faith), S.structs.filter((s) => s.k === 'farm').length,
-        S.vills.filter((v) => v.type === 'worker').length, tribePop(S, 1), S.rival?.joined ?? 0].map((x, j) => String(x).padStart(j ? 6 : 3)).join(' '));
+      const ours = S.vills.filter((v) => v.tribe === 0), pc = (n: number) => Math.round((n / Math.max(1, ours.length)) * 100), built = (k: string) => S.structs.filter((s) => s.k === k && s.tribe === 0).length;
+      rows.push([d, S.popNow, S.homes.filter((b) => b.tribe === 0).length, ours.filter((v) => v.type === 'settler').length, S.maxLv,
+        Math.round(S.food), Math.round(S.wood), Math.round(S.faith), powerCap(S), Math.round(S.belief), Math.round(ours.reduce((n, v) => n + v.bel, 0) / Math.max(1, ours.length)), prayed, built('farm'),
+        ours.filter((v) => v.type === 'worker').length, tribePop(S, 1), S.rival?.joined ?? 0, pc(ours.filter((v) => years(S, v) < ADULT).length), pc(ours.filter((v) => years(S, v) >= ELDER).length),
+        ours.filter((v) => v.mate && v.sex).length, built('nursery'), built('shrine'), S.mood.toFixed(2), wants(S)[0]!.v > 0.3 ? wants(S)[0]!.id : '', '  ' + BMAX.map((_, l) => S.homes.filter((b) => b.tribe === 0 && b.lv === l).length).join(' ')].map((x, j) => String(x).padStart(j ? 6 : 3)).join(' '));
+      prayed = 0;
     }
   }
   const cap = S.homes.filter((b) => b.tribe === 0).reduce((n, b) => n + BMAX[b.lv]!, 0);
   rows.push(`home capacity ${cap}, best pop ${S.best}`);
   mkdirSync('shots', { recursive: true });
-  writeFileSync('shots/balance.txt', rows.join('\n') + '\n');
+  writeFileSync(process.env.OUT ?? 'shots/balance.txt', rows.join('\n') + '\n');
+  if (process.env.SAVE) writeFileSync(process.env.SAVE, serialize(sim.S));
   console.log(rows.join('\n'));
 });

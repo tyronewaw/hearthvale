@@ -175,6 +175,11 @@ gl_Position = projectionMatrix * mvPosition;`);
     this.n = 0;
   }
 
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.geo.dispose();
+  }
+
   /** Add a sprite: half-size `s`, turned by `spin`, squashed vertically by `squash`. Colours above 1 glow. */
   put(cell: number, x: number, y: number, z: number, s: number, c: Color, alpha: number, spin = 0, squash = 1, light = 1): void {
     if (this.n >= this.cap || alpha <= 0.003) return;

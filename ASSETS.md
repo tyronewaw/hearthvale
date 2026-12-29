@@ -8,14 +8,30 @@ Every third-party asset shipped with the game is listed here. Only add CC0 asset
 | Alegreya Sans (font, Regular and Bold) | [@fontsource/alegreya-sans](https://www.npmjs.com/package/@fontsource/alegreya-sans); by Juan Pablo del Peral, Huerta Tipográfica ([github.com/huertatipografica/Alegreya-Sans](https://github.com/huertatipografica/Alegreya-Sans)) | SIL Open Font License 1.1 (`node_modules/@fontsource/alegreya-sans/LICENSE`) | All other text. Self-hosted. |
 
 ## Made for this game (no third-party licence)
-- All 3D models are original, designed for this game by Claude: the land, water, trees, grass and clouds are built in code; the pets,
-  villagers, god hand and buildings are sculpted by the Python scripts in `scripts/creatures/` and `scripts/buildings/`, which also
-  paint the surfaces (`src/assets/surfaces.webp`) and the hand's creases (`src/assets/hand/hand.webp`). No outside meshes or textures.
+- All 3D models are original, designed for this game by Claude, except that the villagers' bodies start from MakeHuman's free body
+  (below): the land, water, trees, grass and clouds are built in code; the pets, god hand and buildings are sculpted by the Python
+  scripts in `scripts/creatures/` and `scripts/buildings/`, which also paint the surfaces (`src/assets/surfaces.webp`) and the
+  hand's creases (`src/assets/hand/hand.webp`). No outside textures.
+- The villagers' clothes (cut and draped by `wardrobe.py` with Blender's cloth simulation), hair, hats, tools, painted skin and
+  every movement (`src/render/folk-clips.ts`, written by hand; no motion capture) are the game's own too.
+- Character sheets (`design/sheets/*.webp`): 2D drawings the models are based on, made for this game from our own descriptions with an
+  image generator (OpenAI's gpt-image-2 through the owner's ElevenLabs account). They guide the sculpting and aren't shipped with the game.
 - Tool icons: drawn for this game as SVG (`src/ui/icons.ts`).
 - Building pictures and pet portraits (`src/assets/ui/*.webp`): rendered from the game's own models by `scripts/uiart.mjs`.
 - App icons (`public/icons/*.png`): the game's own round hut, by `scripts/icons.mjs`.
 - Other textures (water, clouds, grass, bark, leaves): generated in code when the game starts.
 - Sound effects and music: synthesised at runtime with WebAudio (`src/audio/audio.ts`).
+
+## Villager bodies (`src/assets/folk/*.bin`)
+The five bodies and their faces are shaped from MakeHuman's base mesh, its body shapes, its default bone weights and its face shapes,
+then given our own proportions, features, paint, clothes and hair by `scripts/creatures/`. The project owner approved the download.
+
+| Asset | Source | Licence | Used for |
+|---|---|---|---|
+| MakeHuman base mesh, targets and weights (from MPFB2) | packed as data in [anny 0.6.2](https://pypi.org/project/anny/); by the [MakeHuman team](https://static.makehumancommunity.org/about/license.html) | CC0 1.0 | bodies |
+| Face Units 01 | the same package; by Mika Suominen, MakeHuman community | CC0 1.0 | how faces move |
+
+Only the data files are read, when the models are made; the package's own code (Apache-2.0) isn't used or shipped.
 
 ## Villager voices (`src/assets/voices/*.ogg`)
 - **Lines:** written for this game in a made-up language (`src/audio/voice-lines.json`; recording sheet in `voices/VOICE_SHEET.md`).

@@ -36,7 +36,29 @@ b{font-weight:700}
 #dial{width:42px;height:42px;border-radius:50%;overflow:hidden;flex:none;position:relative;box-shadow:0 0 0 2px var(--stone),0 0 0 3.5px rgba(20,14,10,.5)}
 #dial i{position:absolute;inset:0;border-radius:50%;transform:rotate(var(--turn,0deg));background:radial-gradient(circle at 50% 24%,#ffd257 0 6px,transparent 6.6px),radial-gradient(circle at 46% 76%,#16203f 0 4.6px,transparent 5.200px),radial-gradient(circle at 50% 76%,#eef0ff 0 5.5px,transparent 6.100px),linear-gradient(#6db4e6 0 34%,#e8a06a 50%,#16203f 66%)}
 #dial::after{content:'';position:absolute;left:0;right:0;bottom:0;height:32%;background:#4c7034;border-radius:50% 50% 0 0/45% 45% 0 0}
-#stores{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:13px 0 12px;padding:9px 0 8px;border-block:1px solid rgba(243,232,208,.16)}
+/* prayer power: what miracles are paid with, and how much more there is room for */
+#power{display:flex;gap:10px;align-items:center;margin:13px 0 0;padding:10px 0 0;border-top:1px solid rgba(243,232,208,.16)}
+#power>.g{font-size:30px;flex:none;--g1:#bfe2ff;--g2:#8fc8ff;--g3:#e8f4ff;filter:drop-shadow(0 0 5px rgba(120,190,255,.55))}
+#power.praying>.g{animation:glowing 2.4s ease-in-out infinite}
+@keyframes glowing{50%{filter:drop-shadow(0 0 10px rgba(150,210,255,.95))}}
+#power>div{flex:1}
+#power p{margin:0 0 5px;display:flex;align-items:baseline;gap:6px;line-height:1}
+#power p b{font-size:22px;font-variant-numeric:lining-nums tabular-nums}
+#power p span{font-size:14px;color:var(--mist);white-space:nowrap}
+#power p em{margin-left:auto;font-style:normal;font-size:14px;color:#a9d6ff;font-variant-numeric:lining-nums tabular-nums}
+#power .meter i{background:linear-gradient(#b5dcff,#5b9be6)}
+#power.full .meter i{background:linear-gradient(#e8f5ff,#86bff5)}
+/* what they ask for: little hanging flags, fuller the more they want it */
+#wants{margin-top:10px;padding-top:9px;border-top:1px solid rgba(243,232,208,.16)}
+#wants>span{font-size:14px;color:var(--mist)}
+#wantl{display:flex;gap:7px;margin-top:5px}
+.want{flex:0 1 66px;padding:6px 3px 15px;display:grid;justify-items:center;gap:2px;font-size:13px;line-height:1.05;text-align:center;clip-path:polygon(0 0,100% 0,100% 100%,50% calc(100% - 10px),0 100%);border-radius:3px 3px 0 0;background:linear-gradient(0deg,#c8553c calc(var(--want,0)*100%),rgba(243,232,208,.13) calc(var(--want,0)*100%));transition:filter .2s}
+.want .g{font-size:21px;--g2:#ffd58a;--g3:#5d2a1c}
+.want:hover{filter:brightness(1.15)}
+.want.much .g{animation:asking 1.6s ease-in-out infinite}
+@keyframes asking{50%{transform:translateY(-2px) scale(1.08)}}
+@media (prefers-reduced-motion:reduce){#power>.g,.want .g{animation:none!important}}
+#stores{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:10px 0 12px;padding:9px 0 8px;border-block:1px solid rgba(243,232,208,.16)}
 .res{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:6px}
 .res .g{font-size:21px;grid-row:span 2}
 .res b{font-size:18px;line-height:1;font-variant-numeric:lining-nums tabular-nums}
@@ -49,7 +71,7 @@ b{font-weight:700}
 #folk p b{font-size:19px;font-variant-numeric:lining-nums tabular-nums}
 #folk span{color:var(--mist)}
 #folk .meter{margin:5px 0 6px}
-#folk .opt{font-size:14px;color:var(--mist)}
+#folk .opt{font-size:14px;color:var(--mist);white-space:normal;text-wrap:balance}
 #hrr{display:flex;justify-content:space-between;align-items:center;width:100%;margin-top:11px;padding:5px 10px;border-radius:6px;font-size:15px;background:rgba(217,100,74,.2);box-shadow:inset 3px 0 0 var(--madder)}
 #hrr:hover{background:rgba(217,100,74,.36)}
 #quest{padding:14px 17px 15px;cursor:pointer}
@@ -185,13 +207,15 @@ label.nm input{font:inherit;padding:9px 12px;width:190px;border:0;border-radius:
 
 #bMenu{display:none}
 @media(max-width:1120px){body:not(.m) .tool{width:62px}body:not(.m) .stone{width:52px;height:52px;font-size:33px}}
+@media(min-width:900px) and (max-width:1300px){body:not(.m) #dock{left:max(50%,652px)}}
+@media(max-height:700px){body:not(.m) #quest:not(:hover) p,body:not(.m) #quest small{display:none}body:not(.m) #quest{padding:11px 17px}}
 @media(max-height:760px){#petp .body #habits,#petp #petTricks{display:none}}
 
 /* small screens */
 body.m #left{width:auto;max-width:46vw;gap:7px;left:calc(8px + env(safe-area-inset-left));top:calc(8px + env(safe-area-inset-top))}
 body.m .cloth::after{display:none}
 body.m #hud{padding:8px 11px}body.m #when{display:none}body.m #stores{margin:0 0 7px;padding:0 0 6px;border-top:0;gap:8px}body.m .res span{display:none}body.m .res b{font-size:15px}body.m .res .g{font-size:17px;grid-row:auto}
-body.m #folk .opt,body.m #folk>.g,body.m #hpg{display:none}body.m #folk p{font-size:14px}body.m #folk .meter{margin:3px 0 0}body.m #hrr{margin-top:7px;padding:3px 8px;font-size:14px}
+body.m #power{margin:0 0 6px;padding:0;border:0;gap:6px}body.m #power>.g{font-size:19px}body.m #power p span,body.m #power p em,body.m #wants>span,body.m .want span{display:none}body.m #power p b{font-size:16px}body.m .want{flex-basis:34px;padding:4px 2px 11px}body.m #folk .opt,body.m #folk>.g,body.m #hpg{display:none}body.m #folk p{font-size:14px}body.m #folk .meter{margin:3px 0 0}body.m #hrr{margin-top:7px;padding:3px 8px;font-size:14px}
 body.m #quest{padding:7px 11px 8px}body.m #quest small,body.m #quest p{display:none}body.m #quest b{font-size:17px;margin:0}body.m #quest.open p{display:block;font-size:14px;margin-top:4px}
 body.m #right{right:calc(8px + env(safe-area-inset-right));top:calc(8px + env(safe-area-inset-top));gap:8px;max-width:52vw}
 body.m #bMenu{display:grid;margin-left:auto}body.m #top{flex-direction:column}body.m #top .rbtn:not(#bMenu){display:none}
@@ -228,7 +252,8 @@ body.m .pc{display:grid;grid-template-columns:74px 1fr;column-gap:12px;padding:9
 #voice b{display:block;font:600 19px/1.1 var(--head);color:#ffd58a}
 #voice.pocket b{color:#a9c0ee}
 @keyframes perch{50%{transform:translateY(-2.500px) rotate(-2deg)}}
-@media (max-width:1100px){#voice{bottom:130px;width:280px}}
+@media (max-width:1460px){#voice{bottom:132px}}
+@media (max-width:1100px){#voice{width:280px}}
 @media (prefers-reduced-motion:reduce){#voice svg{animation:none}}
 /* the shapes of drawn blessings: a line of light with a dot where it starts */
 .shape{width:48px;height:48px;overflow:visible}

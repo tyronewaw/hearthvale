@@ -6,6 +6,7 @@ import type { FlyerPose } from '../physics/physics';
 import { Hand, type HandPose } from './hand';
 import type { StructKind, ToolId } from '../sim/defs';
 import type { SimEvent } from '../sim/events';
+import { petPulls } from '../sim/pet';
 import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
 import { hash2 } from '../sim/rng';
 import { CHUNK, CHUNKS, N, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
@@ -20,6 +21,7 @@ import { Grass } from './grass';
 import { GroundMaps } from './ground';
 import { setClearView, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
 import { Goods } from './goods';
+import { Graves } from './graves';
 import { Leash } from './leash';
 import { castsShadow, worldMat } from './materials';
 import { Miracles } from './miracle';
@@ -41,6 +43,8 @@ import { SHEAVES, Whirl } from './whirl';
 /** Per-frame UI state the renderer needs (what the player is pointing at and doing). */
 export interface ViewState {
   dt: number;
+  /** How fast the game runs (×1, 2, 4). */
+  speed: number;
   /** Interpolation between the last two sim ticks, 0..1. */
   alpha: number;
   hover: GroundHit | null;
@@ -106,6 +110,7 @@ export class GameRenderer {
   /** Things that left a heap in the hand, growing back to their own size: seconds since, and how small they were. */
   private shrunk = new WeakMap<object, { t: number; s: number }>();
   private goods: Goods;
+  private graves: Graves;
   private leash: Leash;
   private stake: Mesh;
   /** The season the loose leaves were last coloured for. */
@@ -120,7 +125,7 @@ export class GameRenderer {
   private lamp: PointLight | null = null;
   private effects: Effects;
   /** Our land's border (blue) and the Red tribe's (red), drawn on the ground. */
-  readonly border = new Border();
+  readonly border: Border;
   private post: Post | null;
   /** Thrown blessings that came down since the game last looked. */
   readonly landed: { id: ToolId; x: number; z: number }[] = [];
@@ -154,9 +159,10 @@ export class GameRenderer {
     this.scene.add(this.water.mesh);
     this.grass = new Grass(this.scene, q);
     this.flora = new Flora(S, this.scene, q, this.maps);
+    this.border = new Border(this.scene, this.maps);
     this.clouds = new Clouds(this.scene, q.clouds);
     this.particles = new Particles(this.scene);
-    this.buildings = new Buildings(this.scene, this.particles);
+    this.buildings = new Buildings(this.scene, this.particles, q.straw);
     this.villagers = new Villagers(this.scene, q);
     this.ready = Promise.all([this.buildings.ready, this.villagers.ready]);
 
@@ -189,11 +195,14 @@ export class GameRenderer {
     }
     this.hand = new Hand(this.scene);
     this.pet = new PetView(this.scene, q.tier === 'low' ? 0 : q.tier === 'medium' ? 12 : 30);
+    this.pet.treeOn = (x, y) => this.flora.treeOn(x, y);
+    this.pet.onSpill = (what, p, n) => this.particles.emit(what, wrap(p.x), p.y, wrap(p.z), n);
     this.effects = new Effects(this.scene);
     this.miracles = new Miracles(this.scene);
     this.stroke = new LightStroke(this.scene);
     this.whirl = new Whirl(this.scene);
     this.goods = new Goods(this.scene);
+    this.graves = new Graves(this.scene);
     this.leash = new Leash(this.scene);
     const post = new CylinderGeometry(0.045, 0.03, 0.62, 8), wood = snowy(worldMat(new MeshLambertMaterial({ color: '#7a5634' })), 0.6);
     this.stake = new Mesh(post, wood);
@@ -265,6 +274,7 @@ export class GameRenderer {
   setState(S: State): void {
     this.S = S;
     this.maps.setState(S);
+    this.border.shaken = true;
     this.terrain.rebuildAll();
     this.flora.setState(S);
   }
@@ -274,6 +284,7 @@ export class GameRenderer {
     if (e.k === 'terrain') {
       for (const t of e.tiles) chunksRound(t, this.dirty);
       this.flora.markDirty();
+      this.border.shaken = true;
     } else if (e.k === 'flora') this.flora.markDirty();
     else if (e.k === 'spark') this.particles.emit(e.kind, e.x, standY(this.S, e.x, e.y) + (e.kind === 'splash' ? 0.05 : 0.55), e.y, e.n);
   }
@@ -324,7 +335,7 @@ export class GameRenderer {
     this.cull(fx, fz);
     this.terrain.place(fx, fz, this.vis, this.rig.dist > 40);
     const cam = this.rig.camera.position;
-    this.flora.update(fx, fz, this.vis, cam.x, cam.z);
+    this.flora.update(fx, fz, this.vis, cam.x, cam.y, cam.z);
     this.maps.update(time, view.dt, view.crops);
     setClearView(this.rig.dist < 24 ? this.rig.dist : 0, this.rig.camera);
     this.grass.update(fx, fz, this.rig.dist, this.rig.yaw);
@@ -361,6 +372,7 @@ export class GameRenderer {
       put(this.rocks, nr++, x, y, z, q, (0.7 + size * 0.25) * sc);
     };
     this.goods.begin(S, fx, fz);
+    this.graves.update(S, fx, fz, this.rig.dist);
     const h = S.held, load = isLoad(h) ? h : null, heap = load && (loadSize(load) > (load.k === 'food' || load.k === 'wood' ? 20 : load.k === 'grain' ? 0 : 1) || !!view.whirl) ? load : null;
     if (h && view.handTarget) {
       const g = this.hand.grip, gx = wrap(g.x), gz = wrap(g.z);
@@ -470,9 +482,15 @@ export class GameRenderer {
     this.rocks.instanceMatrix.needsUpdate = true;
     this.rocks.instanceColor!.needsUpdate = true;
     const T = view.handTarget, over = T ? T.y - surfaceY(S, wrap(T.x), wrap(T.z)) : 99;
-    const god = T && this.rig.dist < 26 && over < 2.4 ? { x: wrap(T.x), z: wrap(T.z), near: 1 - over / 2.4, miracle: !!view.miracle || this.stroke.phase === 'draw' } : null;
-    this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god);
+    const god = T && this.rig.dist < 26 && over < 2.4 ? { x: wrap(T.x), y: T.y, z: wrap(T.z), near: 1 - over / 2.4, miracle: !!view.miracle || this.stroke.phase === 'draw' } : null;
     this.pet.update(S, fx, fz, time, view.alpha, this.rig.dist, 1 - this.sky.night, this.rig.camera.position);
+    this.flora.pull(petPulls(S));
+    const caught = this.pet.holds === null ? undefined : S.vills.find((v) => v.id === this.pet.holds);
+    if (caught) {
+      const p = v3.set(0, -this.pet.grasp, 0).applyQuaternion(this.pet.held).add(this.pet.handAt);
+      extra.push({ v: caught, x: wrap(p.x), z: wrap(p.z), y: p.y, pose: 'held', q: this.pet.held });
+    }
+    this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god, view.speed);
     const lead = view.leash, P = S.pet, tied = !!lead && !!P && this.pet.centre.visible;
     this.stake.visible = tied && Array.isArray(lead) && tdist(lead[0], lead[1], P!.x, P!.y) < 14;
     let from: Vector3 | null = null;
@@ -486,7 +504,7 @@ export class GameRenderer {
     this.leash.update(view.dt, from, tied && from ? this.pet.tie(from) : null, 0.016 + 0.006 * (P?.stage ?? 0), (x, z) => surfaceY(S, wrap(x), wrap(z)), tied ? this.pet.trunk() : []);
     this.effects.update(S, fx, fz, time, this.sky.night, this.rig.dist);
     this.border.strong = view.tool === 'build' || !!view.bless;
-    this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6));
+    this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6), fx, fz, this.vis, this.rig.dist);
     const G = view.whirl;
     this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G);
     // festival music: notes rise from people dancing in the streets

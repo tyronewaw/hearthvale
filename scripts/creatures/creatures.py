@@ -7,6 +7,7 @@ Writes src/assets/creatures/<kind><stage>.bin and rig.json; previews go to shots
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 
@@ -17,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hair  # noqa: E402
 from ape import monkey  # noqa: E402
 from bird import chicken, join  # noqa: E402
+from hen import hen  # noqa: E402
 from ram import sheep  # noqa: E402
 from sculpt import Paint, pack  # noqa: E402
 
@@ -24,7 +26,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 OUT = os.path.join(ROOT, "src", "assets", "creatures")
 
 
-KINDS = {"sheep": sheep, "monkey": monkey, "chicken": chicken}
+KINDS = {"sheep": sheep, "monkey": monkey, "chicken": lambda stage: hen(stage) if stage == 1 else chicken(stage)}
 
 
 def relief(p, n, laid, r=0.042):
@@ -56,6 +58,32 @@ def lids(P, info):
     return out
 
 
+def nod(S, p, bi, bw, far=0.75):
+    """The skin with the head thrown back, which shows how much throat there really is to cover."""
+    names = list(S.joints)
+    w = (bw * np.isin(bi, [names.index(b) for b in S.on_head()])).sum(1)[:, None]
+    c, r = S.at("head"), p - S.at("head")
+    q = np.stack([r[:, 0], math.cos(far) * r[:, 1] + math.sin(far) * r[:, 2], -math.sin(far) * r[:, 1] + math.cos(far) * r[:, 2]], 1) + c
+    return p * (1 - w) + q * w
+
+
+def settle(S, p, f, n, bi, bw):
+    """At the corners of the mouth the skin was laid open and has folded shut, so its light is worked out again from how it lies now."""
+    c = np.cross(p[f[:, 1]] - p[f[:, 0]], p[f[:, 2]] - p[f[:, 0]])
+    m = np.zeros_like(p)
+    for i in range(3):
+        np.add.at(m, f[:, i], c)
+    for _ in range(3):
+        s = np.zeros_like(p)
+        for i in range(3):
+            np.add.at(s, f[:, i], m[f].sum(1))
+        m = s / np.maximum(1e-12, np.linalg.norm(s, axis=1, keepdims=True))
+    names = list(S.joints)
+    k = np.clip((bw * np.isin(bi, [names.index(b) for b in ("grinL", "grinR")])).sum(1) * 3, 0, 1)[:, None]
+    n = n * (1 - k) + m * k
+    return n / np.maximum(1e-9, np.linalg.norm(n, axis=1, keepdims=True))
+
+
 def make(kind, stage, skin=28000, coat=9000):
     S, paint, info, *more = KINDS[kind](stage)
     ease = info.pop("ease", 0)
@@ -65,6 +93,8 @@ def make(kind, stage, skin=28000, coat=9000):
         S.lift(info["spread"])
     if "gape" in info:
         S.drop_jaw(info.pop("gape"))
+    if "crane" in info:
+        S.crane(info.pop("crane"))
     tress, skin, coat = info.pop("tress", None), info.pop("skin", skin), info.pop("shell", coat)
     plume = "plume" in info
     meshes, locks = [], None
@@ -78,8 +108,10 @@ def make(kind, stage, skin=28000, coat=9000):
         laid = p
         if S.angle:
             arm = S.as_arm(p)
-        if S.angle or S.gape:
+        if S.angle or S.gape or S.up is not None:
             p, n = S.rest(p, n, bi, bw)
+            if S.zip:
+                n = settle(S, p, f, n, bi, bw)
         P = Paint(p, n)
         P.arm, P.laid, P.bones, P.bi, P.bw = arm, laid, list(S.joints), bi, bw
         P.coat = i == 1
@@ -88,7 +120,7 @@ def make(kind, stage, skin=28000, coat=9000):
         turn = relief(p, n, laid)[:, None]
         tone = np.where(turn < 0, 1 + turn * np.array([0.40, 0.46, 0.48]), 1 + turn * np.array([0.30, 0.26, 0.20]))
         tone = 1 + (tone - 1) * np.clip(P.fur * 3, 0.25, 1)[:, None]
-        P.rgb, P.tip = P.rgb * tone, P.tip * tone
+        P.rgb, P.tip = hair.within(P.rgb * tone), hair.within(P.tip * tone)
         P.comb /= np.maximum(1, np.linalg.norm(P.comb, axis=1, keepdims=True))
         fur = np.clip(P.fur / 2, 0, 1)
         shade = 1 - (1 - ao) * P.soft
@@ -102,7 +134,9 @@ def make(kind, stage, skin=28000, coat=9000):
             m = {k: (inv.reshape(f.shape) if k == "f" else a[idx]) for k, a in m.items()}
         if i == 0 and tress is not None:
             S.shapes = S.still or body
+            m["open"] = nod(S, p, bi, bw)
             locks = hair.grow(S, m, P, **tress)
+            del m["open"]
             print(f"  {len(locks['curve'])} {'feathers' if tress.get('feather') else 'locks'}")
             top = float(p[:, 1].max())
             if plume:  # dark down under the feathers, and the long quills of wings and tail

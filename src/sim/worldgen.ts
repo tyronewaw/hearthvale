@@ -1,3 +1,4 @@
+import { BALANCE } from './balance';
 import { QUEST_VERSION } from './defs';
 import { Rng } from './rng';
 import { isWater, setVertices, tileFlat } from './terrain';
@@ -56,7 +57,7 @@ export function emptyState(seed: number): State {
     rains: [],
     fest: 0,
     cheers: [],
-    stat: { strokes: 0, drops: 0, throws: 0, woodIn: 0, taught: 0 },
+    stat: { strokes: 0, drops: 0, throws: 0, woodIn: 0, taught: 0, born: 0, weds: 0, died: 0, again: 0, blessed: 0 },
     hinted: {},
     pet: null,
     poos: [],
@@ -64,6 +65,17 @@ export function emptyState(seed: number): State {
     qv: QUEST_VERSION,
     nature: 0,
     rival: null,
+    fam: 2,
+    belief: 0,
+    praying: 0,
+    mood: 1,
+    wants: {},
+    asked: {},
+    scare: 0,
+    stale: {},
+    newIn: BALANCE.newcomersEvery,
+    graves: [],
+    yard: [null, null],
   };
 }
 
@@ -89,7 +101,7 @@ export function generateWorld(seed: number): State {
     const k = (e[i]! - q) / (emax - q);
     if (k <= 0) continue;
     // Most land low and gentle, a few tall peaks, with a little jitter for ragged coasts.
-    S.h[i] = clamp(Math.round(Math.pow(k, 1.2) * MAXH * 1.1 + 0.6 + (R.next() - 0.5) * 0.8), 0, MAXH);
+    S.h[i] = clamp(Math.round(Math.pow(k, 1.2) * MAXH * 1.2 + 0.6 + (R.next() - 0.5) * 0.8), 0, MAXH);
   }
 
   // 3. Enforce the slope rule by pulling down vertices that tower over a neighbour.
@@ -109,6 +121,18 @@ export function generateWorld(seed: number): State {
       }
   }
 
+  // Broad hills with calm ground between them, not a rash of bumps one tile wide: each height becomes the middle one
+  // of the nine round it (which can't break the slope rule). Coasts lose their crumbs too.
+  for (let pass = 0; pass < 2; pass++) {
+    const was = Int8Array.from(S.h), nine = new Int8Array(9);
+    for (let y = 0; y < N; y++)
+      for (let x = 0; x < N; x++) {
+        nine[8] = was[y * N + x]!;
+        D8.forEach(([dx, dy], i) => (nine[i] = was[idx(x + dx, y + dy)]!));
+        S.h[y * N + x] = nine.sort()[4]!;
+      }
+  }
+
   // Fill one-vertex pits: a lone sea vertex inside land would show as a hexagonal hole.
   // Its neighbours are all exactly 1 (slope rule), so lifting it to 1 keeps the rule.
   for (let y = 0; y < N; y++)
@@ -124,7 +148,8 @@ export function generateWorld(seed: number): State {
       const t = y * N + x, flat = tileFlat(S, x, y);
       const u = x / N, v = y / N, avg = (S.h[t]! + S.h[idx(x + 1, y)]! + S.h[idx(x, y + 1)]! + S.h[idx(x + 1, y + 1)]!) / 4;
       const wood = smooth(0.44, 0.66, grove9(u, v) * 0.68 + grove26(u, v) * 0.32);
-      if (R.next() < (flat ? 0.015 + 0.13 * wood : 0.05 + 0.6 * wood)) {
+      const wet = [0, 1, N, N + 1].filter((o) => S.h[idx(x + (o % N), y + ((o / N) | 0))] === 0).length;
+      if (R.next() < (wet > 1 ? 0 : wet ? 0.4 : 1) * (flat ? 0.015 + 0.13 * wood : 0.05 + 0.6 * wood)) {
         const pine = smooth(0.35, 0.65, pines(u, v)) * 0.75 + smooth(2, 5, avg) * 0.6, k = R.next();
         S.tree[t] = k < pine ? 2 : R.next() < 0.6 - wood * 0.42 ? 3 : 1;
       }

@@ -5,6 +5,8 @@ import { SHAPES, isDrawn, shapeSvg, type Drawn } from '../input/gesture';
 import { glyph, picture } from './icons';
 import { blueHomes, tribePop } from '../sim/village';
 import { QUESTS } from '../sim/quests';
+import { WANTS, askFor, dailyPower, might, powerCap, prayerPower, wants } from '../sim/belief';
+import { ADULT, ELDER, years } from '../sim/people';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -38,6 +40,7 @@ export class Ui {
 
   private descT = 0;
   private barKey = '';
+  private wantKey = '';
 
   constructor(private h: UiHandlers) {
     for (const e of document.querySelectorAll<HTMLElement>('[data-g]')) e.insertAdjacentHTML('afterbegin', glyph(e.dataset.g!));
@@ -73,6 +76,11 @@ export class Ui {
     $('bStart').onclick = () => {
       this.toggleHelp(false);
       this.h.helpClosed();
+    };
+    $('bRescue').onclick = () => $('rescue').classList.remove('show');
+    $('bFresh').onclick = () => {
+      $('rescue').classList.remove('show');
+      this.h.newWorld();
     };
     $('bNew').onclick = () => $('conf').classList.add('show');
     $('bNo').onclick = () => $('conf').classList.remove('show');
@@ -119,6 +127,15 @@ export class Ui {
     $('win').classList.add('show');
   }
 
+  /** The saved world would not open, but a copy of it did, and is there behind this card. */
+  showRescue(day: number, keep: boolean): void {
+    $('rescueDay').textContent = `Your last good world, day ${day}`;
+    $('rescueTxt').textContent = keep
+      ? 'Your saved world was damaged and would not open. This copy of it was kept safe, so you can carry on from here. The damaged one is kept too, untouched.'
+      : 'Your saved world was damaged and would not open. This copy of it was kept safe. There is no room left to store the damaged one as well, so this visit will not be saved.';
+    $('rescue').classList.add('show');
+  }
+
   setPaused(p: boolean): void {
     face('bPause', p ? 'play' : 'pause', p ? 'Play (Space)' : 'Pause (Space)');
     $('bPause').classList.toggle('on', p);
@@ -130,7 +147,7 @@ export class Ui {
     const T = TOOLS.find((t) => t.id === id)!, wood = (n: number) => (n ? `${n} wood` : 'free');
     const [name, cost, text] = id === 'build'
       ? [STRUCTS[k].name, wood(STRUCTS[k].wood), STRUCTS[k].desc]
-      : [T.name, best < T.need ? `unlocks at ${T.need} villagers` : T.cost ? `${T.cost} faith` : '', T.desc];
+      : [T.name, best < T.need ? `unlocks at ${T.need} villagers` : T.cost ? `${T.cost} prayer power` : '', T.desc];
     const el = $('desc');
     el.innerHTML = `${isDrawn(id) ? shapeSvg(id) : ''}<b>${name}</b>${cost ? `<i>${cost}</i>` : ''}<span>${text}${isDrawn(id) ? ' Or draw its shape on the land.' : ''}</span>`;
     el.classList.add('peek');
@@ -175,16 +192,37 @@ export class Ui {
   hud(S: State, rdt: number): void {
     if ((this.hudT -= rdt) > 0) return;
     this.hudT = 0.25;
+    const cap = powerCap(S), daily = dailyPower(S), prayer = prayerPower(S), full = S.faith >= cap - 0.5;
     $('hf').textContent = String(Math.floor(S.faith));
+    $('hfb').style.width = Math.min(100, (S.faith / cap) * 100) + '%';
+    $('hfr').textContent = full ? 'full' : `+${(daily + prayer).toFixed(1)}`;
+    $('power').classList.toggle('full', full);
+    $('power').classList.toggle('praying', S.praying > 0);
+    $('power').title = `Prayer power pays for miracles. You can hold ${cap}: more belief makes room for more.\n` +
+      `Every second your people give ${daily.toFixed(1)}` + (S.praying ? `, and ${S.praying} at prayer give ${prayer.toFixed(1)}` : '. People at prayer give much more');
+    $('hb').textContent = String(Math.round(S.belief));
+    $('hbel').title = `Belief: how many of your people believe in you, and how much.\nMore of it brings prayer power faster, and your miracles reach ${Math.round((might(S) - 1) * 100)}% further.\nMiracles, gifts and prayer raise it.`;
     $('hfo').textContent = String(Math.floor(S.food));
     $('hfo').parentElement!.classList.toggle('low', S.food <= 0);
     $('hwo').textContent = String(Math.floor(S.wood));
     $('hp').textContent = String(S.popNow);
     $('hpb').style.width = Math.min(100, (S.popNow / BALANCE.goal) * 100) + '%';
     $('hpg').textContent = `of ${BALANCE.goal}`;
-    const homes = blueHomes(S), free = S.vills.filter((v) => v.type === 'settler' && v.tribe === 0).length;
+    const homes = blueHomes(S);
+    let free = 0, kids = 0, old = 0, pairs = 0;
+    for (const v of S.vills) {
+      if (v.tribe !== 0) continue;
+      const y = years(S, v);
+      if (v.type === 'settler') free++;
+      if (y < ADULT) kids++;
+      else if (y >= ELDER) old++;
+      if (v.mate && v.sex) pairs++;
+    }
     $('hh').textContent = `${homes} ${homes === 1 ? 'home' : 'homes'}`;
     $('hw').textContent = free ? `${free} looking for land` : 'everyone settled';
+    const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+    $('hfam').textContent = `${n(pairs, 'couple', 'couples')}, ${n(kids, 'child', 'children')}, ${n(old, 'elder', 'elders')}`;
+    this.asks(S);
     const rv = S.rival && !S.rival.united;
     $('hrr').hidden = !rv;
     if (rv) {
@@ -195,6 +233,27 @@ export class Ui {
     $('dial').style.setProperty('--turn', `${(t - 0.5) * 360}deg`);
     $('hd').textContent = `Day ${Math.floor(S.t / DAY) + 1}`;
     $('hs').textContent = `${SEASONS[season(S.t)]} ${t < 0.22 || t > 0.8 ? 'night' : t < 0.5 ? 'morning' : t < 0.68 ? 'afternoon' : 'evening'}`;
+  }
+
+  /** What the village is asking for, as flags that fill up the more they want it. Click one to hear what would help. */
+  private asks(S: State): void {
+    const top = wants(S).filter((w) => w.v > 0.3).slice(0, 3), key = top.map((w) => w.id).join();
+    $('wants').hidden = !top.length;
+    if (key !== this.wantKey) {
+      this.wantKey = key;
+      $('wantl').innerHTML = top.map((w) => `<button class="want" id="w-${w.id}">${glyph(w.id === 'play' ? 'games' : w.id)}<span>${WANTS[w.id].name}</span></button>`).join('');
+      for (const w of top) {
+        const el = $('w-' + w.id);
+        el.onclick = () => this.toast(el.title);
+      }
+    }
+    for (const w of top) {
+      const el = $('w-' + w.id);
+      const ask = askFor(S, w.id);
+      if (el.title !== ask) el.title = ask;
+      el.style.setProperty('--want', w.v.toFixed(2));
+      el.classList.toggle('much', w.v > 0.75);
+    }
   }
 
   /** Show a tooltip near the pointer, or hide it with html = null. */

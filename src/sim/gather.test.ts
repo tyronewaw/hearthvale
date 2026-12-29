@@ -101,10 +101,10 @@ describe('gathering with the hand', () => {
     expect(reapable(sim, field)).toBe(false);
   });
 
-  it('grain given to a family is a feast', () => {
-    const sim = land(), home = newHome(sim, 80, 80, 1);
+  it('grain given to a family is a feast, and brings a child nearer', () => {
+    const sim = land(), home = newHome(sim, 80, 80, 1), was = home.grow;
     sim.landed({ k: 'grain', n: 5 }, 80.5, 80.5, false);
-    expect(home.pop).toBeCloseTo(1 + 5 * G.grainFood * BALANCE.foodGrow);
+    expect(home.grow).toBeCloseTo(was + 5 * G.grainFood * BALANCE.foodGrow);
   });
 
   it('holding on over the store takes more, never more than there is', () => {

@@ -1,4 +1,4 @@
-import { idx, type State } from '../sim/world';
+import { N, idx, type State } from '../sim/world';
 
 /**
  * Mapping from sim units to world units. One tile is 1×1 world units (x = tile x,
@@ -32,6 +32,28 @@ function curve(a: number, b: number, c: number, d: number, t: number): number {
   return b * (2 * t3 - 3 * t2 + 1) + m0 * (t3 - 2 * t2 + t) + c * (3 * t2 - 2 * t3) + m1 * (t3 - t2);
 }
 
+/** Where the waterline crosses the last step down into the sea wanders in and out a little, so coasts don't follow the tiles. */
+function wander(x: number, z: number): number {
+  const a = (x * 2 * Math.PI) / N, b = (z * 2 * Math.PI) / N;
+  return (Math.sin(a * 13 + b * 9) + Math.sin(b * 17 - a * 6 + 1.7) + Math.sin(a * 27 + b * 22 + 0.6) * 0.8 + Math.sin(b * 31 - a * 25 + 3.1) * 0.8) / 3.6;
+}
+
+/**
+ * The shape of a beach: between dry land and the sea bed the ground runs down in a long hollow curve, nearly level
+ * where the waves wash, and only then drops away. Its two ends stay where they were.
+ */
+function shelve(y: number, x: number, z: number): number {
+  if (y >= STEP - 1e-6 || y <= SEA_FLOOR + 1e-6) return y;
+  // (half way back to an even slope, so the sand has no rounded lip)
+  const r = (STEP - y) / (STEP - SEA_FLOOR), s = (r + 0.5 - Math.sin(Math.asin(1 - 2 * r) / 3)) / 2, wet = 0.68 + 0.16 * wander(x, z);
+  if (s < wet) {
+    const u = 1 - s / wet;
+    return WATER_Y + (STEP - WATER_Y) * (0.4 * u + 0.6 * u ** 1.6);
+  }
+  const u = (s - wet) / (1 - wet);
+  return WATER_Y - (WATER_Y - SEA_FLOOR) * (0.25 * u + 0.75 * u ** 1.5);
+}
+
 /**
  * Terrain surface height in world units at a fractional tile position. A monotone cubic
  * surface through the vertex heights: hills roll and coasts curve, flat tiles stay exactly
@@ -43,7 +65,7 @@ export function surfaceY(S: State, x: number, z: number): number {
     const zz = z0 + k;
     return curve(yOf(H[idx(x0 - 1, zz)]!), yOf(H[idx(x0, zz)]!), yOf(H[idx(x0 + 1, zz)]!), yOf(H[idx(x0 + 2, zz)]!), fx);
   };
-  return curve(row(-1), row(0), row(1), row(2), fz);
+  return shelve(curve(row(-1), row(0), row(1), row(2), fz), x, z);
 }
 
 /** The surface you would stand on: terrain, or the water where it is deeper. */

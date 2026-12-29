@@ -125,7 +125,7 @@ const sections = {
     await desk.evaluate(() => { const r = window.__hv.rig, [x, z] = window.__hv.sim().S.start; r.fx = x + 0.5; r.fz = z + 0.5; r.zoom = 0.4; r.yaw = 0.7; r.apply(); });
     for (const [name, day, tod] of [['tod-morning', 0, 0.36], ['tod-noon', 0, 0.5], ['tod-dusk', 0, 0.755], ['tod-night', 0, 0.93],
       ['season-summer', 3, 0.45], ['season-autumn', 6, 0.45], ['season-winter', 9, 0.45]]) {
-      await shot(desk, name, ({ day, tod }) => { window.__hv.sim().S.t = (day + tod) * 150; }, { day, tod });
+      await shot(desk, name, ({ day, tod }) => { window.__hv.setTime((day + tod) * 150); }, { day, tod });
     }
     await desk.close();
   },
@@ -138,7 +138,7 @@ const sections = {
     await desk.evaluate(() => {
       const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start;
       sim.sandbox = true;
-      S.t = 150 * 0.3;
+      window.__hv.setTime(150 * 0.3);
       hv.ff(150 * 3);
       // a farm and a lumber camp go up near the Hearth (still building when we look)
       for (const [k, dx, dy] of [['farm', 5, 0], ['lumber', -5, 2], ['shrine', 0, 6]]) {
@@ -154,9 +154,9 @@ const sections = {
     console.log('village after 3 days', village);
     if (!village.homes) errors.push('village: no homes after 3 days');
     if (!village.structs.includes('hearth')) errors.push('village: the Hearth is gone');
-    await shot(desk, 'village-noon', () => { const S = window.__hv.sim().S; S.t = Math.floor(S.t / 150) * 150 + 0.45 * 150; });
-    await shot(desk, 'village-night', () => { const S = window.__hv.sim().S; S.t = Math.floor(S.t / 150) * 150 + 0.9 * 150; });
-    await desk.evaluate(() => { const S = window.__hv.sim().S; S.t = Math.floor(S.t / 150) * 150 + 1.45 * 150; });
+    await shot(desk, 'village-noon', () => { const S = window.__hv.sim().S; window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.45 * 150); });
+    await shot(desk, 'village-night', () => { const S = window.__hv.sim().S; window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.9 * 150); });
+    await desk.evaluate(() => { const S = window.__hv.sim().S; window.__hv.setTime(Math.floor(S.t / 150) * 150 + 1.45 * 150); });
     await frames(desk, 3);
 
     // The hand: grab a real villager with the mouse; a slow move drops, a flick throws.
@@ -298,7 +298,7 @@ const sections = {
       };
       hv.setTool('rain');
       const r = hv.rig; r.fx = sx + 0.5; r.fz = sy + 0.5; r.zoom = 0.3; r.yaw = 0.7; r.apply();
-      S.t = Math.floor(S.t / 150) * 150 + 0.47 * 150;
+      window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.47 * 150);
       return { ...res, rains: S.rains.length, fest: S.fest };
     });
     console.log('blessings cast', cast);
@@ -306,7 +306,7 @@ const sections = {
     await pg.mouse.move(700, 380);
     await frames(pg, 8);
     await snap(pg, 'blessings-day');
-    await pg.evaluate(() => { const S = window.__hv.sim().S; S.t = Math.floor(S.t / 150) * 150 + 0.9 * 150; });
+    await pg.evaluate(() => { const S = window.__hv.sim().S; window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.9 * 150); });
     await frames(pg, 8);
     await snap(pg, 'blessings-night');
     const quest = await pg.evaluate(() => document.getElementById('qt').textContent);
@@ -416,6 +416,32 @@ const sections = {
     await ctx.close();
   },
 
+  // ---------- a damaged save offers the last good world ----------
+  rescue: async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    let pg = await ctx.newPage();
+    watch(pg, 'rescue');
+    await open(pg, '&fresh&nohelp&nopet');
+    await pg.evaluate(() => { const S = window.__hv.sim().S; S.t = 150 * 13.4; window.__hv.save(); });
+    const seed = await pg.evaluate(() => window.__hv.sim().S.seed);
+    await pg.close(); // (closing saves once more: the damage has to come after that)
+    pg = await ctx.newPage();
+    await pg.goto(`${BASE}/legacy/`);
+    await pg.evaluate(() => localStorage.setItem('hearthvale-v3', localStorage.getItem('hearthvale-v3').slice(0, 4000)));
+    await pg.close();
+    pg = await ctx.newPage();
+    watch(pg, 'rescue 2');
+    await open(pg, '&nopet');
+    const got = await pg.evaluate(() => ({ seed: window.__hv.sim().S.seed, title: document.querySelector('#rescue.show h2')?.textContent, help: !!document.querySelector('#help.show'), torn: localStorage.getItem('hearthvale-v3-unread')?.length }));
+    console.log('rescued world', got);
+    if (got.seed !== seed || got.title !== 'Your last good world, day 14' || got.help || got.torn !== 4000) errors.push(`rescue: ${JSON.stringify(got)}`);
+    await snap(pg, 'rescue');
+    await pg.click('#bRescue');
+    await pg.evaluate(() => window.__hv.save());
+    if (await pg.evaluate(() => JSON.parse(localStorage.getItem('hearthvale-v3')).seed) !== seed) errors.push('rescue: the good world was not carried on');
+    await ctx.close();
+  },
+
   // ---------- the god pet ----------
   pet: async () => {
     const pg = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
@@ -433,7 +459,7 @@ const sections = {
     await pg.evaluate(() => { const hv = window.__hv, P = hv.sim().S.pet; P.mode = 'stay'; P.post = [P.x, P.y];
       P.need = { food: 100, energy: 100, fun: 100 };
       P.act = { id: 'wander', ph: 'do', tx: P.x, ty: P.y, t: 999, go: 0, tile: [Math.floor(P.x), Math.floor(P.y)] };
-      const r = hv.rig; r.fx = P.x; r.fz = P.y; r.zoom = 0.12; r.apply(); hv.sim().S.t = 150 * 0.42; });
+      const r = hv.rig; r.fx = P.x; r.fz = P.y; r.zoom = 0.12; r.apply(); window.__hv.setTime(150 * 0.42); });
     await frames(pg, 6);
     // stroke it with the mouse, straight after a "dance"
     const where = () => pg.evaluate(() => { const hv = window.__hv, c = hv.renderer.pet.centre;
@@ -499,7 +525,7 @@ const sections = {
       await pg.evaluate(([x, y]) => { const hv = window.__hv, S = hv.sim().S, P = S.pet;
         P.x = P.px = x + 0.5; P.y = P.py = y + 0.5; P.mode = 'stay'; P.post = [x + 0.5, y + 0.5]; P.need.energy = 20;
         P.act = { id: 'sleep', ph: 'do', tx: x + 0.5, ty: y + 0.5, t: 999, go: 0, tile: [x, y], pen: true };
-        S.t = Math.floor(S.t / 150) * 150 + 0.92 * 150;
+        window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.92 * 150);
         const r = hv.rig; r.fx = x + 0.5; r.fz = y + 0.5; r.zoom = 0.12; r.apply(); }, pen);
       await frames(pg, 10);
       await snap(pg, 'pet-pen-night');
@@ -507,7 +533,7 @@ const sections = {
       await pg.evaluate(() => window.__hv.ff(30));
       const e1 = await pg.evaluate(() => window.__hv.sim().S.pet.need.energy);
       if (!(e1 > e0 + 20)) errors.push(`pet: no faster rest in the pen (${e0} -> ${e1})`);
-      await pg.evaluate(([x, y]) => { const S = window.__hv.sim().S, P = S.pet; S.t = Math.floor(S.t / 150) * 150 + 0.45 * 150;
+      await pg.evaluate(([x, y]) => { const S = window.__hv.sim().S, P = S.pet; window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.45 * 150);
         P.x = P.px = x + 0.5; P.y = P.py = y + 1.2; P.act = { id: 'wander', ph: 'do', tx: P.x, ty: P.y, t: 99, go: 0, tile: [x, y + 1] }; }, pen);
       await frames(pg, 10);
       await snap(pg, 'pet-pen-day');
@@ -524,8 +550,10 @@ const sections = {
     await pg.evaluate(() => localStorage.removeItem('hearthvale-border'));
     // the HUD's Red tribe row takes you to their village
     await pg.click('#hrr');
-    await pg.evaluate(() => { const hv = window.__hv, S = hv.sim().S; S.t = Math.floor(S.t / 150) * 150 + 0.42 * 150; hv.rig.zoom = 0.32; hv.rig.apply(); });
+    await pg.evaluate(() => { const hv = window.__hv, S = hv.sim().S; window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.42 * 150); hv.rig.zoom = 0.32; hv.rig.apply(); });
     await pg.mouse.move(80, 700);
+    // once the camera has flown there
+    await pg.waitForFunction(() => { const { fx, fz } = window.__hv.rig, was = window.__was; window.__was = [fx, fz]; return was && Math.hypot(fx - was[0], fz - was[1]) < 0.01; }, null, { timeout: 60000, polling: 400 });
     await frames(pg, 10);
     await snap(pg, 'rival-village');
     const info = await pg.evaluate(() => { const S = window.__hv.sim().S;
@@ -541,10 +569,10 @@ const sections = {
     if ((await pg.evaluate(() => window.__hv.renderer.border.counts)).some((n) => n > 0)) errors.push('rival: B did not hide the borders');
     await pg.keyboard.press('b');
     // a Red festival at dusk: their bunting and lanterns
-    await pg.evaluate(() => { const S = window.__hv.sim().S; S.rival.fest = 30; S.t = Math.floor(S.t / 150) * 150 + 0.78 * 150; });
+    await pg.evaluate(() => { const S = window.__hv.sim().S; S.rival.fest = 30; window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.78 * 150); });
     await frames(pg, 12);
     await snap(pg, 'rival-festival');
-    await pg.evaluate(() => { const S = window.__hv.sim().S; S.rival.fest = 0; S.t = Math.floor(S.t / 150) * 150 + 0.42 * 150; });
+    await pg.evaluate(() => { const S = window.__hv.sim().S; S.rival.fest = 0; window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.42 * 150); });
     if (!info.homes) errors.push('rival: no Red homes');
     // win one home over: show a half-won pennant, then bless it until it joins
     const home = await pg.evaluate(() => { const S = window.__hv.sim().S, reds = S.homes.filter((b) => b.tribe === 1);
@@ -569,7 +597,7 @@ const sections = {
       watch(pg, `q=${tier}`);
       await open(pg, `&seed=42&nohelp&nopet&q=${tier}`);
       await pg.waitForTimeout(600);
-      await shot(pg, `quality-${tier}`, () => { window.__hv.sim().S.t = 0.42 * 150; });
+      await shot(pg, `quality-${tier}`, () => { window.__hv.setTime(0.42 * 150); });
       console.log(`q=${tier} renderer.info`, await pg.evaluate(() => window.__hv.info()));
       await pg.close();
     }

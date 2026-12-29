@@ -15,13 +15,17 @@ import { waterDist } from './worldgen';
 import { N, clamp, idx, tdist, wrap, type Home, type Rival, type State, type Struct, type Vill } from './world';
 import { centreX, centreY, mkV, validSite, voice } from './village';
 
-/** Saves from before the Red tribe: everything already in the world is ours. */
+/** Saves from before the Red tribe: everything already in the world is ours. What stands in their name, they built. */
 export function fixTribes(S: State): void {
   for (const b of S.homes) {
     (b as Partial<Home>).tribe ??= 0;
     (b as Partial<Home>).bel ??= 0;
+    if (b.tribe === 1) b.clay = true;
   }
-  for (const s of S.structs) (s as Partial<Struct>).tribe ??= 0;
+  for (const s of S.structs) {
+    (s as Partial<Struct>).tribe ??= 0;
+    if (s.tribe === 1) s.clay = true;
+  }
   for (const v of S.vills) (v as Partial<Vill>).tribe ??= 0;
   S.rival ??= null;
   if (S.rival) {
@@ -111,7 +115,7 @@ export function beliefRate(S: State, b: Home): number {
     if (o.tribe !== 0) continue;
     const d = tdist(o.x, o.y, b.x, b.y);
     if (d < 20) seen = true;
-    if (d < B.belNear) rate += B.belHome * (o.lv + 1) * (1 - d / B.belNear);
+    if (d < B.belNear) rate += B.belHome * Math.max(0.5, o.lv) * (1 - d / B.belNear);
   }
   for (const s of S.structs) if (s.tribe === 0 && s.k === 'shrine' && s.prog >= 1 && tdist(s.x, s.y, b.x, b.y) < B.belNear) rate += B.belShrine;
   if (S.fest > 0 && seen) rate += B.belFest;
@@ -132,10 +136,10 @@ export function rivalMood(S: State, b: Home): string {
   for (const o of S.homes)
     if (o.tribe === 0 && tdist(o.x, o.y, b.x, b.y) < B.belNear) {
       near++;
-      if (o.lv >= 2) big++;
+      if (o.lv >= 3) big++;
     }
   if (!near) return 'They have hardly seen your people. Build homes within 12 tiles of them';
-  if (!big) return 'Your homes nearby are small. Bigger ones (round huts and up) would impress them';
+  if (!big) return 'Your homes nearby are small. Bigger ones (medium huts and up) would impress them';
   if (!S.structs.some((s) => s.tribe === 0 && s.k === 'shrine' && s.prog >= 1 && tdist(s.x, s.y, b.x, b.y) < B.belNear))
     return 'A Shrine of yours nearby would show them your faith';
   if ((RH && tdist(RH.x, RH.y, b.x, b.y) < 6) || (RS && tdist(RS.x, RS.y, b.x, b.y) < B.rivalShrineR))
