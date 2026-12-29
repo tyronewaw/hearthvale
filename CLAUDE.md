@@ -28,6 +28,8 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
   - phase 23: more to do with the god hand (the user approved a four-agent design, linked in the PR). First, blessings drawn on the land.
     Still to come, once phase 22's villagers are merged: the hand laid down and knocking, gathering an armful, and a reach that fades past the border.
 
+  - phase 24: the first of sixteen pieces the user ticked on the studio team's work plan: a sun that sets into the sea, a moon with phases, stars.
+
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
 ## Commands
@@ -215,6 +217,11 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Instanced flora layout.** Instances use their chunk's nearest image (the same rule as the terrain). They are only re-laid out when that layout changes (the focus crosses a line at 8 + 16k), the flora changes, or the season turns.
 - **Hashes are unsigned.** `hash2` returns a uint32, so always shift it with `>>>`, never `>>`. A signed shift makes negative indices into palette arrays.
 - **Day/night timing** follows the prototype: night before 0.2 and after 0.81 (`nightF`). The sun rises at 0.245 and sets at 0.765, and its light fades to zero at the horizon, so the swap to the moon is invisible.
+- **What you see in the sky** (phase 24, `sky.ts` and `SKY_GLSL`). The key light and the bodies you see are separate: light never comes from below 17° (`LIGHT_LOW`),
+  so shadows stay sane, while the sun goes right down past the planet's edge. The edge sits about 7° below level, so the sun is gone at about 0.79. The moon rides low
+  (5.5° at most, up out of the sea at dusk), because from above a village only the bottom of the sky shows; its month is 8 nights (`MONTH`). Stars are points placed by the dome's own GLSL (`skyCloud`), pushed to
+  the far plane, thinned by haze, cloud and moon, and only come out once the sunset glow has gone (`gone`). three's `smoothstep(x, min, max)` returns 0 or 1 when min > max, unlike GLSL: use `sink()`.
+  Views for checking: `node scripts/skysteps.mjs` holds the clock at any moment of dusk, dawn or the month; `npm run look -- sunset sundown afterglow moonrise fullmoon stars fardusk farnight`.
 - **Entity references are ids.** `Vill.job` and `Vill.home` hold ids, which keeps saves plain. The tile→building map (`bmap`) and the crop set are derived in the Sim, not saved.
 - **Hunger slows growth to a 10% floor** (`BALANCE.hungerFloor`). The prototype stopped growth entirely at 0 food; the cosy rule says hunger only slows it. **The goal is 1000 villagers** (the prototype's 500 ×2 for four times the land). The balance probe reaches 500 around day 10 and 1000 around day 18.
 - **Villagers render cheaply.** One instanced mesh per body and level of detail, skinned in the vertex shader. Only villagers within the view
