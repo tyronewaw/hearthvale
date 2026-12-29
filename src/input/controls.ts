@@ -16,6 +16,8 @@ export interface ControlsHost {
   tryGrab(clientX: number, clientY: number): boolean;
   /** Does the hand hold things, or several people? They stay in it until they're put down, poured or thrown. */
   loaded(): boolean;
+  /** Pressed with trees or rocks in the hand: another one right under the pointer joins them. */
+  takeMore(clientX: number, clientY: number): boolean;
   /** Is one villager in the hand (and could more join them)? */
   person(): boolean;
   /** Can the hand be laid on the land here: near enough, empty, and with the strength for it? */
@@ -102,6 +104,8 @@ interface Pinch {
   grab: { x: number; z: number } | null;
 }
 
+/** A laden hand going faster than this (pixels a millisecond) is throwing, even over another tree it could take. Slower, somebody clicking quickly from tree to tree is gathering. */
+const SWING = 0.9;
 /** A miracle pours once the button has been down this long and the hand is slower than this (pixels a millisecond), or after `POUR_LATEST` at any speed. */
 const POUR_AFTER = 170, POUR_SPEED = 0.45, POUR_LATEST = 650;
 const HOLD_DELAY = 380;
@@ -329,7 +333,8 @@ export class Controls {
       this.handled = performance.now();
     } else if (e.button === 0 && this.host.tool() === 'hand') {
       if (this.host.loaded()) {
-        this.drag.mode = 'load';
+        // on another of what it holds, that one joins the rest; anywhere else, or as the hand swings, it's putting down, pouring or throwing
+        this.drag.mode = !this.touch && !this.swinging(e, SWING) && this.host.takeMore(e.clientX, e.clientY) ? 'gather' : 'load';
         this.drag.moved = true;
         this.handled = performance.now();
       } else if (this.host.overPet(e.clientX, e.clientY)) {
@@ -348,8 +353,8 @@ export class Controls {
   private going = { v: 0, t: 0 };
   /** Was it swinging when the button went down on a miracle? */
   private swing = false;
-  private swinging(e: PointerEvent): boolean {
-    return stamp(e) - this.going.t <= 90 && this.going.v >= POUR_SPEED;
+  private swinging(e: PointerEvent, least = POUR_SPEED): boolean {
+    return stamp(e) - this.going.t <= 90 && this.going.v >= least;
   }
 
   private move(e: PointerEvent): void {
