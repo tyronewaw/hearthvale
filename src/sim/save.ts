@@ -138,7 +138,7 @@ export function serialize(S: State): string {
   for (const f of S.flying) if (f.k === 'v') vills.push({ ...f.v });
   // Food and wood in the hand or the air go back in the store.
   const hand = [S.held, ...S.flying], loose = (k: Held['k']) => hand.reduce((n, o) => n + (o?.k === k && 'n' in o ? o.n : 0), 0);
-  const { h, tree, flower, rock, held, flying, ...rest } = S;
+  const { h, tree, flower, rock, held, flying, land, ...rest } = S;
   void held;
   void flying;
   // Trees and rocks go back where they stood, or beside it if something has been built or grown there since.
@@ -159,6 +159,7 @@ export function serialize(S: State): string {
     held: null,
     n: N,
     h: b64(h),
+    land: b64(land),
     tree: b64(stand.tree),
     flower: b64(flower),
     rock: b64(stand.rock),
@@ -173,10 +174,12 @@ export function deserialize(json: string): State | null {
     const base = emptyState(o.seed);
     const S: State = { ...base, ...o };
     S.h = new Int8Array(unb64(o.h).buffer);
+    S.land = o.land ? new Int8Array(unb64(o.land).buffer) : base.land;
     S.tree = unb64(o.tree);
     S.flower = unb64(o.flower);
     S.rock = unb64(o.rock);
     if (S.h.length !== N * N || S.tree.length !== N * N) return null;
+    if (S.land.length !== N * N) S.land = base.land;
     S.stat = { ...base.stat, ...(o.stat ?? {}) };
     S.q = remapQuest(o.q ?? 0, o.qv ?? 1);
     S.qv = QUEST_VERSION;

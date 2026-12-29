@@ -5,6 +5,7 @@ import './ui/styles.css';
 import { Vector2, Vector3 } from 'three';
 import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, type StructKind, type ToolId } from './sim/defs';
 import { graveAt } from './render/graves';
+import { epitaph } from './ui/epitaph';
 import { BALANCE, RULES } from './sim/balance';
 import type { State } from './sim/world';
 import { keepSave, lastGood, openSave } from './sim/save';
@@ -14,7 +15,7 @@ import { Audio } from './audio/audio';
 import { Voices, type Listener } from './audio/voices';
 import { TOOL } from './sim/defs';
 import { Sim } from './sim/sim';
-import { reach } from './sim/belief';
+import { feeling, reach } from './sim/belief';
 import { ADULT, ELDER, TODDLER, familyOf, nameOf, years } from './sim/people';
 import { armfulMax, gatherEvery, gatherRadius, harvest, isLoad, loadSize, reapable } from './sim/gather';
 import { beliefRate, rivalMood } from './sim/rival';
@@ -40,7 +41,7 @@ import { Ui } from './ui/hud';
 import { Conscience } from './ui/conscience';
 import { PetCard } from './ui/petcard';
 import { HNAME, PET_STAGE_SCALE, keen, lesson, petStage, taught, type Habit } from './sim/pet';
-import type { Held, Home, Vill } from './sim/world';
+import type { Held, Home, Struct, Vill } from './sim/world';
 
 /** Debug and test hook used by scripts/smoke.mjs. */
 export interface HvDebug {
@@ -262,8 +263,8 @@ const controls = new Controls(canvas, rig, {
   state: () => sim.S,
   tool: () => tool,
   setTool: pickTool,
-  act: (id, hit) => {
-    const ok = id === 'build' ? sim.build(bsel, ...buildAnchor(hit)) : sim.useTool(id, hit.vx, hit.vz);
+  act: (id, hit, again) => {
+    const ok = id === 'build' ? sim.build(bsel, ...buildAnchor(hit)) : sim.useTool(id, hit.vx, hit.vz, false, !again);
     if (ok) controls.updateHover();
   },
   tryGrab: (cx, cy) => {
@@ -750,6 +751,27 @@ else if (!sim.S.pet && !params.has('nopet')) setTimeout(() => petCard.openChoose
 let restedAt = 0;
 addEventListener('pointermove', () => (restedAt = performance.now()), { passive: true });
 
+/** A small drawing of a roof split in two. */
+const BROKEN = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M2 13 11 5l-1.500 4 2.500 2-2 3M22 13l-8-7-.5 3 2.500 2.500-2 2.500M5 13v7h5l1-3M19 13v7h-5l-1-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg> ';
+let doom: { key: string; b: Home | Struct; n: number } | null = null, doomKey = '', doomAt = 0;
+/** The nearest home or building that the land tool in hand would bring down here, and how many there are. */
+function doomed(): { b: Home | Struct; n: number } | null {
+  const h = controls.hover, TERRA = tool === 'raise' || tool === 'lower' || tool === 'flat' || tool === 'isle';
+  if (!TERRA || !h || controls.dragging || controls.drawing) return null;
+  const key = `${tool},${h.vx},${h.vz}`, now = performance.now();
+  if (key !== doomKey || now - doomAt > 250) {
+    doomKey = key;
+    doomAt = now;
+    const lost = sim.wouldWreck(tool, h.vx, h.vz).filter((b) => b.kind !== 'home' || b.tribe === 0).sort((p, q) => tdist(...midOf(p), h.vx, h.vz) - tdist(...midOf(q), h.vx, h.vz));
+    doom = lost[0] ? { key, b: lost[0], n: lost.length } : null;
+  }
+  return doom;
+}
+
+const midOf = (b: Home | Struct): [number, number] => (b.kind === 'home' ? [b.x + 0.5, b.y + 0.5] : [centreX(b), centreY(b)]);
+const cap = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
+const count = (n: number): string => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][n] ?? String(n);
+
 /** Who a villager is: their name and age, what they do, their family and what they think of you. */
 function aboutVill(v: Vill): string {
   const S = sim.S, age = Math.max(0, Math.floor(years(S, v))), f = familyOf(S, v), at = v.home !== null;
@@ -760,7 +782,9 @@ function aboutVill(v: Vill): string {
   if (v.baby > 0) kin.push('Expecting a baby');
   if (age < ADULT && (f.ma || f.pa)) kin.push(`Child of ${list([f.ma, f.pa].filter((o) => !!o).map((o) => nameOf(o)))}`);
   if (f.kids.length) kin.push(f.kids.length > 4 ? `${f.kids.length} children` : `Children: ${list(f.kids.map(nameOf))}`);
-  const faith = v.bel < 25 ? 'Hardly believes in you' : v.bel < 45 ? 'Half believes in you' : v.bel < 65 ? 'Believes in you' : v.bel < 85 ? 'Believes in you deeply' : 'Would follow you anywhere';
+  // some believe because they love you, and some because they are afraid of you
+  const soul = feeling(v);
+  const faith = soul > 0.5 ? 'Loves you, and tells everybody so' : soul > 0.12 ? 'Believes in you, and is glad of you' : soul < -0.5 ? 'Believes in you. Has trouble sleeping' : soul < -0.12 ? 'Believes in you, and wishes otherwise' : v.bel < 25 ? 'Hardly believes in you' : v.bel < 45 ? 'Half believes in you' : v.bel < 65 ? 'Believes in you' : v.bel < 85 ? 'Believes in you deeply' : 'Would follow you anywhere';
   return `<b>${nameOf(v)}</b>, ${age}${what ? `, ${what}` : ''}${kin.length ? `<br>${kin.join('<br>')}` : ''}<br><i>${v.end ? (RULES.death ? 'A long life is nearly over' : 'Going to the Hearth to begin again') : faith}</i>`;
 }
 
@@ -816,8 +840,13 @@ function tooltip(): string | null {
     }
   }
   if (!hit) return null;
+  const doom = doomed();
+  if (doom) {
+    const b = doom.b, folk = b.kind === 'home' ? S.vills.filter((v) => v.home === b.id).sort((p, q) => p.born - q.born) : [], n = folk.length, whose = folk[0] ? `${nameOf(folk[0])}'s home` : b.kind === 'home' ? 'A home' : `The ${STRUCTS[b.k].name.toLowerCase()}`;
+    return `<b class="warn">${BROKEN}${whose}</b>${n ? `<br>${n === 1 ? 'One person lives' : `${n} people live`} here` : ''}${doom.n > 1 ? `<br>And ${doom.n - 1} more beside it` : ''}<br><i>It will not stand if you do this</i>`;
+  }
   const g = graveAt(S, hit.x, hit.z);
-  if (g) return `<b>Here rests ${nameOf(g)}</b><br>${g.sex ? 'She' : 'He'} lived to ${g.age}${g.kids ? ` and had ${g.kids} ${g.kids > 1 ? 'children' : 'child'}` : ''}`;
+  if (g) return `<b>${nameOf(g)}, ${g.age}</b><br>${[g.job && g.job !== 'settler' ? cap(ROLE_NAME[g.job]) : '', g.kids ? `${g.kids > 1 ? cap(count(g.kids)) : 'One'} ${g.kids > 1 ? 'children' : 'child'}` : 'No children'].filter(Boolean).join('. ')}.<br><i>${epitaph(g)}</i>`;
   const b = sim.bmap[idx(hit.tx, hit.tz)];
   if (b?.kind === 'home' && b.tribe === 1) {
     const r = beliefRate(S, b);
@@ -910,6 +939,12 @@ function frame(now: number): void {
     }
     if (e.k === 'gift' && e.to !== 'pet') conscience.note(e.to === 'red' ? 'redgift' : e.to === 'site' ? 'build' : 'gift');
     if (e.k === 'life' && e.ev === 'died') conscience.note('died');
+    if (e.k === 'wreck') {
+      audio.thud('rock', 9, nearness(e.x, e.y));
+      audio.thud('tree', 8, nearness(e.x, e.y));
+      rig.shake(0.5);
+      conscience.note('wreck', true);
+    }
     if (e.k === 'toast') ui.toast(e.msg);
     else if (e.k === 'sfx') audio.sfx(e.id);
     else if (e.k === 'voice') {
@@ -962,11 +997,12 @@ function frame(now: number): void {
   const bless = blessing && hover
     ? { at: { vx: hover.vx, vz: hover.vz }, r: reach(sim.S, tool), square: tool === 'flat', ok: (sandbox || sim.S.best >= td!.need) && (sandbox || sim.S.faith >= td!.cost) }
     : null;
+  const warn = doomed();
   const ghost = tool === 'build' && hover
     ? { kind: bsel, tile: buildAnchor(hover), ok: validSite(sim, bsel, ...buildAnchor(hover)) && (sandbox || sim.S.wood >= STRUCTS[bsel].wood) }
     : null;
   R.render(now / 1000, {
-    dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost, bless,
+    dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost, bless, warn: warn ? { x: midOf(warn.b)[0], z: midOf(warn.b)[1], r: warn.b.kind === 'home' ? 1.4 : 1.95 } : null,
     handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
     miracle: isMiracle(tool) && !sendMode && !controls.drawing ? { id: tool, ready: sandbox || (sim.S.best >= TOOL[tool]!.need && sim.S.faith >= TOOL[tool]!.cost) } : null,
     whirl: controls.gathering && hover ? { x: hover.x, z: hover.z, r: gatherRadius(sim.S) } : null,

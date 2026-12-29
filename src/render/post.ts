@@ -168,8 +168,11 @@ void main() {
   g += mix(vec3(-0.010, -0.002, 0.016), vec3(0.014, 0.004, -0.012), smoothstep(0.1, 0.8, l));
   // a kind god's world is a touch warmer and richer; a mischievous one's is moodier
   float gl = dot(g, vec3(0.299, 0.587, 0.114));
-  g = mix(vec3(gl), g, 1.0 + 0.10 * uGod) * mix(vec3(1.0), uGod > 0.0 ? vec3(1.025, 1.01, 0.965) : vec3(0.97, 0.93, 1.0), abs(uGod));
-  g -= max(-uGod, 0.0) * 0.05 * gl * (1.0 - gl);
+  // (and the further it has gone, the more: gold light on one, a heavy, coppery gloom on the other)
+  float far = uGod * abs(uGod);
+  g = mix(vec3(gl), g, uGod > 0.0 ? 1.0 + 0.10 * uGod : 1.0 + 0.10 * uGod + 0.16 * far) * mix(vec3(1.0), uGod > 0.0 ? vec3(1.05, 1.02, 0.93) : vec3(0.93, 0.86, 0.87), abs(uGod));
+  g += max(far, 0.0) * vec3(0.05, 0.036, 0.012) * smoothstep(0.15, 0.75, gl);
+  g -= max(-uGod, 0.0) * (0.16 - 0.1 * uNight) * gl * (1.0 - gl);
   vec2 q = vUv - 0.5;
   g *= 1.0 - dot(q, q) * 0.32;
   // dither away banding in the sky

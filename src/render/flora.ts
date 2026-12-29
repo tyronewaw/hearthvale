@@ -1,7 +1,7 @@
 import { Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
 import { sizeOf } from '../sim/village';
-import { CHUNK, CHUNKS, N, chunksRound, idx, wd, type State } from '../sim/world';
+import { CHUNK, CHUNKS, N, chunkOfTile, chunksRound, idx, wd, type State } from '../sim/world';
 import { barkDepth, boulderGeo, castsLeafShadow, flowerGeo, foliageMaterials, setBare, setTreeSwap, treeShapes } from './foliage';
 import { castsShadow } from './materials';
 import type { Quality } from './quality';
@@ -141,6 +141,7 @@ export class Flora {
   /** Chunks changed since the shoreline was last worked out: flowers keep off new sand once it has been. */
   private touched = new Set<number>();
   private shore = 0;
+  private trod = 0;
   private layoutKey = '';
   private laid = new Vector3(1e9, 0, 0);
   private dirty = true;
@@ -195,6 +196,9 @@ export class Flora {
   setState(S: State): void {
     this.S = S;
     this.homesKey = '';
+    this.blooms.fill(0);
+    this.felt = 0;
+    this.stirred();
     this.markDirty();
   }
 
@@ -210,6 +214,22 @@ export class Flora {
         this.touched.add(c);
       }
     }
+  }
+
+  /** Which tiles bloom for love, and which have lost their flowers to dread, last time we laid them out. */
+  private blooms = new Int8Array(N * N);
+  private felt = 0;
+  /** The land feels differently somewhere: now and then, see whether that shows in the flowers. */
+  stirred(): void {
+    if (this.felt++ % 5) return;
+    const turned: number[] = [];
+    for (let t = 0; t < N * N; t++) {
+      const l = this.S.land[t]!, b = l < -25 ? -1 : l > 22 && hash2(t, 61) % 100 < (l - 12) * 1.1 ? 1 : 0;
+      if (b === this.blooms[t]) continue;
+      this.blooms[t] = b;
+      turned.push(t);
+    }
+    if (turned.length) this.markDirty(turned);
   }
 
   setSeason(se: number): void {
@@ -235,7 +255,7 @@ export class Flora {
     const same = (a?: Yard[], b?: Yard[]) => a?.length === b?.length && (a ?? []).every((p, i) => p.x === b![i]!.x && p.z === b![i]!.z && p.r === b![i]!.r);
     for (const t of new Set([...was.keys(), ...at.keys()]))
       if (S.tree[t] && !same(was.get(t), at.get(t))) {
-        this.patches[((((t / N) | 0) / CHUNK) | 0) * CHUNKS + (((t % N) / CHUNK) | 0)] = null;
+        this.patches[chunkOfTile(t)] = null;
         this.dirty = true;
       }
   }
@@ -257,6 +277,11 @@ export class Flora {
       this.shore = this.maps.shoreAnew;
       for (const c of this.touched) this.stale.add(c);
       this.touched.clear();
+    }
+    // nothing blooms where a path has come
+    if (this.trod !== this.maps.trodAnew) {
+      this.trod = this.maps.trodAnew;
+      this.blooms.forEach((b, t) => b > 0 && this.stale.add(chunkOfTile(t)));
     }
     // the season's new colours spread over the land, a chunk or two a frame
     let turn = 2;
@@ -330,7 +355,7 @@ export class Flora {
     };
     for (let y = y0; y < y0 + CHUNK; y++)
       for (let x = x0; x < x0 + CHUNK; x++) {
-        const t = idx(x, y), tree = S.tree[t]!, flower = S.flower[t]!, rock = S.rock[t]!;
+        const t = idx(x, y), tree = S.tree[t]!, bloom = this.blooms[t]!, flower = bloom < 0 ? 0 : S.flower[t]! || (bloom && !tree && !S.rock[t] ? 1 + (hash2(t, 62) % 4) : 0), rock = S.rock[t]!;
         if (!tree && !flower && !rock) continue;
         const h = hash2(x, y);
         if (tree && t !== this.pulled) {
@@ -343,8 +368,8 @@ export class Flora {
           const n = 7 + ((h >>> 5) % 6), cx = x + 0.35 + ((h >>> 8) % 31) / 100, cz = y + 0.35 + ((h >>> 13) % 31) / 100;
           for (let j = 0; j < n; j++) {
             const hj = hash2(x * 7 + j, y * 13 + j * 3), a = ((hj % 628) / 100), r = 0.42 * Math.sqrt(((hj >>> 10) % 100) / 100);
-            const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, gy = surfaceY(S, px, pz), sc = 0.46 + ((hj >>> 17) % 50) / 160;
-            if (this.maps.sandy(px, pz, gy)) continue;
+            const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, gy = surfaceY(S, px, pz), sc = (0.46 + ((hj >>> 17) % 50) / 160) * (bloom ? 0.92 : 1);
+            if (this.maps.sandy(px, pz, gy) || (bloom && this.maps.kept(px, pz))) continue;
             q4.setFromAxisAngle(v3.set(Math.cos(a), 6, Math.sin(a)).normalize(), a * 3);
             m4.compose(v3.set(px, gy - 0.01, pz), q4, s3.setScalar(sc));
             put(p.flowers, FLOWERS[(flower - 1 + (j % 4 === 3 ? 1 : 0)) % 4]!);

@@ -35,6 +35,9 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 
   - phase 24: the first of sixteen pieces the user ticked on the studio team's work plan: a sun that sets into the sea, a moon with phases, stars.
 
+  - phase 25: "Same village, two gods" (the user's ask: a loved or feared god "like in black and white 2", and land that shows it). The first slice of the
+    design in the project's docs; good and evil miracles and buildings come next. War with the Reds is "later": don't build it until the user says.
+
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
 ## Commands
@@ -96,7 +99,8 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
               settlers/residents/workers/builders, production, syncResidents, popCount,
               validSite/placeStruct, the hand's grab/land rules. Works on a Ctx (the Sim).
   people.ts   who people are: age (`years`, `bornAgo`), names, love, children, mourning, graves, moving house (`fixPeople` for older saves)
-  belief.ts   what people believe (`awe`), prayer power (`powerCap`, `might`), and what the village asks for (`WANTS`)
+  land.ts     how each tile feels about its god, and how that spreads and fades
+  belief.ts   what people believe (`awe`, `harm`, `feeling`), prayer power (`powerCap`, `might`), and what the village asks for (`WANTS`)
   homes.ts    homes worked up from one size to the next by the people in them
   save.ts     serialize/deserialize (localStorage hearthvale-v3; maps as base64), and the spare copies (`openSave`, `keepSave`, `lastGood`)
   pet.ts      the god pet (prototype mkPet/startAct/finishAct/stepPet/teach/watchLearn): needs,
@@ -338,6 +342,15 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **A god with a nature** (phase 20). `S.nature` runs −1 (mischievous) to 1 (kind). Gifts, blessings and strokes raise it; throws, slaps and scaring
   people lower it (`nudgeNature`, `BALANCE.nature*`). It changes the hand (gold and glowing, or dark with ember cracks), the colour
   of the light (`post.ts`) and how villagers greet the hand (cheering, or cowering). The pet's own habits colour its coat. A kind god impresses the Red tribe more; a mischievous one is built for faster. The two voices comment on it, one at a time.
+- **Loved or feared** (phase 25). Every villager has `lean` (-1 dread to 1 love) beside `bel`; `feeling(v)` (`belief.ts`) is the two together, and what everything else reads.
+  - Wonders, gifts and help lean people to love (`awe(..., lean)`); throwing people, boulders, wrecked homes and hurled miracles to dread (`harm`). Both believe, and both give prayer power;
+    dread fades 1.5 times as fast. Robots check it's fair: `STYLE=kind|wicked|mixed|cruel|idle npm run balance`. Cruelty alone must never beat doing nothing.
+  - `S.land` (`land.ts`, a signed byte a tile) drifts towards how the people living there feel, with a plain strip between opposites and at the Red border. It goes to the shaders as `uLand`
+    (`gLand()` in `ground.ts`): grass, flowers and thaw where loved; dry turf, scorched patches, glowing cracks (`CRACKS_GLSL`), withered trees and wheat, sooty buildings where feared.
+    Setting `S.land` by hand needs a `{k:'land'}` event, or the pictures stay as they were.
+  - People near the hand gather round it or kneel at a distance (`greet`, `drawn` in `village.ts`; the poses are in `villagers.ts` `doing()`).
+  - A land miracle that would bring a home down warns first (`wouldWreck`: jagged red ring, the home lit red, who lives there); a held button never does it by accident.
+  - Graves keep the person's trade and what they felt (`job`, `soul`); `ui/epitaph.ts` picks a line that is true of them.
 - **The leash:** Follow ties the pet to the hand, Stay to a stake in the ground.
 - **Throws.**
   - Letting go calls `release()`: the held thing moves to `S.flying`, which counts towards the population and is saved back at its pickup spot.

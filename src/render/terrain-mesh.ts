@@ -8,6 +8,39 @@ import { TURF, turfTexture } from './turf';
 
 const Q = CHUNK * SUB, V = Q + 1;
 
+/** GLSL: cracks along the edges between scattered cells, wandering and broken. Returns how open (x) and how deep in one we are (y). */
+const CRACKS_GLSL = /* glsl */ `
+vec2 crackHash(vec2 c) {
+  vec3 q = fract(vec3(mod(c, GN / 1.6).xyx) * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.xx + q.yz) * q.zy);
+}
+// x: how open the ground is here, y: how near the heart of a crack (1 in the middle), z: how far from one, in tiles
+vec3 cracks(vec2 p, float dread, float px) {
+  vec2 q = p / 1.6, c = floor(q), f = q - c, near = vec2(0.0), to = vec2(0.0);
+  float best = 9.0, edge = 9.0, own = 0.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 g = vec2(i, j), r = g + 0.1 + 0.8 * crackHash(c + g) - f;
+    float d = dot(r, r);
+    if (d < best) { best = d; near = g; to = r; }
+  }
+  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
+    vec2 g = near + vec2(i, j), h = crackHash(c + g), r = g + 0.1 + 0.8 * h - f, d = r - to;
+    if (dot(d, d) < 1e-4) continue;
+    float e = dot(0.5 * (to + r), normalize(d));
+    // only some of the edges have opened: more as the dread deepens, the newest of them hair-thin, and each narrows towards its ends
+    float age = 0.25 + dread * 0.95 - fract(h.x * 7.0 + h.y * 3.0 + crackHash(c + near).x * 7.0 + crackHash(c + near).y * 3.0);
+    if (age < 0.0) continue;
+    vec2 n = normalize(d);
+    float along = abs(dot(0.5 * (to + r), vec2(-n.y, n.x)));
+    e /= min(1.0, 0.3 + age * 2.2) * mix(1.0, 0.35, smoothstep(0.12, 0.5, along));
+    if (e < edge) edge = e;
+  }
+  float wide = (0.010 + 0.034 * dread) * (0.45 + 1.1 * textureLod(uNoise, p / 4.0, 1.0).b), e = edge * 1.6;
+  return vec3(smoothstep(wide + px * 0.9 + 0.006, wide * 0.4, e) * smoothstep(0.0, 0.12, dread) * min(1.0, wide * 2.2 / max(px, 1e-4)), smoothstep(wide * 0.95, 0.0, e), e);
+}
+`;
+
 /**
  * Ground shading on the GPU: grass, trodden earth, sand, bedded rock and snow mixed by height,
  * slope, shore distance and wear, with a fine relief close up. The noise is one mip-mapped,
@@ -15,6 +48,7 @@ const Q = CHUNK * SUB, V = Q + 1;
  * nothing shimmers far away.
  */
 function groundMaterial(): MeshLambertMaterial {
+  const near = 11; // closer than this the flowers are real ones (flora.ts)
   const uTurf = { value: turfTexture(1024) };
   return extendShader(worldMat(new MeshLambertMaterial()), 'ground', (sh) => {
     Object.assign(sh.uniforms, groundUniforms, markUniforms, { uTurf });
@@ -22,7 +56,7 @@ function groundMaterial(): MeshLambertMaterial {
       .replace('#include <common>', '#include <common>\nattribute float level;\nvarying vec3 vGP;\nvarying vec2 vGN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGP = (modelMatrix * vec4(position, 1.0)).xyz;\nvGN = vec2(normal.y, level);');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vGP;\nvarying vec2 vGN;\nuniform sampler2D uTurf;\n${GROUND_GLSL}\n${MARKS_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vGP;\nvarying vec2 vGN;\nuniform sampler2D uTurf;\n#define PETAL 0.95 * smoothstep(${near.toFixed(1)}, ${(near * 1.9).toFixed(1)}, 1.0 / gl_FragCoord.w)\n#define PETAL_FAR smoothstep(26.0, 58.0, 1.0 / gl_FragCoord.w)\n${GROUND_GLSL}\n${MARKS_GLSL}\n${CRACKS_GLSL}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
   vec4 gBig = texture2D(uNoise, vGP.xz / 32.0), gMid = texture2D(uNoise, vGP.xz / 8.0), gFine = texture2D(uNoise, vGP.xz / 2.0);
   vec3 gMask;
@@ -33,7 +67,22 @@ function groundMaterial(): MeshLambertMaterial {
     vec2 turf = mix(tA, tB, smoothstep(0.35, 0.65, gMid.r)) - 0.5;
     float lush = clamp(gMask.x, 0.0, 1.0), bare = (1.0 - lush) * smoothstep(0.2, 0.5, vGP.y) * (1.0 - gMask.z) * (1.0 - 0.75 * gMask.y);
     diffuseColor.rgb *= 1.0 + turf.r * lush * vec3(1.2, 1.12, 1.0) + turf.g * bare * 1.1;
+  }
+  // feared ground splits, and where it is worst something glows down there
+  float gDread = -gLand(vGP.xz) - 0.16;
+  vec3 gEmber = vec3(0.0);
+  if (gDread > 0.0) {
+    vec3 ck = cracks(vGP.xz + (gMid.rg - 0.5) * 0.6 + (gFine.gr - 0.5) * 0.22, gDread, length(fwidth(vGP.xz)));
+    float open = ck.x * smoothstep(0.42, 0.6, vGP.y) * (1.0 - gMask.y * 0.7);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.009, 0.009), open * 0.92);
+    // the glow lives down in the heart of it: nearly white there, red up the walls, and it spills a little on the ground beside
+    float hot = smoothstep(0.12, 0.5, gDread) * smoothstep(0.42, 0.60, gBig.r * 0.45 + gMid.g * 0.55) * smoothstep(0.42, 0.6, vGP.y) * (1.0 - gMask.y * 0.7);
+    hot *= 0.62 + 0.38 * sin(uTime * 0.9 + gBig.g * 30.0 + gMid.r * 9.0);
+    float heat = ck.y * open;
+    gEmber = (mix(vec3(0.42, 0.035, 0.004), vec3(1.7, 0.46, 0.06), smoothstep(0.15, 0.75, heat)) + vec3(0.7, 0.75, 0.34) * smoothstep(0.72, 1.0, heat)) * heat * hot;
+    gEmber += vec3(0.30, 0.060, 0.010) * exp(-ck.z * 9.0) * hot * (1.0 - open) * 0.55;
   }`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gEmber;')
       .replace('#include <opaque_fragment>', `{ vec4 marks = groundMarks(vGP.xz, length(vViewPosition), 1.0); outgoingLight = mix(outgoingLight, marks.rgb, marks.a * smoothstep(${(WATER_Y - 0.03).toFixed(3)}, ${(WATER_Y + 0.01).toFixed(3)}, vGP.y)); }\n#include <opaque_fragment>`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
   {

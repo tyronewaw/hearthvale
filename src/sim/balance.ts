@@ -185,14 +185,28 @@ export const BALANCE = {
   /** Belief (0..100) of the first people, and of newcomers. */
   belStart: 45,
   belNew: 35,
+  /** Below this they aren't sure about you, and neither they nor their land show any feeling. */
+  doubt: 35,
   /** Belief lost or regained a second towards how they feel day to day, and gained a second at prayer. */
   belFade: 0.06,
   prayBelief: 0.5,
   /** Belief gained by each wonder in everyone who sees it (belief already held takes its share off). */
-  awe: { bless: 20, fest: 24, gift: 14, pet: 8, trick: 12, hand: 9, throw: 10, fright: 4, site: 6 },
+  awe: { bless: 20, fest: 24, gift: 14, pet: 8, trick: 12, hand: 9, fright: 14, site: 6 },
   /** The same wonder again impresses 1 / (1 + times × this) as much; each time is forgotten after this many seconds. */
   staleness: 0.55,
-  staleSeconds: 50,
+  staleSeconds: 80,
+  /** How firmly people are for or against you: a deed of this strength moves them halfway towards love or dread. */
+  leanSwing: 40,
+  /** Belief built on dread fades this much faster. */
+  dreadFade: 1.5,
+  /** Every different kind of deed seen in the last `seconds` holds everyone's belief this much higher, up to `most`. */
+  variety: { each: 3, most: 15, seconds: 420 },
+  /** Belief lost by someone thrown and those who see it, and by a family whose home you break and those who see that. */
+  harm: { thrown: 15, thrownR: 5, thrownSee: 5, wreck: 30, wreckR: 8, wreckSee: 10 },
+  /** What the land shows of it (sim/land.ts): points a second it moves, a deed's mark, and how long that takes to lose a point. */
+  land: { grow: 1, mark: 30, fade: 10 },
+  /** People stop and greet the hand from this near, for so long (longer to bow to the ground), and then not again for a while. */
+  hail: { near: 2.6, seconds: 2.2, bow: 4.2, every: 20 },
   /** Belief everyone gains when something they wanted is put right. */
   thanks: 14,
   /** Prayer power a second from each person at prayer (a priest gives priestFaith). */
@@ -205,6 +219,12 @@ export const BALANCE = {
   mightFull: 500,
   /** Fright from a throw, and how fast it fades. */
   scareThrow: 0.14,
+  scareBoulder: 0.03,
+  /** How far breaking a home, or hurling a miracle at people, moves your nature. */
+  natureWreck: 0.1,
+  natureHurl: 0.02,
+  /** Rain sent by a god with a nature below this is a storm, and frightens people. */
+  stormBelow: -0.35,
   scareFade: 0.006,
   /** People each Shrine can serve before they want another. */
   shrineFlock: 140,
