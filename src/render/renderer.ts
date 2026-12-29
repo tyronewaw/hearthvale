@@ -398,6 +398,8 @@ export class GameRenderer {
     this.S = S;
     this.maps.setState(S);
     this.wonders.clear();
+    this.miracles.clear();
+    this.landed.length = 0;
     this.border.shaken = true;
     this.terrain.rebuildAll();
     this.flora.setState(S);

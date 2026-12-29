@@ -47,7 +47,7 @@ The mouse works as it does in Black & White 2: the left button is your hand, the
   - pick up their wanderers inside your land, or put them down there, and they join you;
   - when they hold a festival, kindness counts double;
   - glowing lines on the ground show your land (blue) and theirs (red); press `B` to show or hide them.
-- `Space` pauses. The world saves itself in your browser, and a world from the 2D prototype carries over.
+- `Space` pauses, and `Esc` opens the menu: your worlds, a new one, settings, how to play. The world saves itself in your browser, and a world from the 2D prototype carries over.
 
 ## Install
 In Chrome or Edge, use the **Install** button in the game's top bar (or the install icon in the address bar). Hearthvale then opens in its own window and works offline. It saves in your browser, so your world is waiting next time.

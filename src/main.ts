@@ -8,7 +8,7 @@ import { graveAt } from './render/graves';
 import { epitaph } from './ui/epitaph';
 import { BALANCE, RULES } from './sim/balance';
 import type { State } from './sim/world';
-import { keepSave, lastGood, openSave } from './sim/save';
+import { SAVE_KEY, deserialize, keepSave, lastGood, openSave, serialize } from './sim/save';
 import { V2_KEY, migrateV2 } from './sim/migrate';
 import { Ambient, type Place } from './audio/ambient';
 import { Audio } from './audio/audio';
@@ -24,7 +24,7 @@ import { beliefRate, rivalMood } from './sim/rival';
 import type { Plan } from './render/buildings';
 import { brought, facing, lacking, outlook, planRoad, plots, roadBit, whyNot } from './sim/building';
 import { NEW_SIZE, centreX, centreY, fields, girthOf, inInfluence, landFor, rivalHearth, sizeOf, startle, storeSpots, workersAt } from './sim/village';
-import { isWater } from './sim/terrain';
+import { hAt, isWater } from './sim/terrain';
 import { DAY, N, TICK, aloft, idx, season, tdist, wd, wrap } from './sim/world';
 import { bendDrop } from './render/bend';
 import { CameraRig } from './render/camera-rig';
@@ -43,8 +43,12 @@ import type { HandPose } from './render/hand';
 import { better, meets, tilesUnder, type GroundHit, type Meet } from './input/picking';
 import { Ui, type BuildPick } from './ui/hud';
 import { Conscience } from './ui/conscience';
+import { Menu } from './ui/menu';
+import { ON_OFF } from './ui/settings';
+import { recall, remember } from './prefs';
+import { Worlds, browserStore, cardOf, nameFor, nameOf as worldName, newId, type WorldCard } from './worlds';
 import { PetCard } from './ui/petcard';
-import { HNAME, PET_STAGE_SCALE, keen, lesson, petStage, taught, type Habit } from './sim/pet';
+import { HNAME, PET_STAGE_SCALE, keen, lesson, openGround, petStage, taught, type Habit } from './sim/pet';
 import type { Held, Home, Struct, Vill } from './sim/world';
 
 /** Debug and test hook used by scripts/smoke.mjs. */
@@ -88,12 +92,34 @@ const params = new URLSearchParams(location.search);
 const buildAnchor = (h: GroundHit): [number, number] => [wrap(h.vx - NEW_SIZE / 2), wrap(h.vz - NEW_SIZE / 2)];
 const newSeed = () => (Date.now() ^ (Math.random() * 0xffffff)) & 0xffffff;
 const sandbox = params.has('sandbox');
+/** What the page was opened again for, from the menu: to play straight on, or to begin a new world of this name. */
+const GO = 'hearthvale-go';
+const errand = ((): { play?: true; first?: true; fresh?: string } => {
+  try {
+    const raw = sessionStorage.getItem(GO);
+    sessionStorage.removeItem(GO);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+})();
 
 /** Whether it's safe to save: not over a world we could neither read nor copy. */
 let keep = true;
 /** Continue the saved world, unless the URL asks for a specific seed or a fresh start. */
 function boot(): { sim: Sim; loaded: boolean; migrated?: boolean; lost?: boolean; rescued?: boolean } {
-  if (!params.has('seed') && !params.has('fresh')) {
+  if (errand.fresh !== undefined) {
+    // (the world it follows is on the shelf; what lies in its old place is looked at first, so nothing unread is written over)
+    try {
+      keep = openSave(localStorage, (S) => !!new Sim(S)).safe;
+    } catch {
+      /* storage blocked */
+    }
+    const sim = Sim.newWorld(newSeed());
+    if (errand.fresh) sim.S.name = errand.fresh;
+    return { sim, loaded: false };
+  }
+  if (errand.play || (!params.has('seed') && !params.has('fresh'))) {
     try {
       let sim: Sim | null = null;
       const runs = (S: State) => !!(sim = new Sim(S));
@@ -115,18 +141,39 @@ function boot(): { sim: Sim; loaded: boolean; migrated?: boolean; lost?: boolean
 const booted = boot();
 let sim = booted.sim;
 sim.sandbox = sandbox;
+sim.S.wid ??= newId(sim.S.seed);
 // worlds saved before the Red tribe existed meet them now
 if (booted.loaded) sim.ensureRival();
 
-function save(): void {
-  if (params.has('nosave') || !keep) return;
+/** The world as it was left, while a copy of it plays by itself behind the main menu (that copy is never saved). */
+let stash: string | null = null;
+/** The page is about to open again with another world in its place. */
+let leaving = false;
+/** The game was opened again in another tab, which has the world now: this one must not write over it. */
+let elsewhere = false;
+/** The tab opened last writes its mark here, which tells the others. */
+const TAB = 'hearthvale-tab';
+if (!params.has('nosave')) remember(TAB, newId(sim.S.seed));
+addEventListener('storage', (e) => {
+  if (e.key !== TAB || !e.newValue || params.has('nosave') || leaving) return;
+  elsewhere = true;
+  if (!paused && !stash) togglePause();
+  document.getElementById('elsewhere')!.classList.add('show');
+});
+document.getElementById('bHere')!.onclick = () => {
+  leaving = true;
+  location.reload();
+};
+/** Write the world down. False if it could not be, or should not be. */
+function save(): boolean {
+  if (params.has('nosave') || !keep || stash || leaving || elsewhere) return false;
   try {
-    keepSave(localStorage, sim.S);
+    return keepSave(localStorage, sim.S);
   } catch {
-    /* storage blocked */
+    return false; // (storage blocked)
   }
 }
-addEventListener('pagehide', save);
+addEventListener('pagehide', () => save());
 addEventListener('visibilitychange', () => {
   if (document.hidden) save();
 });
@@ -243,20 +290,12 @@ const ui = new Ui({
     sim.metRival();
   },
   helpClosed: () => {
-    if (!sim.S.pet) petCard.openChoose();
+    if (!sim.S.pet && !menu.mode && !params.has('nopet')) petCard.openChoose();
   },
-  newWorld: () => {
-    sim = Sim.newWorld(newSeed());
-    sim.sandbox = sandbox;
-    R.setState(sim.S);
-    physics?.setState(sim.S);
-    setTimeout(() => petCard.openChoose(), 300);
-    rig.fx = sim.S.start[0] + 0.5;
-    rig.fz = sim.S.start[1] + 0.5;
-    rig.apply();
-    redrawBar();
-    ui.drawQuest(sim.S);
-    save();
+  rescued: () => leaveTitle(),
+  menu: (page) => {
+    if (!menu.mode) openMenu();
+    if (page === 'new') menu.toNew();
   },
 });
 ui.setSound(audio.on);
@@ -395,7 +434,7 @@ const controls = new Controls(canvas, rig, {
   },
   loaded: () => inHand(),
   person: () => sim.S.held?.k === 'v' && sim.S.held.v.tribe === 0,
-  palmable: () => tool === 'hand' && !sim.S.held && !sendMode && !tow && !fling && !rap && rig.dist <= BALANCE.palm.farthest && (sim.sandbox || reaching.grip > 0) && !(controls.pointer && overPet(controls.pointer.x, controls.pointer.y)),
+  palmable: () => !menu.mode && tool === 'hand' && !sim.S.held && !sendMode && !tow && !fling && !rap && rig.dist <= BALANCE.palm.farthest && (sim.sandbox || reaching.grip > 0) && !(controls.pointer && overPet(controls.pointer.x, controls.pointer.y)),
   knock: (cx, cy) => {
     const b = pickBuilding(cx, cy), h = controls.hover;
     if (!b && !h) return;
@@ -921,6 +960,7 @@ const petHand = (sc: number): number => {
   return Math.max(Math.min(usual, 0.5 + sc * 0.27), usual * 0.6);
 };
 function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3; scale?: number; touch?: boolean } {
+  if (menu.mode) return { target: null, pose: 'open' };
   if (rap) return knocking(rap);
   if (!controls.pointer && !tow) return { target: null, pose: 'open' };
   // where it goes: with the crowd it sets down, to what it would take hold of, or up against the sky
@@ -1267,6 +1307,283 @@ function togglePause(): boolean {
   return paused;
 }
 
+// ---------- the menu, and the worlds it opens ----------
+const shelf = new Worlds(browserStore());
+const PIC = 'hearthvale-picture';
+/** Whether the world here has been played (or is only waiting behind the menu to be begun). */
+let begun = booted.loaded || errand.fresh !== undefined;
+/** The world being played, as the main menu shows it, and how the camera and the clock stood when it was left. */
+let here: WorldCard | null = null, seat = { fx: rig.fx, fz: rig.fz, zoom: rig.zoom, yaw: rig.yaw, tilt: 0 }, wasPaused = false;
+/** The latest small picture of the world being played, and how many frames until the next is taken. */
+let likenessOf = recall(PIC, '') || null, sitting = 0;
+/** A setting that only shows once the game is opened again was changed. */
+let anew = false;
+
+/** Put another state of things in the game's hands. */
+function enter(S: State): void {
+  sim = new Sim(S);
+  sim.sandbox = sandbox;
+  R.setState(sim.S);
+  physics?.setState(sim.S);
+  acc = 0;
+  rap = tow = fling = null;
+  Object.assign(reaching, { grip: 1, out: 0, warned: false });
+  dropPlan();
+  pickTool('hand');
+  ui.drawQuest(sim.S);
+}
+
+/** To the main menu: the world is put by exactly as it stands, and a copy of it plays on behind the menu, in the last of the sun. */
+function toTitle(): void {
+  if (begun) {
+    unload(true);
+    save();
+  }
+  here = begun ? cardOf(sim.S, Date.now(), likenessOf) : null;
+  seat = { fx: rig.fx, fz: rig.fz, zoom: rig.zoom, yaw: rig.yaw, tilt: rig.tilt };
+  if (paused) togglePause();
+  wasPaused = false;
+  const raw = serialize(sim.S), copy = deserialize(raw);
+  if (!copy) throw new Error('the world would not copy');
+  stash = raw;
+  enter(copy);
+  const S = sim.S, P = S.pet;
+  setTime(Math.floor(S.t / DAY) * DAY + 0.715 * DAY);
+  // where the camera sits: a clear foreground, with as much sea as can be beyond the village
+  let best = -1e9;
+  const H = S.structs.find((s) => s.k === 'hearth' && s.tribe === 0), [hx, hy] = H ? midOf(H) : S.start;
+  for (let i = 0; i < 16; i++) {
+    const yaw = (i / 16) * Math.PI * 2, s = Math.sin(yaw), c = Math.cos(yaw);
+    let n = 0;
+    for (let d = 3; d < 12; d++) for (let w = -2; w <= 2; w++) {
+      const t = idx(Math.floor(hx + s * d + c * w), Math.floor(hy + c * d - s * w));
+      if (sim.bmap[t]) n -= d > 7 ? 4 : 1.5;
+      if (S.tree[t] || S.rock[t]) n -= d > 7 ? 1.5 : 0.5;
+      if (isWater(S, Math.floor(hx + s * d + c * w), Math.floor(hy + c * d - s * w))) n -= 1;
+      n -= Math.max(0, S.h[t]! - S.h[idx(Math.floor(hx), Math.floor(hy))]! - 0.3) * 1.6; // (a rise in front hides the village)
+    }
+    for (let d = 14; d < 40; d += 2) for (let w = -8; w <= 8; w += 4) if (isWater(S, Math.floor(hx - s * d + c * w), Math.floor(hy - c * d - s * w))) n += 0.35;
+    if (n > best) [best, titleYaw] = [n, yaw];
+  }
+  Object.assign(rig, { fx: wrap(hx - Math.cos(titleYaw) * 2.6), fz: wrap(hy + Math.sin(titleYaw) * 2.6), zoom: 0.19, tilt: -0.2 });
+  rig.still();
+  if (P) {
+    // the creature stands to the front, beside its village, and looks towards you
+    const s = Math.sin(titleYaw), c = Math.cos(titleYaw);
+    const at = (d: number, w: number): [number, number] => [wrap(hx + s * d + c * w), wrap(hy + c * d - s * w)], up = (d: number, w: number) => hAt(S, ...at(d, w));
+    let top = -1e9;
+    for (let d = 2.4; d < 6.4; d += 0.5) for (let w = -2.5; w < 3.3; w += 0.4) {
+      const [x, y] = openGround(sim, P, ...at(d, w)), dx = wd(hx, x), dy = wd(hy, y), D = dx * s + dy * c, Wd = dx * c - dy * s;
+      // well in view, clear of the fire, with no rise in front of it to hide its feet and no roof either
+      let n = -Math.abs(D - 3.9) * 0.5 - Math.abs(Wd - 2.3) * 0.35 - Math.max(0, 1.2 - Math.abs(Wd)) * 1.5 - (D < 1.5 || D > 7 || Wd > 3.4 || Wd < -3 ? 50 : 0);
+      for (let k = 0.8; k < 4; k += 0.8) {
+        n -= Math.max(0, up(D + k, Wd) - up(D, Wd) - k * 0.1) * 3;
+        const [bx, by] = at(D + k, Wd);
+        if (sim.bmap[idx(Math.floor(bx), Math.floor(by))]) n -= 1.5;
+      }
+      if (n > top) [top, P.x, P.y] = [n, x, y];
+    }
+    Object.assign(P, { px: P.x, py: P.y, mode: 'free', act: null, calm: 1e9, face: Math.atan2(c + s * 0.45, s - c * 0.45), need: { food: 80, energy: 90, fun: 80 } });
+  }
+  menu.show('title');
+  sitting = 24;
+}
+let titleYaw = 0;
+/** Behind the main menu the camera sways very slowly from side to side, and the evening stays. */
+function titleShot(t: number): void {
+  rig.yaw = titleYaw + Math.sin(t * 0.06) * 0.12;
+  const noon = Math.floor(sim.S.t / DAY) * DAY;
+  if (sim.S.t > noon + 0.725 * DAY) setTime(noon + 0.725 * DAY);
+}
+
+/** Out of the main menu and into the world, just as it was left. */
+function leaveTitle(): void {
+  if (!stash) return;
+  const veil = document.getElementById('veil')!;
+  if (veil.classList.contains('on')) return; // (already on the way)
+  veil.classList.add('on');
+  setTimeout(() => {
+    const S = deserialize(stash!)!;
+    stash = null;
+    enter(S);
+    Object.assign(rig, seat);
+    rig.still();
+    menu.hide();
+    if (likenessOf) remember(PIC, likenessOf);
+    if (anew && reopen(begun ? { play: true } : { play: true, first: true })) return;
+    untold();
+    veil.classList.remove('on');
+    const first = !begun;
+    begun = true;
+    if (first) ui.toggleHelp(true, true);
+    else if (!S.pet && !params.has('nopet')) petCard.openChoose();
+  }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 320);
+}
+
+/** The menu over the game, which waits. */
+function openMenu(): void {
+  wasPaused = paused;
+  if (!paused) togglePause();
+  saved = save();
+  here = cardOf(sim.S, Date.now(), likenessOf);
+  sitting = 1;
+  menu.show('game');
+}
+
+/** Save, then open the page again in the same world. Not without a save: then the game just goes on as it is. */
+function reopen(what: typeof errand): boolean {
+  anew = false;
+  if (!save()) {
+    ui.toast('That will show the next time you open the game');
+    return false;
+  }
+  sessionStorage.setItem(GO, JSON.stringify(what));
+  leave();
+  return true;
+}
+function leave(): void {
+  leaving = true;
+  document.getElementById('veil')!.classList.add('on');
+  location.reload();
+}
+
+/** Put the world being played on the shelf (it throws if it can't be sure of it), and any other that lies saved in its place. */
+async function putAway(): Promise<void> {
+  if (elsewhere) throw new Error('the game is open in another tab');
+  const lies = localStorage.getItem(SAVE_KEY), L = lies ? deserialize(lies) : null;
+  if (L && L.wid !== sim.S.wid && (L.wid || L.seed !== sim.S.seed) && !params.has('nosave')) {
+    L.wid ??= newId(L.seed);
+    await shelf.keep(serialize(L), Date.now(), null);
+  }
+  if (begun) await shelf.keep(stash ?? serialize(sim.S), Date.now(), likenessOf);
+}
+
+/** Something to tell the player, once the menu is out of the way. */
+const waiting: string[] = [];
+const tell = (text: string): void => void (menu.mode ? waiting.push(text) : ui.toast(text));
+const untold = (): void => waiting.splice(0).forEach((t) => ui.toast(t));
+
+/** Whether the world was written down as the menu opened. */
+let saved = false;
+
+const menu: Menu = new Menu({
+  saved: () => saved,
+  resume: () => {
+    if (stash) return leaveTitle();
+    menu.hide();
+    if (paused !== wasPaused) togglePause();
+    untold();
+    if (anew) reopen({ play: true });
+  },
+  toTitle,
+  playing: () => here,
+  worlds: () => shelf.list(here?.id ?? null),
+  begin: async (name) => {
+    await putAway();
+    sessionStorage.setItem(GO, JSON.stringify({ fresh: name }));
+    remember(PIC, '');
+    leave(); // (nothing more is written where the new world goes)
+  },
+  open: async (id) => {
+    if (!keep) throw new Error('there is an unread save in the way');
+    const raw = await shelf.raw(id), S = raw ? deserialize(raw) : null;
+    if (!S || !new Sim(deserialize(raw!)!)) throw new Error('it does not open');
+    const pic = (await shelf.list(null)).find((w) => w.id === id)?.pic ?? '';
+    await putAway();
+    sessionStorage.setItem(GO, JSON.stringify({ play: true }));
+    if (!keepSave(localStorage, S)) {
+      sessionStorage.removeItem(GO);
+      throw new Error('no room');
+    }
+    leave();
+    remember(PIC, pic);
+  },
+  rename: async (id, name) => {
+    if (elsewhere) throw new Error('the game is open in another tab');
+    if (id !== here?.id) return shelf.rename(id, name);
+    here.name = sim.S.name = name;
+    if (stash) stash = JSON.stringify({ ...JSON.parse(stash), name });
+    if (!params.has('nosave') && keep) keepSave(localStorage, stash ? deserialize(stash)! : sim.S);
+  },
+  remove: (id) => shelf.drop(id),
+  toFile: async (id) => {
+    const raw = id === here?.id ? (stash ?? serialize(sim.S)) : await shelf.raw(id), S = raw ? deserialize(raw) : null;
+    if (!raw || !S) throw new Error('it does not open');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+    a.download = `${worldName(S).replace(/[^\p{L}\p{N} '’-]/gu, '')}, day ${Math.floor(S.t / DAY) + 1}.hearthvale`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  },
+  fromFile: async (f) => {
+    if (f.size > 4e7) throw new Error('too big');
+    const S = deserialize(await f.text());
+    if (!S || !new Sim(S)) throw new Error('not a world');
+    // (always as a world of its own, so that it never takes the place of a newer one)
+    S.wid = newId(S.seed);
+    return shelf.keep(serialize(S), Date.now(), null);
+  },
+  suggest: () => nameFor(newSeed()),
+  settings: [
+    { id: 'sound', group: 'Sound', name: 'All sound', choices: ON_OFF, get: () => (audio.on ? 'on' : 'off'), set: (v) => (v === 'on') !== audio.on && ui.setSound(audio.toggle()) },
+    { id: 'volume', group: 'Sound', name: 'Volume', slide: true, get: () => String(audio.volume), set: (v) => (audio.volume = Number(v)) },
+    { id: 'music', group: 'Sound', name: 'Music', choices: ON_OFF, get: () => (audio.musical ? 'on' : 'off'), set: (v) => (audio.musical = v === 'on') },
+    { id: 'voices', group: 'Sound', name: 'Voices', help: 'What your people and your creature say.', choices: ON_OFF, hidden: () => !voices.count, get: () => (voices.on ? 'on' : 'off'), set: (v) => (v === 'on') !== voices.on && ui.setVoices(voices.toggle(), true) },
+    {
+      id: 'detail', group: 'Picture', name: 'Detail', help: 'Lower it if the game feels slow. The world reloads for a moment when you go back to it.', later: true,
+      choices: [{ value: 'auto', label: 'Choose for me' }, { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }],
+      get: () => recall('hearthvale-detail', 'auto'), set: (v) => { remember('hearthvale-detail', v); anew = detectQuality().tier !== R.q.tier; },
+    },
+    {
+      id: 'screen', group: 'Picture', name: 'Full screen', choices: ON_OFF, hidden: () => !document.documentElement.requestFullscreen,
+      get: () => (document.fullscreenElement ? 'on' : 'off'),
+      set: (v) => {
+        // (Esc opens the menu rather than leaving full screen, where the browser lets a page have that key; holding it still leaves)
+        const keys = (navigator as Navigator & { keyboard?: { lock?(k: string[]): Promise<void> } }).keyboard;
+        if (v === 'on') document.documentElement.requestFullscreen().then(() => keys?.lock?.(['Escape'])).catch(() => {});
+        else if (document.fullscreenElement) void document.exitFullscreen();
+      },
+    },
+    {
+      id: 'hands', group: 'Playing', name: 'Who builds',
+      help: 'Both: you place workplaces and roads, and your people put up homes of their own too.',
+      choices: [{ value: 'you', label: 'You' }, { value: 'both', label: 'Both' }, { value: 'them', label: 'They do' }],
+      get: () => sim.S.hands,
+      set: (v) => {
+        const h = v as State['hands'], S = stash ? deserialize(stash) : null;
+        sim.setHands(h);
+        if (!S) return redrawBar();
+        // (on the title a copy is playing: the world itself is told too, and put by again)
+        S.hands = h;
+        stash = serialize(S);
+        if (begun && keep && !elsewhere && !params.has('nosave')) try { keepSave(localStorage, S); } catch { /* storage is blocked */ }
+      },
+    },
+    { id: 'border', group: 'Playing', name: 'Borders on the land', help: 'The rows of stones round each tribe’s land. The B key does this too.', choices: ON_OFF, get: () => (R.border.visible ? 'on' : 'off'), set: (v) => { R.border.visible = v === 'on'; remember('hearthvale-border', v); } },
+  ],
+});
+document.addEventListener('fullscreenchange', () => menu.refresh());
+
+/** Esc opens the menu, unless there is something in the hand to put down or something on the screen to close first. */
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || menu.mode || document.querySelector('.modal.show') || inHand() || sim.S.held || controls.drawing || controls.carrying) return;
+  if (tool === 'build' && (site.road.length || site.at || site.copy)) return; // (a road or a plan half made is dropped first)
+  if (tool !== 'hand' || sendMode) {
+    sendMode = false;
+    petCard.setSending(false);
+    pickTool('hand');
+  } else openMenu();
+}, true);
+
+/** Keep a small picture of the world as it looks now, for the list of worlds (right after a frame is drawn, or there is nothing on the canvas). */
+function portrait(): void {
+  const c = document.createElement('canvas'), W = (c.width = 288), H = (c.height = 180), k = Math.min(canvas.width / W, canvas.height / H) * 0.8;
+  c.getContext('2d')!.drawImage(canvas, (canvas.width - W * k) * (stash ? 0.72 : 0.5), (canvas.height - H * k) * 0.55, W * k, H * k, 0, 0, W, H);
+  likenessOf = c.toDataURL('image/jpeg', 0.82);
+  if (begun && !params.has('nosave')) remember(PIC, likenessOf);
+  if (here) here.pic = likenessOf;
+}
+
 function resize(): void {
   R.resize(innerWidth, innerHeight);
 }
@@ -1274,11 +1591,15 @@ addEventListener('resize', resize);
 resize();
 pickTool(tool);
 ui.drawQuest(sim.S);
-if (booted.lost) setTimeout(() => ui.toast(keep ? 'Your saved world could not be opened, so this is a new one. The old save is kept safe, untouched.' : 'Your saved world could not be opened. It is untouched, and this new world will not be saved over it.'), 800);
+if (booted.lost) setTimeout(() => tell(keep ? 'Your saved world could not be opened, so this is a new one. The old save is kept safe, untouched.' : 'Your saved world could not be opened. It is untouched, and this new world will not be saved over it.'), 800);
 if (booted.rescued) ui.showRescue(Math.floor(sim.S.t / DAY) + 1, keep);
-if (!keep && !booted.lost && !booted.rescued) setTimeout(() => ui.toast('There is no room to copy your old save, so this visit will not be saved over it.'), 800);
-if (booted.migrated) setTimeout(() => ui.toast('Your island from the 2D Hearthvale has been carried over to this world'), 800);
-if (!params.has('nohelp') && !booted.loaded) ui.toggleHelp(true);
+// the game opens on its main menu; ?nohelp goes straight in (every script does), and so does a world opened from the menu
+if (!errand.play && errand.fresh === undefined && (!params.has('nohelp') || params.has('menu'))) toTitle();
+if (!keep && !booted.lost && !booted.rescued) setTimeout(() => tell('There is no room to copy your old save, so this visit will not be saved over it.'), 800);
+if (booted.migrated) setTimeout(() => tell('Your island from the 2D Hearthvale has been carried over to this world'), 800);
+if (stash) {
+  /* the menu comes first */
+} else if (!params.has('nohelp') && (!booted.loaded || errand.first) && errand.fresh === undefined) ui.toggleHelp(true, true);
 else if (!sim.S.pet && !params.has('nopet')) setTimeout(() => petCard.openChoose(), 200);
 
 /** When the pointer last moved, and when it last moved fast. */
@@ -1306,7 +1627,9 @@ function doomed(): { b: Home | Struct; n: number } | null {
   return doom;
 }
 
-const midOf = (b: Home | Struct): [number, number] => (b.kind === 'home' ? [b.x + 0.5, b.y + 0.5] : [centreX(b), centreY(b)]);
+function midOf(b: Home | Struct): [number, number] {
+  return b.kind === 'home' ? [b.x + 0.5, b.y + 0.5] : [centreX(b), centreY(b)];
+}
 const cap = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 const count = (n: number): string => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][n] ?? String(n);
 
@@ -1491,6 +1814,7 @@ function frame(now: number): void {
       rig.shake(0.5);
       conscience.note('wreck', true);
     }
+    if (stash && (e.k === 'toast' || e.k === 'win')) continue;
     if (e.k === 'toast') ui.toast(e.msg);
     else if (e.k === 'sfx') audio.sfx(e.id);
     else if (e.k === 'strike') audio.strike(e.what, nearness(e.x, e.y));
@@ -1518,7 +1842,8 @@ function frame(now: number): void {
       audio.whistle(s.k === 'fest', near);
     }
   }
-  controls.frame(rdt, now);
+  if (stash) titleShot(now / 1000);
+  if (!menu.mode) controls.frame(rdt, now);
   handWork(rdt);
   if (handAnim.t > 0) handAnim.t -= rdt;
   // The hand on the pet: it stands still for a rub and leans into it.
@@ -1572,6 +1897,7 @@ function frame(now: number): void {
     whirl: controls.gathering && hover ? { x: hover.x, z: hover.z, r: gatherRadius(sim.S) } : null,
     leash: P?.mode === 'follow' ? 'hand' : P?.mode === 'stay' && P.post ? [P.post[0], P.post[1]] : null, flyers: physics?.poses() ?? [],
   });
+  if (sitting && R.draw && --sitting === 0) portrait();
   for (const l of R.landed.splice(0)) {
     sim.burst(l.id, l.x, l.z, l.vx, l.vz);
     rig.shake(0.35);
@@ -1579,8 +1905,10 @@ function frame(now: number): void {
   for (const q of R.wonders.quake.splice(0)) rig.shake(q.k * nearness(q.x, q.z));
   ui.hud(sim.S, rdt);
   showLesson(rdt);
-  conscience.update(rdt);
-  observe();
+  if (!stash) {
+    conscience.update(rdt);
+    observe();
+  }
   soundscape(rdt);
   // looking at the Red village counts as meeting them
   if (!sim.S.hinted.metRival && frameNo % 30 === 0) {
@@ -1611,6 +1939,16 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
+/** Jump to a moment. Everyone keeps the age they were. */
+function setTime(t: number): void {
+  const S = sim.S, d = t - S.t;
+  S.t = t;
+  for (const v of [...S.vills, ...aloft(S)]) {
+    v.born += d;
+    v.keen += d;
+  }
+}
+
 window.__hv = {
   ready: false,
   sim: () => sim,
@@ -1625,16 +1963,8 @@ window.__hv = {
     for (let i = 0; i < seconds / TICK; i++) sim.tick();
   },
   info: () => ({ calls: R.gl.info.render.calls, triangles: R.gl.info.render.triangles, fps, tier: R.q.tier }),
-  /** Jump to a moment. Everyone keeps the age they were. */
-  setTime: (t) => {
-    const S = sim.S, d = t - S.t;
-    S.t = t;
-    for (const v of [...S.vills, ...aloft(S)]) {
-      v.born += d;
-      v.keen += d;
-    }
-  },
-  timeOfDay: (t) => window.__hv!.setTime(Math.floor(sim.S.t / DAY) * DAY + t * DAY),
+  setTime,
+  timeOfDay: (t) => setTime(Math.floor(sim.S.t / DAY) * DAY + t * DAY),
   save,
   physicsReady: () => !!physics,
   lastThrow: () => lastThrow,
@@ -1653,11 +1983,14 @@ window.__hv = {
   voices: async () => ({ ...(await voices.check()), said: voices.said, spoken: voices.spoken, on: voices.on, running: !!audio.out() }),
 };
 
+// (nothing is drawn while the loading screen covers it: that would only make the wait longer)
+R.draw = false;
 requestAnimationFrame((t) => {
   last = t;
   frame(t);
   // the world opens once its houses and people are there
   R.ready.catch((e) => console.warn('Some models did not load', e)).then(() => R.warm()).then(() => {
+    R.draw = true;
     ui.loaded();
     window.__hv.ready = true;
   });

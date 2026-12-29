@@ -43,6 +43,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 
   - phase 27: the mouse, "from black and white two", and flat land ("planets should be large enough to have flatland areas … without having to terraform",
     "so terraforming atm dont need"). Raise, Lower, Level and Rise are out of play behind `RULES.shaping` (code and tests kept), and new worlds have wide plains.
+  - the main menu (the user's ask: "we need a main menu", after Black & White 2's). See *The main menu*.
 
   - phase 28: the miracles again ("Miracles need a rework, think black and white two"): eight of them, each poured or thrown to do clearly different things,
     three that only a kind god is given and three that only a cruel one is, and a nature that takes ages to earn ("getting super good or super evil takes ages
@@ -51,17 +52,18 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
 ## Commands
-- `npm run dev` starts the Vite dev server. Useful URL flags: `?seed=42`, `?sandbox` (tools are free), `?stats` (fps, draw calls, triangles, tier), `?nohelp`, `?q=low|medium|high` (quality tier), `?res=0.4` (draw fewer pixels), `?nobend` (flat world, for debugging).
+- `npm run dev` starts the Vite dev server. Useful URL flags: `?seed=42`, `?sandbox` (tools are free), `?stats` (fps, draw calls, triangles, tier), `?nohelp` (straight into the game, no menu or help; every script uses it), `?menu` (the menu all the same), `?q=low|medium|high` (quality tier), `?res=0.4` (draw fewer pixels), `?nobend` (flat world, for debugging).
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (input, tour, village, building, phone, miracles, gather, buttons, palm, migration, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (input, tour, village, building, phone, miracles, gather, buttons, palm, migration, menu, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
 - `npm run sparks` looks for broken pixels: all nine creatures and six views (about 3 minutes; name some to be quicker, `--q low`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
 - `npm run hitches -- [--save village.json]` flies round a village and names the frames that ran long and what they were busy with (stutter);
   `npm run pops -- [--zoom 0.25] [--yaw 0.7] [--turn 0.004] [--film x]` glides over a wood and flags any frame that changes far more than its neighbours (popping).
+- `npm run menulook -- [title worlds new settings how game] [--save village.json] [--w 1920 --h 1080]` photographs the main menu and the Esc menu → `shots/menu-*.jpg`.
 - `npm run uiart` renders the menus' pictures (buildings, every pet stage) from the game's own models into `src/assets/ui/*.webp`, then the app icons.
   Run it after changing a building or pet. `npm run uishots` photographs every panel and dialog.
 - `node scripts/icons.mjs` regenerates `public/icons/*.png` from `scripts/hut.webp` (made by `uiart`).
@@ -200,7 +202,8 @@ src/audio/    audio.ts  synthesised WebAudio sound effects and generative music 
   ambient.ts the sound of the place: wind, surf, leaves, birds, crickets, the fire (synthesised)
   voices.ts villager voice clips and pet sounds: per-villager pitch (pets by stage), distance and pan, gaps, Voices toggle
   voice-lines.json the voices, events and lines (one table for the recording sheet and the game)
-src/ui/       hud.ts (HUD, quest panel, toolbar, toasts, modals, win), icons.ts (drawn icons and pictures), styles.css,
+src/worlds.ts   the shelf of worlds not being played (IndexedDB), what the menu shows of one (`cardOf`), names; prefs.ts: small settings in localStorage
+src/ui/       menu.ts (the main menu and the menu in the game), settings.ts (what a setting is; the list itself is in main.ts), hud.ts (HUD, quest panel, toolbar, toasts, modals, win), icons.ts (drawn icons and pictures), styles.css,
               conscience.ts (Glim and Pocket, the two small voices),
               petcard.ts (pet card + choose screen; portraits per species and stage from src/assets/ui)
 src/rack/     the test rack: moves.ts (the list of movements), stand.ts, main.ts
@@ -326,6 +329,14 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Looks.** Paving is worked out per pixel from `uRoad`: whole flagstones of all sizes, mossy where loved, black with embers where feared, swept in winter. `uLay` and `uFray` lay the newest road stone by stone.
     The ghost shows the tent, and faintly the house it could become; a farm's ghost shows its fields.
   - Old saves get no roads by themselves in `you` and `both`.
+- **The main menu** (`ui/menu.ts`, `worlds.ts`, and the block above `resize()` in main). The game opens on a stitched banner over the player's own village; Esc, or the round Menu button, opens the same banner in the game, which waits.
+  - What plays behind the title is a *copy*. The world itself lies in `stash` as text, and while there is a stash nothing is saved. `leaveTitle()` puts the real one back, to the second. It is always golden hour there (`titleShot`), and the creature stands to the front.
+  - **A world is never lost.** The one being played stays in localStorage `hearthvale-v3` as before; all others are on the shelf. Beginning or opening another first shelves the current one, reads it back and compares it letter for letter (`putAway`),
+    then reloads the page with an errand in sessionStorage (`hearthvale-go`). If any step fails, nothing has changed, and the menu says so. An older day never replaces a newer one on the shelf: both are kept.
+    A second tab takes the world over: the first stops saving and says so (`elsewhere`). Every world has an id (`State.wid`) and may have a name. Any world can be saved to a `.hearthvale` file and opened again as a world of its own.
+  - **Settings** are a list of `Setting`s in main.ts (group, name, choices or a slide, get, set): add an entry and it shows.
+  - Esc puts away a tool or what's in the hand first, and only then opens the menu.
+    A setting that belongs to the world rather than the player (`hands`, who builds) is written into `stash` too when it's changed on the title, since what plays there is a copy.
 - **Villagers render cheaply.** One instanced mesh per body and level of detail, skinned in the vertex shader. Only villagers within the view
   radius are drawn, nearest first, up to 900 (500 on low); near ones cast real shadows, the rest get blobs. Positions interpolate between
   ticks (`px`/`py` → `x`/`y`, wrap-aware).

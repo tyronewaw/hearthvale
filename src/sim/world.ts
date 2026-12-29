@@ -282,6 +282,9 @@ export interface Strike {
 export interface State {
   v: 3;
   seed: number;
+  /** Which world this is, for good, and the name the player gave it (src/worlds.ts). */
+  wid?: string;
+  name?: string;
   /** Seconds since the world began. */
   t: number;
   h: Int8Array;

@@ -62,5 +62,5 @@ describe('tree spread', () => {
       for (const e of sim.drain()) if (e.k === 'season') seasons.push(e.season);
     }
     expect(seasons).toEqual([1, 2, 3, 0]);
-  });
+  }, 30000); // (twelve whole days of a growing village: about 5 s)
 });

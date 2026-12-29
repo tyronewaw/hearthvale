@@ -125,11 +125,15 @@ export class Miracles {
   /** How much of a drawn line has wound into the hand yet: the ball swells with it. 1 when nothing is being drawn in. */
   gather = 1;
 
-  /** Is there room in the air for one more? */
+  /** Another world: nothing thrown in the last one may come down in this one. */
+  clear(): void {
+    this.shots.length = this.ms.length = 0;
+  }
   /** How many are in the air. */
   get flying(): number {
     return this.shots.length;
   }
+  /** Is there room in the air for one more? */
   get canThrow(): boolean {
     return this.shots.length < 3;
   }
