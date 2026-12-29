@@ -54,7 +54,7 @@ function skyDome(): Mesh<SphereGeometry, ShaderMaterial> {
   dome.renderOrder = -2;
   return dome;
 }
-const tmpA = new Color(), tmpB = new Color();
+const tmpA = new Color(), tmpB = new Color(), view = new Vector3();
 
 function sample(keys: readonly Key[], t: number, out: Color): Color {
   for (let i = 1; i < keys.length; i++) {
@@ -206,7 +206,6 @@ export class Sky {
     const d = tod(t);
     this.night = nightF(t);
     sample(SKY, d, this.sky);
-    (this.scene.fog as Fog).color.copy(this.sky);
     const du = skyUniforms;
     du.uHorizon.value.copy(this.sky);
     sample(ZENITH, d, du.uTop.value);
@@ -257,6 +256,14 @@ export class Sky {
     du.uCloudHi.value.set('#3f4a74').lerp(tmpB.set('#ffffff'), day).lerp(tmpB.set('#ffc79a'), low * 0.9);
     du.uCloudLo.value.set('#1c2342').lerp(tmpB.set('#c3d3e6'), day).lerp(tmpB.set('#a3668a'), low * 0.85);
     const cam = this.rig.camera;
+    // the haze takes the colour of the side of the sky you are facing (skyRim() in skycolour.ts, worked out here)
+    cam.getWorldDirection(view);
+    const side = (view.x * du.uSun.value.x + view.z * du.uSun.value.z) / (Math.hypot(view.x, view.z) * Math.hypot(du.uSun.value.x, du.uSun.value.z) || 1);
+    const hz = du.uHorizon.value, dusk = du.uDusk.value, dim = (hz.r + hz.g + hz.b) * 0.75;
+    du.uHaze.value.copy(hz).lerp(du.uGlow.value, MathUtils.smoothstep(side, 0.1, 1) * dusk.x * (1 - dusk.y) * 0.7)
+      .lerp(tmpB.copy(du.uShade.value).multiplyScalar(dim), (1 - MathUtils.smoothstep(side, -0.8, 0.35)) * dusk.x * 0.75);
+    // from high up the rim of the planet melts further into the sky behind it
+    (this.scene.fog as Fog).color.copy(du.uHaze.value).lerp(du.uTop.value, MathUtils.smoothstep(this.rig.dist, 25, 70) * (0.12 + 0.34 * dusk.x));
     this.dome.position.copy(cam.position);
     this.dome.scale.setScalar(cam.far * 0.9);
     this.stars.visible = du.uStars.value > 0.01;
