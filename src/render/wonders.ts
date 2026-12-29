@@ -55,7 +55,7 @@ class Stream {
   float len = vS.y * uTall, fall = len * 0.13 - uTime * 0.55;
   float n = texture2D(uNoise, vec2(vS.x * 1.0, fall)).g, m = texture2D(uNoise, vec2(vS.x * 3.0 + 0.3, fall * 1.7)).b;
   // folds in it catch the light in long threads; its edges are bright, as glass is
-  float fold = smoothstep(0.50, 0.70, n * 0.55 + m * 0.45), edge = pow(1.0 - vSide, 1.6), gleam = smoothstep(0.80, 0.97, dot(normalize(vFacing + vec3(0.0, 0.0, (n - 0.5) * 1.4)), normalize(vec3(-0.45, 0.0, 0.9))));
+  float fold = smoothstep(0.50, 0.70, n * 0.55 + m * 0.45), edge = pow(max(1.0 - vSide, 0.0), 1.6), gleam = smoothstep(0.80, 0.97, dot(normalize(vFacing + vec3(0.0, 0.0, (n - 0.5) * 1.4)), normalize(vec3(-0.45, 0.0, 0.9))));
   float torn = smoothstep(0.62, 1.0, vS.y), hole = mix(1.0, smoothstep(0.40, 0.56, n * 0.6 + m * 0.4), torn);
   diffuseColor.rgb = (mix(vec3(0.10, 0.36, 0.55), vec3(0.42, 0.72, 0.88), edge * 0.7 + 0.25 * n) + vec3(0.62, 0.70, 0.74) * (fold * 0.55 + gleam * 0.75)) * uLit;
   diffuseColor.a = uK * smoothstep(0.0, 0.03, vS.y) * hole * clamp(0.46 + 0.34 * edge + 0.45 * fold + 0.5 * gleam + 0.2 * torn, 0.0, 0.96) * (1.0 - 0.6 * smoothstep(0.94, 1.0, vS.y));`);
