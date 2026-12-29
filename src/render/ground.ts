@@ -252,8 +252,8 @@ export class GroundMaps {
   }
 
   /** A road was laid or taken up. */
-  roadsChanged(): void {
-    this.roads.bake(this.S, false);
+  roadsChanged(still = false): void {
+    this.roads.bake(this.S, still);
     this.trodAnew++;
     this.wearSig = '';
     this.wearAt = 0;

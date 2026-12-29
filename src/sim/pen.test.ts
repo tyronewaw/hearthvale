@@ -33,7 +33,7 @@ describe('the pet pen', () => {
   it('needs a pet, and there is only ever one', () => {
     const sim = penSim(26, 26, false);
     expect(sim.build('pen', 20, 20)).toBe(false);
-    expect(sim.drain().some((e) => e.k === 'toast' && /pet first/.test(e.msg))).toBe(true);
+    expect(sim.drain().some((e) => e.k === 'toast' && /creature first/.test(e.msg))).toBe(true);
     sim.choosePet('sheep', 'Wooly', 26, 26);
     expect(sim.build('pen', 20, 20)).toBe(true);
     // the wood stays in the store until somebody carries it over

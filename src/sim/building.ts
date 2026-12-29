@@ -1,10 +1,11 @@
 import { BALANCE } from './balance';
-import { BMAX, STRUCTS, UNIQUE, type StructKind } from './defs';
-import { ADULT, ELDER, years } from './people';
+import { BMAX, BN, STRUCTS, UNIQUE, type StructKind } from './defs';
+import { harm } from './belief';
+import { ADULT, ELDER, nameOf, years } from './people';
 import { FAR, FRONT, ROAD, buildNet, roadAt, smoothLine, type Road } from './roads';
 import { isWater } from './terrain';
 import {
-  canSettle, centreX, centreY, countTrees, destroyHome, destroyStruct, girthOf, hearth, landFor, newHome, placeStruct, recheck, sfx, sizeOf, spark, toast, validSite, voice,
+  canSettle, centreX, centreY, countTrees, destroyHome, destroyStruct, girthOf, hearth, inInfluence, influenceSources, landFor, levelFor, fields, newHome, placeStruct, recheck, sfx, sizeOf, spark, toast, validSite, voice,
   workersAt, NEW_SIZE, type Ctx,
 } from './village';
 import { N, idx, tdist, wd, wrap, type Home, type State, type Struct, type Vill } from './world';
@@ -25,6 +26,9 @@ export function planRoad(c: Ctx, raw: readonly [number, number][], straight = fa
     const e = p[end], r = e && roadAt(c.net, wrap(e[0]), wrap(e[1]), 0.95);
     if (r && p.length > 2) p[end] = [e[0] + wd(wrap(e[0]), r.x), e[1] + wd(wrap(e[1]), r.y)];
   }
+  // a line that comes back to where it began is a ring: its ends meet
+  const [a, z] = [p[0]!, p[p.length - 1]!];
+  if (p.length > 10 && Math.hypot(a[0] - z[0], a[1] - z[1]) < 1.1) p[p.length - 1] = [a[0], a[1]];
   let why = '';
   const bad = p.map(([X, Y]) => {
     const x = wrap(X), y = wrap(Y), no = blocked(c, x, y);
@@ -42,12 +46,13 @@ export function planRoad(c: Ctx, raw: readonly [number, number][], straight = fa
 function blocked(c: Ctx, x: number, y: number): string {
   const S = c.S, X = Math.floor(x), Y = Math.floor(y);
   if (isWater(S, X, Y)) return 'Roads can\'t cross water';
+  if (S.rival && inInfluence(S, x, y, 1) && !inInfluence(S, x, y)) return 'This is the Red tribe\'s land';
   for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
     const t = idx(X + i, Y + j), b = c.bmap[t];
     if (b) {
       const [bx, by, g] = girthOf(b);
       // (the Hearth is open ground: a road may come right up to the fire's edge)
-      if (tdist(x, y, bx, by) < g + (b.kind === 'struct' && b.k === 'hearth' ? -0.1 : 0.16)) return b.kind === 'home' ? 'Somebody\'s home is in the way' : `The ${STRUCTS[b.k].name} is in the way`;
+      if (tdist(x, y, bx, by) < g + (b.kind === 'home' ? ROAD.room + 0.06 : b.k === 'hearth' ? -0.1 : 0.16)) return b.kind === 'home' ? 'Somebody\'s home is in the way' : `The ${STRUCTS[b.k].name} is in the way`;
     }
     if (S.rock[t] && tdist(x, y, X + i + 0.5, Y + j + 0.5) < 0.6) return 'A boulder is in the way. Pick it up first';
   }
@@ -70,7 +75,7 @@ export function layRoad(c: Ctx, raw: readonly [number, number][], straight = fal
   reroad(c);
   const cut: number[] = [];
   for (let t = 0; t < N * N; t++) {
-    if (c.net.dist[t]! > ROAD.half + 0.34) continue;
+    if (c.net.dist[t]! > ROAD.verge) continue;
     if (S.tree[t]) {
       S.wood += 2;
       S.tree[t] = 0;
@@ -90,16 +95,40 @@ export function reroad(c: Ctx): void {
   c.net = buildNet(c.S.roads);
 }
 
+/** Where the sea has come in over a road, that part of it is gone. */
+export function drown(c: Ctx): void {
+  const S = c.S, wet = (r: Road, i: number) => isWater(S, Math.floor(r.p[i * 2]!), Math.floor(r.p[i * 2 + 1]!));
+  let lost = false;
+  const left: Road[] = [];
+  for (const r of S.roads) {
+    const n = r.p.length / 2, runs: number[][] = [[]];
+    for (let i = 0; i < n; i++) {
+      if (wet(r, i)) runs.push([]);
+      else runs[runs.length - 1]!.push(r.p[i * 2]!, r.p[i * 2 + 1]!);
+    }
+    if (runs.length === 1) {
+      left.push(r);
+      continue;
+    }
+    lost = true;
+    runs.filter((p) => p.length > 4).forEach((p, i) => left.push({ ...r, id: i ? S.uid++ : r.id, p }));
+  }
+  if (!lost) return;
+  S.roads = left;
+  reroad(c);
+  c.emit({ k: 'road', still: true });
+}
+
 /** The stretch of road here is taken up: the piece between the crossings on either side of (x, y). */
 export function liftRoad(c: Ctx, x: number, y: number): boolean {
   const S = c.S, hit = roadBit(S, x, y);
   if (!hit) return false;
   const { r, from, to } = hit, rest: Road[] = [];
-  if (from > 0) rest.push({ ...r, id: S.uid++, p: r.p.slice(0, (from + 1) * 2) });
-  if (to < r.p.length / 2 - 1) rest.push({ ...r, id: S.uid++, p: r.p.slice(to * 2) });
+  if (from > 0) rest.push({ ...r, p: r.p.slice(0, (from + 1) * 2) });
+  if (to < r.p.length / 2 - 1) rest.push({ ...r, id: from > 0 ? S.uid++ : r.id, p: r.p.slice(to * 2) });
   S.roads = S.roads.flatMap((o) => (o === r ? rest : [o]));
   reroad(c);
-  c.emit({ k: 'road' });
+  c.emit({ k: 'road', still: true });
   recheck(c);
   sfx(c, 'settle');
   return true;
@@ -139,15 +168,15 @@ export const empties = (S: State): number => S.homes.reduce((n, b) => n + (b.tri
 
 /** Mark out a home for whoever needs one. It starts as a tent and is built up from there. */
 export function placeHome(c: Ctx, x: number, y: number, turn?: number, set = false): boolean {
-  if (!validPlot(c, x, y)) {
-    toast(c, canSettle(c, x, y) ? 'Your last plots are still empty. Wait for people to move in' : 'A home needs a flat, clear tile with space around it');
+  const no = whyNot(c, 'home', x, y);
+  if (no) {
+    toast(c, no);
     sfx(c, 'no');
     return false;
   }
   const b = newHome(c, x, y, 0), t = turn ?? facing(c, b.x + 0.5, b.y + 0.5, 1);
   if (t !== null) b.turn = t;
   if (set) b.set = true;
-  if (b.land > 0) b.up = 0.02;
   // anyone looking for a home hears of it
   for (const v of c.S.vills) if (v.type === 'settler' && v.tribe === 0 && !v.goal) v.think = c.rng.next() * 0.8;
   c.emit({ k: 'flora', tiles: [idx(x, y)] });
@@ -155,7 +184,15 @@ export function placeHome(c: Ctx, x: number, y: number, turn?: number, set = fal
   return true;
 }
 
-/** Take a building down: half its wood comes back. People whose home it was look for another. */
+/** How far past the edge of your land your people will go to build. */
+const REACH = 2;
+/** Is this spot on your land, or just past its edge? */
+export function withinReach(S: State, x: number, y: number): boolean {
+  for (const [cx, cy, r] of influenceSources(S, 0)) if (tdist(cx, cy, x, y) <= r + REACH) return true;
+  return false;
+}
+
+/** Take a building down: half a workplace's wood comes back. People whose home it was look for another. */
 export function takeDown(c: Ctx, b: Home | Struct): boolean {
   if (b.tribe !== 0 || (b.kind === 'struct' && b.k === 'hearth')) {
     toast(c, b.tribe ? 'That belongs to the Red tribe' : 'The Hearth is the heart of the village. It stays');
@@ -164,8 +201,15 @@ export function takeDown(c: Ctx, b: Home | Struct): boolean {
   }
   const [x, y] = girthOf(b), S = c.S;
   spark(c, x, y, 'puff', 10);
-  if (b.kind === 'home') destroyHome(c, b);
-  else {
+  if (b.kind === 'home') {
+    // nobody likes to be turned out, though it is not the same as having the roof thrown off
+    const folk = S.vills.filter((v) => v.home === b.id), who = folk.find((v) => years(S, v) >= ADULT) ?? folk[0];
+    destroyHome(c, b);
+    if (who) {
+      harm(c, folk, BALANCE.build.evict, x, y, 0, 0);
+      toast(c, `${nameOf(who)}${folk.length > 1 ? ` and ${folk.length - 1} more have` : ' has'} to find another home`);
+    }
+  } else {
     const back = Math.floor(brought(b) / (b.prog < 1 ? 1 : 2));
     S.wood = Math.min(999, S.wood + back);
     S.structs = S.structs.filter((s) => s !== b);
@@ -180,6 +224,8 @@ export function takeDown(c: Ctx, b: Home | Struct): boolean {
 /** Why a building can't stand here, in a few words ('' when it can). */
 export function whyNot(c: Ctx, k: StructKind | 'home', x: number, y: number): string {
   const S = c.S, home = k === 'home', sz = home ? 1 : NEW_SIZE;
+  if (k === 'pen' && !S.pet) return 'Choose a creature first';
+  if (k !== 'hearth' && hearth(S) && !withinReach(S, x + sz / 2, y + sz / 2)) return S.rival && inInfluence(S, x + sz / 2, y + sz / 2, 1) ? 'This is the Red tribe\'s land' : 'Too far from home. Build outwards from the edge of your land';
   if (home ? validPlot(c, x, y) : validSite(c, k, x, y)) return '';
   if (home && canSettle(c, x, y)) return `${BALANCE.build.empties} of your plots are still empty. Wait for people to move in`;
   if (!home && UNIQUE.includes(k) && S.structs.some((s) => s.k === k && s.tribe === 0)) return `You already have a ${STRUCTS[k].name}`;
@@ -210,8 +256,10 @@ export function whyNot(c: Ctx, k: StructKind | 'home', x: number, y: number): st
 export function outlook(c: Ctx, k: StructKind | 'home', x: number, y: number): string[] {
   const S = c.S, sz = k === 'home' ? 1 : NEW_SIZE, cx = x + sz / 2, cy = y + sz / 2, out: string[] = [], road = roadAt(c.net, cx, cy, sz / 2 + FRONT - 0.3);
   if (k === 'home') {
-    const land = landFor(c, x, y), trees = countTrees(S, x, y, 2);
+    const land = landFor(c, x, y), trees = countTrees(S, x, y, 2), bare = levelFor(fields(c, x, y));
     out.push(`Room for up to ${BMAX[land]} here one day`);
+    if (road && land > bare) out.push(`The road makes it ${BMAX[land]! - BMAX[bare]!} more than this land alone`);
+    else if (road && land < bare) out.push(`A little further from the road it could hold ${BMAX[bare]}`);
     if (trees) out.push(`${trees > 2 ? 'Trees all round' : 'A tree nearby'}: families grow faster`);
   } else {
     const near = (r: number, f: (b: Home) => number) => S.homes.reduce((n, b) => n + (b.tribe === 0 && tdist(b.x + 0.5, b.y + 0.5, cx, cy) <= r ? f(b) : 0), 0);
@@ -228,8 +276,29 @@ export function outlook(c: Ctx, k: StructKind | 'home', x: number, y: number): s
     else if (k === 'shrine') out.push(`${near(BALANCE.visitRange, (b) => b.pop)} people near enough to pray here`);
     if (STRUCTS[k].wood) out.push(S.wood >= STRUCTS[k].wood ? `They will carry ${STRUCTS[k].wood} wood here` : `Needs ${STRUCTS[k].wood} wood, and there is ${Math.floor(S.wood)}. It waits for the rest`);
   }
-  if (road) out.push('Beside a road');
+  if (road && k !== 'home') out.push('Beside a road: people and timber get here faster');
+  const tight = crowds(c, x, y, sz);
+  if (tight) out.push(tight);
   return out;
+}
+
+/** The home that would have to shrink if something of this size stood here, in a few words ('' if none). */
+function crowds(c: Ctx, x: number, y: number, sz: number): string {
+  const S = c.S, near = S.homes.filter((b) => b.tribe === 0 && b.lv > 0 && tdist(b.x + 0.5, b.y + 0.5, x + sz / 2, y + sz / 2) < 5), was: (Home | Struct | null)[] = [];
+  if (!near.length) return '';
+  const at: number[] = [], stand = near[0]!;
+  for (let j = 0; j < sz; j++) for (let i = 0; i < sz; i++) at.push(idx(x + i, y + j));
+  for (const t of at) {
+    was.push(c.bmap[t]!);
+    c.bmap[t] = stand; // (anything standing there will do: it is only to count the open land that would be left)
+  }
+  let worst: Home | null = null, to = 0;
+  for (const b of near) {
+    const l = landFor(c, b.x, b.y);
+    if (l < b.lv && (!worst || b.lv - l > worst.lv - to)) [worst, to] = [b, l];
+  }
+  at.forEach((t, i) => void (c.bmap[t] = was[i]!));
+  return worst ? `Takes the land of a ${BN[worst.lv]!.toLowerCase()} close by: it would hold ${BMAX[to]}, not ${BMAX[worst.lv]}` : '';
 }
 
 // ---------------------------------------------------------------- carrying and building
@@ -268,10 +337,13 @@ export function letGo(S: State, v: Vill): void {
   v.load = v.help = v.carry = 0;
 }
 
-/** Is it this site's turn for timber? Sites get it in the order you put them down, so a few are finished rather than all of them started. */
+/**
+ * Is it this site's turn for timber? Sites get it in the order you put them down, so a few are finished rather than all
+ * of them started. One that nobody is working on (too far for anyone to help) holds nobody else up.
+ */
 export function served(S: State, s: Struct): boolean {
   let before = 0;
-  for (const o of S.structs) if (o.tribe === 0 && o.prog < 1 && o.id < s.id && lacking(o) > 0) before++;
+  for (const o of S.structs) if (o.tribe === 0 && o.prog < 1 && o.id < s.id && lacking(o) > 0 && S.vills.some((v) => v.help === o.id)) before++;
   return before < 2;
 }
 
@@ -385,7 +457,7 @@ function siteFor(c: Ctx, k: StructKind, H: Struct): [number, number] | null {
   const R = 22, hx = centreX(H), hy = centreY(H);
   for (let y = H.y - R; y <= H.y + R; y++) for (let x = H.x - R; x <= H.x + R; x++) {
     const X = wrap(x), Y = wrap(y), d = tdist(X + 1, Y + 1, hx, hy);
-    if (d > R || d < 3.2 || !validSite(c, k, X, Y)) continue;
+    if (d > R || d < 3.2 || whyNot(c, k, X, Y)) continue;
     const r = roadAt(c.net, X + 1, Y + 1), s = d * (k === 'lumber' ? 0.6 : 1) + (r ? (r.d < 2.6 ? -4 : 0) : 0) - (k === 'lumber' ? Math.min(24, countTrees(c.S, X, Y, 5)) * 0.5 : 0) + c.rng.next();
     if (s < bs) [best, bs] = [[X, Y], s];
   }

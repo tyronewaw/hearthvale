@@ -3,7 +3,7 @@
  * fields, levelFor, recheck, findSpot, stepSettler, stepRes, stepWorker, land, …).
  * Every distance and movement is measured round the torus.
  */
-import { canReach, letGo, raise, served } from './building';
+import { canReach, drown, letGo, raise, served } from './building';
 import { FRONT, ROAD, byRoad, roadAt, type RoadNet } from './roads';
 import { BALANCE, RULES } from './balance';
 import { BMAX, BN, BTH, LODGE, STRUCTS, ROLE_NAME, UNIQUE, type StructKind } from './defs';
@@ -164,7 +164,7 @@ export function levelFor(fieldCount: number): number {
 export function landFor(c: Ctx, x: number, y: number): number {
   const d = c.net.dist[idx(x, y)]!, f = fields(c, x, y);
   let l = levelFor(d <= FRONT ? Math.max(f, Math.min(BTH[LODGE]! - 1, f + BALANCE.roadFields)) : f);
-  while (l > 0 && HOME_GIRTH[l]! > d - 0.26) l--;
+  while (l > 0 && HOME_GIRTH[l]! > d - ROAD.room) l--;
   return l;
 }
 
@@ -264,6 +264,7 @@ export function destroyStruct(c: Ctx, s: Struct, quiet = false): void {
 /** Re-evaluate every building after the land changed: how big each home could be, which must get smaller, and broken ones go. */
 export function recheck(c: Ctx): void {
   const S = c.S;
+  drown(c);
   for (const b of S.homes.slice()) {
     if (!tileFlat(S, b.x, b.y)) {
       destroyHome(c, b);
@@ -529,7 +530,7 @@ function stepSettler(c: Ctx, w: Vill, dt: number, cx: number, cy: number): void 
     if (b && b.kind === 'home' && b.tribe === w.tribe && b.pop + 1 <= BMAX[b.lv]!) {
       return moveIn(c, w, b);
     }
-    if (canSettle(c, gx, gy)) return found(c, w, gx, gy);
+    if (canSettle(c, gx, gy) && (w.tribe === 1 || c.S.hands !== 'you')) return found(c, w, gx, gy);
   }
   if ((w.think -= dt) <= 0) {
     w.think = 1.2 + c.rng.next() * 1.5;
@@ -870,7 +871,7 @@ function stepWorker(c: Ctx, w: Vill, dt: number, night: number): void {
         S.stat.woodIn += 3;
         spark(c, w.chop[0] + 0.5, w.chop[1] + 0.5, 'leaf', 5);
         c.emit({ k: 'flora', tiles: [idx(...w.chop)] });
-      } else if (w.plant && !S.tree[idx(...w.plant)] && !c.bmap[idx(...w.plant)]) {
+      } else if (w.plant && !S.tree[idx(...w.plant)] && !c.bmap[idx(...w.plant)] && c.net.dist[idx(...w.plant)]! > ROAD.verge) {
         S.tree[idx(...w.plant)] = 1 + R.int(3);
         c.emit({ k: 'flora', tiles: [idx(...w.plant)] });
       }
@@ -1026,7 +1027,7 @@ export function tribePop(S: State, t: Tribe): number {
  */
 export function validSite(c: Ctx, k: StructKind, x: number, y: number, sz = NEW_SIZE): boolean {
   const S = c.S, road = roadAt(c.net, x + sz / 2, y + sz / 2);
-  if (road && road.d < sz / 2 + 0.12 + 0.26) return false;
+  if (road && road.d < sz / 2 + 0.12 + ROAD.room) return false;
   if (UNIQUE.includes(k) && S.structs.some((s) => s.k === k && s.tribe === 0)) return false;
   if (!footingOk(S, k, x, y, sz)) return false;
   for (const [tx, ty] of footprintAt(x, y, sz)) {
@@ -1248,7 +1249,7 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
   if (obj.k === 'food' || obj.k === 'wood') return landGoods(c, obj.k, obj.n, x, y);
   if (obj.k !== 'v' && thrown && !quiet) S.stat.hurled++;
   // trees and rocks stand where they fall, or on the nearest free ground if something is there already
-  const spot = obj.k === 'v' || isWater(S, tx, ty) ? null : freeTile(x, y, (o, X, Y) => !isWater(S, X, Y) && !c.bmap[o] && !S.tree[o] && !S.rock[o] && !c.crops.has(o));
+  const spot = obj.k === 'v' || isWater(S, tx, ty) ? null : freeTile(x, y, (o, X, Y) => !isWater(S, X, Y) && !c.bmap[o] && !S.tree[o] && !S.rock[o] && !c.crops.has(o) && c.net.dist[o]! > ROAD.verge);
   if (obj.k === 'tree') {
     if (feedSite(c, x, y, 8)) return;
     const s = nearStruct(S, x, y, 1.6, 0);

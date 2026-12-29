@@ -301,7 +301,7 @@ export class GameRenderer {
       this.border.shaken = true;
     } else if (e.k === 'flora') this.flora.markDirty();
     else if (e.k === 'road') {
-      this.maps.roadsChanged();
+      this.maps.roadsChanged(e.still);
       this.flora.markDirty();
       this.border.shaken = true;
     }

@@ -1,5 +1,5 @@
 import { facing, layRoad, liftRoad, placeHome, reroad, stepElders, stepSites, takeDown, whyNot } from './building';
-import { emptyNet, type RoadNet } from './roads';
+import { ROAD, emptyNet, type RoadNet } from './roads';
 import { BALANCE } from './balance';
 import { BMAX, TOOL, TOOLS, type StructKind, type ToolId } from './defs';
 import type { SimEvent } from './events';
@@ -19,7 +19,7 @@ import { festivalImpress, fixTribes, spawnRival, stepRival } from './rival';
 import { bump, level, rise, tileFlat } from './terrain';
 import {
   blueHomes, builtPen, calcCrops, centreX, centreY, sizeOf, voice, destroyHome, grabFlora, grabVillager, impress, land, marvel, nudgeNature, scoop, mkV, placeStruct, popCount, rebuildMap, recheck,
-  spark, stepV, structOk, goOut, validSite, youngOf, finish, type Ctx,
+  spark, stepV, structOk, goOut, youngOf, finish, type Ctx,
 } from './village';
 import { generateWorld } from './worldgen';
 import {
@@ -203,7 +203,7 @@ export class Sim implements Ctx, PetCtx {
 
     if ((this.tm.spread -= dt) <= 0) {
       this.tm.spread = B.treeSpreadEvery;
-      const grown = spreadTrees(S, this.rng).filter((t) => !this.bmap[t] && !this.crops.has(t));
+      const grown = spreadTrees(S, this.rng, (t) => !this.bmap[t] && !this.crops.has(t) && this.net.dist[t]! > ROAD.verge);
       if (grown.length) this.emit({ k: 'flora', tiles: grown });
     }
 
@@ -364,13 +364,9 @@ export class Sim implements Ctx, PetCtx {
     const S = this.S;
     x = wrap(x);
     y = wrap(y);
-    if (k === 'pen' && !S.pet) {
-      this.emit({ k: 'toast', msg: 'Choose a pet first' });
-      this.emit({ k: 'sfx', id: 'no' });
-      return false;
-    }
-    if (!validSite(this, k, x, y)) {
-      this.emit({ k: 'toast', msg: whyNot(this, k, x, y) });
+    const no = whyNot(this, k, x, y);
+    if (no) {
+      this.emit({ k: 'toast', msg: no });
       this.emit({ k: 'sfx', id: 'no' });
       return false;
     }

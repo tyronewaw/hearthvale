@@ -14,7 +14,7 @@ export interface Road {
 }
 
 /** Half a road's width, the gap between its points, and how much faster people walk on it. */
-export const ROAD = { half: 0.3, step: 0.5, speed: 1.45, most: 900 } as const;
+export const ROAD = { room: 0.26, verge: 0.64, half: 0.3, step: 0.5, speed: 1.45, most: 900 } as const;
 /** Homes closer than this front onto the road. */
 export const FRONT = 2.2;
 /** Tiles further than this from any road aren't told how far. */
@@ -190,7 +190,7 @@ export function smoothLine(raw: readonly [number, number][], straight = false): 
   // a stretch that is nearly level is meant to be, and lies between two rows of tiles, where homes fit best on both sides
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1]!, b = pts[i]!, dx = Math.abs(b[0] - a[0]), dy = Math.abs(b[1] - a[1]);
-    for (const [k, off, len] of [[1, dy, dx], [0, dx, dy]] as const) if (len > 1.5 && off < Math.max(0.5, len * 0.16)) a[k] = b[k] = Math.round(i > 1 && a[k] === Math.round(a[k]) ? a[k] : (a[k] + b[k]) / 2);
+    for (const [k, off, len] of [[1, dy, dx], [0, dx, dy]] as const) if (len > 1.5 && off < Math.max(0.5, Math.min(0.85, len * 0.16))) a[k] = b[k] = Math.round(i > 1 && a[k] === Math.round(a[k]) ? a[k] : (a[k] + b[k]) / 2);
   }
   for (let n = 0; n < 3 && pts.length > 2; n++) {
     const out: [number, number][] = [pts[0]!];

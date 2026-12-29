@@ -14,7 +14,8 @@ import { bump } from '../src/sim/terrain';
 import { powerCap, wants } from '../src/sim/belief';
 import { ADULT, ELDER, years } from '../src/sim/people';
 import { serialize } from '../src/sim/save';
-import { hearth, startle, tribePop, validSite, workersAt } from '../src/sim/village';
+import { whyNot } from '../src/sim/building';
+import { hearth, startle, tribePop, workersAt } from '../src/sim/village';
 import { DAY, TICK, idx, tdist, wrap, type Hands } from '../src/sim/world';
 
 const DAYS = Number(process.env.DAYS ?? 30), SEED = Number(process.env.SEED ?? 42), STYLE = process.env.STYLE ?? '', WHO = (process.env.HANDS ?? 'both') as Hands, FLAT = process.env.FLAT !== '0';
@@ -103,7 +104,7 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
         for (let y = H.y - 30; y <= H.y + 30; y++)
           for (let x = H.x - 30; x <= H.x + 30; x++) {
             const d = tdist(x, y, H.x, H.y) + R.next() * 2;
-            if (d < bd && validSite(sim, want, wrap(x), wrap(y))) {
+            if (d < bd && !whyNot(sim, want, wrap(x), wrap(y))) {
               bd = d;
               site = [wrap(x), wrap(y)];
             }

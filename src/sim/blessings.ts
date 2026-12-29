@@ -1,5 +1,6 @@
 /** Blessing effects (the tools and their costs arrive with the toolbar in phase 6; the pet's tricks use these now). */
 import { BALANCE } from './balance';
+import { ROAD } from './roads';
 import { isWater, tileFlat } from './terrain';
 import type { Ctx } from './village';
 import { idx, wrap } from './world';
@@ -12,11 +13,11 @@ export function bloom(c: Ctx, vx: number, vy: number, r: number, plantTrees: boo
       const tx = wrap(x), ty = wrap(y), t = idx(tx, ty);
       if (isWater(S, tx, ty) || Math.hypot(x + 0.5 - vx, y + 0.5 - vy) > r) continue;
       let ch = false;
-      if (plantTrees && !S.tree[t] && !S.rock[t] && !c.bmap[t] && !c.crops.has(t) && !tileFlat(S, tx, ty) && c.rng.next() < 0.55) {
+      if (plantTrees && !S.tree[t] && !S.rock[t] && !c.bmap[t] && !c.crops.has(t) && c.net.dist[t]! > ROAD.verge && !tileFlat(S, tx, ty) && c.rng.next() < 0.55) {
         S.tree[t] = 1 + c.rng.int(3);
         ch = true;
       }
-      if (!c.crops.has(t) && c.rng.next() < 0.5) {
+      if (!c.crops.has(t) && c.net.dist[t]! > ROAD.half && c.rng.next() < 0.5) {
         S.flower[t] = 1 + c.rng.int(4);
         ch = true;
       }

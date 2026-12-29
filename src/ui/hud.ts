@@ -16,7 +16,7 @@ const PICKS: readonly BuildPick[] = ['home', 'road', ...STRUCT_KINDS, 'clear'];
 const PLAIN: Record<'home' | 'road' | 'clear', { name: string; desc: string }> = {
   home: { name: 'Home', desc: 'A plot for whoever needs somewhere to live. It starts as a tent and they build it up. Beside a road it grows bigger.' },
   road: { name: 'Road', desc: 'Click where it starts, lead the hand along, and click where it ends. People walk half as fast again on it, and doors turn to face it.' },
-  clear: { name: 'Take down', desc: 'Click a building or a stretch of road to take it away. Half the wood comes back.' },
+  clear: { name: 'Take down', desc: 'Click a building or a stretch of road to take it away. Half a workplace\'s wood comes back. People turned out of a home think less of you.' },
 };
 const WHO: Record<Hands, [string, string]> = {
   you: ['You', 'You put every home and workplace down. People camp by the Hearth until you do'],

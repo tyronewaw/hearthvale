@@ -747,6 +747,7 @@ function redrawBar(): void {
 function dropPlan(): void {
   site.road = [];
   site.at = site.turn = site.copy = null;
+  site.spin = 0;
   site.pressed = false;
 }
 /** The tile a new building would start on, with the pointer over its middle. */
@@ -788,10 +789,13 @@ function buildMove(): void {
   if (site.road.length) {
     const L = site.road, l = L[L.length - 1]!, x = l[0] + wd(wrap(l[0]), wrap(h.x)), y = l[1] + wd(wrap(l[1]), wrap(h.z));
     if (Math.hypot(x - l[0], y - l[1]) < 0.22) return;
-    // going back over it rubs it out
-    for (let i = 0; i < L.length - 5; i++) if (Math.hypot(L[i]![0] - x, L[i]![1] - y) < 0.4) {
-      L.length = i + 1;
-      return;
+    // going back along it rubs it out (crossing it, or coming round to its start, doesn't)
+    for (let i = 1; i < L.length - 3; i++) {
+      const [ax, ay] = L[i - 1]!, [bx, by] = L[i + 1]!, along = ((bx - ax) * (x - l[0]) + (by - ay) * (y - l[1])) / (Math.hypot(bx - ax, by - ay) * Math.hypot(x - l[0], y - l[1]) || 1);
+      if (along < -0.6 && Math.hypot(L[i]![0] - x, L[i]![1] - y) < 0.4) {
+        L.length = i + 1;
+        return;
+      }
     }
     if (L.length < 1500) L.push([x, y]);
   } else if (site.copy) {
@@ -802,7 +806,8 @@ function buildMove(): void {
         bsel = k;
         redrawBar();
       }
-      site.turn = b.turn ?? null;
+      // (it faces its own road, unless you had turned this one by hand)
+      site.turn = (b.kind === 'home' ? b.set : false) ? b.turn ?? null : null;
     }
   } else if (site.at) {
     const sz = sizeNow(), dx = wd(wrap(site.at[0] + sz / 2), wrap(h.x)), dy = wd(wrap(site.at[1] + sz / 2), wrap(h.z)), a = Math.atan2(dx, dy), q = Math.PI / 4;
@@ -847,6 +852,8 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => {
   if (e.key === 'Shift' || e.key.toLowerCase() === 'o') site.straight = false;
 });
+
+addEventListener('blur', () => void (site.straight = false));
 
 /** What Build is about to do, for the renderer: a building's ghost, a road's plan, or a mark round what would go. */
 let planned: { key: string; line: { p: [number, number][]; bad: boolean[]; why: string } } | null = null;
