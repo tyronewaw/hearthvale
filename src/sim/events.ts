@@ -10,6 +10,8 @@ export type SimEvent =
   | { k: 'flora'; tiles: number[] }
   /** How the land feels about you changed somewhere (sim/land.ts). */
   | { k: 'land' }
+  /** A road was laid or taken up. */
+  | { k: 'road' }
   /** You broke somebody's home. */
   | { k: 'wreck'; x: number; y: number }
   | { k: 'season'; season: number }

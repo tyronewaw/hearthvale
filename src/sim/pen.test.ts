@@ -36,7 +36,9 @@ describe('the pet pen', () => {
     expect(sim.drain().some((e) => e.k === 'toast' && /pet first/.test(e.msg))).toBe(true);
     sim.choosePet('sheep', 'Wooly', 26, 26);
     expect(sim.build('pen', 20, 20)).toBe(true);
-    expect(sim.S.wood).toBe(100 - 12);
+    // the wood stays in the store until somebody carries it over
+    expect(sim.S.wood).toBe(100);
+    expect(sim.S.structs.find((s) => s.k === 'pen')!.got).toBe(0);
     sim.drain();
     expect(sim.build('pen', 40, 40)).toBe(false);
     expect(sim.drain().some((e) => e.k === 'toast' && /already have a Pet pen/.test(e.msg))).toBe(true);

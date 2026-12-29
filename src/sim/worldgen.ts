@@ -78,6 +78,8 @@ export function emptyState(seed: number): State {
     newIn: BALANCE.newcomersEvery,
     graves: [],
     yard: [null, null],
+    roads: [],
+    hands: 'both',
   };
 }
 
