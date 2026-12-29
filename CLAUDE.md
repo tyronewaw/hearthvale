@@ -321,6 +321,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     A second tab takes the world over: the first stops saving and says so (`elsewhere`). Every world has an id (`State.wid`) and may have a name. Any world can be saved to a `.hearthvale` file and opened again as a world of its own.
   - **Settings** are a list of `Setting`s in main.ts (group, name, choices or a slide, get, set): add an entry and it shows.
   - Esc puts away a tool or what's in the hand first, and only then opens the menu.
+    A setting that belongs to the world rather than the player (`hands`, who builds) is written into `stash` too when it's changed on the title, since what plays there is a copy.
 - **Villagers render cheaply.** One instanced mesh per body and level of detail, skinned in the vertex shader. Only villagers within the view
   radius are drawn, nearest first, up to 900 (500 on low); near ones cast real shadows, the rest get blobs. Positions interpolate between
   ticks (`px`/`py` → `x`/`y`, wrap-aware).

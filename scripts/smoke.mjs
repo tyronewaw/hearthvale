@@ -598,19 +598,28 @@ const sections = {
     // the picture's detail: the game opens again with it, in the same world
     await pg.click('#m-settings');
     await pg.click('[data-id=detail][data-v=low]');
+    await pg.click('[data-id=hands][data-v=them]');
     await snap(pg, 'menu-settings');
     await Promise.all([pg.waitForEvent('load'), pg.click('#m-go')]);
     await ready();
-    const last = await pg.evaluate(() => ({ tier: window.__hv.info().tier, name: window.__hv.sim().S.name, menu: !!document.querySelector('#menu.show') }));
-    if (last.tier !== 'low' || last.name !== 'Oldholm' || last.menu) bad(`after the setting: ${JSON.stringify(last)}`);
+    const last = await pg.evaluate(() => ({ tier: window.__hv.info().tier, name: window.__hv.sim().S.name, hands: window.__hv.sim().S.hands, menu: !!document.querySelector('#menu.show') }));
+    if (last.tier !== 'low' || last.name !== 'Oldholm' || last.hands !== 'them' || last.menu) bad(`after the setting: ${JSON.stringify(last)}`);
     // the same game in a second tab: the first one stops, says so, and writes nothing more
     await pg.evaluate(() => window.__hv.ff(20));
     const tab = await ctx.newPage();
     watch(tab, 'menu 2');
     await open(tab, '');
     await until(() => document.querySelector('#elsewhere.show'), 'the first tab did not notice the second');
+    // who builds, changed on the title: the world itself is told, and nothing else about it moves
+    const was = JSON.parse(await kept());
+    await tab.click('#m-settings');
+    await tab.click('[data-id=hands][data-v=you]');
+    const now = await tab.evaluate(() => JSON.parse(localStorage.getItem('hearthvale-v3')));
+    if (now.hands !== 'you' || JSON.stringify({ ...now, hands: 0 }) !== JSON.stringify({ ...was, hands: 0 })) bad('changing who builds on the title changed more than that, or nothing');
+    await snap(tab, 'menu-builds');
     await tab.click('#m-go');
     await tab.waitForFunction(() => !document.querySelector('#menu.show'), null, { timeout: 20000 });
+    if (await tab.evaluate(() => window.__hv.sim().S.hands) !== 'you') bad('who builds was forgotten on the way into the game');
     await tab.evaluate(() => { window.__hv.ff(30); window.__hv.save(); });
     const theirs = await kept();
     await pg.evaluate(() => { window.__hv.ff(5); window.__hv.save(); dispatchEvent(new Event('pagehide')); });
