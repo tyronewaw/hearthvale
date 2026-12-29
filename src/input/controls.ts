@@ -378,13 +378,18 @@ export class Controls {
   private swayed(dx: number): void {
     const W = this.sway, dir = Math.sign(dx);
     if (!dir) return;
+    // (only shakes with something in it count, or what you pick up straight after a shake would fall again)
+    if (!this.host.loaded()) {
+      W.turns.length = W.run = 0;
+      return;
+    }
     if (dir !== W.dir) {
       const now = performance.now();
       if (W.run > SHAKE.far) W.turns.push(now);
       W.turns = W.turns.filter((t) => now - t < SHAKE.within);
       W.dir = dir;
       W.run = 0;
-      if (W.turns.length >= SHAKE.turns && this.host.loaded()) {
+      if (W.turns.length >= SHAKE.turns) {
         W.turns.length = 0;
         this.host.unload(true);
       }

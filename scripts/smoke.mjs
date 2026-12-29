@@ -612,8 +612,8 @@ const sections = {
     for (const [name, s] of [['home', at.home], ['hearth', at.hearth]]) {
       if (!s) continue;
       await stage(...s);
-      // (somebody has to be in to come to the door)
-      if (name === 'home') await pg.evaluate(([x, y]) => { const S = window.__hv.sim().S, h = S.homes.find((b) => b.x === x - 0.5 && b.y === y - 0.5); for (const v of S.vills) if (v.home === h.id) { v.in = true; v.spot = v.goal = null; v.think = 999; } }, s);
+      // (somebody has to be in to come to the door, and its own people may have moved out by now)
+      if (name === 'home') await pg.evaluate(([x, y]) => { const S = window.__hv.sim().S, h = S.homes.find((b) => b.x === x - 0.5 && b.y === y - 0.5); for (const v of S.vills) if (v.home === h.id) { v.in = true; v.spot = v.goal = null; v.think = 999; } S.vills.push({ ...S.vills.find((v) => !v.tribe), id: 7001, name: 'Homely', mate: null, ma: null, pa: null, born: S.t - 400, end: 0, home: h.id, job: null, type: 'resident', role: 'settler', in: true, spot: null, goal: null, call: null, herd: null, think: 999 }); }, s);
       await aim([...s, 0.25]);
       await click();
       const did = await pg.waitForFunction(() => window.__hv.sim().S.vills.some((v) => v.call), null, { timeout: 15000, polling: 50 }).then(() => true, () => false);
