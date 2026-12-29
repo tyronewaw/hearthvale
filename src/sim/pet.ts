@@ -599,7 +599,7 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
   if (a.id === 'trick' && P.trickCD === BALANCE.trickCooldown) awe(c, 'trick', P.x, P.y, 10, BALANCE.awe.trick, 1);
   else if (a.id === 'help' || a.id === 'mischief') awe(c, 'pet' + a.id, P.x, P.y, 6, BALANCE.awe.pet * 0.7, a.id === 'help' ? 1 : -1);
   // the Red tribe notice: a kind pet impresses them, a naughty one puts them off
-  if (a.id === 'dance' || a.id === 'play' || (a.id === 'trick' && P.trickCD === BALANCE.trickCooldown)) impress(c, P.x, P.y, 6, BALANCE.impressPet);
+  if (a.id === 'dance' || a.id === 'play' || (a.id === 'trick' && P.trickCD === BALANCE.trickCooldown)) impress(c, P.x, P.y, 6, BALANCE.impressPet, 'pet' + a.id);
   else if (a.id === 'mischief') impress(c, P.x, P.y, 6, -BALANCE.impressPet);
   if (!a.taught && (HABITS as readonly string[]).includes(a.id)) P.last = { id: a.id as Habit, t: S.t };
   if (msg) toast(c, msg);

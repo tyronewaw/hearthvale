@@ -141,6 +141,7 @@ b{font-weight:700}
 /* a miracle resting after use: a shade over the stone, drawing back like a clock's hand */
 .rest{position:absolute;inset:0;border-radius:inherit;background:conic-gradient(rgba(24,30,58,.62) calc(var(--rest,0)*360deg),transparent 0);pointer-events:none}
 .tool.poor:not(.locked) .stone .g{opacity:.45}.tool.poor:not(.locked) em{color:#ff9d86}
+.tool.half:not(.locked) .stone .g{-webkit-mask:linear-gradient(to top,#000 calc(var(--have,1)*100%),rgba(0,0,0,.28) 0);mask:linear-gradient(to top,#000 calc(var(--have,1)*100%),rgba(0,0,0,.28) 0)}.tool.half:not(.locked) em{color:#ffc27a}
 .tool u{text-decoration:none}
 /* a gift not yet given: an unlit stone whose rim fills with gold, or with embers */
 .gift .stone{--g1:#b9c3dc;background:radial-gradient(circle at 50% 45%,rgba(60,74,120,.55),rgba(24,32,62,.72) 72%);box-shadow:0 4px 9px rgba(12,18,38,.35)}

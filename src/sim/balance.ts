@@ -113,6 +113,15 @@ export const BALANCE = {
   /** One-off belief: a blessing within its radius + 4, the pet dancing, playing or casting nearby, or its mischief (negative). */
   impressBless: 15,
   impressPet: 6,
+  /** The Reds tire of a wonder too: the same one again counts 1 / (1 + times × this), and a time is forgotten after this many seconds. */
+  redStale: 1,
+  redForget: 150,
+  /** Those a cruel miracle strikes think this much less of you; those who watch it within `dreadSee` tiles more are won over by dread, a little. */
+  dreadHurt: 20,
+  dreadAwe: 7,
+  dreadSee: 10,
+  /** Seconds they go on talking about being hurt. */
+  dreadTalk: 150,
   /** Chance per second that a Red wanderer inside our land joins us. */
   rivalWanderJoin: 0.02,
   /**

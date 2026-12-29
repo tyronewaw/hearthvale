@@ -234,7 +234,7 @@ export class Sim implements Ctx, PetCtx {
       while (S.q < QUESTS.length && QUESTS[S.q]!.ok(S)) {
         const Q = QUESTS[S.q]!;
         givePower(S, Q.r);
-        this.emit({ k: 'toast', msg: `Quest done: ${Q.t}` + (Q.r ? ` (+${Q.r} prayer power)` : '') });
+        this.emit({ k: 'toast', big: true, msg: `Quest done: ${Q.t}` + (Q.r ? ` (+${Q.r} prayer power)` : '') });
         this.emit({ k: 'sfx', id: 'magic' });
         S.q++;
         this.emit({ k: 'ui' });
@@ -257,7 +257,8 @@ export class Sim implements Ctx, PetCtx {
     if (now === was) return;
     const more = Math.abs(now) > Math.abs(was) || now * was < 0;
     const names = TOOLS.filter((t) => t.side && t.side * now > 0 && (more ? t.tier! <= Math.abs(now) && (now * was < 0 || t.tier! > Math.abs(was)) : false)).map((t) => t.name);
-    this.emit({ k: 'toast', msg: more ? `${now > 0 ? 'A gift for a kind god' : 'A gift for a cruel god'}: ${names.join(' and ')}` : 'Your people are no longer sure what kind of god you are. A gift has left you' });
+    const gone = Math.abs(was) - Math.abs(now);
+    this.emit({ k: 'toast', big: true, msg: more ? `${now > 0 ? 'A gift for a kind god' : 'A gift for a cruel god'}: ${names.join(' and ')}` : 'Your people are no longer sure what kind of god you are. ' + (gone > 1 ? 'Two gifts have left you' : 'A gift has left you') });
     this.emit({ k: 'sfx', id: more ? 'gift' : 'fizzle' });
     this.emit({ k: 'gifts', tier: now, more });
     if (this.pour && this.may(this.pour.id)?.why === 'gift') this.pourStop();
@@ -323,7 +324,9 @@ export class Sim implements Ctx, PetCtx {
   hurl(id: MiracleId): boolean {
     const no = this.may(id);
     if (no) return this.refuse(no.msg);
-    if (!this.pay(costOf(this.S, id))) return false;
+    const cost = costOf(this.S, id);
+    if (!this.sandbox && this.S.faith < cost && this.S.faith >= cost * BALANCE.miracles.least) return this.refuse('Not enough prayer power to throw it yet, but you can hold the button to pour some');
+    if (!this.pay(cost)) return false;
     if (!this.sandbox) loosed(this.S, id);
     this.emit({ k: 'ui' });
     return true;
@@ -401,7 +404,7 @@ export class Sim implements Ctx, PetCtx {
     if (id === 'flat' || id === 'isle') {
       if (S.pet) watchLearn(this, id, vx, vy);
       awe(this, paid ? id + '!' : id, vx, vy, def.r + 7, B_AWE.bless, paid ? -1 : 1);
-      impress(this, vx, vy, def.r + 4, B_IMPRESS);
+      impress(this, vx, vy, def.r + 4, B_IMPRESS, id);
     }
     return true;
   }

@@ -1470,7 +1470,10 @@ export function convertHome(c: Ctx, b: Home): void {
   for (const v of [...S.vills, ...aloft(S)]) if (v.home === b.id) {
     v.tribe = 0;
     v.bel = Math.max(v.bel, 60); // you have just won them over
+    if ((b.fear ?? 0) > 50) v.lean = Math.min(v.lean, -0.6); // (by frightening them)
   }
+  delete b.fear;
+  delete b.hurt;
   const n = Math.max(1, Math.floor(b.pop));
   if (S.rival) S.rival.joined += n;
   if (b.lv > S.maxLv) S.maxLv = b.lv;
@@ -1482,11 +1485,40 @@ export function convertHome(c: Ctx, b: Home): void {
 }
 
 /**
- * Something wonderful (or naughty) happened near the Red tribe: their homes within r tiles
- * are won over by `amount` (negative puts them off). Homes that reach 100 join us.
+ * A cruel miracle near the Red tribe. Those it strikes (within `r` tiles) like you less, and remember it; those who only
+ * watch, from up to `dreadSee` tiles further, bow a little out of dread. `share` is how much of a whole one it was.
  */
-export function impress(c: Ctx, x: number, y: number, r: number, amount: number): number {
+export function terrify(c: Ctx, x: number, y: number, r: number, what: string, share = 1): void {
+  const S = c.S, key = 'red:' + what, was = S.stale[key] ?? 0, B = BALANCE, gain = (B.dreadAwe * share) / (1 + was * B.redStale);
   let n = 0;
+  for (const b of S.homes.slice()) {
+    if (b.tribe !== 1) continue;
+    const d = tdist(b.x + 0.5, b.y + 0.5, x, y);
+    if (d > r + B.dreadSee) continue;
+    n++;
+    if (d <= r) {
+      b.bel = Math.max(0, b.bel - B.dreadHurt * share);
+      b.fear = Math.min(b.bel, b.fear ?? 0);
+      b.hurt = S.t;
+      spark(c, b.x + 0.5, b.y + 0.5, 'puff', 1);
+    } else {
+      b.bel = Math.min(100, b.bel + gain);
+      b.fear = Math.min(b.bel, (b.fear ?? 0) + gain);
+      if (b.bel >= 100) convertHome(c, b);
+    }
+  }
+  if (n) S.stale[key] = was + share;
+}
+
+/**
+ * Something wonderful (or naughty) happened near the Red tribe: their homes within r tiles
+ * are won over by `amount` (negative puts them off). Homes that reach 100 join us. `what` it was: the
+ * same thing again and again wears thin, and `share` is how much of a whole one it was.
+ */
+export function impress(c: Ctx, x: number, y: number, r: number, amount: number, what?: string, share = 1): number {
+  let n = 0;
+  const key = 'red:' + what, was = (what && c.S.stale[key]) || 0;
+  if (amount > 0) amount /= 1 + was * BALANCE.redStale;
   // during their festival they're in a good mood: kindness counts double
   if (amount > 0 && c.S.rival && c.S.rival.fest > 0) amount *= BALANCE.rivalFestJoy;
   if (amount > 0) amount *= 1 + Math.max(0, c.S.nature) * BALANCE.kindImpress; // a kind god's name goes before them
@@ -1495,7 +1527,9 @@ export function impress(c: Ctx, x: number, y: number, r: number, amount: number)
     n++;
     b.bel = Math.max(0, Math.min(100, b.bel + amount));
     if (amount > 0) spark(c, b.x + 0.5, b.y + 0.5, 'heart', 1);
+    if (amount > 0 && b.fear) b.fear = Math.max(0, b.fear - amount);
     if (b.bel >= 100) convertHome(c, b);
   }
+  if (n && what && amount > 0) c.S.stale[key] = was + share;
   return n;
 }

@@ -15,6 +15,7 @@ import { Audio } from './audio/audio';
 import { Voices, type Listener } from './audio/voices';
 import { TOOL, inPlay } from './sim/defs';
 import { barTools, hasMiracle } from './sim/miracles';
+import { lately } from './sim/nature';
 import { Sim } from './sim/sim';
 import { feeling, reach } from './sim/belief';
 import { ADULT, ELDER, TODDLER, familyOf, nameOf, years } from './sim/people';
@@ -253,7 +254,7 @@ let spill = 0;
 /** A miracle has left the hand: the voices have their say, and its description gets out of the way. */
 const remark = (id: MiracleId): void => {
   ui.hush();
-  conscience.note(id === 'water' || id === 'fest' ? 'bless' : TOOL[id]!.side === 1 ? 'kindwork' : 'cruelwork');
+  conscience.note(id === 'water' && lately(sim.S) < BALANCE.stormBelow ? 'storm' : id === 'water' || id === 'fest' ? 'bless' : TOOL[id]!.side === 1 ? 'kindwork' : 'cruelwork');
 };
 /** What the Build tool is set to: a building, a home, a road, or taking things down. */
 let bsel: BuildPick = 'home';
@@ -581,7 +582,11 @@ const controls = new Controls(canvas, rig, {
     site.spin++;
     audio.sfx('grab');
   },
-  toolAt: (i) => barTools(sim.S, sandbox)[i] ?? null,
+  toolAt: (i) => {
+    const id = barTools(sim.S, sandbox)[i];
+    if (id === null) ui.gift();
+    return id ?? null;
+  },
   castable: (id) => isMiracle(id) && !sendMode,
   pourOut: (hit) => {
     trail.length = 0;
@@ -599,7 +604,8 @@ const controls = new Controls(canvas, rig, {
     if (!isMiracle(id)) return;
     if (swinging && v.thrown) {
       // it is paid for as it leaves the hand
-      if (!R.miracles.canThrow || !sim.hurl(id)) return;
+      if (!R.miracles.canThrow) return ui.toast('Three are in the air already. Let one land first');
+      if (!sim.hurl(id)) return;
       R.miracles.throw(id, R.hand.palm, v.vx, v.vy, v.vz);
       sim.emit({ k: 'sfx', id: 'throw' });
       remark(id);
@@ -1905,7 +1911,7 @@ function frame(now: number): void {
       conscience.note('wreck', true);
     }
     if (stash && (e.k === 'toast' || e.k === 'win')) continue;
-    if (e.k === 'toast') ui.toast(e.msg);
+    if (e.k === 'toast') ui.toast(e.msg, e.big);
     else if (e.k === 'sfx') audio.sfx(e.id);
     else if (e.k === 'strike') audio.strike(e.what, nearness(e.x, e.y));
     else if (e.k === 'gifts') {

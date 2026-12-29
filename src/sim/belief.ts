@@ -136,7 +136,7 @@ function needs(c: Ctx, ours: Vill[]): Record<WantId, number> {
 export function stepBelief(c: Ctx, dt: number): void {
   const S = c.S, ours = S.vills.filter((v) => v.tribe === 0), need = needs(c, ours);
   S.scare = Math.max(0, S.scare - dt * B.scareFade);
-  for (const k of Object.keys(S.stale)) if ((S.stale[k]! -= dt / B.staleSeconds) <= 0) delete S.stale[k];
+  for (const k of Object.keys(S.stale)) if ((S.stale[k]! -= dt / (k.startsWith('red:') ? B.redForget : B.staleSeconds)) <= 0) delete S.stale[k];
   for (const id of WANT_IDS) {
     const was = S.wants[id] ?? need[id], v = dt ? was + (need[id] - was) * Math.min(1, dt * 0.12) : need[id];
     S.wants[id] = v;

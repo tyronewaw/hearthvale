@@ -5,6 +5,7 @@ import { CALLS, SHAPES, shapeOf, shapeSvg, type Shape } from '../input/gesture';
 import { costOf, rested } from '../sim/miracles';
 import { lately } from '../sim/nature';
 import { glyph, picture } from './icons';
+import { News, same } from './news';
 import { blueHomes, tribePop } from '../sim/village';
 import { QUESTS } from '../sim/quests';
 import { WANTS, askFor, dailyPower, might, powerCap, prayerPower, wants } from '../sim/belief';
@@ -55,7 +56,7 @@ function face(id: string, g: string, name: string): void {
 
 /** The HTML overlay: HUD, toolbar, toasts, tooltips and modals. Reads sim state, never writes it. */
 export class Ui {
-  private toastQ: string[] = [];
+  private news = new News();
   private toastOn = false;
   private hudT = 0;
 
@@ -181,6 +182,11 @@ export class Ui {
     if (!stay) this.descT = window.setTimeout(() => el.classList.remove('peek'), id === 'build' ? 500 : 7000);
   }
 
+  /** One of the empty places was asked for by its key: say what will fill it. */
+  gift(): void {
+    this.describe(null, 'home', false);
+  }
+
   /** The line has been read: a miracle has left the hand, and there is something better to look at. */
   hush(): void {
     clearTimeout(this.descT);
@@ -256,7 +262,7 @@ export class Ui {
     if (this.barAll) return;
     this.bar.forEach((id, i) => {
       if (!id) {
-        const need = BALANCE.nature.tier[i === this.bar.length - 1 ? 1 : 0]![0]!, way = lately(S), el = $('t-gift' + i);
+        const need = BALANCE.nature.tier[i === this.bar.length - 1 ? 1 : 0]![0]!, way = S.nature, el = $('t-gift' + i);
         el.style.setProperty('--near', String(Math.min(1, Math.abs(way) / need)));
         el.classList.toggle('dark', way < 0);
         return;
@@ -266,6 +272,9 @@ export class Ui {
       if (u) u.textContent = String(cost);
       el.style.setProperty('--rest', String(1 - rested(S, id)));
       el.classList.toggle('poor', S.faith < cost * (id === 'fest' ? 1 : BALANCE.miracles.least));
+      // enough to pour, not to throw: its picture fills up as the power gathers
+      el.classList.toggle('half', id !== 'fest' && S.faith < cost && S.faith >= cost * BALANCE.miracles.least);
+      el.style.setProperty('--have', String(Math.min(1, S.faith / cost)));
     });
   }
 
@@ -356,19 +365,16 @@ export class Ui {
     el.style.top = Math.max(8, y - 80) + 'px';
   }
 
-  toast(m: string): void {
+  toast(m: string, big = false): void {
     // the same news with new numbers replaces the old, so pouring an armful doesn't queue up a dozen lines
-    const same = (s: string | null) => s?.replace(/\d+/g, '') === m.replace(/\d+/g, ''), i = this.toastQ.findIndex(same);
-    if (i >= 0) return void (this.toastQ[i] = m);
-    if (this.toastOn && $('toast').classList.contains('show') && same($('toast').textContent)) return void ($('toast').textContent = m);
-    if (this.toastQ.length > 4) return;
-    this.toastQ.push(m);
+    if (this.toastOn && $('toast').classList.contains('show') && same($('toast').textContent, m)) return void ($('toast').textContent = m);
+    this.news.add(m, big);
     if (!this.toastOn) this.nextToast();
   }
 
   private nextToast(): void {
     const el = $('toast');
-    const m = this.toastQ.shift();
+    const m = this.news.next();
     if (m === undefined) {
       this.toastOn = false;
       el.classList.remove('show');

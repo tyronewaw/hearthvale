@@ -17,7 +17,7 @@ import { TRICKS, watchLearn, type PetCtx, type Trick } from './pet';
 import { festivalImpress } from './rival';
 import { ROAD } from './roads';
 import { isWater, tileFlat } from './terrain';
-import { centreX, centreY, footprint, girthOf, hearth, impress, marvel, sfx, toast, voice, type Ctx } from './village';
+import { centreX, centreY, footprint, girthOf, hearth, impress, marvel, terrify, sfx, toast, voice, type Ctx } from './village';
 import { DAY, N, idx, tdist, wd, wrap, type Home, type State, type Strike, type Struct, type Vill, type Zone } from './world';
 
 const M = BALANCE.miracles, TAU = Math.PI * 2;
@@ -116,19 +116,21 @@ function water(c: Ctx, x: number, y: number, r: number, plants: number): void {
 }
 
 /** Green comes up all over: flowers, trees, and the scorched places mended. */
-function verdant(c: Ctx, x: number, y: number, r: number, trees: number): void {
+function verdant(c: Ctx, x: number, y: number, r: number, trees: number): number {
+  let grown = 0;
   const S = c.S, free = wild(c), changed: number[] = [];
   for (const [i, j, t, d] of tiles(x, y, r)) {
     if (isWater(S, i, j)) continue;
     delete S.burnt[t];
     if (S.land[t]! < 0) S.land[t] = Math.min(0, S.land[t]! + 60);
-    if (free(t) && c.rng.next() < trees * (1.15 - d * 0.6)) S.tree[t] = 1 + c.rng.int(3);
+    if (free(t) && c.rng.next() < trees * (1.15 - d * 0.6)) S.tree[t] = 1 + c.rng.int(3), grown++;
     else if (!c.crops.has(t) && !c.bmap[t] && c.net.dist[t]! > ROAD.half) S.flower[t] = 1 + c.rng.int(4);
     else if (c.crops.has(t)) ripen(S, t), delete S.cut[t];
     changed.push(t);
   }
   douse(c, x, y, r);
   if (changed.length) c.emit({ k: 'flora', tiles: changed, from: [x, y] });
+  return grown;
 }
 
 const flames = (S: State): Zone[] => S.zones.filter((z) => z.k === 'flame');
@@ -241,7 +243,9 @@ function fling(c: Ctx, x: number, y: number, r: number, push: number, most: numb
 function told(c: Ctx, id: string, x: number, y: number, r: number, way: 1 | -1, share: number, nature = 1): void {
   awe(c, way < 0 && id === 'water' ? 'water!' : id, x, y, r + 7, BALANCE.awe.bless, way, share);
   mark(c, x, y, r, way, BALANCE.land.mark * Math.min(1, share * 1.5));
-  impress(c, x, y, r + 4, BALANCE.impressBless * share * (way < 0 ? 0.5 : 1));
+  // (a cruel god's Water is a storm: it frightens, but hurts nobody)
+  if (way > 0) impress(c, x, y, r + 4, BALANCE.impressBless * share, id, share);
+  else terrify(c, x, y, id === 'water' ? -1 : r + 2, id, share);
   if (nature) nudgeNature(c.S, id, way, share * nature);
   if (way < 0) c.S.scare = Math.min(1, c.S.scare + 0.12 * share);
 }
@@ -502,9 +506,9 @@ export function burst(c: PetCtx, id: MiracleId, x: number, y: number, vx: number
       c.emit({ k: 'launch', obj, x: i + 0.5, z: j + 0.5, vx: Math.cos(a) * 4, vz: Math.sin(a) * 4, vy: 3, by: 'palm' });
     }
     if (rocks.length) c.emit({ k: 'flora', tiles: rocks });
-    awe(c, 'gust', x, y, r + 6, BALANCE.awe.bless * 0.7, ours ? -1 : 1);
-    if (ours) nudgeNature(S, 'gust', -1, 0.4);
-    impress(c, x, y, r + 4, BALANCE.impressBless * 0.5);
+    // (bowled over in soft grass by a kind god: they get up laughing, and think no worse of it)
+    awe(c, 'gust', x, y, r + 6, BALANCE.awe.bless * 0.7, ours ? 0 : 1);
+    impress(c, x, y, r + 4, BALANCE.impressBless * 0.5, 'shield', 0.5);
   } else if (id === 'fire') {
     // it bounces on the way it was going, a little less each time
     const a = speed > 0.3 ? Math.atan2(vy, vx) : c.rng.next() * TAU, hop = Math.min(3.6, 1.4 + speed * 0.28);
@@ -526,7 +530,7 @@ export function burst(c: PetCtx, id: MiracleId, x: number, y: number, vx: number
     told(c, id, x, y, 5, -1, 1);
   } else if (id === 'verdant') {
     const r = M.verdant.throwR * big;
-    verdant(c, x, y, r, 0.72);
+    if (verdant(c, x, y, r, 0.72) < 4) toast(c, 'Trees keep clear of homes, fields and roads. On open ground a whole wood would grow');
     strike(c, 'wood', x, y, r);
     told(c, id, x, y, r, 1, 1);
     marvel(c, x, y, r + 5);
@@ -547,7 +551,7 @@ export function burst(c: PetCtx, id: MiracleId, x: number, y: number, vx: number
     }
     festival(c, BALANCE.festSeconds * 0.4);
     awe(c, 'fireworks', x, y, 18, BALANCE.awe.fest, 1);
-    impress(c, x, y, 14, BALANCE.impressBless * 2);
+    impress(c, x, y, 14, BALANCE.impressBless * 2, 'fireworks');
     nudgeNature(S, 'fireworks', 1);
     for (const v of about(S, x, y, 14)) {
       if (!loose(S, v) || v.st === 'work') continue;

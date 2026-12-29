@@ -6,6 +6,7 @@
  * villager has joined, the tribes are one people. Nobody dies.
  */
 import { BALANCE } from './balance';
+import { TOOL } from './defs';
 import { petLevel, type PetCtx } from './pet';
 import { isWater, setVertices, tileFlat } from './terrain';
 import {
@@ -132,6 +133,8 @@ export function rivalMood(S: State, b: Home): string {
   const B = BALANCE, RH = rivalHearth(S), RS = rivalShrine(S), P = S.pet;
   if (S.rival && S.rival.fest > 0) return 'They are celebrating! Blessings, festivals and your pet impress them twice as much right now';
   if (P && P.w.mischief >= 2 && tdist(P.x, P.y, b.x, b.y) < 20) return "Your pet's mischief worries them. Scold it when it misbehaves";
+  if (b.hurt !== undefined && S.t - b.hurt < B.dreadTalk) return 'You have hurt them, and they think less of you for it';
+  if ((b.fear ?? 0) > b.bel / 2 && b.bel > 10) return 'They bow because they are afraid of you. If they join you now, they will not love you';
   let near = 0, big = 0;
   for (const o of S.homes)
     if (o.tribe === 0 && tdist(o.x, o.y, b.x, b.y) < B.belNear) {
@@ -161,7 +164,8 @@ export function stepRival(c: PetCtx, dt: number): void {
   const RH = rivalHearth(S);
   // their own festivals
   if (Rv.fest > 0) Rv.fest = Math.max(0, Rv.fest - dt);
-  else if (RH && (Rv.festIn -= dt) <= 0) {
+  // (not before you have a miracle to answer it with)
+  else if (RH && (Rv.festIn = Math.max(0, Rv.festIn - dt)) <= 0 && S.best >= TOOL.water!.need) {
     Rv.festIn = B.rivalFestEvery * (0.8 + c.rng.next() * 0.4);
     Rv.fest = B.rivalFestSeconds;
     spark(c, centreX(RH), centreY(RH), 'note', 6);
@@ -187,7 +191,7 @@ export function stepRival(c: PetCtx, dt: number): void {
     Rv.united = true;
     for (const s of S.structs) s.tribe = 0;
     if (RH) spark(c, centreX(RH), centreY(RH), 'heart', 14);
-    c.emit({ k: 'toast', msg: 'The whole Red tribe has joined you. One people!' });
+    c.emit({ k: 'toast', big: true, msg: 'The whole Red tribe has joined you. One people!' });
     c.emit({ k: 'sfx', id: 'magic' });
     c.emit({ k: 'ui' });
   }
