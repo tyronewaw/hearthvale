@@ -27,15 +27,17 @@ const server = await preview({ preview: { port: PORT, strictPort: true }, logLev
 const errors = [];
 // (said at once as well as at the end, so a run that is cut short still tells)
 errors.push = (...e) => { for (const t of e) console.error('✗ ' + t); return Array.prototype.push.apply(errors, e); };
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+/** Each section has a browser of its own. In one browser they would share one (software) graphics card, and a page could wait two minutes for another's pictures. */
+const launch = () => chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const mine = new AsyncLocalStorage();
+const browser = { newContext: (...a) => mine.getStore().newContext(...a), newPage: (...a) => mine.getStore().newPage(...a) };
 
-// Whatever a section opens is shut when it ends, also when it fails: pages left playing slow down everything after them.
-const opened = new AsyncLocalStorage();
-for (const make of ['newPage', 'newContext']) {
-  const real = browser[make].bind(browser);
-  browser[make] = async (...a) => { const it = await real(...a); opened.getStore()?.push(it); return it; };
-}
-
+/** Waits for a world to be ready to play. If it never is, says where it stuck. */
+const loaded = (pg) => pg.waitForFunction(() => window.__hv?.ready && document.querySelector('#loading.done'), null, { timeout: 90000 }).catch(async (e) => {
+  const frames = await pg.evaluate(() => new Promise((done) => { let n = 0; const f = () => { n++; requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(() => done(n), 5000); })).catch(() => -1);
+  const at = await pg.evaluate((frames) => ({ frames, hidden: document.hidden, focus: document.hasFocus(), url: location.search, state: document.readyState, hv: !!window.__hv, ready: window.__hv?.ready, loading: document.querySelector('#loading')?.className, says: document.body.innerText.slice(0, 200), errand: sessionStorage.getItem('hearthvale-go')?.slice(0, 120) }), frames).catch((x) => String(x));
+  throw new Error(`${e.message.split('\n')[0]} The page: ${JSON.stringify(at)}`);
+});
 function watch(page, label, ignore = () => false) {
   page.on('console', (m) => {
     if (m.type() === 'error' && !ignore(m.text())) errors.push(`${label}: ${m.text()}`);
@@ -1084,7 +1086,7 @@ const sections = {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), pg = await ctx.newPage(), bad = (t) => errors.push(`sizes: ${t}`);
     watch(pg, 'sizes');
     const ready = async () => {
-      await pg.waitForFunction(() => window.__hv?.ready && document.querySelector('#loading.done'), null, { timeout: 90000 });
+      await loaded(pg);
       await pg.evaluate(() => { window.__hv.renderer.draw = false; });
     };
     /** What the world is made of: its size, and its land, letter for letter. */
@@ -1147,7 +1149,7 @@ const sections = {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), pg = await ctx.newPage(), bad = (t) => errors.push(`menu: ${t}`);
     watch(pg, 'menu');
     const ready = async () => {
-      await pg.waitForFunction(() => window.__hv?.ready && document.querySelector('#loading.done'), null, { timeout: 90000 });
+      await loaded(pg);
       await pg.evaluate(() => { window.__hv.renderer.draw = false; });
     };
     const world = () => pg.evaluate(() => { const S = window.__hv.sim().S; return { id: S.wid, name: S.name, seed: S.seed, t: S.t, food: S.food, homes: S.homes.length, vills: S.vills.length + [S.held, ...S.flying].reduce((n, o) => n + (o?.k === 'v' ? 1 + (o.more?.length ?? 0) : 0), 0) }; }); // (people only, those in the hand or the air too)
@@ -1600,14 +1602,13 @@ try {
   await Promise.all([0, 1, 2].map(async () => {
     for (let k; (k = queue.shift());) {
       const t = Date.now();
-      const mine = [];
-      await opened.run(mine, sections[k]).catch((e) => errors.push(`${k}: ${e.message}`));
-      for (const it of mine) await it.close().catch(() => {});
+      const own = await launch();
+      await mine.run(own, sections[k]).catch((e) => errors.push(`${k}: ${e.message}`));
+      await own.close().catch(() => {});
       console.log(`· ${k}: ${((Date.now() - t) / 1000).toFixed(0)} s`);
     }
   }));
 } finally {
-  await browser.close();
   await server.close();
 }
 
