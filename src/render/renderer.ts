@@ -5,7 +5,7 @@ import {
 import type { FlyerPose } from '../physics/physics';
 import { Hand, type HandPose, type Under } from './hand';
 import { HOMES, STRUCT_MODELS } from './housemodels';
-import type { StructKind, ToolId } from '../sim/defs';
+import type { ToolId } from '../sim/defs';
 import type { SimEvent } from '../sim/events';
 import { petPulls } from '../sim/pet';
 import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
@@ -15,7 +15,7 @@ import { centreX, centreY, sizeOf } from '../sim/village';
 import { CHUNK, CHUNKS, N, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
-import { Buildings, scaleFor } from './buildings';
+import { Buildings, scaleFor, type Plan } from './buildings';
 import type { CameraRig } from './camera-rig';
 import { Clouds } from './clouds';
 import { turnLeaves } from './particles';
@@ -36,6 +36,7 @@ import { Effects } from './effects';
 import { Border } from './border';
 import type { Quality } from './quality';
 import { WATER_Y, standY, surfaceY, yOf } from './scale';
+import { RoadPlan } from './roads';
 import { Sky } from './sky';
 import { LightStroke } from './stroke';
 import { Swing } from './swing';
@@ -71,11 +72,14 @@ export interface ViewState {
   crops: Set<number>;
   /** The circle the hand is gathering from, while it is. */
   whirl?: { x: number; z: number; r: number } | null;
+  /** A building about to be put down. */
+  ghost: Plan | null;
+  /** A road about to be laid (or taken up), as points on the ground. */
+  plan: { p: readonly [number, number][]; bad: readonly boolean[] } | null;
   /** The hand laid flat on the land: where (torus), its size, and how it is going (tiles a second). */
   palm?: { x: number; y: number; r: number; vx: number; vy: number } | null;
   /** Out past our own border with something in the hand: the border shows itself. */
   astray?: boolean;
-  ghost: { kind: StructKind; tile: [number, number]; ok: boolean } | null;
   /** The blessing area under the cursor. */
   bless: { at: { vx: number; vz: number }; r: number; square: boolean; ok: boolean } | null;
   /** A home or building the hand is about to bring down. */
@@ -122,7 +126,10 @@ export class GameRenderer {
   readonly whirl: Whirl;
   /** Things that left a heap in the hand, growing back to their own size: seconds since, and how small they were. */
   private shrunk = new WeakMap<object, { t: number; s: number }>();
+  /** A paving stone goes down here. */
+  onStone: ((x: number, z: number) => void) | null = null;
   private goods: Goods;
+  private plan: RoadPlan;
   private graves: Graves;
   private leash: Leash;
   private stake: Mesh;
@@ -220,6 +227,11 @@ export class GameRenderer {
     this.whirl = new Whirl(this.scene);
     this.whirl.seat = (i, n, out) => this.hand.seat(i, n, out);
     this.goods = new Goods(this.scene);
+    this.plan = new RoadPlan(this.scene);
+    this.maps.roads.onStone = (x, z) => {
+      this.particles.emit('puff', x, surfaceY(this.S, x, z) + 0.03, z, 1);
+      this.onStone?.(x, z);
+    };
     this.graves = new Graves(this.scene);
     this.leash = new Leash(this.scene);
     const post = new CylinderGeometry(0.045, 0.03, 0.62, 8), wood = snowy(worldMat(new MeshLambertMaterial({ color: '#7a5634' })), 0.6);
@@ -380,6 +392,11 @@ export class GameRenderer {
       this.flora.markDirty(e.tiles);
       this.border.shaken = true;
     } else if (e.k === 'flora') this.flora.markDirty(e.tiles);
+    else if (e.k === 'road') {
+      this.maps.roadsChanged(e.still);
+      this.flora.markDirty(e.tiles);
+      this.border.shaken = true;
+    }
     else if (e.k === 'land') {
       this.maps.stirred();
       this.flora.stirred();
@@ -498,7 +515,8 @@ export class GameRenderer {
     const d = tod(S.t), dusk = Math.max(0, 1 - Math.abs(d - 0.25) / 0.05, 1 - Math.abs(d - 0.76) / 0.05);
     this.clouds.update(time, fx, fz, this.rig.dist, this.sky.night, dusk, this.sky.dir, cam, this.post);
     this.buildings.update(S, view.crops, fx, fz, time, view.dt, this.sky.night, se, cam.x, cam.z);
-    this.buildings.setGhost(view.ghost?.kind ?? null, S, view.ghost?.tile ?? null, view.ghost?.ok ?? false, fx, fz);
+    this.buildings.setGhost(view.ghost, S, fx, fz, time);
+    this.plan.show(S, view.plan, fx, fz, time);
 
     // The god hand, and what it holds hanging from its grip.
     // The hand keeps a steady size on screen (like a cursor), whatever the zoom.
@@ -527,6 +545,7 @@ export class GameRenderer {
       put(this.rocks, nr++, x, y, z, q, (0.7 + size * 0.25) * sc);
     };
     this.goods.begin(S, fx, fz);
+    this.goods.sites(S, fx, fz, this.rig.dist);
     this.graves.update(S, fx, fz, this.rig.dist);
     const h = S.held, load = isLoad(h) ? h : null, heap = load && (load.k === 'v' || loadSize(load) > (load.k === 'food' || load.k === 'wood' ? 20 : load.k === 'grain' ? 0 : 1) || !!view.whirl) ? load : null;
     if (h && view.handTarget) {
@@ -668,7 +687,9 @@ export class GameRenderer {
     this.border.strong = view.tool === 'build' || !!view.bless || !!view.astray;
     this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6), fx, fz, this.vis, this.rig.dist);
     const G = view.whirl;
-    this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G, view.warn);
+    const plan = view.ghost, half = plan?.kind === 'home' ? 0.5 : 1;
+    if (plan && !view.warn) this.border.cursor({ vx: wrap(plan.tile[0] + half), vz: wrap(plan.tile[1] + half) }, 0, true, plan.ok, false, null, half + 0.06);
+    else this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G, view.warn);
     // festival music: notes rise from people dancing in the streets
     const redFest = !!S.rival && S.rival.fest > 0;
     if ((S.fest > 0 || redFest) && S.vills.length && Math.random() < view.dt * 6) {

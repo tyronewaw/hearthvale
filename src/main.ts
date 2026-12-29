@@ -3,7 +3,7 @@ import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
 import { Vector2, Vector3, type Ray } from 'three';
-import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, type StructKind, type ToolId } from './sim/defs';
+import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, type ToolId } from './sim/defs';
 import { graveAt } from './render/graves';
 import { epitaph } from './ui/epitaph';
 import { BALANCE, RULES } from './sim/balance';
@@ -20,7 +20,9 @@ import { ADULT, ELDER, TODDLER, familyOf, nameOf, years } from './sim/people';
 import { armfulMax, gatherEvery, gatherRadius, harvest, isLoad, loadSize, reapable } from './sim/gather';
 import { beyond, palmRadius, shore, stepGrip, type Knocked } from './sim/palm';
 import { beliefRate, rivalMood } from './sim/rival';
-import { NEW_SIZE, centreX, centreY, fields, girthOf, inInfluence, rivalHearth, sizeOf, startle, storeSpots, validSite, workersAt } from './sim/village';
+import type { Plan } from './render/buildings';
+import { brought, facing, lacking, outlook, planRoad, plots, roadBit, whyNot } from './sim/building';
+import { NEW_SIZE, centreX, centreY, fields, girthOf, inInfluence, landFor, rivalHearth, sizeOf, startle, storeSpots, workersAt } from './sim/village';
 import { isWater } from './sim/terrain';
 import { DAY, N, TICK, aloft, idx, season, tdist, wd, wrap } from './sim/world';
 import { bendDrop } from './render/bend';
@@ -39,7 +41,7 @@ import { Physics, VILL_CENTRE } from './physics/physics';
 import { throwVelocity, trimTrail, type TrailPoint } from './physics/throw';
 import type { HandPose } from './render/hand';
 import { better, meets, tilesUnder, type GroundHit, type Meet } from './input/picking';
-import { Ui } from './ui/hud';
+import { Ui, type BuildPick } from './ui/hud';
 import { Conscience } from './ui/conscience';
 import { PetCard } from './ui/petcard';
 import { HNAME, PET_STAGE_SCALE, keen, lesson, petStage, taught, type Habit } from './sim/pet';
@@ -195,7 +197,14 @@ const known = (ink: Parameters<typeof recognise>[0]): Drawn | null => {
   return id && inPlay(id) ? id : null;
 };
 let drawn = false, likeness: Drawn | null = null, chimed = 0;
-let bsel: StructKind = 'farm';
+/** What the Build tool is set to: a building, a home, a road, or taking things down. */
+let bsel: BuildPick = 'home';
+/**
+ * Building in progress: the road being drawn (its points, not wrapped), the building being placed (its tile and, once
+ * the hand has dragged round it, which way its door was turned), one being copied, and quarter turns made with R.
+ */
+const site: { road: [number, number][]; pressed: boolean; at: [number, number] | null; turn: number | null; copy: { b: Home | Struct; from: [number, number] } | null; spin: number; straight: boolean } =
+  { road: [], pressed: false, at: null, turn: null, copy: null, spin: 0, straight: false };
 let paused = false;
 let speed = 1;
 let acc = 0;
@@ -204,7 +213,14 @@ const ui = new Ui({
   pickTool,
   pickStruct: (k) => {
     bsel = k;
+    dropPlan();
+    if (tool !== 'build') pickTool('build');
     redrawBar();
+  },
+  setHands: (h) => {
+    sim.setHands(h);
+    redrawBar();
+    ui.toast({ you: 'Only you choose where homes and workplaces go', both: 'You choose the workplaces and roads. They put up homes of their own too', them: 'Your people see to it all: homes, workplaces, jobs and roads' }[h]);
   },
   togglePause,
   cycleSpeed: () => (speed = speed === 1 ? 2 : speed === 2 ? 4 : 1),
@@ -340,7 +356,7 @@ const controls = new Controls(canvas, rig, {
   tool: () => tool,
   setTool: pickTool,
   act: (id, hit, again) => {
-    const ok = id === 'build' ? sim.build(bsel, ...buildAnchor(hit)) : sim.useTool(id, hit.vx, hit.vz, false, !again);
+    const ok = sim.useTool(id, hit.vx, hit.vz, false, !again);
     if (ok) controls.updateHover();
   },
   tryGrab: (cx, cy) => {
@@ -386,7 +402,8 @@ const controls = new Controls(canvas, rig, {
     if (sendMode) {
       sendMode = false;
       petCard.setSending(false);
-    } else if (tool !== 'hand') pickTool('hand');
+    } else if (tool === 'build' && (site.road.length || site.at || site.copy)) dropPlan();
+    else if (tool !== 'hand') pickTool('hand');
   },
   unload,
   drop: () => release(),
@@ -425,6 +442,12 @@ const controls = new Controls(canvas, rig, {
     sim.petting = 0.8;
     handAnim = { k: 'stroke', t: 0.5 };
     rub.m = 0;
+  },
+  buildDown,
+  buildUp,
+  buildTurn: () => {
+    site.spin++;
+    audio.sfx('grab');
   },
   castable: (id) => isMiracle(id) && (sandbox || sim.S.best >= TOOL[id]!.need),
   cast: (id, hit) => {
@@ -501,6 +524,7 @@ try {
     R.step(x, y, z, stage, wet);
     if (stage && !wet) audio.thud('step', stage === 2 ? 5 : 2, nearness(x, z) * 0.8);
   };
+  R.onStone = (x, z) => audio.thud('stone', 2 + Math.random() * 2, nearness(x, z) * 0.7);
   R.border.visible = localStorage.getItem('hearthvale-border') !== 'off';
 } catch {
   /* storage blocked */
@@ -869,7 +893,8 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   if (!controls.pointer && !tow) return { target: null, pose: 'open' };
   // where it goes: with the crowd it sets down, to what it would take hold of, or up against the sky
   const on = tow ? { x: rig.fx + wd(rig.fx, tow.x), z: rig.fz + wd(rig.fz, tow.z) } : under();
-  const sky = on || !controls.pointer ? null : againstSky(controls.pointer.x, controls.pointer.y), hit = on ?? sky!;
+  const sky = on || !controls.pointer ? null : againstSky(controls.pointer.x, controls.pointer.y);
+  let hit: { x: number; z: number } = on ?? sky!;
   let roof: Vector3 | null = null; // (a home pointed at)
   let h = 0.6, pose: HandPose = 'open';
   const P = sim.S.pet, drawing = controls.drawing;
@@ -950,6 +975,13 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   } else if (tool !== 'hand' || sendMode) {
     h = 0.6;
     pose = 'point';
+    const g = buildGhost();
+    if (g) {
+      // it stands to one side of the plan and points it into place, so the building itself stays in sight
+      const right = rig.axes().right, off = g.kind === 'home' ? 0.75 : 1.3, m = g.kind === 'home' ? 0.5 : 1;
+      hit = { ...hit, x: g.tile[0] + m + right[0] * off, z: g.tile[1] + m + right[1] * off };
+      h = 1.25;
+    }
   } else if (overGrab) {
     h = 0.5;
     pose = 'reach';
@@ -1012,12 +1044,186 @@ function knocking(K: NonNullable<typeof rap>, still?: number): ReturnType<typeof
 }
 
 function redrawBar(): void {
-  ui.drawBar(tool, bsel, sandbox ? 1e9 : sim.S.best);
+  ui.drawBar(tool, bsel, sandbox ? 1e9 : sim.S.best, sim.S.hands, sim.S.structs.filter((s) => s.tribe === 0).map((s) => s.k));
+}
+
+/** Forget the road or building being placed. */
+function dropPlan(): void {
+  site.road = [];
+  site.at = site.turn = site.copy = null;
+  site.spin = 0;
+  site.pressed = false;
+}
+/** The tile a new building would start on, with the pointer over its middle. */
+const anchor = (h: GroundHit): [number, number] => (bsel === 'home' ? [h.tx, h.tz] : buildAnchor(h));
+const sizeNow = () => (bsel === 'home' ? 1 : NEW_SIZE);
+/** Our own building under a point, if the hand could put up another like it. */
+function copyable(h: GroundHit): Home | Struct | null {
+  const b = sim.bmap[idx(h.tx, h.tz)];
+  return b && b.tribe === 0 && (b.kind === 'home' || !UNIQUE.includes(b.k)) ? b : null;
+}
+/** Which way a building here would face: as the hand turned it, else to the road, else towards you. */
+function wayFor(x: number, y: number): number {
+  if (site.turn !== null) return site.turn;
+  const sz = sizeNow(), road = facing(sim, wrap(x + sz / 2), wrap(y + sz / 2), sz), cam = rig.camera.position, q = Math.PI / 2;
+  return (road ?? Math.round(Math.atan2(cam.x - rig.fx, cam.z - rig.fz) / q) * q) + site.spin * q;
+}
+
+function buildDown(h: GroundHit): void {
+  site.pressed = true;
+  if (bsel === 'road') {
+    if (!site.road.length) site.road = [[h.x, h.z]];
+    else site.pressed = false; // (the second click ends it, wherever it is let go)
+    return;
+  }
+  if (bsel === 'clear') return;
+  const b = copyable(h);
+  if (b) {
+    // holding a building and pulling away takes a copy of its plan
+    site.copy = { b, from: [h.x, h.z] };
+    return;
+  }
+  site.at = anchor(h);
+}
+
+/** The hand moves with Build in it: a road follows it, and a building being placed turns its door to it. */
+function buildMove(): void {
+  const h = controls.hover;
+  if (tool !== 'build' || !h) return;
+  if (site.road.length) {
+    const L = site.road, l = L[L.length - 1]!, x = l[0] + wd(wrap(l[0]), wrap(h.x)), y = l[1] + wd(wrap(l[1]), wrap(h.z));
+    if (Math.hypot(x - l[0], y - l[1]) < 0.22) return;
+    // going back along it rubs it out (crossing it, or coming round to its start, doesn't)
+    for (let i = 1; i < L.length - 3; i++) {
+      const [ax, ay] = L[i - 1]!, [bx, by] = L[i + 1]!, along = ((bx - ax) * (x - l[0]) + (by - ay) * (y - l[1])) / (Math.hypot(bx - ax, by - ay) * Math.hypot(x - l[0], y - l[1]) || 1);
+      if (along < -0.6 && Math.hypot(L[i]![0] - x, L[i]![1] - y) < 0.4) {
+        L.length = i + 1;
+        return;
+      }
+    }
+    if (L.length < 1500) L.push([x, y]);
+  } else if (site.copy) {
+    const [x, y] = site.copy.from, b = site.copy.b;
+    if (Math.hypot(wd(wrap(x), wrap(h.x)), wd(wrap(y), wrap(h.z))) > 1.1) {
+      const k = b.kind === 'home' ? 'home' : b.k;
+      if (bsel !== k) {
+        bsel = k;
+        redrawBar();
+      }
+      // (it faces its own road, unless you had turned this one by hand)
+      site.turn = (b.kind === 'home' ? b.set : false) ? b.turn ?? null : null;
+    }
+  } else if (site.at) {
+    const sz = sizeNow(), dx = wd(wrap(site.at[0] + sz / 2), wrap(h.x)), dy = wd(wrap(site.at[1] + sz / 2), wrap(h.z)), a = Math.atan2(dx, dy), q = Math.PI / 4;
+    if (Math.hypot(dx, dy) > sz * 0.5 + 0.35) site.turn = Math.abs(a / q - Math.round(a / q)) < 0.22 ? Math.round(a / q) * q : a;
+  }
+}
+
+function buildUp(h: GroundHit | null, cancel: boolean): void {
+  const pressed = site.pressed;
+  site.pressed = false;
+  if (cancel) return dropPlan();
+  if (bsel === 'road') {
+    const L = site.road;
+    if (!L.length) return;
+    let long = 0;
+    for (let i = 1; i < L.length; i++) long += Math.hypot(L[i]![0] - L[i - 1]![0], L[i]![1] - L[i - 1]![1]);
+    if (pressed && long < 1.2) return; // a click starts it: it follows the hand until the next
+    if (long < 0.9) return dropPlan();
+    // (where it can't go, it stays in the hand to be put right)
+    if (sim.road(L, site.straight)) site.road = [];
+    return;
+  }
+  if (!h) return dropPlan();
+  if (bsel === 'clear') {
+    sim.clear(wrap(h.x), wrap(h.z));
+    return;
+  }
+  const C = site.copy;
+  if (C && Math.hypot(wd(wrap(C.from[0]), wrap(h.x)), wd(wrap(C.from[1]), wrap(h.z))) <= 1.1) {
+    ui.toast('Hold it and pull away to put up another like it');
+    return dropPlan();
+  }
+  const [x, y] = C ? anchor(h) : site.at ?? anchor(h), turn = wayFor(x, y), set = site.turn !== null || site.spin % 4 !== 0;
+  if (bsel === 'home') sim.plot(x, y, turn, set);
+  else sim.build(bsel, x, y, turn);
+  dropPlan();
+  controls.updateHover();
+}
+addEventListener('keydown', (e) => {
+  if (e.key === 'Shift' || e.key.toLowerCase() === 'o') site.straight = true;
+});
+addEventListener('keyup', (e) => {
+  if (e.key === 'Shift' || e.key.toLowerCase() === 'o') site.straight = false;
+});
+
+addEventListener('blur', () => void (site.straight = false));
+
+/** What Build is about to do, for the renderer: a building's ghost, a road's plan, or a mark round what would go. */
+let planned: { key: string; line: { p: [number, number][]; bad: boolean[]; why: string } } | null = null;
+function roadPlan(): { p: [number, number][]; bad: boolean[]; why: string } | null {
+  const h = controls.hover;
+  if (tool !== 'build' || controls.dragging) return null;
+  if (bsel === 'clear') {
+    const hit = h && !sim.bmap[idx(h.tx, h.tz)] ? roadBit(sim.S, wrap(h.x), wrap(h.z)) : null;
+    if (!hit) return null;
+    const p: [number, number][] = [];
+    for (let i = hit.from; i <= hit.to; i++) {
+      const x = hit.r.p[i * 2]!, y = hit.r.p[i * 2 + 1]!, l = p[p.length - 1];
+      p.push(l ? [l[0] + wd(wrap(l[0]), x), l[1] + wd(wrap(l[1]), y)] : [x, y]);
+    }
+    return { p, bad: p.map(() => true), why: '' };
+  }
+  const L = site.road, end = L[L.length - 1];
+  if (bsel !== 'road' || !end) return null;
+  const key = `${L.length},${end[0]},${end[1]},${site.straight}`;
+  if (planned?.key !== key) planned = { key, line: planRoad(sim, L, site.straight) };
+  return planned.line;
+}
+function buildGhost(): Plan | null {
+  const h = controls.hover;
+  if (tool !== 'build' || !h || bsel === 'road' || bsel === 'clear' || controls.dragging || controls.drawing) return null;
+  const C = site.copy;
+  if (C && Math.hypot(wd(wrap(C.from[0]), wrap(h.x)), wd(wrap(C.from[1]), wrap(h.z))) <= 1.1) return null;
+  if (!C && !site.at && copyable(h)) return null;
+  const tile = site.at ?? anchor(h);
+  const x = wrap(tile[0]), y = wrap(tile[1]), ok = !whyNot(sim, bsel, x, y);
+  return { kind: bsel, tile, turn: wayFor(...tile), ok, ...(ok && bsel === 'home' && { later: landFor(sim, x, y) }), ...(ok && bsel === 'farm' && { fields: plots(sim, x, y) }) };
+}
+/** Our building that a click would take down. */
+function toClear(): Home | Struct | null {
+  const h = controls.hover, b = tool === 'build' && bsel === 'clear' && h && !controls.dragging ? sim.bmap[idx(h.tx, h.tz)] : null;
+  return b && b.tribe === 0 && !(b.kind === 'struct' && b.k === 'hearth') ? b : null;
+}
+/** What the pointer says while you build. */
+function buildTip(): string | null {
+  const h = controls.hover;
+  if (!h) return null;
+  if (bsel === 'road') {
+    const P = roadPlan();
+    if (!P) return site.road.length ? null : '<b>Road</b><br>Click where it starts, walk the hand along, and click where it ends';
+    if (P.why) return `<b class="warn">${P.why}</b>`;
+    return `<b>${Math.max(1, Math.round(P.p.length / 2))} paces of road</b><br>${site.straight ? 'Straight' : 'Click to lay it. Hold Shift for a straight one, Esc to stop'}`;
+  }
+  if (bsel === 'clear') {
+    const b = toClear();
+    if (!b) return roadPlan() ? '<b class="warn">Take up this stretch of road</b>' : '<b>Take down</b><br>Click one of your buildings, or a road';
+    const back = b.kind === 'struct' ? Math.floor(brought(b) / (b.prog < 1 ? 1 : 2)) : 0, n = b.kind === 'home' ? b.pop : 0;
+    return `<b class="warn">Take down ${b.kind === 'home' ? 'this home' : `the ${STRUCTS[b.k].name.toLowerCase()}`}</b>${n ? `<br>${n === 1 ? 'One person' : `${cap(count(n))} people`} will need somewhere else to live` : ''}${back ? `<br>${back} wood comes back` : ''}`;
+  }
+  const b = !site.at && !site.copy ? copyable(h) : null;
+  if (b) return `<b>${b.kind === 'home' ? BN[b.lv] : STRUCTS[b.k].name}</b><br>Hold it and pull away to put up another like it`;
+  const g = buildGhost();
+  if (!g) return null;
+  const x = wrap(g.tile[0]), y = wrap(g.tile[1]), name = bsel === 'home' ? 'Home' : STRUCTS[bsel].name, why = g.ok ? '' : whyNot(sim, bsel, x, y);
+  return why ? `<b class="warn">${why}</b>` : `<b>${name}</b><br>${outlook(sim, bsel, x, y).join('<br>')}${site.at || performance.now() - restedAt < 900 ? '' : '<br><i>Click to place, or press and drag to turn its door</i>'}`;
 }
 function pickTool(id: ToolId): void {
   if (id !== 'hand') unload(true);
   tool = id;
   drawn = false;
+  dropPlan();
+  site.spin = 0;
   redrawBar();
 }
 
@@ -1139,6 +1345,7 @@ function tooltip(): string | null {
       return '<b>Ripe wheat</b><br>Hold to gather it in, then give it to a family, your pet or the store';
     }
   }
+  if (tool === 'build') return buildTip();
   if (!hit) return null;
   const doom = doomed();
   if (doom) {
@@ -1170,7 +1377,7 @@ function tooltip(): string | null {
       : `<b>The Red tribe's Hearth</b><br>${S.rival ? S.rival.joined : 0} of them have joined you so far` +
         (S.rival && S.rival.fest > 0 ? '<br>They are celebrating! Kindness counts double' : '');
   if (b?.kind === 'struct') {
-    const D = STRUCTS[b.k], n = workersAt(S, b), building = b.prog < 1 ? `<br>Building: ${Math.round(b.prog * 100)}%` : '';
+    const D = STRUCTS[b.k], n = workersAt(S, b), building = b.prog < 1 ? `<br>Building: ${Math.round(b.prog * 100)}%${lacking(b) > 0 ? `<br>${Math.floor(brought(b))} of ${D.wood} wood brought${S.wood < 1 ? '. The store is empty' : ''}` : ''}` : '';
     if (b.k === 'pen')
       return `<b>${S.pet ? S.pet.name + "'s pen" : D.name}</b>${building}<br>Sleeps here and rests twice as fast` +
         `<br>Bedding fertilises farms within ${BALANCE.penFertR} tiles`;
@@ -1304,12 +1511,11 @@ function frame(now: number): void {
   const bless = blessing && hover
     ? { at: { vx: hover.vx, vz: hover.vz }, r: reach(sim.S, tool), square: tool === 'flat', ok: (sandbox || sim.S.best >= td!.need) && (sandbox || sim.S.faith >= td!.cost) }
     : null;
-  const warn = doomed();
-  const ghost = tool === 'build' && hover
-    ? { kind: bsel, tile: buildAnchor(hover), ok: validSite(sim, bsel, ...buildAnchor(hover)) && (sandbox || sim.S.wood >= STRUCTS[bsel].wood) }
-    : null;
+  buildMove();
+  ui.aside(tool === 'build' && (site.road.length > 0 || controls.building));
+  const going = toClear(), warn = going ? { b: going, n: 1 } : doomed();
   R.render(now / 1000, {
-    dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost, bless, warn: warn ? { x: midOf(warn.b)[0], z: midOf(warn.b)[1], r: warn.b.kind === 'home' ? 1.4 : 1.95 } : null,
+    dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost: buildGhost(), plan: roadPlan(), bless, warn: warn ? { x: midOf(warn.b)[0], z: midOf(warn.b)[1], r: warn.b.kind === 'home' ? 1.4 : 1.95 } : null,
     handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
     miracle: isMiracle(tool) && !sendMode && !controls.drawing ? { id: tool, ready: sandbox || (sim.S.best >= TOOL[tool]!.need && sim.S.faith >= TOOL[tool]!.cost) } : null,
     palm: sim.hand.palm, astray: reaching.out > 0,
@@ -1339,7 +1545,8 @@ function frame(now: number): void {
     tipT = 0.12;
     const ptr = controls.pointer;
     // (with a full hand it sits below, clear of the heap)
-    ui.tip(tooltip(), (ptr?.x ?? 0) + (loaded ? 26 : 0), (ptr?.y ?? 0) + (loaded ? 120 : 0));
+    const plan = buildGhost(); // (clear of the plan and the hand beside it)
+    ui.tip(tooltip(), (ptr?.x ?? 0) + (loaded ? 26 : plan ? Math.min(230, (plan.kind === 'home' ? 1500 : 2300) / rig.dist) : 0), (ptr?.y ?? 0) + (loaded ? 120 : plan ? 30 : 0));
   }
   if ((saveT -= rdt) <= 0) {
     saveT = 20;

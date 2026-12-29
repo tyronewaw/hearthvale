@@ -113,6 +113,11 @@ export class Audio {
     if (!ac) return;
     const t = ac.currentTime, a = Math.min(1, force / 9) * vol;
     if (a < 0.03) return;
+    if (kind === 'stone') {
+      const f = 700 + Math.random() * 500;
+      this.slide(f, f * 0.7, t, 0.05, 'triangle', 0.16 * a);
+      return this.noise(t, 0.05, 1800, 0.3 * a);
+    }
     const low = kind === 'rock' ? 88 : kind === 'step' ? 62 : kind === 'v' ? 190 : 120;
     this.slide(low * 1.5, low * 0.55, t, kind === 'step' ? 0.16 : 0.26, 'sine', 0.34 * a);
     this.noise(t, kind === 'tree' ? 0.4 : 0.12, kind === 'rock' ? 420 : kind === 'tree' ? 2100 : 260, (kind === 'v' ? 0.1 : 0.34) * a);

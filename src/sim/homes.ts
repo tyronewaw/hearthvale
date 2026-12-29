@@ -1,4 +1,5 @@
 import { BALANCE } from './balance';
+import { facing } from './building';
 import { BMAX, BN } from './defs';
 import { tdist, wd, wrap, type Home, type State, type Vill } from './world';
 import { ELDER, isGrown, years } from './people';
@@ -25,10 +26,17 @@ export function workSeconds(b: Home, hands: number): number {
 /** Put some work into the next size of a home; when it's done, they move into it. */
 export function workOn(c: Ctx, b: Home, part: number): void {
   if (!canGrow(b)) return;
+  // the new house may turn to a road that has been laid since
+  if (!b.up && b.next === undefined && b.tribe === 0) {
+    const t = facing(c, b.x + 0.5, b.y + 0.5, 1);
+    if (t !== null && !b.set) b.next = t;
+  }
   b.up = Math.min(1, b.up + part);
   if (b.up < 1) return;
   b.up = 0;
   b.lv++;
+  if (b.next !== undefined) b.turn = b.next;
+  delete b.next;
   if (b.tribe !== 0) return;
   sfx(c, 'build');
   voice(c, 'grow', b.x + 0.5, b.y + 0.5);
@@ -45,14 +53,14 @@ export function stepHomes(c: Ctx, dt: number, night: number): void {
   const S = c.S, hands = new Map<number, number>();
   for (const v of S.vills) if (v.home !== null && v.type === 'resident' && isGrown(S, v) && years(S, v) < ELDER) hands.set(v.home, (hands.get(v.home) ?? 0) + 1);
   // (some families are quicker at it than others, so a village never grows in step)
-  for (const b of S.homes) if (canGrow(b) && (b.up > 0 || wantsRoom(b))) workOn(c, b, (dt * (0.8 + 0.1 * (b.id % 5))) / workSeconds(b, hands.get(b.id) ?? 0));
+  for (const b of S.homes) if (canGrow(b) && (b.pop > 0 || b.tribe) && (b.up > 0 || wantsRoom(b))) workOn(c, b, (dt * (0.8 + 0.1 * (b.id % 5))) / workSeconds(b, hands.get(b.id) ?? 0));
 }
 
 /** The nearest home of theirs being worked on, for a builder with nothing else to do. */
 export function homeAtWork(S: State, w: Vill, r: number): Home | null {
   let best: Home | null = null, bd = r;
   for (const b of S.homes) {
-    if (b.up <= 0 || b.tribe !== w.tribe) continue;
+    if (b.up <= 0 || !b.pop || b.tribe !== w.tribe) continue;
     const d = tdist(b.x + 0.5, b.y + 0.5, w.x, w.y);
     if (d < bd) [best, bd] = [b, d];
   }

@@ -1,5 +1,7 @@
+import { facing, layRoad, liftRoad, placeHome, reroad, stepElders, stepSites, takeDown, whyNot } from './building';
+import { ROAD, emptyNet, type RoadNet } from './roads';
 import { BALANCE } from './balance';
-import { BMAX, STRUCTS, TOOL, TOOLS, type StructKind, type ToolId } from './defs';
+import { BMAX, TOOL, TOOLS, STRUCTS, type StructKind, type ToolId } from './defs';
 import type { SimEvent } from './events';
 import { awe, dailyPower, harm, gainPower, givePower, might, prayerPower, reach, stepBelief } from './belief';
 import { bloom, festival, rain } from './blessings';
@@ -18,11 +20,12 @@ import { festivalImpress, fixTribes, spawnRival, stepRival } from './rival';
 import { bump, level, rise, tileFlat } from './terrain';
 import {
   blueHomes, builtPen, calcCrops, centreX, centreY, sizeOf, voice, destroyHome, grabFlora, grabVillager, impress, land, marvel, nudgeNature, scoop, mkV, placeStruct, popCount, rebuildMap, recheck,
-  roleCount, spark, stepV, structOk, workersAt, goOut, validSite, youngOf, finish, type Ctx,
+  spark, stepV, structOk, workersAt, goOut, youngOf, finish, type Ctx,
 } from './village';
 import { generateWorld } from './worldgen';
 import {
   N, TICK, clamp, idx, nightF, season, SEASONS, tdist, wrap, type Held, type Home, type State, type Struct, type Vill,
+  type Hands,
 } from './world';
 
 export type { SimEvent } from './events';
@@ -42,6 +45,7 @@ export class Sim implements Ctx, PetCtx {
   events: SimEvent[] = [];
   bmap: (Home | Struct | null)[] = new Array(N * N).fill(null);
   crops = new Set<number>();
+  net: RoadNet = emptyNet();
   who = new Map<number, Vill>();
   gone: Vill[] = [];
   hand = new HandOnLand();
@@ -54,7 +58,8 @@ export class Sim implements Ctx, PetCtx {
   petting = 0;
   private lastSeason: number;
   /** Countdown timers (not saved, as in the prototype's `tm`). */
-  private tm = { spread: 0, re: 0, res: 0, q: 0, rival: 0, life: 0 };
+  private tm = { spread: 0, re: 0, res: 0, q: 0, rival: 0, life: 0, elders: 0 };
+  private turns = 0;
 
   constructor(S: State) {
     fixTribes(S);
@@ -67,6 +72,7 @@ export class Sim implements Ctx, PetCtx {
     }
     this.lastSeason = season(S.t);
     rebuildMap(this);
+    reroad(this);
     fixPeople(this);
     recheck(this);
     stepPeople(this, 0);
@@ -140,7 +146,7 @@ export class Sim implements Ctx, PetCtx {
     S.cheers = S.cheers.filter((c) => c.t > 0);
     for (const s of S.structs) {
       if (s.fert > 0) s.fert -= dt;
-      if (s.prog < 1) {
+      if (s.prog < 1 && s.tribe === 1) {
         s.prog = Math.min(1, s.prog + dt / B.selfBuild);
         if (s.prog >= 1) finish(this, s);
       }
@@ -156,6 +162,7 @@ export class Sim implements Ctx, PetCtx {
     if ((this.tm.life -= dt) <= 0) {
       this.tm.life = 1;
       stepPeople(this, 1);
+      stepSites(this, night);
       stepHomes(this, 1, night);
       stepBelief(this, 1);
       stepLand(this, 1);
@@ -171,6 +178,11 @@ export class Sim implements Ctx, PetCtx {
     // counting everyone would halt every birth at once, and they would all grow old together and die out)
     const smRed = B.growSeason[se]! * B.rivalGrowth * (S.rival && S.rival.fest > 0 ? B.rivalFestGrowth : 1), redFull = S.rival && !S.rival.united ? youngOf(S, 1) >= B.rivalMax * B.rivalYoung : true;
     for (const b of S.homes) if (b.nest > 0 && b.grow < 3 && b.pop < BMAX[b.lv]! && !(b.tribe === 1 && redFull)) b.grow += homeGrowth(S, b, b.tribe === 1 ? smRed : sm) * b.nest * dt;
+
+    if ((this.tm.elders -= dt) <= 0) {
+      this.tm.elders = B.build.elders;
+      if (night < 0.35) stepElders(this, this.turns++);
+    }
 
     // The Red tribe (once a second)
     if ((this.tm.rival -= dt) <= 0) {
@@ -197,7 +209,7 @@ export class Sim implements Ctx, PetCtx {
 
     if ((this.tm.spread -= dt) <= 0) {
       this.tm.spread = B.treeSpreadEvery;
-      const grown = spreadTrees(S, this.rng).filter((t) => !this.bmap[t] && !this.crops.has(t));
+      const grown = spreadTrees(S, this.rng, (t) => !this.bmap[t] && !this.crops.has(t) && this.net.dist[t]! > ROAD.verge);
       if (grown.length) this.emit({ k: 'flora', tiles: grown });
     }
 
@@ -354,38 +366,56 @@ export class Sim implements Ctx, PetCtx {
   }
 
   /** Place a construction site (or the Hearth) on tile (x, y). */
-  build(k: StructKind, x: number, y: number): boolean {
-    const S = this.S, cost = STRUCTS[k].wood;
+  build(k: StructKind, x: number, y: number, turn?: number): boolean {
+    const S = this.S;
     x = wrap(x);
     y = wrap(y);
-    if (k === 'pen' && !S.pet) {
-      this.emit({ k: 'toast', msg: 'Choose a pet first' });
+    const no = whyNot(this, k, x, y);
+    if (no) {
+      this.emit({ k: 'toast', msg: no });
       this.emit({ k: 'sfx', id: 'no' });
       return false;
     }
-    if (!validSite(this, k, x, y)) {
-      const dup = S.structs.some((s) => s.k === k) && (k === 'hearth' || k === 'pen');
-      this.emit({
-        k: 'toast',
-        msg: k === 'fish' ? 'A fishing hut needs 2×2 dry tiles right beside water, with space around' : dup ? `You already have a ${STRUCTS[k].name}` : 'Needs a flat, clear 2×2 patch with space around it',
-      });
-      this.emit({ k: 'sfx', id: 'no' });
-      return false;
-    }
-    if (S.wood < cost && !this.sandbox) {
-      this.emit({ k: 'toast', msg: `Needs ${cost} wood. Drop trees on the Hearth to get more` });
-      this.emit({ k: 'sfx', id: 'no' });
-      return false;
-    }
-    if (!this.sandbox) S.wood -= cost;
-    placeStruct(this, k, x, y, k === 'hearth' ? 1 : 0);
+    const s = placeStruct(this, k, x, y, k === 'hearth' ? 1 : 0), t = turn ?? facing(this, x + 1, y + 1, 2);
+    if (t !== null) s.turn = t;
+    // the timber is still in the store: somebody has to carry it here
+    if (s.prog < 1 && !this.sandbox) s.got = 0;
     this.emit({ k: 'flora', tiles: [idx(x, y)] });
     this.emit({ k: 'sfx', id: 'settle' });
     recheck(this);
-    if (k !== 'hearth' && !roleCount(S, 'builder')) this.emit({ k: 'toast', msg: 'Drop villagers on the Hearth to make builders' });
+    if (k !== 'hearth' && !S.hinted.carry) {
+      S.hinted.carry = 1;
+      this.emit({ k: 'toast', msg: 'They carry the wood there from the store. Pour some on it yourself to hurry them' });
+    }
     // the pet watches you build (twice teaches it to help)
     if (S.pet && k !== 'hearth') watchLearn(this, 'build', x + 0.5, y + 0.5);
     return true;
+  }
+
+  /** Put a home down for whoever needs one. */
+  plot(x: number, y: number, turn?: number, set = turn !== undefined): boolean {
+    return placeHome(this, wrap(x), wrap(y), turn, set);
+  }
+
+  /** Lay a road along a line drawn by the hand (`straight`: from its start right to its end). */
+  road(line: readonly [number, number][], straight = false): boolean {
+    return !!layRoad(this, line, straight);
+  }
+
+  /** Take down the building here, or take up the road. */
+  clear(x: number, y: number): boolean {
+    const b = this.bmap[idx(Math.floor(x), Math.floor(y))];
+    if (b) return takeDown(this, b);
+    if (liftRoad(this, x, y)) return true;
+    this.emit({ k: 'sfx', id: 'no' });
+    return false;
+  }
+
+  /** Who decides what is built: you, them, or both. */
+  setHands(h: Hands): void {
+    this.S.hands = h;
+    for (const v of this.S.vills) if (v.type === 'settler') v.goal = null;
+    this.emit({ k: 'ui' });
   }
 
   /** The hand picks up a villager (by id). */

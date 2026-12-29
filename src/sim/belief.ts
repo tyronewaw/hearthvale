@@ -89,7 +89,7 @@ export const feeling = (v: Vill): number => clamp((v.bel - B.doubt) / (100 - B.d
 export const WANTS: Record<WantId, { name: string; ask: string; thanks: string }> = {
   food: { name: 'Food', ask: 'The store is running low. Build a Farm or a Fishing hut and give it workers', thanks: 'there is food for everyone' },
   wood: { name: 'Wood', ask: 'Drop trees on the Hearth, or give a Lumber camp foresters', thanks: 'the wood pile is full' },
-  homes: { name: 'Homes', ask: 'Families have nowhere to live. Clear the trees and rocks from flat land near them, or set the Totem on an open plain', thanks: 'everyone has a roof' },
+  homes: { name: 'Homes', ask: 'Families have nowhere to live. Put homes up for them from the Build menu, or clear the trees and rocks from flat land near them', thanks: 'everyone has a roof' },
   children: { name: 'Children', ask: 'Couples need room at home. Put a couple down side by side, or build a Nursery near their homes', thanks: 'the houses are full of children' },
   play: { name: 'A place to play', ask: 'The children have nowhere to play. Build a Nursery', thanks: 'the children have somewhere to play' },
   pray: { name: 'Worship', ask: 'They want somewhere to pray. Build a Shrine', thanks: 'they have somewhere to pray' },
@@ -103,7 +103,7 @@ const built = (S: State, k: string): number => S.structs.reduce((n, s) => n + (s
 export function askFor(S: State, id: WantId): string {
   if (id === 'play' && built(S, 'nursery')) return 'The Nursery is full of children. Build another';
   if (id === 'pray' && built(S, 'shrine')) return 'The Shrine is crowded. Build another';
-  if (id === 'children' && built(S, 'nursery')) return 'Couples need room at home. Put a couple down side by side, or shape land for more homes';
+  if (id === 'children' && built(S, 'nursery')) return 'Couples need room at home. Put a couple down side by side, or put up more homes';
   return WANTS[id].ask;
 }
 

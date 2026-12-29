@@ -5,6 +5,7 @@
  * blessings, grows from baby to young to grand, and follows a leash.
  */
 import { BALANCE } from './balance';
+import { ROAD } from './roads';
 import { awe, givePower } from './belief';
 import { bloom, festival, rain } from './blessings';
 import { STRUCTS, inPlay } from './defs';
@@ -842,7 +843,7 @@ export function stepPoos(c: Ctx, dt: number): void {
     if (p.t <= 0) {
       bloom(c, p.x, p.y, 1.2, false);
       const x = Math.floor(p.x), y = Math.floor(p.y), t = idx(x, y);
-      if (c.rng.next() < 0.5 && !c.bmap[t] && !S.rock[t] && !tileFlat(S, x, y) && !isWater(S, x, y)) {
+      if (c.rng.next() < 0.5 && !c.bmap[t] && !S.rock[t] && c.net.dist[t]! > ROAD.verge && !tileFlat(S, x, y) && !isWater(S, x, y)) {
         S.tree[t] = 1;
         c.emit({ k: 'flora', tiles: [t] });
       }

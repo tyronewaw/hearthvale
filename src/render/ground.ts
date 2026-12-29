@@ -2,9 +2,11 @@ import {
   Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, RGFormat, RedFormat,
   RepeatWrapping, SRGBColorSpace, UnsignedByteType, Vector3, type Texture,
 } from 'three';
+import { buildNet, roadAt } from '../sim/roads';
 import { Rng, hash2 } from '../sim/rng';
 import { sizeOf } from '../sim/village';
 import { CHUNK, CHUNKS, N, idx, tdist, wd, wrap, type State } from '../sim/world';
+import { ROAD_GLSL, RoadMap, roadUniforms } from './roads';
 import { SUB, WATER_Y, surfaceY } from './scale';
 import { Spread } from './spread';
 
@@ -97,6 +99,7 @@ export const groundUniforms = {
   uTime: { value: 0 },
   uPal: { value: KEYS.map(() => new Vector3()) },
   uCover: { value: 0 },
+  ...roadUniforms,
 };
 
 /** GLSL: map lookups and the ground's painted colour, periodic in the planet's size. */
@@ -114,10 +117,13 @@ float gShore(vec2 p) { return textureLod(uShoreD, (p + 0.25) / GN, 0.0).r; }
 // how the land feels about its god: -1 dread to 1 love (sim/land.ts)
 float gLand(vec2 p) { return textureLod(uLand, p / GN, 0.0).r * 2.55 - 1.28; }
 vec2 gWear(vec2 p) { return textureLod(uWear, (p + ${(0.5 / SUB).toFixed(4)}) / GN, 0.0).rg; }
+${ROAD_GLSL}
 vec2 gNap(vec2 p) { vec2 n = textureLod(uNap, p / GN, 0.0).rg * 2.0 - 1.004; return n * step(0.0225, dot(n, n) * 9.0); }
 // Returns the colour; mask.x is how much grass can grow here, mask.y how rocky it is, mask.z how deep the snow lies.
 vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMid, vec4 nFine, out vec3 mask) {
-  float shore = gShore(p);
+  // (the turf goes just ahead of the paving as a road is laid)
+  vec2 way = gRoad(p);
+  float shore = gShore(p), road = mix(way.x, 1.0, smoothstep(0.0, uFray + 0.001, way.y - uLay - uFray * 0.6 + (nFine.g - 0.5) * uFray)), verge = smoothstep(0.34, 0.56, road + (nFine.g - 0.5) * 0.12);
   vec2 wear = gWear(p);
   vec3 grass = mix(uPal[0], uPal[1], smoothstep(0.28, 0.78, nBig.r * 0.7 + nMid.g * 0.3));
   grass = mix(grass, uPal[2], flatness * (0.35 + 0.35 * nBig.g));
@@ -180,7 +186,7 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
     q += dot(q, q.yzx + 33.33);
     vec3 rnd = fract((q.xxy + q.yzz) * q.zyx);
     float drift = smoothstep(0.52, 0.66, nBig.b * 0.3 + nMid.r * 0.7 + love * 0.05);
-    float open = smoothstep(0.12, 0.45, love) * (1.0 - rocky) * (1.0 - beach) * (1.0 - snow) * (1.0 - smoothstep(0.2, 0.42, tread)) * (1.0 - wear.g);
+    float open = smoothstep(0.12, 0.45, love) * (1.0 - rocky) * (1.0 - beach) * (1.0 - snow) * (1.0 - smoothstep(0.2, 0.42, tread)) * (1.0 - wear.g) * verge;
     float d = length(fract(cell) - 0.24 - 0.52 * rnd.xy);
     // each drift keeps to a colour or two; from far off it melts into a soft wash of them
     vec3 petal = nBig.r + (rnd.x - 0.5) * 0.1 > 0.52 ? vec3(0.95, 0.92, 0.84) : nBig.g + (rnd.y - 0.5) * 0.1 > 0.5 ? vec3(0.93, 0.55, 0.62) : vec3(0.95, 0.74, 0.24);
@@ -197,9 +203,9 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   c = mix(c, mix(vec3(0.2, 0.19, 0.18), vec3(0.62, 0.58, 0.52), step(0.5, nFine.r)), tide * smoothstep(0.66, 0.74, nFine.g) * 0.75);
   // grass pressed flat shows its pale side one way and its shadow the other
   vec2 nap = gNap(p);
-  float laid = min(1.0, length(nap)) * (1.0 - beach) * (1.0 - rocky) * (1.0 - worn);
+  float laid = min(1.0, length(nap)) * (1.0 - beach) * (1.0 - rocky) * (1.0 - worn) * verge;
   c *= 1.0 + laid * (0.27 + 0.2 * dot(nap, vec2(-0.6, -0.8)) + 0.25 * (nFine.g - 0.5)) - 0.75 * laid * (1.0 - laid);
-  mask = vec3((1.0 - beach) * (1.0 - rocky) * (1.0 - snow * 0.92) * (1.0 - smoothstep(0.26, 0.5, tread)) * (1.0 - wear.g) * (1.0 - 0.72 * dread), rocky, snow);
+  mask = vec3((1.0 - beach) * (1.0 - rocky) * (1.0 - snow * 0.92) * (1.0 - smoothstep(0.26, 0.5, tread)) * (1.0 - wear.g) * (1.0 - 0.72 * dread) * verge, rocky, snow);
   return c;
 }
 `;
@@ -220,6 +226,8 @@ export class GroundMaps {
   private soul = new Uint8Array(N * N).fill(128);
   private soulNow = new Float32Array(N * N);
   private soulAt = 0;
+  /** Where the roads run. */
+  readonly roads = new RoadMap();
   private lTex = mapTexture(this.soul, N, false);
   private hTex = mapTexture(this.hf, G, true);
   private sTex = mapTexture(this.sf, SH, false);
@@ -256,6 +264,15 @@ export class GroundMaps {
     this.soulNow.set(S.land);
     this.soulAt = 0;
     this.bakeSoul(1);
+    this.roads.bake(S, true);
+  }
+
+  /** A road was laid or taken up. */
+  roadsChanged(still = false): void {
+    this.roads.bake(this.S, still);
+    this.trodAnew++;
+    this.wearSig = 'road'; // (worked out again a little each frame)
+    this.wearAt = 0;
   }
 
   /** Re-sample one chunk's heights after an edit. */
@@ -321,7 +338,7 @@ export class GroundMaps {
 
   /** Whether feet have worn the ground bare here. */
   trodden(x: number, z: number): boolean {
-    return this.wear[((Math.round(z * SUB) % G) * G + (Math.round(x * SUB) % G)) * 2]! > 90;
+    return this.wear[((Math.round(z * SUB) % G) * G + (Math.round(x * SUB) % G)) * 2]! > 90 || this.roads.on(x, z);
   }
 
   /** Whether this is a path, a yard or a field, where no wild flower would be left standing. */
@@ -395,6 +412,7 @@ export class GroundMaps {
           if (v * 255 > W[k]!) W[k] = v * 255;
         }
     };
+    const net = buildNet(S.roads);
     const dry = (x: number, z: number) => surfaceY(S, wrap(x), wrap(z)) > WATER_Y + 0.12;
     for (const tribe of [0, 1]) {
       type Node = { x: number; z: number; r: number; id: number };
@@ -413,7 +431,21 @@ export class GroundMaps {
       }
       if (nodes.length < 2) continue;
       // each place joins the nearest one already on the network, so paths branch like real ones
-      const on = [nodes[0]!], left = nodes.slice(1), near = left.map((n) => ({ to: on[0]!, d: tdist(n.x, n.z, on[0]!.x, on[0]!.z) }));
+      // (whoever lives by a road needs only the few steps to it)
+      const on = [nodes[0]!], left: Node[] = [];
+      for (const n of nodes) {
+        const r = tribe === 0 && net.bits.size ? roadAt(net, wrap(n.x), wrap(n.z), n.r + 2.4) : null;
+        if (r) {
+          const far = Math.max(0.01, r.d - 0.3), dx = wd(n.x, r.x) / r.d, dz = wd(n.z, r.y) / r.d;
+          // (it spreads where it meets the paving)
+          for (let s = 0; s <= far; s += 0.2) stamp(n.x + dx * s, n.z + dz * s, 0.06 + 0.16 * Math.max(0, 1 - (far - s) / 0.7), 0.34 + 0.2 * Math.max(0, 1 - (far - s) / 0.7), 0, 0.92);
+          if (n !== on[0]) on.push(n);
+        } else if (n !== nodes[0]) left.push(n);
+      }
+      const near = left.map((n) => on.reduce((b, o) => {
+        const d = tdist(n.x, n.z, o.x, o.z);
+        return d < b.d ? { to: o, d } : b;
+      }, { to: on[0]!, d: 1e9 }));
       while (left.length) {
         let bi = 0;
         for (let i = 1; i < left.length; i++) if (near[i]!.d < near[bi]!.d) bi = i;
@@ -484,6 +516,7 @@ export class GroundMaps {
 
   update(time: number, dt: number, crops: Set<number>): void {
     groundUniforms.uTime.value = time;
+    this.roads.update(dt);
     if (this.blend < 1) {
       this.blend = Math.min(1, this.blend + dt / 2.5);
       KEYS.forEach((_, i) => groundUniforms.uPal.value[i]!.lerpVectors(this.from[i]!, this.to[i]!, this.blend));

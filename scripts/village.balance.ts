@@ -2,26 +2,29 @@
  * Balance probe: a scripted, reasonably diligent player on a fresh planet. Every few
  * seconds it flattens land around homes (when reshaping is in play), feeds trees to the Hearth, builds farms and
  * lumber camps, and staffs them. Prints one row per in-game day.
- *   npm run balance            (DAYS=40 SEED=42 to change; STYLE=kind|wicked|mixed|cruel also acts like that sort of god every 15 s, and STYLE=idle never does; SAVE=file writes the village as a save, for `npm run perf -- --save file`; LOAD=file carries on from one)
+ *   npm run balance            (DAYS=40 SEED=42 to change; STYLE=kind|wicked|mixed|cruel also acts like that sort of god every 15 s, and STYLE=idle never does; HANDS=you|both|them says who builds: with `them` the robot leaves the village alone, with `you` it puts the homes down too; FLAT=0 never levels land; SAVE=file writes the village as a save, for `npm run perf -- --save file`; LOAD=file carries on from one)
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';
 import { RULES } from '../src/sim/balance';
 import { feeling } from '../src/sim/belief';
 import { BMAX, STRUCTS } from '../src/sim/defs';
+import { validPlot } from '../src/sim/building';
 import { Sim } from '../src/sim/sim';
 import { bump } from '../src/sim/terrain';
 import { powerCap, wants } from '../src/sim/belief';
 import { ADULT, ELDER, years } from '../src/sim/people';
 import { deserialize, serialize } from '../src/sim/save';
-import { hearth, startle, tribePop, validSite, workersAt } from '../src/sim/village';
-import { DAY, TICK, idx, tdist, wrap } from '../src/sim/world';
+import { whyNot } from '../src/sim/building';
+import { hearth, startle, tribePop, workersAt } from '../src/sim/village';
+import { DAY, TICK, idx, tdist, wrap, type Hands } from '../src/sim/world';
 
-const DAYS = Number(process.env.DAYS ?? 30), SEED = Number(process.env.SEED ?? 42), STYLE = process.env.STYLE ?? '';
+const DAYS = Number(process.env.DAYS ?? 30), SEED = Number(process.env.SEED ?? 42), STYLE = process.env.STYLE ?? '', WHO = (process.env.HANDS ?? 'both') as Hands, FLAT = process.env.FLAT !== '0';
 
 it(`balance: ${DAYS} days, seed ${SEED}`, () => {
   const sim = process.env.LOAD ? new Sim(deserialize(readFileSync(process.env.LOAD, 'utf8'))!) : Sim.newWorld(SEED), S = sim.S, R = sim.rng;
-  const rows: string[] = ['day   pop homes  sett maxLv   food   wood  power    cap belief  bel%  pray  farms  work   red joined  kid% old%  couples nurs shrn love% dread% nature  mood  want   homes by size'];
+  sim.setHands(WHO);
+  const rows: string[] = ['day   pop homes  sett maxLv   food   wood  power    cap belief  bel%  pray  farms  work   red joined  kid% old%  couples nurs shrn love% dread% nature  mood  want   homes by size   road hearth lumber sites'];
   let next = 0, prayed = 0, act = 5, turn = 0;
   /** One deed of the sort this god does, near one of their homes. */
   const deed = (style: string) => {
@@ -73,10 +76,19 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
       act = t + 15;
       deed(STYLE === 'mixed' ? (R.next() < 0.5 ? 'kind' : 'wicked') : STYLE);
     }
-    if (t >= next) {
+    if (t >= next && WHO !== 'them') {
       next = t + 4;
-      if (RULES.shaping) flattenAround();
+      if (FLAT && RULES.shaping) flattenAround();
       const H = hearth(S);
+      if (H && WHO === 'you') {
+        // a home wherever there's room by the others, while anyone lacks one
+        let site: [number, number] | null = null, bd = 1e9;
+        for (let y = H.y - 26; y <= H.y + 26; y++) for (let x = H.x - 26; x <= H.x + 26; x++) {
+          const d = tdist(x, y, H.x, H.y) + R.next() * 3;
+          if (d < bd && d > 3 && validPlot(sim, wrap(x), wrap(y))) [bd, site] = [d, [wrap(x), wrap(y)]];
+        }
+        if (site && S.homes.filter((b) => b.tribe === 0 && !b.pop).length < 3) sim.plot(...site);
+      }
       if (H && S.wood < 30) {
         // fetch the nearest tree to the Hearth
         let best: [number, number] | null = null, bd = 12;
@@ -87,13 +99,13 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
       const farms = S.structs.filter((s) => s.k === 'farm' && s.tribe === 0), lumbers = S.structs.filter((s) => s.k === 'lumber' && s.tribe === 0);
       const want = farms.length < 1 + Math.floor(S.popNow / 60) || (S.food < 30 && farms.length < 2 + S.popNow / 25) ? 'farm' : lumbers.length < 1 + Math.floor(S.popNow / 150) ? 'lumber'
         : (S.wants.play ?? 0) > 0.4 ? 'nursery' : (S.wants.pray ?? 0) > 0.4 ? 'shrine' : null;
-      if (H && want && S.wood >= STRUCTS[want].wood) {
+      if (H && want && S.wood >= STRUCTS[want].wood && S.structs.filter((s) => s.tribe === 0 && s.prog < 1).length < 2) {
         // look outwards from the Hearth for the nearest spot with room (as a player would)
         let site: [number, number] | null = null, bd = 1e9;
         for (let y = H.y - 30; y <= H.y + 30; y++)
           for (let x = H.x - 30; x <= H.x + 30; x++) {
             const d = tdist(x, y, H.x, H.y) + R.next() * 2;
-            if (d < bd && validSite(sim, want, wrap(x), wrap(y))) {
+            if (d < bd && !whyNot(sim, want, wrap(x), wrap(y))) {
               bd = d;
               site = [wrap(x), wrap(y)];
             }
@@ -120,7 +132,7 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
       rows.push([d, S.popNow, S.homes.filter((b) => b.tribe === 0).length, ours.filter((v) => v.type === 'settler').length, S.maxLv,
         Math.round(S.food), Math.round(S.wood), Math.round(S.faith), powerCap(S), Math.round(S.belief), Math.round(ours.reduce((n, v) => n + v.bel, 0) / Math.max(1, ours.length)), prayed, built('farm'),
         ours.filter((v) => v.type === 'worker').length, tribePop(S, 1), S.rival?.joined ?? 0, pc(ours.filter((v) => years(S, v) < ADULT).length), pc(ours.filter((v) => years(S, v) >= ELDER).length),
-        ours.filter((v) => v.mate && v.sex).length, built('nursery'), built('shrine'), pc(ours.filter((v) => feeling(v) > 0.2).length), pc(ours.filter((v) => feeling(v) < -0.2).length), S.nature.toFixed(2), S.mood.toFixed(2), wants(S)[0]!.v > 0.3 ? wants(S)[0]!.id : '', '  ' + BMAX.map((_, l) => S.homes.filter((b) => b.tribe === 0 && b.lv === l).length).join(' ')].map((x, j) => String(x).padStart(j ? 6 : 3)).join(' '));
+        ours.filter((v) => v.mate && v.sex).length, built('nursery'), built('shrine'), pc(ours.filter((v) => feeling(v) > 0.2).length), pc(ours.filter((v) => feeling(v) < -0.2).length), S.nature.toFixed(2), S.mood.toFixed(2), wants(S)[0]!.v > 0.3 ? wants(S)[0]!.id : '', '  ' + BMAX.map((_, l) => S.homes.filter((b) => b.tribe === 0 && b.lv === l).length).join(' ') + '   ' + Math.round(sim.net.length), S.structs.filter((s) => s.tribe === 0 && s.k === 'hearth').reduce((n, s) => n + workersAt(S, s), 0), built('lumber'), S.structs.filter((s) => s.tribe === 0 && s.prog < 1).length].map((x, j) => String(x).padStart(j ? 6 : 3)).join(' '));
       prayed = 0;
     }
   }

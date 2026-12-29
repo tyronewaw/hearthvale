@@ -3,6 +3,8 @@
  * fields, levelFor, recheck, findSpot, stepSettler, stepRes, stepWorker, land, …).
  * Every distance and movement is measured round the torus.
  */
+import { canReach, drown, letGo, raise, served } from './building';
+import { FRONT, ROAD, byRoad, roadAt, type RoadNet } from './roads';
 import { BALANCE, RULES } from './balance';
 import { BMAX, BN, BTH, LODGE, STRUCTS, ROLE_NAME, UNIQUE, type StructKind } from './defs';
 import type { SimEvent, SparkKind } from './events';
@@ -27,6 +29,8 @@ export interface Ctx {
   bmap: (Home | Struct | null)[];
   /** Crop tiles around finished farms (derived; rebuilt by calcCrops). */
   crops: Set<number>;
+  /** Where the roads are and how they join up (derived; rebuilt by reroad). */
+  net: RoadNet;
   /** Everyone by id, those in the hand and the air too (derived; refreshed once a second). */
   who: Map<number, Vill>;
   /** Those whose life ended this tick; they are taken out of the world after everyone has moved. */
@@ -118,7 +122,7 @@ export function calcCrops(c: Ctx): void {
     // the fields ring the farm
     for (const [x, y] of ringAt(s.x, s.y, sizeOf(s))) {
       const t = idx(x, y);
-      if (tileFlat(S, x, y) && !c.bmap[t] && !S.tree[t]) c.crops.add(t);
+      if (tileFlat(S, x, y) && !c.bmap[t] && !S.tree[t] && c.net.dist[t]! > ROAD.half + 0.3) c.crops.add(t);
     }
   }
 }
@@ -158,6 +162,14 @@ export function levelFor(fieldCount: number): number {
   return 0;
 }
 
+/** How big a home here could become: by the open fields round it, more if it fronts a road, and never so big that its walls reach the road. */
+export function landFor(c: Ctx, x: number, y: number): number {
+  const d = c.net.dist[idx(x, y)]!, f = fields(c, x, y);
+  let l = levelFor(d <= FRONT ? Math.max(f, Math.min(BTH[LODGE]! - 1, f + BALANCE.roadFields)) : f);
+  while (l > 0 && HOME_GIRTH[l]! > d - ROAD.room) l--;
+  return l;
+}
+
 /** No building in the 3×3 around (x, y). */
 export function spaced(c: Ctx, x: number, y: number): boolean {
   for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (c.bmap[idx(x + dx, y + dy)]) return false;
@@ -166,7 +178,7 @@ export function spaced(c: Ctx, x: number, y: number): boolean {
 
 export function canSettle(c: Ctx, x: number, y: number): boolean {
   const t = idx(x, y);
-  return tileFlat(c.S, x, y) && !c.S.tree[t] && !c.S.rock[t] && !c.crops.has(t) && spaced(c, x, y) && !elbowRoom(c, x, y);
+  return tileFlat(c.S, x, y) && c.net.dist[t]! > 0.9 && !c.S.tree[t] && !c.S.rock[t] && !c.crops.has(t) && spaced(c, x, y) && !elbowRoom(c, x, y);
 }
 
 /** Is this the open ground of a big house that could still become a great lodge? Nobody pitches a tent there. */
@@ -183,7 +195,7 @@ function elbowRoom(c: Ctx, x: number, y: number): boolean {
 export const BLANK = {
   type: 'resident' as VillType, role: 'settler' as Vill['role'], job: null, home: null, think: 0, blocked: 0, tribe: 0 as Tribe, c: 0, sk: 0, face: 0, st: '' as Vill['st'], t: 0, dizzy: 0,
   wave: 0, mv: false, spot: null, spotT: 0, carry: 0, goal: null, chop: null, plant: null,
-  ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, end: 0, more: 0, lives: 0, grief: 0, kids: 0, bel: BALANCE.belStart as number, lean: 0, hail: 0, in: false, rush: 0,
+  ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, end: 0, more: 0, lives: 0, grief: 0, kids: 0, bel: BALANCE.belStart as number, lean: 0, hail: 0, in: false, rush: 0, help: 0, load: 0,
 };
 
 /** Someone new: a grown-up unless told otherwise. */
@@ -206,7 +218,7 @@ export function stepOut(v: Vill, b: Home): void {
 
 /** A home founded here: a tent for one, or for a family of `pop` people the smallest that holds them (0: whoever founds it moves in next). */
 export function newHome(c: Ctx, x: number, y: number, pop: number, tribe: Tribe = 0): Home {
-  const S = c.S, land = levelFor(fields(c, x, y)), lv = Math.min(land, Math.max(0, BMAX.findIndex((m) => m >= Math.floor(pop))));
+  const S = c.S, land = landFor(c, x, y), lv = Math.min(land, Math.max(0, BMAX.findIndex((m) => m >= Math.floor(pop))));
   const b: Home = { kind: 'home', id: S.uid++, x: wrap(x), y: wrap(y), lv, land, up: 0, pop: 0, grow: 0, nest: 0, tb: 1, tribe, bel: 0, ...(tribe === 1 && { clay: true as const }) };
   S.homes.push(b);
   c.bmap[idx(x, y)] = b;
@@ -237,7 +249,7 @@ export function destroyHome(c: Ctx, b: Home): void {
   }
 }
 
-export function destroyStruct(c: Ctx, s: Struct): void {
+export function destroyStruct(c: Ctx, s: Struct, quiet = false): void {
   const S = c.S;
   S.structs = S.structs.filter((o) => o !== s);
   for (const [x, y] of footprint(s)) if (c.bmap[idx(x, y)] === s) c.bmap[idx(x, y)] = null;
@@ -247,19 +259,20 @@ export function destroyStruct(c: Ctx, s: Struct): void {
       v.type = v.home === null ? 'settler' : 'resident'; // (a settler asleep indoors would never be let out again)
       v.role = 'settler';
     }
-  if (s.tribe === 0) toast(c, STRUCTS[s.k].name + ' was lost');
+  if (s.tribe === 0 && !quiet) toast(c, STRUCTS[s.k].name + ' was lost');
   calcCrops(c);
 }
 
 /** Re-evaluate every building after the land changed: how big each home could be, which must get smaller, and broken ones go. */
 export function recheck(c: Ctx): void {
   const S = c.S;
+  drown(c);
   for (const b of S.homes.slice()) {
     if (!tileFlat(S, b.x, b.y)) {
       destroyHome(c, b);
       continue;
     }
-    const l = (b.land = levelFor(fields(c, b.x, b.y)));
+    const l = (b.land = landFor(c, b.x, b.y));
     if (l <= b.lv) b.up = 0;
     if (l < b.lv) {
       b.lv = l;
@@ -285,14 +298,15 @@ export function recheck(c: Ctx): void {
 export function findSpot(c: Ctx, ox: number, oy: number, r: number, w: Vill): [number, number] | null {
   let best: [number, number] | null = null, bs = -1e9;
   // the Red tribe only settles round its own Hearth
-  const RH = w.tribe === 1 ? rivalHearth(c.S) : null;
+  const RH = w.tribe === 1 ? rivalHearth(c.S) : null, found = w.tribe === 1 || c.S.hands !== 'you';
   for (let y = oy - r; y <= oy + r; y++)
     for (let x = ox - r; x <= ox + r; x++) {
       const tx = wrap(x), ty = wrap(y);
       const d = tdist(tx + 0.5, ty + 0.5, w.x, w.y) * 0.35;
       if (RH && tdist(tx, ty, RH.x, RH.y) > BALANCE.rivalRange) continue;
-      if (canSettle(c, tx, ty)) {
-        const s = fields(c, tx, ty) - d;
+      if (found && canSettle(c, tx, ty)) {
+        // a place on a road is worth a walk, set back a little from it
+        const road = c.net.dist[idx(tx, ty)]!, s = fields(c, tx, ty) - d + (road > 1.2 && road <= FRONT ? 9 : 0);
         if (s > bs) {
           bs = s;
           best = [tx, ty];
@@ -353,10 +367,11 @@ export function swimPlan(c: Ctx, w: Vill): void {
 
 /** Walk towards (tx, ty). Returns true on arrival. Stops at the shore unless swimming. */
 export function moveTo(c: Ctx, w: Vill, dt: number, sp: number, wet: boolean): boolean {
-  const dx = wd(w.x, w.tx), dy = wd(w.y, w.ty), d = Math.hypot(dx, dy);
+  const d = tdist(w.x, w.y, w.tx, w.ty), road = !wet && d > 3 ? byRoad(c.net, w.x, w.y, w.tx, w.ty) : null;
+  const dx = wd(w.x, road ? road.x : w.tx), dy = wd(w.y, road ? road.y : w.ty);
   w.mv = d > 0.04;
   if (!w.mv) return true;
-  const step = (wet ? 0.5 : sp) * dt, k = Math.min(1, step / d);
+  const step = (wet ? 0.5 : road?.on ? sp * ROAD.speed : sp) * dt, k = Math.min(1, step / (road ? Math.hypot(dx, dy) || 1 : d));
   let nx = w.x + dx * k, ny = w.y + dy * k;
   if (!wet) [nx, ny] = roundabout(c, w, nx, ny, step);
   w.face = Math.atan2(ny - w.y, nx - w.x);
@@ -378,7 +393,7 @@ const HOME_GIRTH = [0.36, 0.46, 0.54, 0.76, 0.88, 1.05, 1.92];
 export const girthOf = (b: Home | Struct): [number, number, number] =>
   b.kind === 'home' ? [b.x + 0.5, b.y + 0.5, HOME_GIRTH[b.lv]!] : [centreX(b), centreY(b), sizeOf(b) / 2 + 0.12];
 /** Which way a home's door faces, as a step on the map (the renderer turns the model to match). */
-export const doorOf = (b: Home): [number, number] => ([[0, 1], [1, 0], [0, -1], [-1, 0]] as const)[hash2(b.id, 3) % 4]!.slice() as [number, number];
+export const doorOf = (b: Home): [number, number] => b.turn !== undefined ? [Math.sin(b.turn), Math.cos(b.turn)] : ([[0, 1], [1, 0], [0, -1], [-1, 0]] as const)[hash2(b.id, 3) % 4]!.slice() as [number, number];
 /** Where people step out of a home. */
 const doorstep = (b: Home): [number, number] => {
   const [dx, dy] = doorOf(b), r = HOME_GIRTH[b.lv]! + 0.12;
@@ -467,11 +482,22 @@ function planSettler(c: Ctx, w: Vill, cx: number, cy: number): void {
       return;
     }
   }
-  const g = findSpot(c, cx, cy, 7, w);
+  // a house standing empty not too far off is better than starting again with a tent
+  let bare: Home | null = null, near: number = BALANCE.build.moveTo;
+  if (w.tribe === 0) for (const b of S.homes) if (!b.pop && b.tribe === 0) {
+    const d = tdist(b.x + 0.5, b.y + 0.5, w.x, w.y) + (b.id * 7 + w.id * 13) % 5;
+    if (d < near) [near, bare] = [d, b];
+  }
+  const g: [number, number] | null = bare ? [bare.x, bare.y] : findSpot(c, cx, cy, 7, w);
   if (g) {
     w.goal = g;
     w.tx = g[0] + 0.5;
     w.ty = g[1] + 0.5;
+  } else if (w.tribe === 0 && S.hands === 'you' && hearth(S)) {
+    // they wait by the fire until you give them somewhere to live
+    const H = hearth(S)!, a = w.id * 2.39996 + S.t * 0.004, r = sizeOf(H) / 2 + 1.5 + (w.id % 5) * 0.32;
+    [w.tx, w.ty] = [wrap(centreX(H) + Math.cos(a) * r), wrap(centreY(H) + Math.sin(a) * r)];
+    w.think = 5 + c.rng.next() * 4;
   } else wander(c, w);
 }
 
@@ -493,7 +519,7 @@ function kinHome(c: Ctx, w: Vill): Home | undefined {
 /** Someone with a trade and no roof puts one up near where they are, after work. */
 export function foundNear(c: Ctx, w: Vill, r: number): void {
   const g = findSpot(c, Math.floor(w.x), Math.floor(w.y), r, w);
-  if (g && canSettle(c, ...g)) found(c, w, ...g);
+  if (g && !c.bmap[idx(...g)] && canSettle(c, ...g)) found(c, w, ...g);
 }
 
 /** Someone with nowhere to live looks for land, or for a house with room. */
@@ -506,7 +532,7 @@ function stepSettler(c: Ctx, w: Vill, dt: number, cx: number, cy: number): void 
     if (b && b.kind === 'home' && b.tribe === w.tribe && b.pop + 1 <= BMAX[b.lv]!) {
       return moveIn(c, w, b);
     }
-    if (canSettle(c, gx, gy)) return found(c, w, gx, gy);
+    if (canSettle(c, gx, gy) && (w.tribe === 1 || c.S.hands !== 'you')) return found(c, w, gx, gy);
   }
   if ((w.think -= dt) <= 0) {
     w.think = 1.2 + c.rng.next() * 1.5;
@@ -775,28 +801,19 @@ function stepWorker(c: Ctx, w: Vill, dt: number, night: number): void {
   }
   if (w.st === 'rest') w.st = '';
   if (w.role === 'builder') {
+    // (a load is for the site it was fetched for)
     let site: Struct | null = null, bd = 1e9;
     for (const s of S.structs)
       if (s.prog < 1 && s.tribe === w.tribe) {
-        const d = tdist(s.x, s.y, w.x, w.y);
-        if (d < bd) {
+        const d = w.load && s.id === w.help ? 0 : tdist(s.x, s.y, w.x, w.y);
+        if (d < bd && (w.load > 0 || canReach(s) > s.prog + 1e-4 || (S.wood >= 1 && served(S, s)))) {
           bd = d;
           site = s;
         }
       }
     if (site) {
-      w.carry = 1;
-      w.tx = wrap(centreX(site) + ((w.id % 3) - 1) * 0.5);
-      w.ty = wrap(centreY(site) + sizeOf(site) / 2 + 0.6);
-      if (moveTo(c, w, dt, 1.1, false)) {
-        w.mv = false;
-        w.st = 'work';
-        w.carry = 0;
-        site.prog = Math.min(1, site.prog + (dt / BALANCE.builderBuild) * (1 + Math.max(0, -S.nature) * BALANCE.cheekyBuild));
-        if (site.prog >= 1) finish(c, site);
-      } else w.st = '';
-      return;
-    }
+      if (raise(c, w, site, dt, 1, (s) => finish(c, s), (sp) => moveTo(c, w, dt, sp, false))) return;
+    } else if (w.load) letGo(S, w);
     // nothing of yours to build: they help whoever is working on a home nearby
     const b = homeAtWork(S, w, BALANCE.visitRange);
     if (b) {
@@ -856,7 +873,7 @@ function stepWorker(c: Ctx, w: Vill, dt: number, night: number): void {
         S.stat.woodIn += 3;
         spark(c, w.chop[0] + 0.5, w.chop[1] + 0.5, 'leaf', 5);
         c.emit({ k: 'flora', tiles: [idx(...w.chop)] });
-      } else if (w.plant && !S.tree[idx(...w.plant)] && !c.bmap[idx(...w.plant)]) {
+      } else if (w.plant && !S.tree[idx(...w.plant)] && !c.bmap[idx(...w.plant)] && c.net.dist[idx(...w.plant)]! > ROAD.verge) {
         S.tree[idx(...w.plant)] = 1 + R.int(3);
         c.emit({ k: 'flora', tiles: [idx(...w.plant)] });
       }
@@ -945,6 +962,12 @@ export function stepV(c: Ctx, v: Vill, dt: number, night: number): void {
   }
   if (v.herd) return stepHerd(c, v, dt);
   if (v.call) return stepCall(c, v, dt);
+  if (v.help) {
+    const s = structById(c.S, v.help);
+    if (s && s.prog < 1 && (night < 0.4 || v.load) && raise(c, v, s, dt, BALANCE.build.helper, (o) => finish(c, o), (sp) => moveTo(c, v, dt, sp, false))) return;
+    letGo(c.S, v);
+    v.st = '';
+  }
   if (!c.hand.palm && greet(c, v, dt)) return; // (nobody stops to bow to a hand that is sweeping them along)
   if (v.type === 'settler') stepSettler(c, v, dt, cx, cy);
   else if (v.type === 'resident') stepRes(c, v, dt, night);
@@ -1007,7 +1030,8 @@ export function tribePop(S: State, t: Tribe): number {
  * trees, rocks or crops, and no other building on or right next to it.
  */
 export function validSite(c: Ctx, k: StructKind, x: number, y: number, sz = NEW_SIZE): boolean {
-  const S = c.S;
+  const S = c.S, road = roadAt(c.net, x + sz / 2, y + sz / 2);
+  if (road && road.d < sz / 2 + 0.12 + ROAD.room) return false;
   if (UNIQUE.includes(k) && S.structs.some((s) => s.k === k && s.tribe === 0)) return false;
   if (!footingOk(S, k, x, y, sz)) return false;
   for (const [tx, ty] of footprintAt(x, y, sz)) {
@@ -1046,6 +1070,7 @@ export function nearStruct(S: State, x: number, y: number, r: number, tribe?: Tr
 
 /** Off the ground, and whatever they were doing forgotten. */
 export function lift(S: State, v: Vill): void {
+  letGo(S, v);
   S.vills.splice(S.vills.indexOf(v), 1);
   v.goal = v.spot = null;
   v.st = '';
@@ -1147,6 +1172,7 @@ function feedSite(c: Ctx, x: number, y: number, wood: number): boolean {
   }
   if (!best) return feedHome(c, x, y, wood);
   // (the last nudge is left to the next tick, which finishes the building)
+  if (best.got !== undefined) best.got = Math.min(STRUCTS[best.k].wood, best.got + wood);
   best.prog = Math.min(0.9999, best.prog + wood * BALANCE.woodBuild);
   spark(c, centreX(best), centreY(best), 'puff', 6);
   spark(c, centreX(best), centreY(best), 'spark', 6);
@@ -1234,7 +1260,7 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
   if (obj.k === 'food' || obj.k === 'wood') return landGoods(c, obj.k, obj.n, x, y);
   if (obj.k !== 'v' && thrown && !quiet) S.stat.hurled++;
   // trees and rocks stand where they fall, or on the nearest free ground if something is there already
-  const spot = obj.k === 'v' || isWater(S, tx, ty) ? null : freeTile(x, y, (o, X, Y) => !isWater(S, X, Y) && !c.bmap[o] && !S.tree[o] && !S.rock[o] && !c.crops.has(o));
+  const spot = obj.k === 'v' || isWater(S, tx, ty) ? null : freeTile(x, y, (o, X, Y) => !isWater(S, X, Y) && !c.bmap[o] && !S.tree[o] && !S.rock[o] && !c.crops.has(o) && c.net.dist[o]! > ROAD.verge);
   if (obj.k === 'tree') {
     if (feedSite(c, x, y, 8)) return;
     const s = nearStruct(S, x, y, 1.6, 0);

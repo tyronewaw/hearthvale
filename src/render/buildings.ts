@@ -1,6 +1,6 @@
 import {
-  AdditiveBlending, CanvasTexture, Color, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
-  PlaneGeometry, PointLight, Quaternion, Vector3, type BufferGeometry, type Scene,
+  AdditiveBlending, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  PlaneGeometry, PointLight, Quaternion, Vector3, Vector4, type Scene,
 } from 'three';
 import { STRUCT_KINDS, type StructKind } from '../sim/defs';
 import { hash2 } from '../sim/rng';
@@ -119,6 +119,25 @@ function place(S: State, x: number, y: number, fx: number, fz: number, yaw: numb
 }
 
 /**
+ * A building about to be put down: what, on which tile, which way its door is turned, and whether it can stand there.
+ * `later`: how big a home here could become; `fields`: the tiles a farm here would sow.
+ */
+export interface Plan { kind: StructKind | 'home'; tile: [number, number]; turn: number; ok: boolean; later?: number; fields?: [number, number][] }
+
+/** Rows of a field, as light on the ground. */
+function rowsTexture(): CanvasTexture {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!;
+  c.width = c.height = 64;
+  for (let i = 0; i < 5; i++) for (let y = 3; y < 61; y++) {
+    g.fillStyle = `rgba(255,214,120,${0.55 + 0.35 * Math.sin(y * 0.9 + i * 2.1)})`;
+    g.fillRect(8 + i * 11 + Math.sin(y * 0.35 + i) * 1.2, y, 4.5, 1);
+  }
+  const t = new CanvasTexture(c);
+  t.anisotropy = 4;
+  return t;
+}
+
+/**
  * Every building in the village, drawn as instanced, vertex-coloured models (a dozen draw
  * calls for any size of village), with night glows, fires, crops, smoke and the build ghost.
  */
@@ -145,7 +164,13 @@ export class Buildings {
   private totem: InstancedMesh;
   private ghost: Mesh;
   private ghostMat: MeshLambertMaterial;
-  private ghostKind: StructKind | null = null;
+  private ghostDepth: Mesh;
+  private ghostWay: Mesh;
+  private planCol = { value: new Vector4(1, 1, 1, 1) };
+  private ghostLater: Mesh;
+  private laterCol = { value: new Vector4(1, 1, 1, 1) };
+  private ghostRows: InstancedMesh;
+  private ghostKind: StructKind | 'home' | null = null;
   /** Buildings that have just been knocked on: when, and which way the blow went. */
   private jolts = new Map<number, { t: number; x: number; z: number; k: number }>();
   /** A blow to a building, coming along (x, z). */
@@ -201,25 +226,65 @@ export class Buildings {
     this.crops = new Crops(scene);
     this.totem = im(scene, TOTEM.geo[0], tmat, 1, true);
     this.totem.setColorAt(0, BLUE_C);
-    this.ghostMat = worldMat(new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.6, depthWrite: false }));
+    // a plan of light: its own colours show through, and its edges glow. A pass in depth alone goes first, or its insides would show.
+    const light = (col: { value: Vector4 }, faint: number) => extendShader(worldMat(new MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false })), 'plan' + faint, (sh) => {
+      sh.uniforms.uPlan = col;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uPlan;').replace('#include <opaque_fragment>', `
+  { vec3 N = normalize(vNormal), V = normalize(vViewPosition); float edge = pow(1.0 - abs(dot(N, V)), 2.2);
+    outgoingLight = mix(outgoingLight, uPlan.rgb * (0.35 + 0.65 * dot(outgoingLight, vec3(0.3, 0.6, 0.1))), ${faint ? '0.9' : '0.42'}) + uPlan.rgb * (0.05 + edge * 0.8) * uPlan.w;
+    diffuseColor.a = ${faint ? '0.05 + 0.5 * edge' : '0.86 + 0.14 * edge'}; }
+  #include <opaque_fragment>`);
+    });
+    this.ghostMat = light(this.planCol, 0);
     this.ghost = new Mesh(STRUCT_MODELS.farm.geo[1], this.ghostMat);
+    // round a home's tent, faint, stands the biggest house it could be one day
+    this.ghostLater = new Mesh(this.ghost.geometry, light(this.laterCol, 1));
+    this.ghostLater.renderOrder = 7;
+    this.ghostRows = new InstancedMesh(pg, bent(new MeshBasicMaterial({ map: rowsTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 })), 12);
+    this.ghostRows.renderOrder = 4;
+    this.ghostRows.frustumCulled = this.ghostLater.frustumCulled = this.ghostLater.matrixAutoUpdate = false;
+    scene.add(this.ghostRows);
+    this.ghost.renderOrder = 6;
+    this.ghostDepth = new Mesh(this.ghost.geometry, bent(new MeshBasicMaterial({ colorWrite: false })));
+    this.ghostDepth.renderOrder = 5;
+    // which way its door will face
+    this.ghostWay = new Mesh(new BufferGeometry(), bent(new MeshBasicMaterial({ color: '#ffe9b0', transparent: true, opacity: 0.9, depthWrite: false, side: DoubleSide })));
+    this.ghostWay.geometry.setAttribute('position', new Float32BufferAttribute([-0.2, 0, 0, 0, 0, 0.2, 0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.2, 0.2, 0, 0], 3));
+    for (const m of [this.ghostDepth, this.ghostWay, this.ghostLater]) {
+      m.frustumCulled = m.matrixAutoUpdate = false;
+      this.ghost.add(m);
+    }
     this.ghost.frustumCulled = false;
     this.ghost.visible = false;
     scene.add(this.ghost, this.fireLight);
   }
 
-  /** Show a translucent preview of a building (or hide it with kind = null). */
-  setGhost(kind: StructKind | null, S: State, tile: [number, number] | null, ok: boolean, fx: number, fz: number): void {
-    this.ghost.visible = !!kind && !!tile;
-    if (!kind || !tile) return;
+  /** Show a translucent preview of a building (or hide it with null). A home shows as the tent it starts as, and round it the house it could be. */
+  setGhost(g: Plan | null, S: State, fx: number, fz: number, time: number): void {
+    this.ghost.visible = !!g;
+    this.ghostRows.visible = !!g?.fields?.length;
+    if (!g) return;
+    const { kind, tile, ok } = g;
     if (kind !== this.ghostKind) {
-      this.ghost.geometry = STRUCT_MODELS[kind].geo[1];
+      this.ghostDepth.geometry = this.ghost.geometry = (kind === 'home' ? HOMES[0]! : STRUCT_MODELS[kind]).geo[0];
       this.ghostKind = kind;
     }
-    place(S, tile[0], tile[1], fx, fz, 0, this.ghost.matrix, NEW_SIZE);
+    place(S, tile[0], tile[1], fx, fz, g.turn, this.ghost.matrix, kind === 'home' ? 1 : NEW_SIZE);
+    tmpC.set(ok ? '#bfe6ff' : '#ff4a30');
+    const beat = 0.85 + 0.15 * Math.sin(time * 4), later = g.later ?? 0;
+    this.planCol.value.set(tmpC.r, tmpC.g, tmpC.b, beat);
+    this.ghostLater.visible = ok && later > 1;
+    if (this.ghostLater.visible) {
+      this.ghostLater.geometry = HOMES[later]!.geo[1];
+      this.laterCol.value.set(tmpC.r, tmpC.g, tmpC.b, 0.7 * beat);
+    }
+    (g.fields ?? []).forEach(([x, y], i) => this.ghostRows.setMatrixAt(i, place(S, x, y, fx, fz, 0, m4, 1, 0.94).setPosition(v3.setFromMatrixPosition(m4).setY(m4.elements[13]! + 0.03))));
+    this.ghostRows.count = g.fields?.length ?? 0;
+    this.ghostRows.instanceMatrix.needsUpdate = true;
+    this.ghostWay.visible = ok;
+    this.ghostWay.matrix.makeTranslation(0, 0.05, kind === 'home' ? 0.82 + 0.05 * Math.sin(time * 4) : 0.92 + 0.04 * Math.sin(time * 4));
     this.ghost.matrixAutoUpdate = false;
     this.ghost.matrixWorldNeedsUpdate = true;
-    this.ghostMat.color.set(ok ? '#9bf07a' : '#ff6a50');
   }
 
   update(S: State, crops: Set<number>, fx: number, fz: number, time: number, dt: number, night: number, season: number, camX = fx, camZ = fz): void {
@@ -249,7 +314,7 @@ export class Buildings {
     for (const b of S.homes) {
       alive.add(b.id);
       const set = b.clay ? CLAY_HOMES : HOMES, kinds = b.clay ? this.clayHomes : this.homes, model = set[b.lv]!;
-      const yaw = ((hash2(b.id, 3) % 4) * Math.PI) / 2 + ((hash2(b.id, 5) % 40) - 20) / 100;
+      const skew = ((hash2(b.id, 5) % 40) - 20) / 100, yaw = b.turn !== undefined ? b.turn + skew * 0.4 : ((hash2(b.id, 3) % 4) * Math.PI) / 2 + skew, onward = b.next !== undefined ? b.next + skew * 0.4 : yaw;
       let rec = this.seen.get(b.id);
       if (!rec) this.seen.set(b.id, (rec = { t: first ? -99 : now, lv: b.lv, done: -99 }));
       const rise = smooth((now - rec.t) / RISE), near = tdist(b.x, b.y, fx, fz) < view;
@@ -268,20 +333,20 @@ export class Buildings {
       /** A tent on its way up or down: cloth sinks on its poles (`k` of its height), where a house is cut off course by course. */
       const pitch = (lv: number, k: number) => draw(lv, l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(1.12 - 0.12 * k, Math.max(0.05, k), 1.12 - 0.12 * k)));
       /** The timber frame round a house `m`, standing `h` (0..1) of its height. */
-      const frame = (m: Model, h: number) => this.frames.draw(l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(m.r, m.h * 0.8, m.r)), lod, builtTo(tmpC.copy(BLUE_C), h));
+      const frame = (m: Model, h: number, way = yaw) => this.frames.draw(l4.compose(at, q4.setFromAxisAngle(up, way), s3.set(m.r, m.h * 0.8, m.r)), lod, builtTo(tmpC.copy(BLUE_C), h));
       const next = b.up > 0 && near ? set[b.lv + 1] : undefined;
       if (next) {
         const u = b.up, old = 1 - smooth((u - 0.42) / 0.3), fresh = (u - 0.38) / 0.6;
         // materials first, then poles, then the walls
-        if (u < 0.85) this.sites.draw(l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(next.r, 1, next.r)), lod, builtTo(tmpC.copy(own), 0.4 * smooth(u * 16) * (1 - smooth((u - 0.4) / 0.42))));
-        if (u > 0.12 && b.lv) frame(next, smooth((u - 0.12) / 0.22) * 1.1);
+        if (u < 0.85) this.sites.draw(l4.compose(at, q4.setFromAxisAngle(up, onward), s3.set(next.r, 1, next.r)), lod, builtTo(tmpC.copy(own), 0.4 * smooth(u * 16) * (1 - smooth((u - 0.4) / 0.42))));
+        if (u > 0.12 && b.lv) frame(next, smooth((u - 0.12) / 0.22) * 1.1, onward);
         if (old > 0) {
           if (b.lv < 2 && old < 1) pitch(b.lv, old);
           else draw(b.lv, base, old < 1 ? old * model.h : undefined);
         }
         if (fresh > 0) {
           if (b.lv < 1) pitch(1, 0.15 + 0.85 * smooth(fresh));
-          else draw(b.lv + 1, base, Math.min(1, fresh) * next.h);
+          else draw(b.lv + 1, onward === yaw ? base : place(S, b.x, b.y, fx, fz, onward).clone(), Math.min(1, fresh) * next.h);
         }
       } else if (rise < 1 && b.lv < 2) {
         // a tent is pitched: up it goes on its poles, and settles
@@ -307,7 +372,7 @@ export class Buildings {
     let nearHearth: Vector3 | null = null, hd = 1e9;
     for (const s of S.structs) {
       const model = (s.clay && CLAY_STRUCTS[s.k]) || STRUCT_MODELS[s.k], building = s.prog < 1, sz = sizeOf(s);
-      const yaw = ((hash2(s.id, 3) % 4) * Math.PI) / 2;
+      const yaw = s.turn ?? ((hash2(s.id, 3) % 4) * Math.PI) / 2;
       // Sites go up in stages: stakes, rope and materials (from 0), a scaffold (from 15%), then
       // the building itself, course by course from the ground up (from 35%).
       const up01 = building ? Math.min(1, Math.max(0, (s.prog - 0.35) / 0.63)) : 1, k = scaleFor(sz);

@@ -3,6 +3,7 @@ import { CHUNK, CHUNKS, wd } from '../sim/world';
 import { G, GROUND_GLSL, groundUniforms, type GroundMaps } from './ground';
 import { MARKS_GLSL, markUniforms } from './border';
 import { extendShader, worldMat } from './materials';
+import { PAVING_GLSL } from './roads';
 import { SUB, WATER_Y } from './scale';
 import { TURF, turfTexture } from './turf';
 
@@ -56,7 +57,7 @@ function groundMaterial(): MeshLambertMaterial {
       .replace('#include <common>', '#include <common>\nattribute float level;\nvarying vec3 vGP;\nvarying vec2 vGN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGP = (modelMatrix * vec4(position, 1.0)).xyz;\nvGN = vec2(normal.y, level);');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vGP;\nvarying vec2 vGN;\nuniform sampler2D uTurf;\n#define PETAL 0.95 * smoothstep(${near.toFixed(1)}, ${(near * 1.9).toFixed(1)}, 1.0 / gl_FragCoord.w)\n#define PETAL_FAR smoothstep(26.0, 58.0, 1.0 / gl_FragCoord.w)\n${GROUND_GLSL}\n${MARKS_GLSL}\n${CRACKS_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vGP;\nvarying vec2 vGN;\nuniform sampler2D uTurf;\n#define PETAL 0.95 * smoothstep(${near.toFixed(1)}, ${(near * 1.9).toFixed(1)}, 1.0 / gl_FragCoord.w)\n#define PETAL_FAR smoothstep(26.0, 58.0, 1.0 / gl_FragCoord.w)\n${GROUND_GLSL}\n${MARKS_GLSL}\n${CRACKS_GLSL}\n${PAVING_GLSL}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
   vec4 gBig = texture2D(uNoise, vGP.xz / 32.0), gMid = texture2D(uNoise, vGP.xz / 8.0), gFine = texture2D(uNoise, vGP.xz / 2.0);
   vec3 gMask;
@@ -67,6 +68,17 @@ function groundMaterial(): MeshLambertMaterial {
     vec2 turf = mix(tA, tB, smoothstep(0.35, 0.65, gMid.r)) - 0.5;
     float lush = clamp(gMask.x, 0.0, 1.0), bare = (1.0 - lush) * smoothstep(0.2, 0.5, vGP.y) * (1.0 - gMask.z) * (1.0 - 0.75 * gMask.y);
     diffuseColor.rgb *= 1.0 + turf.r * lush * vec3(1.2, 1.12, 1.0) + turf.g * bare * 1.1;
+  }
+  // roads: whole flagstones, bedded in trodden earth
+  vec2 gLean;
+  vec3 gGlow;
+  {
+    vec4 pave = paving(vGP.xz, length(fwidth(vGP.xz)), gLand(vGP.xz), gMid, gFine, uPal[6], gLean, gGlow);
+    float dust = gMask.z * smoothstep(0.60, 0.80, gFine.g * 0.4 + gMid.g * 0.6 + 0.06);
+    pave.rgb = mix(pave.rgb, uPal[7] * 0.86, dust * 0.8);
+    diffuseColor.rgb = mix(diffuseColor.rgb, pave.rgb, pave.a);
+    gLean *= pave.a;
+    gMask.x *= 1.0 - pave.a;
   }
   // feared ground splits, and where it is worst something glows down there
   float gDread = -gLand(vGP.xz) - 0.16;
@@ -82,9 +94,10 @@ function groundMaterial(): MeshLambertMaterial {
     gEmber = (mix(vec3(0.42, 0.035, 0.004), vec3(1.7, 0.46, 0.06), smoothstep(0.15, 0.75, heat)) + vec3(0.7, 0.75, 0.34) * smoothstep(0.72, 1.0, heat)) * heat * hot;
     gEmber += vec3(0.30, 0.060, 0.010) * exp(-ck.z * 9.0) * hot * (1.0 - open) * 0.55;
   }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gEmber;')
-      .replace('#include <opaque_fragment>', `{ vec4 marks = groundMarks(vGP.xz, length(vViewPosition), 1.0); outgoingLight = mix(outgoingLight, marks.rgb, marks.a * smoothstep(${(WATER_Y - 0.03).toFixed(3)}, ${(WATER_Y + 0.01).toFixed(3)}, vGP.y)); }\n#include <opaque_fragment>`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gEmber + gGlow;')
+      .replace('#include <opaque_fragment>', `{ vec4 marks = groundMarks(vGP.xz, length(vViewPosition), 1.0 - smoothstep(0.24, 0.42, gRoad(vGP.xz).x)); outgoingLight = mix(outgoingLight, marks.rgb, marks.a * smoothstep(${(WATER_Y - 0.03).toFixed(3)}, ${(WATER_Y + 0.01).toFixed(3)}, vGP.y)); }\n#include <opaque_fragment>`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+  normal = normalize(normal + (viewMatrix * vec4(gLean.x, 0.0, gLean.y, 0.0)).xyz);
   {
     // fine relief from the noise, strongest on rock, fading out before it could shimmer
     float near = smoothstep(46.0, 10.0, length(vViewPosition));

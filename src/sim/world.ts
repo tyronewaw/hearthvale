@@ -1,3 +1,4 @@
+import type { Road } from './roads';
 import type { RoleId, StructKind } from './defs';
 import type { Pet } from './pet';
 
@@ -91,6 +92,11 @@ export interface Home {
   tribe: Tribe;
   /** How won over a Red home is (0..100); it joins us at 100. */
   bel: number;
+  /** Which way its door faces (radians), once it has been put or turned that way; the next, bigger house may be turned to a new road. */
+  turn?: number;
+  next?: number;
+  /** You turned it yourself: it stays that way. */
+  set?: true;
   /** Built by the Red tribe, their way: in clay. It stays so when they join us. */
   clay?: true;
 }
@@ -106,6 +112,9 @@ export interface Struct {
   /** Seconds of fertiliser left (doubles a farm's yield). */
   fert: number;
   tribe: Tribe;
+  /** Which way it faces (radians), and the wood brought to the site so far (absent: all of it). */
+  turn?: number;
+  got?: number;
   /** Side of its square footprint in tiles, from (x, y): 2 since phase 14; absent (1) in older saves. */
   sz?: number;
   /** Built by the Red tribe, their way: in clay. */
@@ -183,11 +192,18 @@ export interface Vill {
   in: boolean;
   /** Running to someone they love. */
   rush: number;
+  /** The building site they are lending a hand at (0: none), and the wood they are carrying to one. */
+  help: number;
+  load: number;
   /** Hurrying ahead of the hand laid on the land: where to, seconds left, and how long they have been stuck. */
   herd?: { x: number; y: number; t: number; w: number };
   /** Called by a knock (to the fire, or out of the door), or frozen with fright: where, and seconds left. */
   call?: { x: number; y: number; t: number; why: 'fire' | 'door' | 'fear' };
 }
+
+/** Who builds: you alone; you the workplaces and roads and they their own homes; or they do all of it. */
+export const HANDS = ['you', 'both', 'them'] as const;
+export type Hands = (typeof HANDS)[number];
 
 /** What a village can want of its god (sim/belief.ts). */
 export type WantId = 'food' | 'wood' | 'homes' | 'children' | 'play' | 'pray' | 'mercy';
@@ -310,6 +326,9 @@ export interface State {
   deeds: Record<string, number>;
   /** How the land itself feels about you, tile by tile: −100 (dread) to 100 (love). See sim/land.ts. */
   land: Int8Array;
+  /** Roads, and who decides what is built where: you, them, or both of you. */
+  roads: Road[];
+  hands: Hands;
   /** Seconds until the next family comes to live here. */
   newIn: number;
   /** Graves, oldest first, and each tribe's burial ground (chosen when it is first needed). */

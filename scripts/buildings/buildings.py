@@ -1241,7 +1241,8 @@ def described(m, **size):
 
 
 def site(lod):
-    """A plot pegged out with rope, and what's needed laid out round it (one unit across)."""
+    """A plot pegged out with rope, and some of what's needed laid out round it (one unit across). The timber is
+    drawn log by log as it is carried there (goods.ts), on the clear corner at (0.6, 0.56)."""
     m = Model(lod)
     q = 0.86
     pegs = [(-q, -q), (q, -q), (q, q), (-q, q)]
@@ -1257,7 +1258,6 @@ def site(lod):
             e = (b - a) / np.linalg.norm(b - a)
             for fl in (False, True):
                 m.grid(A([[c - e * 0.022, c + e * 0.022], [c - e * 0.014 - [0, 0.07, 0], c + e * 0.018 - [0, 0.062, 0]]]), A([(0, 0), (0.1, 0), (0, 0.2), (0.1, 0.2)]), WHITE, K_CLOTH, 1, flip=fl)
-    logs(m, 0.60, 0.56, 4, 0.50, 0.05, ry=0.9, seed=3)
     for i in range(9) if lod < 2 else (0, 4, 7):
         r = np.random.default_rng(i + 40)
         m.rock((-0.62 + r.uniform(-0.15, 0.15), 0.035 + 0.06 * (i > 5), 0.54 + r.uniform(-0.13, 0.13)), (0.085, 0.055, 0.07), 700 + i, GREYS[i % 5], ry=i, sub=1)

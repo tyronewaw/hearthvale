@@ -54,6 +54,13 @@ export interface ControlsHost {
   drawEnd(stroke: readonly Pt[], cancel: boolean): void;
   /** A plain left click on the ground; return true to consume it (e.g. Send mode). */
   click(hit: GroundHit): boolean;
+  /** With Build in hand the left button is for building: it goes down here, and is let go (or cancelled). */
+  buildDown(hit: GroundHit): void;
+  buildUp(hit: GroundHit | null, cancel: boolean): void;
+  /** Turn what is about to be built a quarter. */
+  buildTurn(): void;
+  /** Never mind: stop what the hand is about to do. */
+  cancel(): void;
   togglePause(): void;
   /** Show or hide the land borders (B). */
   toggleBorder(): void;
@@ -71,9 +78,11 @@ interface Drag {
   rep: boolean;
   /** Wrapped world point held under the pointer while panning. */
   grab: { x: number; z: number } | null;
-  mode: 'pan' | 'orbit' | 'carry' | 'gather' | 'load' | 'pet' | 'cast' | 'draw' | 'palm' | null;
+  mode: 'pan' | 'orbit' | 'carry' | 'gather' | 'load' | 'pet' | 'cast' | 'draw' | 'build' | 'palm' | null;
   /** Held still over a villager long enough: others nearby come up too. */
   crowd: boolean;
+  /** Taken for a walk since the press, so it is one person being carried and not a hold. */
+  strayed?: boolean;
   /** Recent pointer speed (pixels a millisecond) and when it was measured. */
   v: number;
   vt: number;
@@ -214,6 +223,11 @@ export class Controls {
     return this.drag?.mode === 'draw';
   }
 
+  /** The button is down with Build in hand. */
+  get building(): boolean {
+    return this.drag?.mode === 'build';
+  }
+
   get carrying(): boolean {
     return this.drag?.mode === 'carry';
   }
@@ -298,6 +312,10 @@ export class Controls {
     if (e.button === 0 && this.host.castable(this.host.tool())) {
       this.drag.mode = 'cast';
       this.drag.moved = true;
+    } else if (e.button === 0 && this.host.tool() === 'build') {
+      this.drag.mode = 'build';
+      this.drag.moved = true;
+      if (this.hover) this.host.buildDown(this.hover);
     } else if (e.button === 0 && this.shift && this.host.palmable()) {
       this.drag.mode = 'palm';
       this.handled = performance.now();
@@ -355,13 +373,14 @@ export class Controls {
       }
       // carried off before anybody else came up: one person it is
       if (d.mode === 'carry' && d.crowd && Math.hypot(dx, dy) > 45) d.crowd = false;
+      if (Math.hypot(dx, dy) > 14) d.strayed = true;
       if (d.mode === 'pet') {
         // rubbing praises; a hard swipe across it is a slap
         if (d.v > 2.6 && Math.hypot(dx, dy) > 90 && !d.rep) {
           d.rep = true;
           this.host.petSlap({ x: d.x, y: d.y }, { x: e.clientX, y: e.clientY });
         } else if (!d.rep) this.host.petRub(px);
-      } else if (d.mode === 'carry' || d.mode === 'cast' || d.mode === 'gather' || d.mode === 'load') {
+      } else if (d.mode === 'carry' || d.mode === 'cast' || d.mode === 'gather' || d.mode === 'load' || d.mode === 'build') {
         /* the held thing follows the hover point */
       } else if (d.moved && d.mode === 'pan' && d.grab) this.panTo(d.grab, e.clientX, e.clientY);
       else if (d.moved && d.mode === 'orbit') {
@@ -371,15 +390,15 @@ export class Controls {
       }
     }
     this.updateHover();
-    if (!d && e.pointerType === 'mouse') this.swayed(e.movementX || 0);
+    if ((!d || d.mode === 'build') && e.pointerType === 'mouse') this.swayed(e.movementX || 0);
   }
 
   /** Shaking the hand lets go of what is in it. */
   private swayed(dx: number): void {
     const W = this.sway, dir = Math.sign(dx);
     if (!dir) return;
-    // (only shakes with something in it count, or what you pick up straight after a shake would fall again)
-    if (!this.host.loaded()) {
+    // (only shakes with something in it, or with a plan under it, count, or what you pick up straight after a shake would fall again)
+    if (!this.host.loaded() && this.host.tool() !== 'build') {
       W.turns.length = W.run = 0;
       return;
     }
@@ -391,7 +410,8 @@ export class Controls {
       W.run = 0;
       if (W.turns.length >= SHAKE.turns) {
         W.turns.length = 0;
-        this.host.unload(true);
+        if (this.host.loaded()) this.host.unload(true);
+        else this.host.cancel();
       }
     }
     W.run += Math.abs(dx);
@@ -444,6 +464,12 @@ export class Controls {
     if (d?.mode === 'palm') {
       this.handled = performance.now();
       if (!d.moved && !cancel) this.host.knock(e.clientX, e.clientY);
+      return;
+    }
+    if (d?.mode === 'build') {
+      this.pointer = { x: e.clientX, y: e.clientY };
+      this.updateHover();
+      this.host.buildUp(this.hover, cancel);
       return;
     }
     if (d?.mode === 'cast') {
@@ -526,7 +552,8 @@ export class Controls {
       if (!e.repeat && !this.drag && !this.pinch && this.pointer) this.startDrawing(this.pointer.x, this.pointer.y, -1, 'key');
     } else if (k === 'escape' || k === 'backspace') {
       this.host.cancel();
-    } else if (k === 'pageup' || k === 'pagedown') {
+    } else if (k === 'r' && this.host.tool() === 'build') this.host.buildTurn();
+    else if (k === 'pageup' || k === 'pagedown') {
       e.preventDefault();
       this.rig.zoomBy(k === 'pageup' ? -0.1 : 0.1, null);
     } else if (k === 'b') this.host.toggleBorder();
@@ -555,8 +582,8 @@ export class Controls {
       rig.apply();
       this.updateHover();
     }
-    const c = this.drag, P = this.pointer;
-    if (c?.mode === 'carry' && !c.crowd && c.pt === 'mouse' && now - c.t0 > CROWD_AFTER && now - c.t0 < CROWD_AFTER * 1.6 && P && Math.hypot(P.x - c.x, P.y - c.y) < 14 && this.host.person()) c.crowd = true;
+    const c = this.drag;
+    if (c?.mode === 'carry' && !c.crowd && c.pt === 'mouse' && now - c.t0 > CROWD_AFTER && !c.strayed && this.host.person()) c.crowd = true;
     if (c?.mode === 'carry' && c.crowd && this.host.loaded()) c.mode = 'gather';
     if (this.gathering) this.host.gather(rdt);
     else if (this.pouring) this.host.pour(rdt);

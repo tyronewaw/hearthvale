@@ -1,10 +1,12 @@
 import { Color, DoubleSide, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
-import { storeSpots } from '../sim/village';
-import { season, wd, type State } from '../sim/world';
+import { brought } from '../sim/building';
+import { STRUCTS } from '../sim/defs';
+import { centreX, centreY, sizeOf, storeSpots } from '../sim/village';
+import { season, tdist, wd, wrap, type State } from '../sim/world';
 import { sheafGeo, wheatColour } from './crops';
 import { snowy } from './foliage';
-import { LOG, PANNIER } from './housemodels';
+import { HOMES, LOG, PANNIER, STRUCT_MODELS } from './housemodels';
 import { castsShadow, worldMat } from './materials';
 import { surfaceY } from './scale';
 import { surfaced } from './surfaces';
@@ -12,7 +14,7 @@ import { surfaced } from './surfaces';
 const m4 = new Matrix4(), q4 = new Quaternion(), q2 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3();
 const Y = new Vector3(0, 1, 0), GOLD = new Color('#e4b64e'), col = new Color();
 /** Most of each that can be drawn at once: the piles, the hand and the air. */
-const CAP = 180;
+const CAP = 420;
 
 /** Where each log of the pile lies: rows of 5, 4, 3… then a second stack behind it. */
 const LOGS = Array.from({ length: 30 }, (_, i) => {
@@ -65,6 +67,31 @@ export class Goods {
         const n = Math.min(BASKETS.length, Math.ceil(S.food / 28));
         for (let i = 0; i < n; i++) this.basket(x + BASKETS[i]![0], y, z + BASKETS[i]![1], q4.setFromAxisAngle(Y, i * 1.9), 0.95 + (i % 3) * 0.07);
       }
+    }
+  }
+
+  /** The timber lying at each building site: a log for every two brought, fewer as the walls go up. */
+  sites(S: State, fx: number, fz: number, far: number): void {
+    if (far > 60) return;
+    for (const s of S.structs) if (s.prog < 1 && s.tribe === 0) {
+      const need = STRUCTS[s.k].wood, r = STRUCT_MODELS[s.k].r * (sizeOf(s) >= 2 ? 1 : 0.65);
+      this.stack(S, centreX(s), centreY(s), fx, fz, s.turn ?? ((hash2(s.id, 3) % 4) * Math.PI) / 2, r, Math.max(0, (brought(s) - Math.max(0, s.prog - 0.12) / 0.7 * need)) / 2);
+    }
+    for (const b of S.homes) if (b.up > 0.02 && b.up < 0.8 && !b.clay && b.lv + 1 < HOMES.length)
+      this.stack(S, b.x + 0.5, b.y + 0.5, fx, fz, b.next ?? b.turn ?? ((hash2(b.id, 3) % 4) * Math.PI) / 2, HOMES[b.lv + 1]!.r, (1.5 + b.lv * 1.5) * Math.min(1, b.up * 8) * (1 - Math.max(0, b.up - 0.35) / 0.45));
+  }
+
+  /** `n` logs on the clear corner of a site of radius r. */
+  private stack(S: State, x: number, y: number, fx: number, fz: number, turn: number, r: number, n: number): void {
+    if (n <= 0 || tdist(x, y, fx, fz) > 34) return;
+    const c = Math.cos(turn), s = Math.sin(turn), px = 0.62 * r, pz = 0.62 * r, X = x + px * c + pz * s, Z = y - px * s + pz * c, a = turn + 0.75, k = 0.8;
+    const at = [fx + wd(fx, X), surfaceY(S, wrap(X), wrap(Z)), fz + wd(fz, Z)] as const;
+    for (let i = 0; i < Math.min(12, Math.ceil(n)); i++) {
+      // rows of 4, 3, 2, 1, then a few more laid across the front
+      let j = i % 10, row = 0;
+      while (j >= 4 - row) j -= 4 - row++;
+      const h = hash2(i, Math.round(x * 7)), across = (j - (3 - row) / 2) * 0.135 * k + (i > 9 ? 0.34 : 0), along = ((h % 9) - 4) * 0.01;
+      this.log(at[0] + Math.sin(a) * across + Math.cos(a) * along, at[1] + (0.068 + row * 0.115) * k, at[2] + Math.cos(a) * across - Math.sin(a) * along, q4.setFromAxisAngle(Y, a + (((h >>> 5) % 9) - 4) * 0.016), k);
     }
   }
 
