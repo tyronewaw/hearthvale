@@ -92,9 +92,12 @@ for (const id of names.length ? names : ALL)
       // swing across the middle and let go, a little short of it
       await page.mouse.move(c.x - 230, c.y + 70);
       await settle(5);
-      await page.mouse.down();
+      // (clicked as it swings: held down through frames as slow as these, it would rightly pour)
       for (let i = 1; i <= 5; i++) { await page.mouse.move(c.x - 230 + i * 13, c.y + 70 - i * 3); await settle(1, 25); }
+      await page.mouse.move(c.x - 230 + 90, c.y + 70 - 21, { steps: 3 });
+      await page.mouse.down();
       await page.mouse.up();
+      if (!(await page.evaluate(() => window.__hv.renderer.miracles.flying))) errors.push(`${id}: the swing did not throw it`);
       for (let i = 0; i < frames; i++) { await settle(Math.max(1, every - 1)); await frame(`${id}-throw`); }
     }
     await sheet(`${id}-${how}`);

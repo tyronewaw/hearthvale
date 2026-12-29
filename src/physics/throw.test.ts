@@ -65,3 +65,18 @@ describe('ballistic landing (fallback before Rapier loads)', () => {
     expect(b.x - 10).toBeGreaterThan(a.x - 10);
   });
 });
+
+describe('a swing seen from close in', () => {
+  // the same flick of the mouse covers less land the nearer the camera is
+  const slow = [0, 25, 50, 75, 100].map((t, i) => ({ t, x: i * 0.04, y: 1, z: 0 }));
+  it('is still a throw when the mouse is known to be swinging', () => {
+    const v = throwVelocity(slow, 100, THROW.stillFor, true);
+    expect(v.thrown).toBe(true);
+    expect(Math.hypot(v.vx, v.vz)).toBeCloseTo(THROW.minSpeed, 5);
+    expect(v.vx).toBeGreaterThan(0);
+  });
+  it('is a gentle drop when nobody says it was a swing', () => expect(throwVelocity(slow, 100).thrown).toBe(false));
+  it('goes nowhere if the hand never moved', () => {
+    expect(throwVelocity(slow.map((p) => ({ ...p, x: 0 })), 100, THROW.stillFor, true).thrown).toBe(false);
+  });
+});

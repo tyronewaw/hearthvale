@@ -24,8 +24,9 @@ export const THROW = {
  * Velocity to launch with when the hand lets go, from its recent trail. Returns the
  * velocity and whether it counts as a throw (fast enough), as in the prototype's release().
  * `stillFor`: a gap this long means the hand had stopped; make it longer when frames are slow.
+ * `sure`: the mouse is known to be swinging. Close in, the same flick covers less land, so a slow one still flies, just not far.
  */
-export function throwVelocity(trail: readonly TrailPoint[], now: number, stillFor: number = THROW.stillFor): { vx: number; vy: number; vz: number; thrown: boolean } {
+export function throwVelocity(trail: readonly TrailPoint[], now: number, stillFor: number = THROW.stillFor, sure = false): { vx: number; vy: number; vz: number; thrown: boolean } {
   const still = { vx: 0, vy: 0, vz: 0, thrown: false };
   if (trail.length < 2) return still;
   const last = trail[trail.length - 1]!;
@@ -46,12 +47,10 @@ export function throwVelocity(trail: readonly TrailPoint[], now: number, stillFo
     }
   }
   const sp = Math.hypot(vx, vz);
-  if (sp < THROW.minSpeed) return still;
-  if (sp > THROW.maxSpeed) {
-    vx *= THROW.maxSpeed / sp;
-    vz *= THROW.maxSpeed / sp;
-  }
-  const s = Math.min(sp, THROW.maxSpeed);
+  if (sp < THROW.minSpeed && !(sure && sp > 0.05)) return still;
+  const s = Math.min(Math.max(sp, THROW.minSpeed), THROW.maxSpeed);
+  vx *= s / sp;
+  vz *= s / sp;
   return { vx, vy: THROW.lift + s * THROW.liftPerSpeed, vz, thrown: true };
 }
 

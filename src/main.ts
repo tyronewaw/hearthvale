@@ -141,7 +141,7 @@ let physics: Physics | null = null;
 const trail: TrailPoint[] = [];
 /** How long the last frame took (ms), so that a slow one doesn't make a moving hand look still. */
 let frameMs = 16;
-const swung = (now = performance.now()): ReturnType<typeof throwVelocity> => throwVelocity(trail, now, Math.max(THROW.stillFor, frameMs * 1.6));
+const swung = (now = performance.now(), sure = false): ReturnType<typeof throwVelocity> => throwVelocity(trail, now, Math.max(THROW.stillFor, frameMs * 1.6), sure);
 let trailPrev: { x: number; z: number } | null = null, trailU = { x: 0, z: 0 };
 let overGrab = false;
 /** Slap (or pat) animation on the hand, and where on the pet it lands. */
@@ -472,7 +472,7 @@ const controls = new Controls(canvas, rig, {
     if (drawn) pickTool('hand');
   },
   toss: (hit, swinging) => {
-    const v = swung(), id = tool;
+    const v = swung(undefined, swinging), id = tool;
     trail.length = 0;
     if (!isMiracle(id)) return;
     if (swinging && v.thrown) {
