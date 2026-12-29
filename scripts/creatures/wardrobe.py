@@ -35,10 +35,13 @@ class Fit:
         trunk = on("hips", "spine", "chest", "clavL", "clavR", "neck", "armL", "armR")
         self.near = C.Around(self.v, f[(trunk > 0.3)[f].any(1)])
         solid = trunk + on("foreL", "foreR", "thighL", "thighR", "shinL", "shinR") > 0.4
-        self.solid = C.tidy(self.v, f[solid[f].all(1)])
         self.waist = p.at["hips"][1] + 0.07 * self.k
         s, e = p.at["armL"], p.at["foreL"]
         d = (e - s) / np.linalg.norm(e - s)
+        # no forearms beyond the longest cuff: a skirt would catch on them and dry in lumps
+        free = (np.stack([np.abs(self.v[:, 0]), self.v[:, 1], self.v[:, 2]], 1) - s) @ d > 0.19 * self.k
+        solid &= ~(free & (on("foreL", "foreR") > 0.3))
+        self.solid = C.tidy(self.v, f[solid[f].all(1)])
 
         used = np.unique(f)
         arm, skin = on("armL", "armR", "foreL", "foreR", "handL", "handR", *P.FINE)[used], cKDTree(p.v[used])
@@ -172,7 +175,29 @@ def draped(name):
         CACHE.mkdir(parents=True, exist_ok=True)
         np.savez(p, v=v, f=f, g=g)
     d = np.load(p)
-    return d["v"], d["f"], d["g"]
+    v, k = d["v"], P.person(name.split(".")[0]).at["armL"][1] / 0.772
+    if "tunic" in inspect.getsource(CUTS[name]):
+        v = pressed(v, d["f"], P.person(name.split(".")[0]).at["hips"][1] + 0.03 * k, k)
+    return v, d["f"], d["g"]
+
+
+def pressed(v, f, top, k):
+    """Iron out the odd lump where a skirt's folds met and stuck out, and leave the folds themselves alone."""
+    from scipy.spatial import cKDTree
+    e = C.edges(f)
+    low = np.clip((top - v[:, 1]) / (0.05 * k), 0, 1)
+    for _ in range(14):
+        n, near = C.normals(v, f), cKDTree(v).query(v, k=70, workers=-1)[1]
+        out = ((v - v[near].mean(1)) * n).sum(1) / k
+        move = np.clip((out - 0.0045) / 0.004, 0, 1) * low
+        for _ in range(5):  # taken in softly, together with what is round it
+            s, c = np.zeros(len(v)), np.zeros(len(v))
+            for a, b in (e.T, e.T[::-1]):
+                np.add.at(s, a, move[b])
+                np.add.at(c, a, 1)
+            move = np.maximum(move * 0.9, s / np.maximum(c, 1))
+        v = v + (v[near].mean(1) - v) * (0.35 * move)[:, None]
+    return v
 
 
 if __name__ == "__main__":

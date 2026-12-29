@@ -241,11 +241,11 @@ def headband():
     g = Gear(HEAD)
     a = np.linspace(0, 2 * np.pi, 40, endpoint=False)
     path = np.stack([0.452 * np.sin(a), 0.27 + 0.05 * np.cos(a), 0.512 * np.cos(a) - 0.03], 1)
-    b, bf, uv = F.band(path, np.stack([np.sin(a), 0 * a + 0.1, np.cos(a)], 1), 0.105, 0.026, around=8)
+    b, bf, uv = F.band(path, np.stack([np.sin(a), 0 * a + 0.1, np.cos(a)], 1), 0.088, 0.024, around=8)
     s = uv[:, 0]
-    cloth = lambda p: rgb("#fff4e0") * (0.82 + 0.26 * noise(p, np.array([20.0, 90.0, 20.0]), 3))[:, None]
+    cloth = lambda p: rgb("#fff4e0") * (0.66 + 0.24 * noise(p, np.array([20.0, 90.0, 20.0]), 3))[:, None]
     zig = (np.abs(((s * 5.2) % 1) - 0.5) * 2 - 0.5) * 0.7
-    tint = 1 - 0.85 * (np.abs(uv[:, 1] - zig) < 0.35)
+    tint = 1 - 0.45 * (np.abs(uv[:, 1] - zig) < 0.3)
     g.add(b, bf, cloth, tint, SASH, far=0.3)
     k, kf = F.ball((0, 0.22, -0.575), 0.06, 8, (1.1, 0.9, 0.8))
     g.add(k, kf, cloth, 1.0, SASH, far=0.0)

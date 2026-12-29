@@ -205,7 +205,7 @@ def merge(*meshes):
 # ---------------------------------------------------------------- paint. Each takes the texels of one piece: position p, normal n and
 # its named values a; returns colour, how far the villager's own colour applies, and relief (world units)
 
-def skin_paint(q):
+def skin_paint(q, lips=1.0):
     p, a = q["p"], q["a"]
     c = np.ones((len(p), 3))
     lip, blush, nose, lid, head = (np.clip(a["mask"][:, i], 0, 1)[:, None] for i in range(5))
@@ -214,9 +214,9 @@ def skin_paint(q):
     c = c * (1 - 0.10 * red * np.array([0.1, 0.8, 1.0]))
     c *= 1 - blush * np.array([0.0, 0.16, 0.16]) * 0.6
     c *= 1 - nose * np.array([0.02, 0.16, 0.18]) * 0.8
-    c *= 1 - lid * np.array([0.06, 0.11, 0.10])
-    c *= 1 - lip * np.array([0.10, 0.42, 0.40])
-    h = 0.0004 * (noise(p, 420, 5) - 0.5) * (1 - lip[:, 0]) * (1 - 0.75 * head[:, 0]) + 0.0006 * lip[:, 0] * np.sin(p[:, 0] * 900 + 6 * noise(p, 90, 4))
+    c *= 1 + lid * np.array([0.10, 0.07, 0.06])
+    c *= 1 - lip ** 1.3 * np.array([0.05, 0.27, 0.23]) * lips
+    h = 0.0004 * (noise(p, 420, 5) - 0.5) * (1 - lip[:, 0]) * (1 - 0.75 * head[:, 0]) + 0.00018 * lip[:, 0] * np.sin(p[:, 0] * 900 + 6 * noise(p, 90, 4))
     return c, np.ones(len(p)), h
 
 
@@ -331,7 +331,7 @@ def add_skin(W: Who, covers):
         hid.append(h & (v[:, 1] > gv[:, 1].min() + 0.055 * k))
     W_ = P.shares()
     mag = lambda *t: (lambda m: np.clip(m / np.quantile(m[m > 0], 0.9), 0, 1))(sum(np.linalg.norm(H.target(x), axis=1) for x in t))
-    lip = smooth(mag("mouth/mouth-lowerlip-volume-incr"), 0.25, 0.8) + smooth(mag("mouth/mouth-upperlip-volume-incr"), 0.25, 0.8)
+    lip = smooth(mag("mouth/mouth-lowerlip-volume-incr"), 0.12, 0.95) + smooth(mag("mouth/mouth-upperlip-volume-incr"), 0.12, 0.95)
     blush = mag("cheek/l-cheek-volume-incr", "cheek/r-cheek-volume-incr") ** 1.5
     nose = smooth(mag("nose/nose-point-up"), 0.2, 1.0)
     lid = smooth(np.linalg.norm(H.target("eyeBlinkLeft") + H.target("eyeBlinkRight"), axis=1), 0.001, 0.006)
@@ -342,7 +342,7 @@ def add_skin(W: Who, covers):
     feature = np.clip(smooth(np.linalg.norm(H.target("eyeBlinkLeft") + H.target("eyeBlinkRight"), axis=1), 0, 0.002) + lip + 0.7 * nose, 0, 1)
     keep = np.clip(0.12 + 0.35 * face + 0.55 * feature * (head > 0.5) + 0.25 * hand + 0.1 * foot, 0, 1)
     # hair covers the scalp; the rest of the crown needs no detail
-    keep *= 1 - (0.3 if W.kind == "elder" else 0.8) * (head > 0.9) * smooth(v[:, 1] - p.skull[1], 0.03 * k, 0.07 * k) * (v[:, 2] < p.skull[2] + 0.05 * k)
+    keep *= 1 - (0.0 if W.kind == "elder" else 0.8) * (head > 0.9) * smooth(v[:, 1] - p.skull[1], 0.03 * k, 0.07 * k) * (v[:, 2] < p.skull[2] + 0.05 * k)
     t = f[~np.logical_and.reduce(hid)[f].all(1)]
     u, inv = np.unique(t, return_inverse=True)
     parts = list(covers)
@@ -356,7 +356,7 @@ def add_skin(W: Who, covers):
             own = np.where(gone[0], parts[1], np.where(gone[1], parts[0], ALWAYS))
         up = (m["a"]["mask"][:, 4] > 0.35)[g].all(1)
         return [(int(o), 2.4 if z else 1.0, (own == o) & (up == z)) for o in np.unique(own) for z in (True, False)]
-    W.add("skin", v[u], inv.reshape(-1, 3), SKIN, ALWAYS, W_[u], skin_paint, 5600, n=n[u], keep=keep[u], far=(0.36, 0.1, 0.036), divide=divide,
+    W.add("skin", v[u], inv.reshape(-1, 3), SKIN, ALWAYS, W_[u], (lambda q: skin_paint(q, dict(woman=1.0, granny=0.7).get(W.kind, 0.6))), 5600, n=n[u], keep=keep[u], far=(0.36, 0.1, 0.036), divide=divide,
           mask=mask[u], hid=np.stack(hid, 1)[u].astype(float), **{m: W.faces[m][u] for m in MORPHS})
 
 
@@ -469,7 +469,7 @@ def add_hair(W: Who, name, locks, part, rows=6, bones=None, fat=1.25, far=0.55, 
     lods = [near, mid]
     if len(locks) > 1:  # the close cap underneath
         cap = locks[0]
-        c = K.simplify(dict(v=cap["v"], f=cap["f"], n=C.normals(cap["v"], cap["f"]), a={}), 190)
+        c = K.simplify(dict(v=cap["v"], f=cap["f"], n=C.normals(cap["v"], cap["f"]), a={}), 420)
         lods = [dict(v=np.concatenate([c["v"], m["v"]]), f=np.concatenate([c["f"], m["f"] + len(c["v"])]), n=np.concatenate([c["n"], m["n"]]), uv=np.concatenate([np.zeros((len(c["v"]), 2)), m["uv"]]),
                      own=np.concatenate([np.zeros(len(c["v"])), m["own"]]), tone=np.concatenate([np.full(len(c["v"]), 0.84), m["tone"]])) for m in lods]
     if not moves:
@@ -668,7 +668,7 @@ def build(kind) -> Who:
         add_hair(W, "mop", T.crop(kind, n=100, length=0.75, wild=0.3), HAIR_A, 5)
         add_hair(W, "tails", T.pigtails(kind), HAIR_B, 7)
     sandals(W)
-    add_hair(W, "brows", T.brows(kind, width=dict(man=0.05, elder=0.055, woman=0.032, granny=0.036, child=0.033)[kind], length=dict(man=0.2, elder=0.24, woman=0.17, granny=0.17, child=0.16)[kind]), ALWAYS, 3, fat=1.0, moves=True, round_=0.75)
+    add_hair(W, "brows", T.brows(kind, width=dict(man=0.037, elder=0.042, woman=0.027, granny=0.03, child=0.028)[kind], length=dict(man=0.17, elder=0.19, woman=0.15, granny=0.15, child=0.13)[kind]), ALWAYS, 3, fat=1.0, moves=True, round_=0.75)
     add_skin(W, {OUTFIT_A: a} if b is None else {OUTFIT_A: a, OUTFIT_B: b})
     add_eyes(W)
     # shadows: everything that is always there, or that goes with a piece, darkens it
@@ -699,6 +699,11 @@ def build(kind) -> Who:
                     soft = 0.4 * soft + 0.6 * s_ / np.maximum(n_, 1)
                 limb = 1 - smooth(q["v"][:, 1], W.at["neck"][1] - 0.02 * k, W.at["neck"][1] + 0.04 * k)
                 ao = ao + (0.42 + 0.58 * soft - ao) * limb
+                # eyes set deep need only a hint of shade round them, or everyone looks ill; and the parting of the lips stays soft
+                for e_ in "lr":
+                    c_, r_ = W.p.eye(e_)
+                    ao = ao + (0.62 + 0.38 * soft - ao) * 0.8 * smooth(-np.linalg.norm((q["v"] - c_) * [0.8, 1, 0.7], axis=1), -2.6 * r_, -1.6 * r_)
+                ao = ao + (0.45 + 0.55 * ao - ao) * np.clip(q["a"]["mask"][:, 0], 0, 1)
             q["a"]["ao"] = ao[:, None]
             if q["kind"] == EYE:
                 q["a"]["ao"] = 0.5 + 0.5 * q["a"]["ao"]

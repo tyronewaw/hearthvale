@@ -119,7 +119,7 @@ void folkPose() {
       if (hat < 1.5) {
         q.xz *= mix(1.0, 0.80, smoothstep(0.08, 0.42, q.y)) * mix(1.0, 0.72, smoothstep(0.42, 0.66, q.y));
         q.y = min(q.y, 0.75 + 0.3 * max(0.0, q.y - 0.75));
-      } else q.xz *= 1.0 - 0.10 * exp(-pow((q.y - 0.52 - 0.10 * q.z) / 0.16, 2.0)); // only a band: drawn in under it
+      } else q.xz *= 1.0 - 0.19 * exp(-pow((q.y - 0.52 - 0.10 * q.z) / 0.17, 2.0)); // only a band: drawn in under it
       p = uHead.xyz + q * uHead.w;
     }
     return p;
@@ -207,7 +207,7 @@ varying vec3 vOwn;
   vec2 hairStrands(float n, float own, float edge, float point) {
     float at = vAt.y, x = vAt.x * n + (sin(at * 4.0 + own) * 0.5 + sin(at * 11.0 + own * 1.7) * 0.14) * at * n / 5.0, i = floor(x), fw = fwidth(x);
     float h = hairHash(vec2(i + 31.0, own + n)), u = min(1.0, at / (mix(0.66, 1.0, h) * edge));
-    float w = 0.56 * sqrt(max(0.0, 1.0 - pow(u, point))) * smoothstep(-0.02, 0.05 + 0.08 * h, at), d = abs(x - i - 0.5), e = max(fw, 0.04);
+    float w = 0.56 * sqrt(max(0.0, 1.0 - pow(u, point))) * smoothstep(-0.02, 0.05 + 0.08 * h, at - 0.045 * hairHash(vec2(i + 7.0, own))), d = abs(x - i - 0.5), e = max(fw, 0.04);
     return vec2(min(1.0, clamp((w - d) / e + 0.5, 0.0, 1.0) + clamp((w - 1.0 + d) / e + 0.5, 0.0, 1.0)), hairHash(vec2(i + 3.0, own + n)));
   }
   vec3 hairWay = vec3(0.0);
@@ -241,7 +241,7 @@ varying vec3 vOwn;
       if (diffuseColor.a < 0.06) discard;
       hairOwn = mix(h, 0.5, solid);
       // darker at the roots and in between, lighter towards the ends, no two strands alike
-      folkTone = vec4(vec3(pow(vTone.r, 2.2)) * mix(0.62, (0.62 + 0.5 * h) * mix(0.72, 1.12, smoothstep(0.0, 0.65, vAt.y)), 1.0 - solid), 1.0);
+      folkTone = vec4(vec3(pow(vTone.r, 2.2)) * mix(0.62, (0.77 + 0.24 * h) * mix(0.74, 1.12, smoothstep(0.0, 0.65, vAt.y)), 1.0 - solid), 1.0);
     }
   }
   #endif

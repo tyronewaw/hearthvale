@@ -256,7 +256,13 @@ def sheep(stage):
         W = grown(p, rag, np.clip(P.of("arm", "fore", "hand", "fing", "tips", "thumb") * 5 - 3, 0, 1))
         P.colour(W, wool)
         P.colour(W * P.noise(9, 2) * 0.25, deep)
-        P.hair(W, 0.56)
+        # the wool shortens towards the face and round the horns, or its outer layers would end in square corners there
+        arms_ = np.clip(P.of("arm", "fore", "hand", "fing", "tips", "thumb") * 5 - 3, 0, 1)
+        edge_ = (W + grown(p, rag, arms_, clear=0.007) + grown(p, rag, arms_, clear=0.014) + grown(p, rag, arms_, clear=0.021)) / 4
+        if horn:
+            by = (np.linalg.norm((np.abs(p) * [1, 0, 0] + p * [0, 1, 1])[:, None] - np.array([h[0] for h in horn])[None], axis=2) - np.array([h[1] for h in horn])[None]).min(1)
+            edge_ = edge_ * np.clip(by / 0.016, 0.15, 1)
+        P.hair(W, 0.24 + 0.32 * edge_)
         P.lie(W, np.stack([side * 0.25, flat(-0.75), flat(-0.1)], 1))
         curl = pick(0.030, 0.036, 0.044)
         P.locks(W > 0.6, 0, tips, 0.34)

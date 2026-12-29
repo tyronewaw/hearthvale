@@ -162,7 +162,7 @@ class Locks:
             u[:, 1:-1] = unit(u[:, 1:-1] + u[:, :-2] + u[:, 2:])
         s = np.cross(d, u)
         t = np.linspace(0, 1, m)
-        tones = self.S.rand.uniform(0.86, 1.1, k) if tone is None else np.full(k, tone)
+        tones = self.S.rand.uniform(0.93, 1.05, k) if tone is None else np.full(k, tone)
         self.lines += [(path[i], s[i], u[i], float(width[i]), float(tones[i])) for i in range(k)]
         w = np.interp(t, [0, 0.12, 0.4, 0.75, 0.93, 1], [root, 0.85, 1.0, 0.74, 0.3 + tip * 0.4, 0.02 + tip * 0.5])
         a = np.linspace(0, 2 * np.pi, around, endpoint=False)
@@ -381,7 +381,7 @@ def fringe(kind, n=74, length=1.15, width=0.15):
     return [under(S, inside), L.done()]
 
 
-def brows(kind, n=9, width=0.05, length=0.2, arch=0.0):
+def brows(kind, n=12, width=0.05, length=0.2, arch=0.0):
     """Two short rows of hairs over the eyes."""
     S = Scalp(kind)
     L = Locks(S)
