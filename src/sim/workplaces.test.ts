@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { outlook } from './building';
-import { byRoad } from './roads';
+import { buildNet, byRoad } from './roads';
 import { Rng } from './rng';
 import { Sim } from './sim';
 import { centreX, centreY, mkV, moveTo, newHome, placeStruct, recheck, validSite } from './village';
@@ -52,6 +52,29 @@ describe('roads are used', () => {
       expect(by.t, `road ${seed}`).toBeLessThan(grass.t * 0.85);
       expect(by.on, `road ${seed}`).toBeGreaterThan(0.5);
     }
+  });
+  it('everyone arrives where roads meet, cross and run side by side', () => {
+    const lost: string[] = [];
+    for (let seed = 1; seed <= 120; seed++) {
+      const sim = plain(), R = new Rng(seed);
+      sim.S.roads = [];
+      for (let k = 0; k < 6; k++) {
+        const p: number[] = [];
+        let x = 40 + R.next() * 20, y = 40 + R.next() * 20, a = R.next() * Math.PI * 2;
+        const turn = (R.next() - 0.5) * 0.25;
+        for (let i = 0; i < 40; i++, a += turn) p.push(x, y), (x += Math.cos(a) * 0.5), (y += Math.sin(a) * 0.5);
+        sim.S.roads.push({ id: 1000 + k, p, by: 0 });
+      }
+      sim.net = buildNet(sim.S.roads);
+      for (let w = 0; w < 12; w++) {
+        const v = mkV(sim, 'settler', 38 + R.next() * 24, 38 + R.next() * 24, {});
+        [v.tx, v.ty] = [38 + R.next() * 24, 38 + R.next() * 24];
+        let t = 0;
+        while (t < 900 && !moveTo(sim, v, 0.1, 1, false)) t++;
+        if (t >= 900) lost.push(`${seed}/${w}`);
+      }
+    }
+    expect(lost).toEqual([]);
   });
 });
 

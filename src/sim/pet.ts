@@ -358,7 +358,7 @@ export function startAct(c: PetCtx, id: PetActId): void {
     if (pen && tdist(centreX(pen), centreY(pen), P.x, P.y) < 30 && (!post || tdist(centreX(pen), centreY(pen), post[0], post[1]) < 8)) {
       tgt = [pen.x, pen.y];
       a.pen = true;
-    } else tgt = nightF(S.t) > 0.5 && H && tdist(H.x, H.y, P.x, P.y) < 12 ? [wrap(H.x + 1), wrap(H.y + 1)] : [Math.floor(P.x), Math.floor(P.y)];
+    } else tgt = nightF(S.t) > 0.5 && H && tdist(H.x, H.y, P.x, P.y) < 12 && tdist(H.x, H.y, cx, cy) < rope(c, P) - 1 ? [wrap(H.x + 1), wrap(H.y + 1)] : [Math.floor(P.x), Math.floor(P.y)];
     a.t = 999;
   } else if (id === 'play') {
     const v = nearestV(S, cx, cy, r, (o) => o.type !== 'worker');
@@ -497,20 +497,20 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
         S.tree[t] = 0;
         c.emit({ k: 'flora', tiles: [t] });
         P.carry = 1;
-        const d = S.structs.filter((s) => s.k === 'hearth' || s.k === 'lumber').sort((p, q) => tdist(p.x, p.y, P.x, P.y) - tdist(q.x, q.y, P.x, P.y))[0];
+        const [cx, cy] = petCentre(c, P);
+        const d = S.structs.filter((s) => (s.k === 'hearth' || s.k === 'lumber') && tdist(centreX(s), centreY(s), cx, cy) < rope(c, P)).sort((p, q) => tdist(p.x, p.y, P.x, P.y) - tdist(q.x, q.y, P.x, P.y))[0];
         if (d) {
           P.act = { ...a, step: 1, ph: 'go', tx: wrap(centreX(d)), ty: wrap(centreY(d) + sizeOf(d) / 2 + 0.2), tile: [d.x, d.y], t: 1.5, go: 0 };
           return 'keep';
         }
-        P.carry = null;
-      } else {
-        P.carry = null;
-        const g = st === 2 ? 6 : 4;
-        S.wood += g;
-        S.stat.woodIn += g;
-        msg = `${P.name} fetched wood`;
-        spark(c, P.x, P.y, 'spark', 6);
+        // (no store within its rope: people come for the wood)
       }
+      P.carry = null;
+      const g = st === 2 ? 6 : 4;
+      S.wood += g;
+      S.stat.woodIn += g;
+      msg = `${P.name} fetched wood`;
+      spark(c, P.x, P.y, 'spark', 6);
     } else {
       const g = st === 2 ? 1.5 : st === 0 ? 0.5 : 1;
       givePower(S, 12 * g);
@@ -828,7 +828,7 @@ export function teach(c: PetCtx, good: boolean, how = 1): Habit | null {
   const recent = good && how < 0.5 ? null : lesson(S), unfair = wronged(S);
   if (recent) {
     P.told = S.t;
-    if (P.act?.id === recent) P.act.taught = true;
+    if (P.act?.id === recent && P.act.ph === 'do') P.act.taught = true; // (one it is only setting out to do is a new lesson)
   }
   if (recent) c.emit({ k: 'lesson', habit: recent, good });
   if (good) {

@@ -99,13 +99,18 @@ function elderSpot(c: Ctx, x: number, y: number): boolean {
 /** Festivals impress every Red home that can see our village (within 20 tiles of one of our homes); joining in with theirs counts double. */
 export function festivalImpress(c: Ctx): void {
   const S = c.S, blue = S.homes.filter((b) => b.tribe === 0);
-  const amount = BALANCE.impressBless * (S.rival && S.rival.fest > 0 ? BALANCE.rivalFestJoy : 1);
+  // (they tire of festivals as of any other wonder)
+  const key = 'red:fest', was = S.stale[key] ?? 0;
+  let n = 0;
+  const amount = (BALANCE.impressBless / (1 + was * BALANCE.redStale)) * (S.rival && S.rival.fest > 0 ? BALANCE.rivalFestJoy : 1);
   for (const b of S.homes.slice())
     if (b.tribe === 1 && blue.some((o) => tdist(o.x, o.y, b.x, b.y) < 20)) {
+      n++;
       b.bel = Math.min(100, b.bel + amount);
       spark(c, b.x + 0.5, b.y + 0.5, 'heart', 1);
       if (b.bel >= 100) convertHome(c, b);
     }
+  if (n) S.stale[key] = was + 1;
 }
 
 /** Belief (per second) a Red home gains from what it can see of us. */
@@ -132,7 +137,7 @@ export const rivalShrine = (S: State): Struct | undefined => S.structs.find((s) 
 export function rivalMood(S: State, b: Home): string {
   const B = BALANCE, RH = rivalHearth(S), RS = rivalShrine(S), P = S.pet;
   if (S.rival && S.rival.fest > 0) return 'They are celebrating! Miracles, festivals and your creature impress them twice as much right now';
-  if (P && P.w.mischief >= 2 && tdist(P.x, P.y, b.x, b.y) < 20) return "Your pet's mischief worries them. Scold it when it misbehaves";
+  if (P && P.w.mischief >= 2 && tdist(P.x, P.y, b.x, b.y) < 20) return "Your creature's mischief worries them. Scold it when it misbehaves";
   if (b.hurt !== undefined && S.t - b.hurt < B.dreadTalk) return 'You have hurt them, and they think less of you for it';
   if ((b.fear ?? 0) > b.bel / 2 && b.bel > 10) return 'They bow because they are afraid of you. If they join you now, they will not love you';
   let near = 0, big = 0;

@@ -368,8 +368,12 @@ export interface Pour {
 const beats = (id: MiracleId): number => (id === 'bolt' ? M.bolt.bolts : id === 'meteor' ? M.meteor.pour : 0);
 
 /** Begin. `pay` takes that much power, or says no. */
+/** The power it takes to begin pouring: all of a festival, the first bolt or stone, or a little of the rest. */
+export const toPour = (S: State, id: MiracleId): number => costOf(S, id) * firstOf(id);
+const firstOf = (id: MiracleId): number => (id === 'fest' ? 1 : beats(id) ? 1 / beats(id) : M.least);
+
 export function startPour(c: PetCtx, id: MiracleId, x: number, y: number, pay: (n: number) => boolean): Pour | null {
-  const cost = costOf(c.S, id), first = id === 'fest' ? 1 : beats(id) ? 1 / beats(id) : M.least;
+  const cost = costOf(c.S, id), first = firstOf(id);
   if (!pay(cost * first)) return null;
   const P: Pour = { id, x: wrap(x), y: wrap(y), lx: wrap(x), ly: wrap(y), spent: 0, cost, paid: first, t: 0, n: 0, tell: 0 };
   marvel(c, x, y, 7);

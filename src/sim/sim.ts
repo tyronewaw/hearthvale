@@ -4,7 +4,7 @@ import { BALANCE } from './balance';
 import { BMAX, TOOL, TOOLS, STRUCTS, isMiracle, type MiracleId, type StructKind, type ToolId } from './defs';
 import type { SimEvent } from './events';
 import { awe, dailyPower, harm, gainPower, givePower, prayerPower, stepBelief } from './belief';
-import { burst, costOf, domeAt, endPour, hasMiracle, loosed, rested, startPour, stepMiracles, stepPour, wetAt, type Pour } from './miracles';
+import { burst, costOf, toPour, domeAt, endPour, hasMiracle, loosed, rested, startPour, stepMiracles, stepPour, wetAt, type Pour } from './miracles';
 import { nudgeNature, stepNature, stepTier } from './nature';
 import { spreadTrees } from './flora';
 import { mark, stepLand } from './land';
@@ -288,7 +288,7 @@ export class Sim implements Ctx, PetCtx {
     if (!hasMiracle(S, id))
       return T.side ? { why: 'gift', msg: `${T.name} is a gift for a ${T.side > 0 ? 'kind' : 'cruel'} god` } : { why: 'people', msg: `${T.name} unlocks at ${T.need} villagers` };
     if (rested(S, id) < 1) return { why: 'rest', msg: `${T.name} is resting` };
-    if (S.faith < costOf(S, id) * (id === 'fest' ? 1 : BALANCE.miracles.least)) return { why: 'power', msg: 'Not enough prayer power yet' };
+    if (S.faith < toPour(S, id)) return { why: 'power', msg: 'Not enough prayer power yet' };
     return null;
   }
   private refuse(msg: string): false {
@@ -326,7 +326,7 @@ export class Sim implements Ctx, PetCtx {
     const no = this.may(id);
     if (no) return this.refuse(no.msg);
     const cost = costOf(this.S, id);
-    if (!this.sandbox && this.S.faith < cost && this.S.faith >= cost * BALANCE.miracles.least) return this.refuse('Not enough prayer power to throw it yet, but you can hold the button to pour some');
+    if (!this.sandbox && this.S.faith < cost) return this.refuse('Not enough prayer power to throw it yet, but you can hold the button to pour some');
     if (!this.pay(cost)) return false;
     if (!this.sandbox) loosed(this.S, id);
     this.emit({ k: 'ui' });

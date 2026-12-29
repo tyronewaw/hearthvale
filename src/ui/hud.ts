@@ -2,7 +2,7 @@ import { BALANCE } from '../sim/balance';
 import { STRUCTS, STRUCT_KINDS, TOOL, inPlay, isMiracle, type StructKind, type ToolId } from '../sim/defs';
 import { DAY, HANDS, SEASONS, season, tod, type Hands, type State } from '../sim/world';
 import { CALLS, SHAPES, shapeOf, shapeSvg, type Shape } from '../input/gesture';
-import { costOf, rested } from '../sim/miracles';
+import { costOf, toPour, rested } from '../sim/miracles';
 import { lately } from '../sim/nature';
 import { glyph, picture } from './icons';
 import { News, same } from './news';
@@ -314,9 +314,9 @@ export class Ui {
       const el = $('t-' + id), cost = costOf(S, id), u = el.querySelector('u');
       if (u) u.textContent = String(cost);
       el.style.setProperty('--rest', String(1 - rested(S, id)));
-      el.classList.toggle('poor', S.faith < cost * (id === 'fest' ? 1 : BALANCE.miracles.least));
+      el.classList.toggle('poor', S.faith < toPour(S, id));
       // enough to pour, not to throw: its picture fills up as the power gathers
-      el.classList.toggle('half', id !== 'fest' && S.faith < cost && S.faith >= cost * BALANCE.miracles.least);
+      el.classList.toggle('half', id !== 'fest' && S.faith < cost && S.faith >= toPour(S, id));
       el.style.setProperty('--have', String(Math.min(1, S.faith / cost)));
     });
   }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import type { MiracleId } from './defs';
-import { rivalMood, stepRival } from './rival';
+import { costOf } from './miracles';
+import { festivalImpress, rivalMood, stepRival } from './rival';
 import { Sim } from './sim';
 import { mkV, newHome, placeStruct } from './village';
 import { emptyState } from './worldgen';
@@ -144,5 +145,36 @@ describe('a miracle you can pour but not throw', () => {
     S.faith = 6;
     expect(sim.hurl('water')).toBe(false);
     expect(sim.drain().some((e) => e.k === 'toast' && /to throw it yet/.test(e.msg))).toBe(true);
+  });
+});
+
+describe('festivals', () => {
+  it('wear thin on the Reds too, when they come one after another', () => {
+    const sim = reds(), b = red(sim, 66, 60);
+    newHome(sim, 80, 66, 2);
+    festivalImpress(sim);
+    const first = b.bel;
+    expect(first).toBeGreaterThan(5);
+    for (let i = 0; i < 5; i++) festivalImpress(sim);
+    expect(b.tribe).toBe(1);
+    expect(b.bel).toBeLessThan(first * 3);
+  });
+});
+
+describe('a miracle you can only pour', () => {
+  it('is only offered when there is enough to begin', () => {
+    for (const id of ['fire', 'bolt', 'meteor', 'water'] as const) {
+      const sim = reds(), S = sim.S, cost = costOf(S, id);
+      S.nature = -1;
+      S.tier = -2;
+      sim.sandbox = false;
+      for (const part of [0.05, 0.12, 0.2, 0.3, 0.4]) {
+        S.faith = cost * part;
+        const no = sim.may(id);
+        expect(!!sim.pourFrom(id, 66, 62), `${id} at ${part}`).toBe(!no);
+        sim.pourStop();
+        S.rest = {} as never;
+      }
+    }
   });
 });

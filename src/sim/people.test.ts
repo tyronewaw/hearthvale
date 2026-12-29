@@ -130,11 +130,29 @@ describe('put down by the hand on another home', () => {
     put(sim, kid, to);
     expect([ma, pa, kid].map((v) => v.home)).toEqual([to.id, to.id, to.id]);
   });
+  it('a child with a stepmother brings her too, or the family would walk straight back', () => {
+    const { sim, S, ma, pa, kid, to } = family(4);
+    kid.ma = 0;
+    put(sim, kid, to);
+    expect([ma, pa, kid].map((v) => v.home)).toEqual([to.id, to.id, to.id]);
+    S.t = DAY * 0.4;
+    run(sim, 30);
+    expect([ma, pa, kid].map((v) => v.home)).toEqual([to.id, to.id, to.id]);
+  });
   it('with no room for them all nobody moves, and you are told why', () => {
     const { sim, b, ma, pa, kid, to } = family(1);
     put(sim, ma, to);
     expect([ma, pa, kid].map((v) => v.home)).toEqual([b.id, b.id, b.id]);
     expect(sim.drain().find((e) => e.k === 'toast')).toMatchObject({ msg: `${nameOf(ma)} won't leave the family behind, and there is no room here for all 3` });
+  });
+  it('a whole handful let go over a home does not say it once for each', () => {
+    const { sim, S, ma, to } = family(1);
+    expect(grabVillager(sim, ma)).toBe(true);
+    const held = S.held! as { lot?: number };
+    S.held = null;
+    held.lot = 4;
+    land(sim, held as never, to.x + 0.5, to.y + 0.5, false);
+    expect(sim.drain().filter((e) => e.k === 'toast')).toEqual([]);
   });
 });
 

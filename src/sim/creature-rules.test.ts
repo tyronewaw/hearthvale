@@ -4,7 +4,7 @@ import { BULK, feedPet, lesson, lessonLeft, petStage, startAct, teach, wronged, 
 import { Sim } from './sim';
 import { girthOf, newHome } from './village';
 import { emptyState } from './worldgen';
-import { TICK, tdist } from './world';
+import { N, TICK, tdist } from './world';
 
 function sims(kind: PetKind = 'sheep', x = 20, y = 20): Sim {
   const S = emptyState(9);
@@ -162,5 +162,38 @@ describe('how long is left to teach', () => {
     expect(wronged(sim.S)).toBe(false);
     sim.S.t += BALANCE.teachWindow + 1;
     expect(wronged(sim.S)).toBe(true);
+  });
+});
+
+describe('a grown monkey told to stay', () => {
+  it('adds the tree to the wood where it stands, rather than carry it off to a far Hearth', () => {
+    const sim = sims('monkey', 20, 20), S = sim.S, P = S.pet!;
+    sim.build('hearth', 50, 20);
+    P.xp = BALANCE.petYoung + 1;
+    P.stage = 1;
+    sim.setLeash('stay');
+    P.w.help = 5;
+    for (let i = 0; i < 40; i++) S.tree[(17 + (i % 6)) * N + 17 + Math.floor(i / 6)] = 1;
+    const wood = S.wood;
+    let far = 0;
+    run(sim, 600, () => {
+      P.need = { food: 80, energy: 80, fun: 80 };
+      P.xp = BALANCE.petYoung + 1;
+      far = Math.max(far, tdist(P.x, P.y, ...P.post!));
+    });
+    expect(far).toBeLessThan(9.5);
+    expect(S.wood).toBeGreaterThan(wood);
+  });
+});
+
+describe('a lesson about the last thing it did', () => {
+  it('leaves the next one still to be taught', () => {
+    const sim = sims('monkey'), S = sim.S, P = S.pet!;
+    P.last = { id: 'mischief', t: S.t - 5 };
+    P.act = { id: 'mischief', ph: 'go', t: 5, tx: P.x + 3, ty: P.y, tile: [23, 20], go: 0 };
+    teach(sim, false);
+    expect(P.act!.taught).toBeFalsy();
+    P.act = { ...P.act!, ph: 'do' };
+    expect(lesson(S)).toBe('mischief');
   });
 });

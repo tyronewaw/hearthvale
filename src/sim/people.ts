@@ -100,6 +100,8 @@ export function moveIn(c: Ctx, v: Vill, b: Home): void {
 /** Whoever would not stay in one home without the other: husband or wife and the children they are bringing up, or for a child its parents, brothers and sisters. */
 function closest(S: State, v: Vill): Vill[] {
   const young = (o: Vill) => years(S, o) < ADULT, f = familyOf(S, v), elders = young(v) ? [f.ma, f.pa] : [v, f.mate], out = new Set<Vill>();
+  // (a parent's new partner counts too)
+  if (young(v)) for (const p of elders.slice()) if (p) elders.push(familyOf(S, p).mate);
   for (const p of elders) {
     if (!p || p.tribe !== v.tribe) continue;
     out.add(p);
@@ -110,13 +112,12 @@ function closest(S: State, v: Vill): Vill[] {
 }
 
 /** The hand puts someone down at another home: they move in, and their family comes along. If there is no room for them all, nobody goes (they'd only walk straight back). */
-export function settleIn(c: Ctx, v: Vill, b: Home): 'in' | 'full' | 'family' {
+export function settleIn(c: Ctx, v: Vill, b: Home): 'in' | 'full' | { why: string } {
   if (v.home === b.id) return 'in';
   const S = c.S, kin = closest(S, v).filter((o) => o.home !== b.id);
   if (b.pop + 1 + kin.length > BMAX[b.lv]!) {
     if (!kin.length) return 'full';
-    c.emit({ k: 'toast', msg: `${nameOf(v)} won't leave the family behind, and there is no room here for all ${kin.length + 1}` });
-    return 'family';
+    return { why: `${nameOf(v)} won't leave the family behind, and there is no room here for all ${kin.length + 1}` };
   }
   moveIn(c, v, b);
   for (const o of kin) {

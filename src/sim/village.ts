@@ -1387,9 +1387,10 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
       S.vills.push(v);
       return;
     }
+    if (there !== 'full') say(there.why);
     // carried a long way from home, a grown-up takes it that you want them to settle there
     const own = homeById(S, v.home);
-    if (own && !thrown && there !== 'family' && v.type === 'resident' && isGrown(S, v) && tdist(own.x, own.y, x, y) > BALANCE.moveFar && canFound(c, v, tx, ty)) {
+    if (own && !thrown && there === 'full' && v.type === 'resident' && isGrown(S, v) && tdist(own.x, own.y, x, y) > BALANCE.moveFar && canFound(c, v, tx, ty)) {
       moveOut(c, v);
       const mate = c.who.get(v.mate);
       if (mate && mate.type === 'resident' && mate.tribe === v.tribe && S.vills.includes(mate)) {
