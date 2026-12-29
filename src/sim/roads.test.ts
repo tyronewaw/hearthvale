@@ -113,7 +113,8 @@ describe('building by hand', () => {
   it('sends people without a roof to an empty house nearby before they start a new one', () => {
     const sim = field(), S = sim.S, b = newHome(sim, 50, 50, 2);
     const v = mkV(sim, 'settler', 60, 50);
-    S.vills.push(v);
+    S.vills = [v]; // the family who had it have gone
+    b.pop = 0;
     run(sim, 40);
     expect(S.homes.length).toBe(1);
     expect(v.home).toBe(b.id);

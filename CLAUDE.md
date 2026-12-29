@@ -481,6 +481,7 @@ legacy/       the 2D prototype (design reference; do not edit)
 - Cosy rules: people only ever die of old age (`RULES.death`), hunger only slows growth, throws always land safely.
 - Keep `src/sim` deterministic: seeded `Rng`, with no wall-clock time.
 - Write tests for every ported rule in `src/sim/*.test.ts`. After changing render or input, run `npm run smoke` and look at the screenshots.
+- **Each meaningful change gets a proper check with Playwright** (the user's rule, 2026-12-29): play it with a real mouse and keys in the browser, look at the pictures, and add it to `npm run smoke` when it can break.
 - Record every third-party asset and its licence in `ASSETS.md`. Only CC0, or licences that allow redistribution, after checking.
 - Branch per phase (`phase-N-…`) and a draft PR. **The user said "just auto merge"**: once `npm run check`, `npm run smoke` and CI are green, mark the PR ready and merge it yourself (merge commit), then tell the user it's live. Pushing to `main` deploys to GitHub Pages (`.github/workflows/deploy.yml`); CI runs on branches and PRs.
 
