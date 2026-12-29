@@ -435,6 +435,8 @@ export class GameRenderer {
    */
   async warm(): Promise<void> {
     await Promise.allSettled([this.ready, this.hand.loaded, this.pet.loaded]);
+    // most of them side by side first, where the graphics card can, so the loading screen keeps moving meanwhile
+    if (this.gl.extensions.has('KHR_parallel_shader_compile')) await Promise.race([this.prepare(this.scene).catch(() => {}), new Promise((r) => setTimeout(r, 20000))]);
     const back: (() => void)[] = [];
     this.scene.traverse((o) => {
       if ((o as PointLight).isLight) return;
