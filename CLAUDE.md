@@ -176,7 +176,7 @@ src/ui/       hud.ts (HUD, quest panel, toolbar, toasts, modals, win), icons.ts 
 src/rack/     the test rack: moves.ts (the list of movements), stand.ts, main.ts
 src/main.ts   bootstrap, fixed-tick loop with speed ×1/2/4, event routing, window.__hv debug hook
 scripts/smoke.mjs  Playwright smoke test
-scripts/creatures/ sculpt.py (the clay kit), creatures.py (ape.py, ram.py, bird.py, body.py, hair.py), hand.py, and the villagers: folk.py
+scripts/creatures/ sculpt.py (the clay kit), creatures.py (ape.py, ram.py, hen.py, bird.py, muzzle.py, body.py, hair.py), hand.py, and the villagers: folk.py
               (human.py the base body, people.py ours, wardrobe.py + cloth.py clothes, tresses.py hair, gear.py + grip.py tools and hands, bake.py)
 design/sheets/ the 2D character sheets the models are held to
 scripts/buildings/ carpentry.py (the building kit), buildings.py, textures.py
@@ -201,6 +201,8 @@ legacy/       the 2D prototype (design reference; do not edit)
     twig texture (`setBare`). `alphaToCoverage` needs multisampling: the low tier turns it off (`renderer.ts`), or leaves punch holes in the canvas.
   - **Haze:** things that stick up past the planet's edge fade to the sky behind them (the fog patch in `snowy()`), not to the paler fog colour.
   - **Light:** Neutral tone mapping (`?tm=none|aces|agx|neutral`, `?ex=` to compare), a warm sun, cool shadows; at night colours drain and the fires lead.
+  - **Land** (phase 22): a median pass in `worldgen.ts` keeps hills broad and calm, `shelve()` in `scale.ts` lets beaches slope gently and `wander()` keeps the shore off the grid;
+    high ground is bare stone with snow on top. Paths go round trees and rocks. `borderstones.ts` lays the row of small stones along each tribe's land, some rubbed with its dye.
   - **Groves:** worldgen gathers trees into woods and clearings, pines on high ground and flowers in drifts (its own Rng, so terrain seeds are unchanged).
     What stands on a tile is `treeKind()` (`render/flora.ts`): pines high up, small trees by the sea where a bush would hang over the bank.
     Bushes lean with the slope, and flowers keep off the sand (`GroundMaps.sandy`).
@@ -210,7 +212,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   soft shapes that melt together, each tied to a bone. One field gives the skin (marching cubes, simplified, pulled back onto the
   field), exact normals, bone weights, ambient occlusion and paint. `pack()` writes the `.bin` that `creature.ts` `unpack()` reads.
   - **Pets** walk upright with hands, like a god's giant creature. Nine models, each about 48k triangles of skin plus 2,000 to 8,700 loose
-    locks of hair or feathers. `ape.py`, `ram.py` and `bird.py` hold the three kinds, `body.py` what they share, `hair.py` grows the locks.
+    locks of hair or feathers. `ape.py`, `ram.py` and `hen.py` hold the three kinds (`bird.py` still makes the chick and the cock), `muzzle.py` the sheep's mouth, `body.py` what they share, `hair.py` grows the locks.
     `S.focus` spends more triangles where it matters (face, hands); overlapping `focus` spheres shred thin parts, and walls thinner than about 0.0055 break into holes.
     - **Laid open, then closed.** The skin is made with the arms held out (`S.lift`) and the mouth open (`S.drop_jaw`), so arms never fuse to
       the flanks nor lips to teeth; `S.rest` brings them back. Whatever hangs from the jaw is `on_jaw()`; the lips' corners are a `seam`.
@@ -230,7 +232,10 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Always check `--act trick,mischief,sleep,joy --view front,mug` after a change: raised arms, the open mouth and shut eyes are where faults show.
       Build several pets with one command; two running at once overwrite each other's `rig.json`.
     - **From a drawing** (phase 22). Each model is held to a 2D character sheet with rotations (`design/sheets/`, compare with `npm run turnaround`).
-      Done: baby and young ape. `ape.py` `king()` is the older old ape until its sheet is drawn.
+      Done: all three apes, the lamb, the young ram, the young hen. The old ram shares the ram's clay until its own sheet is drawn; the chick and cock are the older models.
+      Still to draw: old ram, chick, cock, villagers (always clothed), homes, work buildings, the Red tribe.
+      - A fleece (`curl` in rig.json) is drawn by the shader as wound curls. Hair of 0.24 and more counts as wool, so keep short fur under 0.22; wool shortens towards face and horns.
+        The underside of the chin is face, not fleece: wool there sinks into the skin and shows as dark patches.
       - `S.crane` holds the head up off the chest while the skin is laid, so the throat is whole; `S.zip` gives the lips weights from the
         seam itself, so a mouth truly shuts; `settle()` smooths its corners; `nod()` scatters locks with the head back, so fur grows under the chin.
       - `hair.within` keeps a lock's colour to its own patch; `clump` and `root` (rig.json) set how locks gather and how dark they are at the root.
@@ -274,7 +279,7 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Villagers render cheaply.** One instanced mesh per body and level of detail, skinned in the vertex shader. Only villagers within the view
   radius are drawn, nearest first, up to 900 (500 on low); near ones cast real shadows, the rest get blobs. Positions interpolate between
   ticks (`px`/`py` → `x`/`y`, wrap-aware).
-- **Village life** (phase 20, sim side in `village.ts`): people walk round buildings (`HOME_GIRTH`), visit the Hearth, chat in pairs, go home at
+- **Village life** (phase 20, sim side in `village.ts`): people walk round buildings (`HOME_GIRTH`), boulders and trunks, visit the Hearth, chat in pairs, go home at
   dusk and gather at festivals. They look up at the hand and make way for the pet.
 - **Buildings** (phase 13: the user asked for buildings "like Populous: The Beginning"). These are *original* designs with that chunky, hand-built tribal feel, not copies of that game's art.
   - **Models.** Layered thatch, wattle and daub with painted patterns, posts, porches and rope; the great lodge is a cluster of roofs in a
@@ -415,8 +420,8 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Budgets (`npm run perf`, 1280×800, village of about 80; it fails when over).** For the world alone; the god hand may add 8 calls / 50k and an armful
   of 24 trees 16 / 80k more. (Until phase 23 the probe never drew the hand, because the loading screen caught the mouse: older figures leave it out.) High 250 calls / 1.95M triangles, medium 180 / 1.2M,
   low 145 / 1.1M (raised in phase 19: grass, leaf-card trees and a finer terrain mesh; the game is PC-only and the user's GPU is an RX 7900 XTX).
-  - phase 22: high 1.28M–1.78M (208–234 calls) of 250 / 1.95M; medium 0.90–1.10M (149–168) of 180 / 1.2M; low 0.74–1.02M (119–138) of 145 / 1.1M.
-    A village of 1,939 people (`--save`): high 3.0–4.0M (it was 13.5M), medium 2.1–2.7M, low 1.7–2.0M.
+  - phase 22: high 1.05M–1.50M (174–201 calls) of 250 / 1.95M; medium 0.68–0.88M (131–139) of 180 / 1.2M; low 0.57–0.77M (84–129) of 145 / 1.1M. Trees take their light shape by true distance from the camera, height included.
+    A village of 1,939 people (`--save`): high 3.2–4.3M of 4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.
   - phase 21 (pets with loose hair): high 1.54M–2.11M (222–228 calls); medium 0.90–1.13M (140–154); low 0.82–0.99M (111–124).
   - phase 20 (every model sculpted): high 1.53M–2.10M (222–228 calls); medium 0.90–1.12M (140–154); low 0.81–0.98M (111–129). Nose to nose with
     the pet adds up to 340k. Boulders past the trees' LOD distance use one light shape (`boulderGeo(seed, true)`).
@@ -451,7 +456,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Red homes within 8 tiles of it lose 0.12 belief a second more.
     - Its crystal glows warm red. The pet's Build trick ignores Red sites, and Red buildings finish without a toast.
   - **Mood.** `rivalMood(S, home)` puts one line of advice in a Red home's tooltip: celebrating, pet mischief, no homes nearby, homes too small, no Shrine nearby, loyal core, or warming.
-  - **Balance probe.** With families (phase 22): 500 people around day 11, 1000 around day 14 and about 2,600 by day 22 (seeds vary). The Red tribe reaches about 175 by day 6, and a player who just expands wins them over around day 19.
+  - **Balance probe.** With families (phase 22): about 580 people on day 11, 1,500 on day 14 and 3,500 by day 23 (seeds vary). The Red tribe reaches about 175 by day 6, and a player who just expands wins them over around day 20.
     - The probe's scripted player only acts for our tribe, never digs under its own buildings, and searches outwards from the Hearth for the nearest valid site (40 random tries rarely found a free 2×2 in a crowded village).
 - **Our tribe is blue (user's choice).** Villagers wear tribe-blue clothing, from the prototype's `TRIBE` blues (#3f6fc4, #3566b0, #4a7fd6, #2f5ea8) and faded shades of them, under a hide mantle. Jobs show as accents on top of the blue: farmer straw hat, forester green cap, fisher teal hat, builder orange headband and tool, priest white robe trim with a feather headdress. That way the whole tribe reads as one blue people from afar, and jobs are still clear up close. Blue also tints tribe flags and festival bunting. A future rival tribe gets a different colour.
 
