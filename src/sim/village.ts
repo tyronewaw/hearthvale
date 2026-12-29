@@ -876,7 +876,6 @@ export function finish(c: Ctx, s: Struct): void {
   if (s.k === 'farm') calcCrops(c);
 }
 
-/** One villager step. */
 /** Someone with nothing pressing to do stops as their god's hand comes near, and turns to it. True while they do. */
 function greet(c: Ctx, v: Vill, dt: number): boolean {
   const B = BALANCE.hail, at = c.handGround;
@@ -905,6 +904,7 @@ function drawn(c: Ctx, w: Vill, b: Home): boolean {
   return true;
 }
 
+/** One villager step. */
 export function stepV(c: Ctx, v: Vill, dt: number, night: number): void {
   v.px = v.x;
   v.py = v.y;

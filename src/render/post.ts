@@ -148,7 +148,7 @@ void main() {
   float far = uGod * abs(uGod);
   g = mix(vec3(gl), g, uGod > 0.0 ? 1.0 + 0.10 * uGod : 1.0 + 0.10 * uGod + 0.16 * far) * mix(vec3(1.0), uGod > 0.0 ? vec3(1.05, 1.02, 0.93) : vec3(0.93, 0.86, 0.87), abs(uGod));
   g += max(far, 0.0) * vec3(0.05, 0.036, 0.012) * smoothstep(0.15, 0.75, gl);
-  g -= max(-uGod, 0.0) * 0.16 * gl * (1.0 - gl);
+  g -= max(-uGod, 0.0) * (0.16 - 0.1 * uNight) * gl * (1.0 - gl);
   vec2 q = vUv - 0.5;
   g *= 1.0 - dot(q, q) * 0.32;
   // dither away banding in the sky

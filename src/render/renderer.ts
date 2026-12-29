@@ -70,6 +70,8 @@ export interface ViewState {
   ghost: { kind: StructKind; tile: [number, number]; ok: boolean } | null;
   /** The blessing area under the cursor. */
   bless: { at: { vx: number; vz: number }; r: number; square: boolean; ok: boolean } | null;
+  /** A home or building the hand is about to bring down. */
+  warn: { x: number; z: number; r: number } | null;
 }
 
 const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(1, 1, 1);
@@ -290,7 +292,11 @@ export class GameRenderer {
       this.maps.stirred();
       this.flora.stirred();
     }
-    else if (e.k === 'spark') this.particles.emit(e.kind, e.x, standY(this.S, e.x, e.y) + (e.kind === 'splash' ? 0.05 : 0.55), e.y, e.n);
+    else if (e.k === 'wreck') {
+      const y = standY(this.S, e.x, e.y);
+      for (let i = 0; i < 5; i++) this.particles.emit('puff', e.x + Math.cos(i * 1.26) * 0.4, y + 0.15 + (i % 2) * 0.3, e.y + Math.sin(i * 1.26) * 0.4, 7);
+      this.particles.emit('chaff', e.x, y + 0.7, e.y, 22);
+    } else if (e.k === 'spark') this.particles.emit(e.kind, e.x, standY(this.S, e.x, e.y) + (e.kind === 'splash' ? 0.05 : 0.55), e.y, e.n);
   }
 
   resize(w: number, h: number): void {
@@ -510,7 +516,7 @@ export class GameRenderer {
     this.border.strong = view.tool === 'build' || !!view.bless;
     this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6), fx, fz, this.vis, this.rig.dist);
     const G = view.whirl;
-    this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G);
+    this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G, view.warn);
     // festival music: notes rise from people dancing in the streets
     const redFest = !!S.rival && S.rival.fest > 0;
     if ((S.fest > 0 || redFest) && S.vills.length && Math.random() < view.dt * 6) {

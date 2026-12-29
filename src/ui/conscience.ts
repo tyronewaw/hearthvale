@@ -3,7 +3,7 @@
  * and Pocket, a magpie who hopes you won't. They speak now and then, one at a time, and never nag.
  */
 export type Voice = 'glim' | 'pocket';
-export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full';
+export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full' | 'wreck' | 'storm';
 
 const LINES: Record<Moment, [Voice, string][]> = {
   throw: [['pocket', 'Ha! Look at them go. Further next time.'], ['glim', 'Oh! They landed softly… but do ask first.'], ['pocket', 'Mine would have cleared the roof.'], ['glim', 'I shut my eyes for that one.']],
@@ -19,6 +19,8 @@ const LINES: Record<Moment, [Voice, string][]> = {
   scrawl: [['pocket', 'And what was that? A squashed spider?'], ['glim', 'The land did not know that word. The shapes are in Help.']],
   armful: [['glim', 'Gently, gently. Every one of them had roots.'], ['pocket', 'Now you are getting the hang of it. More!']],
   full: [['glim', 'Even a god has only so many fingers.'], ['pocket', 'Full? Then grow a bigger hand.']],
+  wreck: [['glim', 'There were people in there. They are standing in the road.'], ['pocket', 'And down it comes. They will not forget your name now.'], ['glim', 'That was somebody\'s whole life, that roof.']],
+  storm: [['pocket', 'Now THAT is weather. Look at them run.'], ['glim', 'It is only rain. Why does it feel like shouting?']],
   kindly: [['glim', 'Your hand is starting to shine. Had you noticed?']],
   cheekily: [['pocket', 'Your fingertips have gone a lovely scorched black.']],
   hungry: [['glim', 'Your friend is hungry. Bring it a basket from the store.'], ['pocket', 'That stomach. I can hear it from here.']],

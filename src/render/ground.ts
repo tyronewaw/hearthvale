@@ -155,7 +155,7 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   c = mix(c, dirt, worn * 0.95);
   // snow lies on open ground in winter, and on the highest peaks all year
   float peak = smoothstep(3.98, 4.5, y + (nBig.g - 0.5) * 1.1 + (nMid.r - 0.5) * 0.7 + (nFine.g - 0.5) * 0.3 - steep * 1.9);
-  float snow = max(peak, uCover * (1.0 - love * 0.55 * smoothstep(0.35, 0.65, nMid.g + nBig.r * 0.3)) * (1.0 - burnt * 0.6) * smoothstep(0.34, 0.2, steep) * (1.0 - worn * 0.75) * smoothstep(0.1, 0.4, nMid.r + 0.25));
+  float snow = max(peak, uCover * (1.0 - love * 0.9 * smoothstep(0.60, 0.68, nMid.g * 0.7 + nBig.r * 0.3)) * (1.0 - burnt * 0.6) * smoothstep(0.34, 0.2, steep) * (1.0 - worn * 0.75) * smoothstep(0.1, 0.4, nMid.r + 0.25));
   // beach: sand near the sea while the ground is low
   float beach = smoothstep(-1.75, -0.85, shore + (nMid.r - 0.5) * 1.3) * smoothstep(1.0, 0.62, y);
   beach = max(beach, smoothstep(0.42, 0.3, y));

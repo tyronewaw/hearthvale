@@ -323,7 +323,7 @@ export class Sim implements Ctx, PetCtx {
     if (!sure && this.wouldWreck(id, vx, vy).length) return false;
     if (!this.carve(id, vx, vy, touched)) return false;
     this.pay(cost);
-    const lost = this.fallen().filter((b): b is Home => b.kind === 'home' && b.tribe === 0).map((b) => ({ b, folk: S.vills.filter((v) => v.home === b.id) }));
+    const lost = this.fallen().filter((b): b is Home => b.kind === 'home' && b.tribe === 0).map((b) => ({ b, folk: S.vills.filter((v) => v.home === b.id).sort((p, q) => p.born - q.born) }));
     this.reshape(touched);
     for (const { b, folk } of lost) {
       const x = b.x + 0.5, y = b.y + 0.5, H = BALANCE.harm;

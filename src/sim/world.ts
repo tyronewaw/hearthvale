@@ -224,6 +224,8 @@ export interface Grave {
   tribe: Tribe;
   /** Their trade, if they had one (older graves don't say). */
   job?: RoleId;
+  /** What they felt for you at the end: -1 dread to 1 love (older graves don't say). */
+  soul?: number;
 }
 
 /** Persistent world state. Plain data only, so it serialises cleanly. */

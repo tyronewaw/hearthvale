@@ -142,9 +142,17 @@ function windswept<T extends Material>(m: T): T {
     sh.uniforms.uNoise = groundUniforms.uNoise;
     sh.uniforms.uTime = groundUniforms.uTime;
     sh.uniforms.uEar = uEar;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float ear;\nuniform sampler2D uNoise;\nuniform float uTime, uEar;')
+    sh.uniforms.uLand = groundUniforms.uLand;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float ear;\nuniform sampler2D uNoise, uLand;\nuniform float uTime, uEar;')
       .replace('#include <color_vertex>', `#include <color_vertex>
-vColor.rgb *= mix(vec3(1.0), vec3(1.16, 1.02, 0.72), ear * min(1.0, uEar));`)
+vColor.rgb *= mix(vec3(1.0), vec3(1.16, 1.02, 0.72), ear * min(1.0, uEar));
+#ifdef USE_INSTANCING
+{ // a feared god's wheat is grey and dusty, a loved one's a little brighter
+  vec2 at = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+  float soul = textureLod(uLand, at / ${N}.0, 0.0).r * 2.55 - 1.28;
+  vColor.rgb = mix(vColor.rgb * (1.0 + 0.12 * clamp(soul, 0.0, 1.0)), dot(vColor.rgb, vec3(0.33)) * vec3(0.80, 0.68, 0.50), clamp(-soul * 1.2, 0.0, 1.0) * 0.6);
+}
+#endif`)
       .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
 #ifdef USE_INSTANCING
 {
