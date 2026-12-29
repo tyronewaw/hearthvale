@@ -158,15 +158,20 @@ export function suited(S: State, a: Vill, b: Vill): boolean {
  */
 export function match(c: Ctx, v: Vill): Vill | null {
   const S = c.S;
-  let best: Vill | null = null, bd = 1.25;
+  let best: Vill | null = null, bd = 1.25, close: Vill | null = null, cd = 3.5;
   for (const o of S.vills) {
     if (o === v || o.in || !(o.id === v.mate || suited(S, v, o))) continue;
     const d = tdist(o.x, o.y, v.x, v.y);
     if (d < bd) {
       bd = d;
       best = o;
+    } else if (d < cd) {
+      cd = d;
+      close = o;
     }
   }
+  // (until it has worked once, a near miss is worth a word)
+  if (!best && close && v.tribe === 0 && !S.hinted.match) c.emit({ k: 'toast', msg: `A little closer: put ${nameOf(v)} down right beside ${nameOf(close)}` });
   if (!best) return null;
   const fresh = best.id !== v.mate;
   if (fresh) wed(c, v, best);

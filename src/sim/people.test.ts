@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { BALANCE, RULES } from './balance';
 import { BMAX } from './defs';
-import { ADULT, ELDER, bornAgo, familyOf, lastYear, moveIn, nameOf, passAway, related, stageOf, stepPeople, wed, years } from './people';
+import { ADULT, ELDER, bornAgo, familyOf, lastYear, match, moveIn, nameOf, passAway, related, stageOf, stepPeople, wed, years } from './people';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
 import { grabVillager, land, mkV, newHome, placeStruct, popCount } from './village';
@@ -114,6 +114,21 @@ describe('love and children', () => {
     expect(kid.pa).toBe(pa.id);
     expect(stageOf(S, kid)).not.toBe('adult');
     expect(S.stat.born).toBeGreaterThan(0);
+  });
+
+  it('put down a step too far from someone who suits them, you are told what was missing, until it has worked once', () => {
+    const sim = village(), S = sim.S;
+    const a = mkV(sim, 'settler', 70, 60, { sex: 1 }), d = mkV(sim, 'settler', 72.2, 60, { sex: 0 });
+    S.vills.push(a, d);
+    sim.drain();
+    expect(match(sim, a)).toBeNull();
+    expect(sim.drain().find((e) => e.k === 'toast')).toMatchObject({ msg: `A little closer: put ${nameOf(a)} down right beside ${nameOf(d)}` });
+    d.x = 71;
+    expect(match(sim, a)).toBe(d);
+    d.x = 73;
+    sim.drain();
+    match(sim, a);
+    expect(sim.drain().some((e) => e.k === 'toast')).toBe(false);
   });
 
   it('nobody has a baby alone, or in a full house', () => {

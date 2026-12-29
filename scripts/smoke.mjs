@@ -1239,6 +1239,90 @@ const sections = {
     await ctx.close();
   },
 
+  // ---------- the cards and panels over the game: it waits for them, nothing lies over the quest, and the keys stay with the game ----------
+  cards: async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } }), pg = await ctx.newPage(), bad = (t) => errors.push(`cards: ${t}`);
+    watch(pg, 'cards');
+    const until = (f, what, arg) => pg.waitForFunction(f, arg, { timeout: 20000 }).catch(() => bad(what));
+    const S = (f) => pg.evaluate(`(() => { const hv = window.__hv, S = hv.sim().S; return ${f}; })()`);
+    const over = (a, b) => pg.evaluate(([a, b]) => { const [p, q] = [a, b].map((s) => document.querySelector(s).getBoundingClientRect()); return p.width > 0 && q.width > 0 && p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1; }, [a, b]);
+    await open(pg, '&seed=42');
+    await pg.waitForFunction(() => document.querySelector('#loading.done'));
+    await pg.click('#m-go');
+    await until(() => document.querySelector('#help.show'), 'no welcome');
+    // Welcome: Begin is in sight at every size, the world stands still, and the keys don't reach it
+    for (const [width, height] of [[1280, 720], [1366, 768], [1920, 1080]]) {
+      await pg.setViewportSize({ width, height });
+      const b = await pg.evaluate(() => { const r = document.querySelector('#bStart').getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id; });
+      if (b !== 'bStart') bad(`Begin is out of sight at ${width}×${height}`);
+      await snap(pg, `cards-welcome-${height}`);
+    }
+    await pg.setViewportSize({ width: 1280, height: 720 });
+    await frames(pg, 3);
+    const t0 = await S('S.t');
+    await pg.keyboard.press('2');
+    await pg.keyboard.press(' ');
+    await frames(pg, 12);
+    if (await S('S.t') !== t0) bad('the world went on behind the welcome');
+    if (await S('hv.tool()') !== 'hand') bad('a key reached the game through the welcome');
+    await pg.keyboard.press('Escape');
+    await until(() => document.querySelector('#choose.show') && !document.querySelector('#help.show'), 'Esc did not close the welcome and offer the creatures');
+    await pg.click('#choose [data-k=sheep]');
+    await pg.click('#bChoose');
+    await until((t) => window.__hv.sim().S.t > t, 'the world did not go on after the cards', t0);
+    // help by its key: it waits, and the same key puts it away
+    await pg.keyboard.press('h');
+    await until(() => document.querySelector('#help.show'), 'H did not open the help');
+    await frames(pg, 3);
+    const t1 = await S('S.t');
+    await frames(pg, 8);
+    if (await S('S.t') !== t1) bad('the world went on behind the help');
+    await snap(pg, 'cards-help');
+    await pg.keyboard.press('h');
+    await until((t) => !document.querySelector('.modal.show') && window.__hv.sim().S.t > t, 'H did not put the help away', t1);
+    // Space pauses, whatever round button was pressed last
+    await pg.click('#bSpeed');
+    const speed = await pg.textContent('#bSpeed');
+    await pg.keyboard.press(' ');
+    await frames(pg, 3);
+    if (await pg.textContent('#bSpeed') !== speed) bad('Space pressed the speed button again');
+    const t2 = await S('S.t');
+    await frames(pg, 8);
+    if (await S('S.t') !== t2) bad('Space did not pause after a round button');
+    await pg.keyboard.press(' ');
+    // what there is to build, and the two voices, keep off the quest; the creature's habits show
+    for (const [width, height] of [[1280, 720], [1366, 768], [1600, 900]]) {
+      await pg.setViewportSize({ width, height });
+      await frames(pg, 2);
+      if (!await pg.isVisible('#habits')) bad(`the creature's habits are hidden at ${width}×${height}`);
+      await pg.evaluate(() => { document.querySelector('#voice').innerHTML = '<svg viewBox="0 0 10 10"></svg><p><b>Glim</b>Everything it does, it learned somewhere. It is learning from you, and so are they.</p>'; document.querySelector('#voice').className = 'cloth glim show'; });
+      await pg.waitForTimeout(500);
+      await snap(pg, `cards-voice-${width}`);
+      for (const it of ['#quest', '#bar', '#petp', '#hud']) if (await over('#voice', it)) bad(`the voice lies over ${it} at ${width}×${height}`);
+      await pg.keyboard.press('2');
+      await pg.waitForTimeout(400);
+      await snap(pg, `cards-build-${width}`);
+      for (const it of ['#quest', '#petp', '#voice', '#hud']) if (await over('#sub', it)) bad(`the building menu lies over ${it} at ${width}×${height}`);
+      await pg.keyboard.press('1');
+    }
+    // far away, Home brings you back
+    await pg.evaluate(() => { const r = window.__hv.rig; r.fx = (r.fx + 60) % 128; r.apply(); });
+    await pg.keyboard.press('Home');
+    await until(() => { const hv = window.__hv, H = hv.sim().S.structs.find((s) => s.k === 'hearth' && s.tribe === 0); return Math.hypot(hv.rig.fx - H.x, hv.rig.fz - H.y) < 3; }, 'Home did not fly back to the village');
+    // no room left to save in: a warning that stays, with a way out, and it goes once there is room
+    await pg.evaluate(() => { window.__set = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; window.__hv.save(); });
+    if (!await pg.isVisible('#unsaved')) bad('nothing said that the world is not being saved');
+    else {
+      await snap(pg, 'cards-unsaved');
+      const file = pg.waitForEvent('download', { timeout: 10000 }).catch(() => null);
+      await pg.click('#bUnsaved');
+      if (!/\.hearthvale$/.test((await file)?.suggestedFilename() ?? '')) bad('the world could not be saved to a file');
+    }
+    await pg.evaluate(() => { Storage.prototype.setItem = window.__set; window.__hv.save(); });
+    if (await pg.isVisible('#unsaved')) bad('the warning stayed after there was room again');
+    await ctx.close();
+  },
+
   // ---------- a damaged save offers the last good world ----------
   rescue: async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });

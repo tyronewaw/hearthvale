@@ -6,6 +6,8 @@ import { costOf, rested } from '../sim/miracles';
 import { lately } from '../sim/nature';
 import { glyph, picture } from './icons';
 import { News, same } from './news';
+import { panelScale } from './scale';
+import { recall } from '../prefs';
 import { blueHomes, tribePop } from '../sim/village';
 import { QUESTS } from '../sim/quests';
 import { WANTS, askFor, dailyPower, might, powerCap, prayerPower, wants } from '../sim/belief';
@@ -40,6 +42,10 @@ export interface UiHandlers {
   rescued(): void;
   /** The welcome screen was dismissed (a new player chooses their pet next). */
   helpClosed(): void;
+  /** Fly back to our own village. */
+  goHome(): void;
+  /** Keep the world in a file (there is no room to save it). */
+  toFile(): void;
   toggleSound(): boolean;
   toggleVoices(): boolean;
   /** Look at the Red tribe's village. */
@@ -95,10 +101,11 @@ export class Ui {
     };
     addEventListener('appinstalled', () => ($('bInstall').hidden = true));
     $('quest').onclick = () => $('quest').classList.toggle('open');
-    $('bStart').onclick = () => {
-      this.toggleHelp(false);
-      this.h.helpClosed();
-    };
+    $('bStart').onclick = () => this.toggleHelp(false);
+    $('folk').onclick = () => this.h.goHome();
+    $('bUnsaved').onclick = () => this.h.toFile();
+    // a round button pressed with the mouse gives the keyboard back to the game, or Space would press it again
+    for (const id of ['left', 'right', 'dock', 'unsaved']) $(id).addEventListener('click', (e) => e.detail > 0 && (document.activeElement as HTMLElement | null)?.blur());
     $('bRescue').onclick = () => {
       $('rescue').classList.remove('show');
       this.h.rescued();
@@ -115,14 +122,50 @@ export class Ui {
     };
     const setLayout = () => {
       document.body.classList.toggle('m', innerWidth < 900 || innerHeight < 560);
+      this.size = this.wants;
     };
     setLayout();
     addEventListener('resize', setLayout);
+    this.size = recall('hearthvale-panels', 'auto');
+  }
+
+  /** How big the panels are: 'auto' (they grow with a big screen) or a number. */
+  private z = 1;
+  private wants = 'auto';
+  get size(): string {
+    return this.wants;
+  }
+  set size(v: string) {
+    this.wants = v;
+    this.z = panelScale(v, innerWidth, innerHeight);
+    document.documentElement.style.setProperty('--ui', String(this.z));
   }
 
   toggleHelp(show?: boolean, begin = false): void {
-    $('help').classList.toggle('show', show);
-    $('bStart').textContent = begin ? 'Begin' : 'Close';
+    const el = $('help'), was = el.classList.contains('show'), now = show ?? !was;
+    el.classList.toggle('show', now);
+    if (now) {
+      // (a new player gets the short of it)
+      el.classList.toggle('begin', begin);
+      $('helpT').textContent = begin ? 'Welcome to Hearthvale' : 'How to play';
+      $('bStart').textContent = begin ? 'Begin' : 'Close';
+      el.querySelector('.scroll')!.scrollTop = 0;
+    } else if (was) this.h.helpClosed();
+  }
+
+  /** A card lies over the game, which waits for it. */
+  get card(): boolean {
+    return !!document.querySelector('.modal.show');
+  }
+  /** Esc: put away a card that only needed reading. */
+  closeCard(): void {
+    if ($('help').classList.contains('show')) this.toggleHelp(false);
+    else $('win').classList.remove('show');
+  }
+  /** There is no room to save the world (or there is again). */
+  unsaved(on: boolean): void {
+    $('unsaved').hidden = !on;
+    document.body.classList.toggle('full', on);
   }
 
   /** The Voices button only shows once the game has recorded voices. */
@@ -361,8 +404,9 @@ export class Ui {
     }
     el.innerHTML = html;
     el.style.display = 'block';
-    el.style.left = Math.max(8, Math.min(innerWidth - Math.min(290, innerWidth - 16), x + 22)) + 'px';
-    el.style.top = Math.max(8, y - 80) + 'px';
+    const z = this.z, W = innerWidth / z; // (the panel's own pixels, which may be bigger than the screen's)
+    el.style.left = Math.max(8, Math.min(W - Math.min(290, W - 16), x / z + 22)) + 'px';
+    el.style.top = Math.max(8, y / z - 80) + 'px';
   }
 
   toast(m: string, big = false): void {
@@ -397,7 +441,8 @@ export class Ui {
     const el = $('lesson');
     el.classList.toggle('show', !!o);
     if (!o) return;
-    el.style.transform = `translate(${Math.max(110, Math.min(innerWidth - 110, o.x)).toFixed(1)}px,${Math.max(150, o.y).toFixed(1)}px)`;
+    const z = this.z;
+    el.style.transform = `translate(${Math.max(110, Math.min(innerWidth / z - 110, o.x / z)).toFixed(1)}px,${Math.max(150, o.y / z).toFixed(1)}px)`;
     el.querySelector('b')!.textContent = o.title;
     el.querySelector('span')!.textContent = o.text;
     const bar = (q: string, from: number, to: number) => {

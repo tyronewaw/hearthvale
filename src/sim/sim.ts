@@ -228,7 +228,7 @@ export class Sim implements Ctx, PetCtx {
           this.emit({ k: 'ui' });
         }
     }
-    // Quests: each finished one gives faith; the last one wins the game (play on after).
+    // Quests: each finished one gives prayer power.
     if ((this.tm.q -= dt) <= 0) {
       this.tm.q = 0.5;
       while (S.q < QUESTS.length && QUESTS[S.q]!.ok(S)) {
@@ -238,10 +238,11 @@ export class Sim implements Ctx, PetCtx {
         this.emit({ k: 'sfx', id: 'magic' });
         S.q++;
         this.emit({ k: 'ui' });
-        if (S.q === QUESTS.length && !S.won) {
-          S.won = true;
-          this.emit({ k: 'win', pop: S.popNow, day: Math.floor(S.t / 150) + 1 });
-        }
+      }
+      // The goal counts as soon as the village gets there, whatever quests are still open.
+      if (S.popNow >= BALANCE.goal && !S.won) {
+        S.won = true;
+        this.emit({ k: 'win', pop: S.popNow, day: Math.floor(S.t / 150) + 1 });
       }
     }
     if (!S.hinted.flat && S.t > 150 * 0.5 && S.vills.filter((v) => v.type === 'settler' && v.tribe === 0).length >= 5 && blueHomes(S) <= 2) {
@@ -581,7 +582,7 @@ export class Sim implements Ctx, PetCtx {
     const P = this.S.pet, pen = builtPen(this.S);
     if (!P) return false;
     if (!pen) {
-      this.emit({ k: 'toast', msg: 'Build a Pet pen first' });
+      this.emit({ k: 'toast', msg: 'Build a Creature pen first' });
       return false;
     }
     this.sendPet(centreX(pen), centreY(pen), `${P.name} trots home to its pen`);

@@ -169,15 +169,19 @@ document.getElementById('bHere')!.onclick = () => {
 /** Write the world down. False if it could not be, or should not be. */
 function save(): boolean {
   if (params.has('nosave') || !keep || stash || leaving || elsewhere) return false;
+  let kept = false;
   try {
-    return keepSave(localStorage, sim.S);
+    kept = keepSave(localStorage, sim.S);
   } catch {
-    return false; // (storage blocked)
+    /* storage blocked */
   }
+  ui.unsaved(!kept); // (a lasting warning, with a way to keep it all the same)
+  return kept;
 }
 addEventListener('pagehide', () => save());
 addEventListener('visibilitychange', () => {
   if (document.hidden) save();
+  audio.away(document.hidden);
 });
 
 const canvas = document.getElementById('cv') as HTMLCanvasElement;
@@ -291,6 +295,8 @@ const ui = new Ui({
     rig.flyTo(RH.x + 0.5, RH.y + 0.5, Math.min(rig.zoom, 0.35));
     sim.metRival();
   },
+  goHome: () => goHome(),
+  toFile: () => void toFile(stash ?? serialize(sim.S)).catch(() => ui.toast('The file could not be made')),
   helpClosed: () => {
     if (!sim.S.pet && !menu.mode && !params.has('nopet')) petCard.openChoose();
   },
@@ -1405,6 +1411,23 @@ function pickTool(id: ToolId): void {
   redrawBar();
 }
 
+/** The game waits while a card (Help, the choice of creature, the goal) lies over it, and goes on when it's put away. */
+let cardWaits = false;
+function mindCards(): void {
+  const on = ui.card && !stash && !menu.mode;
+  if (on === cardWaits) return;
+  cardWaits = on;
+  if (on) heldBefore = paused;
+  if (on ? !paused : paused && !heldBefore && !menu.mode) togglePause();
+}
+let heldBefore = false;
+
+/** Back to our own village. */
+function goHome(): void {
+  const H = sim.S.structs.find((s) => s.k === 'hearth' && s.tribe === 0), [x, y] = H ? [centreX(H), centreY(H)] : [sim.S.start[0] + 0.5, sim.S.start[1] + 0.5];
+  rig.flyTo(x, y, Math.min(rig.zoom, 0.35));
+}
+
 function togglePause(): boolean {
   paused = !paused;
   ui.setPaused(paused);
@@ -1534,6 +1557,17 @@ function openMenu(): void {
   menu.show('game');
 }
 
+/** Hand the player a world as a file. */
+async function toFile(raw: string): Promise<void> {
+  const S = deserialize(raw);
+  if (!S) throw new Error('it does not open');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+  a.download = `${worldName(S).replace(/[^\p{L}\p{N} '’-]/gu, '')}, day ${Math.floor(S.t / DAY) + 1}.hearthvale`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
 /** Save, then open the page again in the same world. Not without a save: then the game just goes on as it is. */
 function reopen(what: typeof errand): boolean {
   anew = false;
@@ -1611,13 +1645,9 @@ const menu: Menu = new Menu({
   },
   remove: (id) => shelf.drop(id),
   toFile: async (id) => {
-    const raw = id === here?.id ? (stash ?? serialize(sim.S)) : await shelf.raw(id), S = raw ? deserialize(raw) : null;
-    if (!raw || !S) throw new Error('it does not open');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
-    a.download = `${worldName(S).replace(/[^\p{L}\p{N} '’-]/gu, '')}, day ${Math.floor(S.t / DAY) + 1}.hearthvale`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    const raw = id === here?.id ? (stash ?? serialize(sim.S)) : await shelf.raw(id);
+    if (!raw) throw new Error('it does not open');
+    return toFile(raw);
   },
   fromFile: async (f) => {
     if (f.size > 4e7) throw new Error('too big');
@@ -1649,6 +1679,11 @@ const menu: Menu = new Menu({
       },
     },
     {
+      id: 'panels', group: 'Picture', name: 'Size of the panels', help: 'By itself, they grow on a big screen.',
+      choices: [{ value: 'auto', label: 'By itself' }, { value: '1', label: 'Normal' }, { value: '1.25', label: 'Large' }, { value: '1.5', label: 'Huge' }],
+      get: () => ui.size, set: (v) => { remember('hearthvale-panels', v); ui.size = v; },
+    },
+    {
       id: 'hands', group: 'Playing', name: 'Who builds',
       help: 'Both: you place workplaces and roads, and your people put up homes of their own too.',
       choices: [{ value: 'you', label: 'You' }, { value: 'both', label: 'Both' }, { value: 'them', label: 'They do' }],
@@ -1667,6 +1702,16 @@ const menu: Menu = new Menu({
   ],
 });
 document.addEventListener('fullscreenchange', () => menu.refresh());
+
+// a card over the game has the keyboard: Esc (or H) puts it away, and nothing reaches the world beneath
+addEventListener('keydown', (e) => {
+  if (!ui.card || menu.mode || stash) {
+    if (e.key === 'Home' && !menu.mode && !stash && !(e.target as HTMLElement).matches?.('input')) goHome();
+    return;
+  }
+  if (e.key === 'Escape' || (e.key.toLowerCase() === 'h' && !(e.target as HTMLElement).matches?.('input'))) ui.closeCard();
+  e.stopImmediatePropagation();
+}, true);
 
 /** Esc opens the menu, unless there is something in the hand to put down or something on the screen to close first. */
 addEventListener('keydown', (e) => {
@@ -1790,13 +1835,13 @@ function tooltip(): string | null {
       return aboutVill(v) + (S.stat.drops + S.stat.throws < 6 ? '<br>Grab to carry, or hold still to gather a handful. Drop on a building to give a job, or beside somebody to make a match' : '');
     }
     if (s) {
-      return s === 'food' ? `<b>The food store</b><br>${Math.floor(S.food)} food<br>Hold to scoop some up: feed your pet, or give a family a feast` : `<b>The wood pile</b><br>${Math.floor(S.wood)} wood<br>Hold to scoop some up, then drop it on a building site`;
+      return s === 'food' ? `<b>The food store</b><br>${Math.floor(S.food)} food<br>Hold to scoop some up: feed your creature, or give a family a feast` : `<b>The wood pile</b><br>${Math.floor(S.wood)} wood<br>Hold to scoop some up, then drop it on a building site`;
     }
     if (f?.k === 'tree') return '<b>Tree</b><br>Click to pull it up, or hold to gather all those around it';
     if (f?.k === 'rock') return '<b>Rock</b><br>Click to pick it up, or hold to gather all those around it';
     if (hit && sim.crops.has(idx(hit.tx, hit.tz)) && !reapable(sim, idx(hit.tx, hit.tz)))
       return `<b>Wheat</b><br>${harvest(S) ? 'Cut a little while ago, and growing back' : season(S.t) === 0 ? 'Still green. It will be ripe in summer' : 'Only stubble now. It will be ripe again in summer'}`;
-    if (grain) return '<b>Ripe wheat</b><br>Hold to gather it in, then give it to a family, your pet or the store';
+    if (grain) return '<b>Ripe wheat</b><br>Hold to gather it in, then give it to a family, your creature or the store';
   }
   if (tool === 'build') return buildTip();
   if (!hit) return null;
@@ -1857,6 +1902,7 @@ function frame(now: number): void {
   fps += (1 / Math.max(rdt, 1e-3) - fps) * 0.05;
 
   // Fixed 10 Hz simulation; speed-ups run more ticks, capped so a slow frame can't spiral.
+  mindCards();
   if (!paused) {
     acc += rdt * speed;
     let n = 0;

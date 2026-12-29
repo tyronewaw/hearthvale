@@ -131,7 +131,7 @@ export const rivalShrine = (S: State): Struct | undefined => S.structs.find((s) 
 /** What a Red home thinks of us, and what would win it over soonest (for its tooltip). */
 export function rivalMood(S: State, b: Home): string {
   const B = BALANCE, RH = rivalHearth(S), RS = rivalShrine(S), P = S.pet;
-  if (S.rival && S.rival.fest > 0) return 'They are celebrating! Blessings, festivals and your pet impress them twice as much right now';
+  if (S.rival && S.rival.fest > 0) return 'They are celebrating! Miracles, festivals and your creature impress them twice as much right now';
   if (P && P.w.mischief >= 2 && tdist(P.x, P.y, b.x, b.y) < 20) return "Your pet's mischief worries them. Scold it when it misbehaves";
   if (b.hurt !== undefined && S.t - b.hurt < B.dreadTalk) return 'You have hurt them, and they think less of you for it';
   if ((b.fear ?? 0) > b.bel / 2 && b.bel > 10) return 'They bow because they are afraid of you. If they join you now, they will not love you';
@@ -146,8 +146,8 @@ export function rivalMood(S: State, b: Home): string {
   if (!S.structs.some((s) => s.tribe === 0 && s.k === 'shrine' && s.prog >= 1 && tdist(s.x, s.y, b.x, b.y) < B.belNear))
     return 'A Shrine of yours nearby would show them your faith';
   if ((RH && tdist(RH.x, RH.y, b.x, b.y) < 6) || (RS && tdist(RS.x, RS.y, b.x, b.y) < B.rivalShrineR))
-    return 'Loyal to their own Hearth and shrine. Blessings and festivals work best here';
-  return 'Warming to you. A festival or a blessing would win them over sooner';
+    return 'Loyal to their own Hearth and shrine. Miracles and festivals work best here';
+  return 'Warming to you. A festival or a miracle would win them over sooner';
 }
 
 /** Once a second: belief grows or fades, wanderers in our land may join, the elder works, and unity is checked. */
@@ -170,7 +170,7 @@ export function stepRival(c: PetCtx, dt: number): void {
     Rv.fest = B.rivalFestSeconds;
     spark(c, centreX(RH), centreY(RH), 'note', 6);
     voice(c, 'red_fest', centreX(RH), centreY(RH));
-    c.emit({ k: 'toast', msg: 'The Red tribe is holding a festival! Bless their land now: they are twice as easy to impress' });
+    c.emit({ k: 'toast', msg: 'The Red tribe is holding a festival! Use a miracle on their land now: they are twice as easy to impress' });
   }
   // once they're a proper village, their elder raises a shrine by the Hearth
   if (RH && !rivalShrine(S) && tribePop(S, 1) >= B.rivalShrinePop) {

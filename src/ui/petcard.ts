@@ -93,9 +93,9 @@ export class PetCard {
     const known = P.tricks.filter(inPlay), learning = TRICKS.filter((t) => inPlay(t) && !P.tricks.includes(t) && P.seen[t] > 0).map((t) => `${TRICK_NAME[t]} ${P.seen[t]}/2`);
     $('petTricks').textContent = (known.length
       ? 'Tricks: ' + known.map((t) => TRICK_NAME[t]).join(', ')
-      : 'No tricks yet. Bless the land or build near it, twice, to teach some') + (learning.length ? '. Learning: ' + learning.join(', ') : '');
+      : 'No tricks yet. Use a miracle or put up a building near it, twice, to teach some') + (learning.length ? '. Learning: ' + learning.join(', ') : '');
     const pen = !!builtPen(S);
     $<HTMLButtonElement>('bPen').disabled = !pen;
-    $('bPen').title = pen ? `Send ${P.name} home to its pen` : 'Build a Pet pen first';
+    $('bPen').title = pen ? `Send ${P.name} home to its pen` : 'Build a Creature pen first';
   }
 }
