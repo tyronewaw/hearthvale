@@ -414,15 +414,16 @@ const sections = {
     const at = await pg.evaluate(() => {
       const hv = window.__hv, S = hv.sim().S, N = 128, has = (x, y) => S.tree[((y + N) % N) * N + ((x + N) % N)] > 0;
       Object.defineProperty(S, 'belief', { get: () => 160, set() {}, configurable: true, enumerable: true });
-      let best = [0, 0], bs = -1;
+      let best = [0, 0], bs = -1e9;
       for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
         const d = Math.hypot(x - S.start[0], y - S.start[1]);
         if (d > 30 || !has(x, y)) continue;
-        // (inland and away from buildings: a tree that falls in the sea or on a building becomes wood)
-        let dry = true;
-        for (let j = -6; j <= 6 && dry; j++) for (let i = -6; i <= 6 && dry; i++) dry = hv.groundAt(((x + i + N) % N) + 0.5, ((y + j + N) % N) + 0.5) > 0.4;
-        if (!dry || S.structs.some((s) => Math.hypot(s.x - x, s.y - y) < 9)) continue;
-        let n = -d * 0.05;
+        // (inland, on fairly level ground and away from buildings and homes: one dropped on a hill can roll to the sea, a tree that falls in the sea becomes wood, and one that falls by a home goes into it)
+        let dry = true, steep = 0;
+        const here = hv.groundAt(x + 0.5, y + 0.5);
+        for (let j = -6; j <= 6 && dry; j++) for (let i = -6; i <= 6 && dry; i++) { const h = hv.groundAt(((x + i + N) % N) + 0.5, ((y + j + N) % N) + 0.5); dry = h > 0.4; steep = Math.max(steep, Math.abs(h - here)); }
+        if (!dry || S.structs.some((s) => Math.hypot(s.x - x, s.y - y) < 9) || S.homes.some((s) => Math.hypot(s.x - x, s.y - y) < 7)) continue;
+        let n = -d * 0.05 - steep * 6;
         for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (has(x + i, y + j)) n++;
         if (n > bs) { bs = n; best = [x, y]; }
       }
@@ -435,7 +436,7 @@ const sections = {
       V.set(x + 0.5, hv.groundAt(x + 0.5, z + 0.5) + 0.6, z + 0.5).project(hv.rig.camera);
       return { x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
     }, at);
-    const load = () => pg.evaluate(() => { const S = window.__hv.sim().S, h = S.held; return { n: h ? 1 + (h.more?.length ?? 0) : 0, k: h?.k, trees: S.tree.reduce((a, t) => a + (t > 0), 0), flying: S.flying.length }; });
+    const load = () => pg.evaluate(() => { const S = window.__hv.sim().S, h = S.held; return { n: h ? 1 + (h.more?.length ?? 0) : 0, k: h?.k, trees: S.tree.reduce((a, t) => a + (t > 0), 0), felled: S.stat.woodIn / 3, flying: S.flying.length }; });
     const before = await load();
     await pg.mouse.move(p.x, p.y);
     await frames(pg, 3);
@@ -457,8 +458,25 @@ const sections = {
     const kept = await load();
     console.log('poured', held.n, 'down to', pouring.n, 'and kept', kept.n);
     if (pouring.n > 2 && !kept.n) errors.push(`gather: letting go after pouring dropped all ${pouring.n} left`);
-    // one click puts them all down, and they grow again where they land
-    await pg.waitForTimeout(100);
+    // one click on open ground puts them all down, and they grow again where they land (on another tree, it would have joined the rest)
+    const open_ = await pg.evaluate(() => {
+      const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2, trees = [];
+      S.tree.forEach((k, i) => {
+        if (!k) return;
+        const L = hv.renderer.treeOn(i % N, (i / N) | 0), X = near(L.px, r.fx), Z = near(L.pz, r.fz);
+        for (const up of [0, 0.3, 0.6, 0.9]) { const V = r.camera.position.clone().set(X, L.y + L.tall * up - hv.bendDrop(X, Z), Z).project(r.camera); if (V.z < 1) trees.push([((V.x + 1) / 2) * innerWidth, ((1 - V.y) / 2) * innerHeight]); }
+      });
+      let best = null, bs = -1;
+      for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
+        const X = r.fx + i, Z = r.fz + j, V = r.camera.position.clone().set(X, hv.groundAt(X, Z) - hv.bendDrop(X, Z), Z).project(r.camera), x = ((V.x + 1) / 2) * innerWidth, y = ((1 - V.y) / 2) * innerHeight;
+        const d = Math.min(...trees.map((t) => Math.hypot(t[0] - x, t[1] - y)));
+        if (x > 300 && x < 1000 && y > 90 && y < 600 && d > bs) { bs = d; best = [x, y]; }
+      }
+      return best;
+    });
+    await pg.mouse.move(...open_, { steps: 6 });
+    await pg.waitForTimeout(400);
+    await frames(pg, 6);
     await pg.mouse.down();
     await pg.mouse.up();
     const down = await load();
@@ -466,7 +484,8 @@ const sections = {
     await pg.waitForFunction(() => window.__hv.sim().S.flying.length === 0, null, { timeout: 40000 }).catch(() => errors.push('gather: the trees never landed'));
     const after = await load();
     console.log('gathered', held.n, 'trees; standing before / while held / after:', before.trees, held.trees, after.trees);
-    if (after.trees < before.trees - 3) errors.push(`gather: ${before.trees - after.trees} trees were lost`);
+    const lost = before.trees - after.trees - (after.felled - before.felled); // (foresters go on felling meanwhile)
+    if (lost > 3) errors.push(`gather: ${lost} trees were lost`);
     // aimed with the hand you see: the fingertips are on the pointer, the tree under it lights up and comes away, and more clicks bring more
     for (const zoom of [0.1, 0.45]) {
       await pg.evaluate((zoom) => { const hv = window.__hv, r = hv.rig; hv.sim().S.held = null; r.still(); r.zoom = zoom; r.apply(); }, zoom);
@@ -480,7 +499,7 @@ const sections = {
           S.tree.forEach((k, i) => {
             if (!k) return;
             const L = hv.renderer.treeOn(i % N, (i / N) | 0), X = near(L.px, r.fx), Z = near(L.pz, r.fz), V = r.camera.position.clone().set(X, L.y + L.tall * [0.75, 0.8, 0.15][L.k] - hv.bendDrop(X, Z), Z).project(r.camera), x = ((V.x + 1) / 2) * innerWidth, y = ((1 - V.y) / 2) * innerHeight, d = Math.hypot(x - innerWidth / 2, y - innerHeight * 0.45);
-            if (Math.hypot(X - r.fx, Z - r.fz) < 9 && d < bd) { bd = d; best = { x, y }; }
+            if (Math.hypot(X - r.fx, Z - r.fz) < 9 && x > 300 && x < 1000 && y > 90 && y < 600 && d < bd) { bd = d; best = { x, y }; }
           });
           return best;
         });

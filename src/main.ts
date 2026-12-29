@@ -427,12 +427,12 @@ function under(): { x: number; y?: number; z: number } | null {
 
 /** What the empty hand would take hold of if the button went down now; or, with an armful, the one more like it that would join the rest. It is lit up. */
 let aimed: Aim = {};
-/** Another of the kind in the hand, right under the pointer, while there is room for it. */
+/** Another of the kind in the hand, under the pointer or barely beside it, while there is room for it. (Any wider, and there would be nowhere left in a wood to put an armful down.) */
 function moreAt(cx: number, cy: number): Flora | null {
   const h = sim.S.held;
   if (!h || (h.k !== 'tree' && h.k !== 'rock') || loadSize(h) >= armfulMax(sim.S, h.k)) return null;
   const { flora } = pickThing(cx, cy);
-  return flora?.k === h.k && flora.at.off <= 1.7 ? flora : null;
+  return flora?.k === h.k && flora.at.off <= 1.5 ? flora : null;
 }
 /** Worked out every frame, so the hand and the light never lag behind the pointer. */
 function aim(): void {
