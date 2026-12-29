@@ -37,7 +37,7 @@ export interface ControlsHost {
   /** Is the pet under this screen point? */
   overPet(clientX: number, clientY: number): boolean;
   /** Slap the pet. */
-  petSlap(): void;
+  petSlap(from: { x: number; y: number }, to: { x: number; y: number }): void;
   /** The hand is on the pet and has rubbed it this many pixels further. */
   petRub(px: number): void;
   /** The hand has left the pet after stroking it. */
@@ -87,6 +87,8 @@ interface Drag {
   mode: 'pan' | 'orbit' | 'carry' | 'gather' | 'load' | 'pet' | 'cast' | 'draw' | 'build' | 'palm' | null;
   /** Held still over a villager long enough: others nearby come up too. */
   crowd: boolean;
+  /** Taken for a walk since the press, so it is one person being carried and not a hold. */
+  strayed?: boolean;
   /** Recent pointer speed (pixels a millisecond) and when it was measured. */
   v: number;
   vt: number;
@@ -390,11 +392,12 @@ export class Controls {
       }
       // carried off before anybody else came up: one person it is
       if (d.mode === 'carry' && d.crowd && Math.hypot(dx, dy) > 45) d.crowd = false;
+      if (Math.hypot(dx, dy) > 14) d.strayed = true;
       if (d.mode === 'pet') {
         // rubbing praises; a hard swipe across it is a slap
         if (d.v > 2.6 && Math.hypot(dx, dy) > 90 && !d.rep) {
           d.rep = true;
-          this.host.petSlap();
+          this.host.petSlap({ x: d.x, y: d.y }, { x: e.clientX, y: e.clientY });
         } else if (!d.rep) this.host.petRub(px);
       } else if (d.mode === 'carry' || d.mode === 'cast' || d.mode === 'gather' || d.mode === 'load' || d.mode === 'build') {
         /* the held thing follows the hover point */
@@ -413,13 +416,18 @@ export class Controls {
   private swayed(dx: number): void {
     const W = this.sway, dir = Math.sign(dx);
     if (!dir) return;
+    // (only shakes with something in it, or with a plan under it, count, or what you pick up straight after a shake would fall again)
+    if (!this.host.loaded() && this.host.tool() !== 'build') {
+      W.turns.length = W.run = 0;
+      return;
+    }
     if (dir !== W.dir) {
       const now = performance.now();
       if (W.run > SHAKE.far) W.turns.push(now);
       W.turns = W.turns.filter((t) => now - t < SHAKE.within);
       W.dir = dir;
       W.run = 0;
-      if (W.turns.length >= SHAKE.turns && (this.host.loaded() || this.host.tool() === 'build')) {
+      if (W.turns.length >= SHAKE.turns) {
         W.turns.length = 0;
         if (this.host.loaded()) this.host.unload(true);
         else this.host.cancel();
@@ -594,8 +602,8 @@ export class Controls {
       rig.apply();
       this.updateHover();
     }
-    const c = this.drag, P = this.pointer;
-    if (c?.mode === 'carry' && !c.crowd && c.pt === 'mouse' && now - c.t0 > CROWD_AFTER && now - c.t0 < CROWD_AFTER * 1.6 && P && Math.hypot(P.x - c.x, P.y - c.y) < 14 && this.host.person()) c.crowd = true;
+    const c = this.drag;
+    if (c?.mode === 'carry' && !c.crowd && c.pt === 'mouse' && now - c.t0 > CROWD_AFTER && !c.strayed && this.host.person()) c.crowd = true;
     if (c?.mode === 'carry' && c.crowd && this.host.loaded()) c.mode = 'gather';
     if (this.gathering) this.host.gather(rdt);
     else if (this.pouring) this.host.pour(rdt);

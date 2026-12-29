@@ -248,7 +248,7 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   c = mix(c, mix(vec3(0.2, 0.19, 0.18), vec3(0.62, 0.58, 0.52), step(0.5, nFine.r)), tide * smoothstep(0.66, 0.74, nFine.g) * 0.75);
   // grass pressed flat shows its pale side one way and its shadow the other
   vec2 nap = gNap(p);
-  float laid = min(1.0, length(nap)) * (1.0 - beach) * (1.0 - rocky) * (1.0 - worn);
+  float laid = min(1.0, length(nap)) * (1.0 - beach) * (1.0 - rocky) * (1.0 - worn) * verge;
   c *= 1.0 + laid * (0.27 + 0.2 * dot(nap, vec2(-0.6, -0.8)) + 0.25 * (nFine.g - 0.5)) - 0.75 * laid * (1.0 - laid);
   // what miracles leave: char with torn edges and embers' ash in it, and ground dark with rain
   vec4 wonder = gWonder(p + (nMid.rb - 0.5) * 0.7);

@@ -767,12 +767,12 @@ const sections = {
     for (const [name, s] of [['home', at.home], ['hearth', at.hearth]]) {
       if (!s) continue;
       await stage(...s);
-      // (somebody has to be in to come to the door)
-      if (name === 'home') await pg.evaluate(([x, y]) => { const S = window.__hv.sim().S, h = S.homes.find((b) => b.x === x - 0.5 && b.y === y - 0.5), t = S.vills.find((v) => v.id === 7000); window.__folk = S.vills.filter((v) => v.home === h.id).length; if (t) Object.assign(t, { home: h.id, type: 'resident', call: undefined }); for (const v of S.vills) if (v.home === h.id) { v.in = true; v.spot = v.goal = null; v.think = 999; } }, s);
+      // (somebody has to be in to come to the door, and its own people may have moved out by now)
+      if (name === 'home') await pg.evaluate(([x, y]) => { const S = window.__hv.sim().S, h = S.homes.find((b) => b.x === x - 0.5 && b.y === y - 0.5); for (const v of S.vills) if (v.home === h.id) { v.in = true; v.spot = v.goal = null; v.think = 999; } S.vills.push({ ...S.vills.find((v) => !v.tribe), id: 7001, name: 'Homely', mate: null, ma: null, pa: null, born: S.t - 400, end: 0, home: h.id, job: null, type: 'resident', role: 'settler', in: true, spot: null, goal: null, call: null, herd: null, think: 999 }); }, s);
       await aim([...s, 0.25]);
       await click();
       const did = await pg.waitForFunction(() => window.__hv.sim().S.vills.some((v) => v.call), null, { timeout: 15000, polling: 50 }).then(() => true, () => false);
-      ok(`left click on the ${name} knocks`, did, { ...await look(), folk: await pg.evaluate(() => window.__folk) });
+      ok(`left click on the ${name} knocks`, did, await look());
     }
 
     // the creature: stroked by rubbing, slapped by a hard swipe, never picked up; the right button leaves it alone
@@ -903,6 +903,8 @@ const sections = {
     const were = await people();
     if (!(await aimed())) errors.push('palm: the hand never reached for the person under it');
     await pg.mouse.down();
+    // (a long stutter just as the hold takes effect must not lose it: it once did, when no frame fell in the right quarter of a second)
+    await pg.evaluate(() => { const t = performance.now(); while (performance.now() - t < 900); });
     await pg.waitForFunction(() => (window.__hv.sim().S.held?.more?.length ?? 0) >= 3, null, { timeout: 20000, polling: 50 }).catch(() => errors.push('palm: holding on a villager gathered nobody else'));
     await pg.mouse.up();
     await frames(pg, 8);
