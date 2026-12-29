@@ -1,7 +1,7 @@
-import { facing, layRoad, liftRoad, placeHome, reroad, stepElders, stepSites, takeDown } from './building';
+import { facing, layRoad, liftRoad, placeHome, reroad, stepElders, stepSites, takeDown, whyNot } from './building';
 import { emptyNet, type RoadNet } from './roads';
 import { BALANCE } from './balance';
-import { BMAX, STRUCTS, TOOL, TOOLS, type StructKind, type ToolId } from './defs';
+import { BMAX, TOOL, TOOLS, type StructKind, type ToolId } from './defs';
 import type { SimEvent } from './events';
 import { awe, dailyPower, harm, gainPower, givePower, might, prayerPower, reach, stepBelief } from './belief';
 import { bloom, festival, rain } from './blessings';
@@ -370,11 +370,7 @@ export class Sim implements Ctx, PetCtx {
       return false;
     }
     if (!validSite(this, k, x, y)) {
-      const dup = S.structs.some((s) => s.k === k) && (k === 'hearth' || k === 'pen');
-      this.emit({
-        k: 'toast',
-        msg: k === 'fish' ? 'A fishing hut needs 2×2 dry tiles right beside water, with space around' : dup ? `You already have a ${STRUCTS[k].name}` : 'Needs a flat, clear 2×2 patch with space around it',
-      });
+      this.emit({ k: 'toast', msg: whyNot(this, k, x, y) });
       this.emit({ k: 'sfx', id: 'no' });
       return false;
     }
@@ -395,8 +391,8 @@ export class Sim implements Ctx, PetCtx {
   }
 
   /** Put a home down for whoever needs one. */
-  plot(x: number, y: number, turn?: number): boolean {
-    return placeHome(this, wrap(x), wrap(y), turn);
+  plot(x: number, y: number, turn?: number, set = turn !== undefined): boolean {
+    return placeHome(this, wrap(x), wrap(y), turn, set);
   }
 
   /** Lay a road along a line drawn by the hand (`straight`: from its start right to its end). */

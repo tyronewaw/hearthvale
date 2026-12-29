@@ -32,6 +32,7 @@ import { Effects } from './effects';
 import { Border } from './border';
 import type { Quality } from './quality';
 import { WATER_Y, standY, surfaceY, yOf } from './scale';
+import { RoadPlan } from './roads';
 import { Sky } from './sky';
 import { LightStroke } from './stroke';
 import { Swing } from './swing';
@@ -67,7 +68,10 @@ export interface ViewState {
   crops: Set<number>;
   /** The circle the hand is gathering from, while it is. */
   whirl?: { x: number; z: number; r: number } | null;
-  ghost: { kind: StructKind; tile: [number, number]; ok: boolean } | null;
+  /** A building about to be put down: what, where, which way it faces, and whether it can stand there. */
+  ghost: { kind: StructKind | 'home'; tile: [number, number]; turn: number; ok: boolean } | null;
+  /** A road about to be laid (or taken up), as points on the ground. */
+  plan: { p: readonly [number, number][]; bad: readonly boolean[] } | null;
   /** The blessing area under the cursor. */
   bless: { at: { vx: number; vz: number }; r: number; square: boolean; ok: boolean } | null;
   /** A home or building the hand is about to bring down. */
@@ -111,7 +115,10 @@ export class GameRenderer {
   readonly whirl: Whirl;
   /** Things that left a heap in the hand, growing back to their own size: seconds since, and how small they were. */
   private shrunk = new WeakMap<object, { t: number; s: number }>();
+  /** A paving stone goes down here. */
+  onStone: ((x: number, z: number) => void) | null = null;
   private goods: Goods;
+  private plan: RoadPlan;
   private graves: Graves;
   private leash: Leash;
   private stake: Mesh;
@@ -204,6 +211,11 @@ export class GameRenderer {
     this.stroke = new LightStroke(this.scene);
     this.whirl = new Whirl(this.scene);
     this.goods = new Goods(this.scene);
+    this.plan = new RoadPlan(this.scene);
+    this.maps.roads.onStone = (x, z) => {
+      this.particles.emit('puff', x, surfaceY(this.S, x, z) + 0.03, z, 1);
+      this.onStone?.(x, z);
+    };
     this.graves = new Graves(this.scene);
     this.leash = new Leash(this.scene);
     const post = new CylinderGeometry(0.045, 0.03, 0.62, 8), wood = snowy(worldMat(new MeshLambertMaterial({ color: '#7a5634' })), 0.6);
@@ -288,6 +300,11 @@ export class GameRenderer {
       this.flora.markDirty();
       this.border.shaken = true;
     } else if (e.k === 'flora') this.flora.markDirty();
+    else if (e.k === 'road') {
+      this.maps.roadsChanged();
+      this.flora.markDirty();
+      this.border.shaken = true;
+    }
     else if (e.k === 'land') {
       this.maps.stirred();
       this.flora.stirred();
@@ -354,7 +371,8 @@ export class GameRenderer {
     const d = tod(S.t), dusk = Math.max(0, 1 - Math.abs(d - 0.25) / 0.05, 1 - Math.abs(d - 0.76) / 0.05);
     this.clouds.update(time, fx, fz, this.rig.dist, this.sky.night, dusk, this.sky.dir, cam, this.post);
     this.buildings.update(S, view.crops, fx, fz, time, view.dt, this.sky.night, se, cam.x, cam.z);
-    this.buildings.setGhost(view.ghost?.kind ?? null, S, view.ghost?.tile ?? null, view.ghost?.ok ?? false, fx, fz);
+    this.buildings.setGhost(view.ghost, S, fx, fz, time);
+    this.plan.show(S, view.plan, fx, fz, time);
 
     // The god hand, and what it holds hanging from its grip.
     // The hand keeps a steady size on screen (like a cursor), whatever the zoom.

@@ -46,6 +46,13 @@ export interface ControlsHost {
   drawEnd(stroke: readonly Pt[], cancel: boolean): void;
   /** A plain left click on the ground; return true to consume it (e.g. Send mode). */
   click(hit: GroundHit): boolean;
+  /** With Build in hand the left button is for building: it goes down here, and is let go (or cancelled). */
+  buildDown(hit: GroundHit): void;
+  buildUp(hit: GroundHit | null, cancel: boolean): void;
+  /** Turn what is about to be built a quarter. */
+  buildTurn(): void;
+  /** Never mind: stop what the hand is about to do. */
+  cancel(): void;
   togglePause(): void;
   /** Show or hide the land borders (B). */
   toggleBorder(): void;
@@ -63,7 +70,7 @@ interface Drag {
   rep: boolean;
   /** Wrapped world point held under the pointer while panning. */
   grab: { x: number; z: number } | null;
-  mode: 'pan' | 'orbit' | 'carry' | 'gather' | 'load' | 'pet' | 'cast' | 'draw' | null;
+  mode: 'pan' | 'orbit' | 'carry' | 'gather' | 'load' | 'pet' | 'cast' | 'draw' | 'build' | null;
   /** Recent pointer speed (pixels a millisecond) and when it was measured. */
   v: number;
   vt: number;
@@ -180,6 +187,11 @@ export class Controls {
     return this.drag?.mode === 'draw';
   }
 
+  /** The button is down with Build in hand. */
+  get building(): boolean {
+    return this.drag?.mode === 'build';
+  }
+
   get carrying(): boolean {
     return this.drag?.mode === 'carry';
   }
@@ -242,6 +254,10 @@ export class Controls {
     if (e.button === 0 && this.host.castable(this.host.tool())) {
       this.drag.mode = 'cast';
       this.drag.moved = true;
+    } else if (e.button === 0 && this.host.tool() === 'build') {
+      this.drag.mode = 'build';
+      this.drag.moved = true;
+      if (this.hover) this.host.buildDown(this.hover);
     } else if (e.button === 0 && this.host.tool() === 'hand') {
       if (this.host.loaded()) {
         this.drag.mode = 'load';
@@ -284,7 +300,7 @@ export class Controls {
       if (!d.moved && Math.hypot(dx, dy) > (d.pt === 'mouse' ? 6 : 12)) {
         d.moved = true;
         // (a full hand can't take hold of the land, so then the right button moves it)
-        if (d.btn === 0 || (d.btn === 2 && this.host.loaded())) {
+        if (d.btn === 0 || (d.btn === 2 && (this.host.loaded() || this.host.tool() === 'build'))) {
           d.mode = 'pan';
           const p = this.planePoint(d.x, d.y);
           d.grab = p ? { x: wrap(p.x), z: wrap(p.z) } : null;
@@ -296,7 +312,7 @@ export class Controls {
           d.rep = true;
           this.host.petSlap();
         } else if (!d.rep) this.host.petRub(px);
-      } else if (d.mode === 'carry' || d.mode === 'cast' || d.mode === 'gather' || d.mode === 'load') {
+      } else if (d.mode === 'carry' || d.mode === 'cast' || d.mode === 'gather' || d.mode === 'load' || d.mode === 'build') {
         /* the held thing follows the hover point */
       } else if (d.moved && d.mode === 'pan' && d.grab) this.panTo(d.grab, e.clientX, e.clientY);
       else if (d.moved && d.mode === 'orbit') {
@@ -306,7 +322,7 @@ export class Controls {
       }
     }
     this.updateHover();
-    if (!d && e.pointerType === 'mouse') this.swayed(e.movementX || 0);
+    if ((!d || d.mode === 'build') && e.pointerType === 'mouse') this.swayed(e.movementX || 0);
   }
 
   /** Shaking the hand lets go of what is in it. */
@@ -319,9 +335,10 @@ export class Controls {
       W.turns = W.turns.filter((t) => now - t < SHAKE.within);
       W.dir = dir;
       W.run = 0;
-      if (W.turns.length >= SHAKE.turns && this.host.loaded()) {
+      if (W.turns.length >= SHAKE.turns && (this.host.loaded() || this.host.tool() === 'build')) {
         W.turns.length = 0;
-        this.host.unload(true);
+        if (this.host.loaded()) this.host.unload(true);
+        else this.host.cancel();
       }
     }
     W.run += Math.abs(dx);
@@ -369,6 +386,12 @@ export class Controls {
       if (!cancel && (touch || (d.mode === 'load' && (quick || (d.v >= 0.45 && performance.now() - d.vt <= 60))))) this.host.unload(false);
       return;
     }
+    if (d?.mode === 'build') {
+      this.pointer = { x: e.clientX, y: e.clientY };
+      this.updateHover();
+      this.host.buildUp(this.hover, cancel);
+      return;
+    }
     if (d?.mode === 'cast') {
       this.pointer = { x: e.clientX, y: e.clientY };
       this.updateHover();
@@ -393,6 +416,7 @@ export class Controls {
     if (d.btn === 2) {
       if (this.host.loaded()) this.host.loadOne();
       else if (this.host.overPet(e.clientX, e.clientY)) this.host.petSlap();
+      else if (tool === 'build') this.host.cancel();
       else this.host.act('lower', h);
     } else if (d.btn === 0 && !this.host.click(h) && tool !== 'hand') this.host.act(tool, h);
     if (e.pointerType !== 'mouse') {
@@ -442,7 +466,9 @@ export class Controls {
       if (!e.repeat && !this.drag && !this.pinch && this.pointer) this.startDrawing(this.pointer.x, this.pointer.y, -1, 'key');
     } else if (k === 'escape' || k === 'backspace') {
       if (this.host.loaded()) this.host.unload(true);
-    } else if (k === 'b') this.host.toggleBorder();
+      else this.host.cancel();
+    } else if (k === 'r' && this.host.tool() === 'build') this.host.buildTurn();
+    else if (k === 'b') this.host.toggleBorder();
     else if (k === '+' || k === '=') this.rig.zoomBy(-0.1, null);
     else if (k === '-') this.rig.zoomBy(0.1, null);
     else this.keys.add(k);
@@ -471,7 +497,7 @@ export class Controls {
     if (this.gathering) this.host.gather(rdt);
     else if (this.pouring) this.host.pour(rdt);
     const d = this.drag, tool = this.host.tool();
-    if (d && !d.moved && ((d.btn === 2 && !this.host.loaded()) || (d.btn === 0 && (tool === 'raise' || tool === 'lower'))) && now - d.t0 > HOLD_DELAY && now - d.last > HOLD_EVERY && !(this.pointer && this.host.overPet(this.pointer.x, this.pointer.y))) {
+    if (d && !d.moved && ((d.btn === 2 && !this.host.loaded() && tool !== 'build') || (d.btn === 0 && (tool === 'raise' || tool === 'lower'))) && now - d.t0 > HOLD_DELAY && now - d.last > HOLD_EVERY && !(this.pointer && this.host.overPet(this.pointer.x, this.pointer.y))) {
       d.last = now;
       d.rep = true;
       this.updateHover();

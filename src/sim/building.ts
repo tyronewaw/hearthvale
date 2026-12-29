@@ -1,5 +1,5 @@
 import { BALANCE } from './balance';
-import { BMAX, STRUCTS, type StructKind } from './defs';
+import { BMAX, STRUCTS, UNIQUE, type StructKind } from './defs';
 import { ADULT, ELDER, years } from './people';
 import { FAR, FRONT, ROAD, buildNet, roadAt, smoothLine, type Road } from './roads';
 import { isWater } from './terrain';
@@ -138,7 +138,7 @@ export const validPlot = (c: Ctx, x: number, y: number): boolean => canSettle(c,
 export const empties = (S: State): number => S.homes.reduce((n, b) => n + (b.tribe === 0 && !b.pop ? 1 : 0), 0);
 
 /** Mark out a home for whoever needs one. It starts as a tent and is built up from there. */
-export function placeHome(c: Ctx, x: number, y: number, turn?: number): boolean {
+export function placeHome(c: Ctx, x: number, y: number, turn?: number, set = false): boolean {
   if (!validPlot(c, x, y)) {
     toast(c, canSettle(c, x, y) ? 'Those homes are still empty. Wait for people to move in' : 'A home needs a flat, clear tile with space around it');
     sfx(c, 'no');
@@ -146,7 +146,7 @@ export function placeHome(c: Ctx, x: number, y: number, turn?: number): boolean 
   }
   const b = newHome(c, x, y, 0), t = turn ?? facing(c, b.x + 0.5, b.y + 0.5, 1);
   if (t !== null) b.turn = t;
-  if (turn !== undefined) b.set = true;
+  if (set) b.set = true;
   if (b.land > 0) b.up = 0.02;
   // anyone looking for a home hears of it
   for (const v of c.S.vills) if (v.type === 'settler' && v.tribe === 0 && !v.goal) v.think = c.rng.next() * 0.8;
@@ -175,6 +175,35 @@ export function takeDown(c: Ctx, b: Home | Struct): boolean {
   sfx(c, 'settle');
   recheck(c);
   return true;
+}
+
+/** Why a building can't stand here, in a few words ('' when it can). */
+export function whyNot(c: Ctx, k: StructKind | 'home', x: number, y: number): string {
+  const S = c.S, home = k === 'home', sz = home ? 1 : NEW_SIZE;
+  if (home ? validPlot(c, x, y) : validSite(c, k, x, y)) return '';
+  if (home && canSettle(c, x, y)) return `${BALANCE.build.empties} homes already stand empty. Wait for people to move in`;
+  if (!home && UNIQUE.includes(k) && S.structs.some((s) => s.k === k && s.tribe === 0)) return `You already have a ${STRUCTS[k].name}`;
+  const near = new Set<string>();
+  let level = true, wet = false;
+  const h = S.h[idx(x, y)];
+  for (let j = 0; j <= sz; j++) for (let i = 0; i <= sz; i++) level &&= S.h[idx(x + i, y + j)] === h;
+  for (let j = -1; j <= sz; j++) for (let i = -1; i <= sz; i++) {
+    const t = idx(x + i, y + j), on = i >= 0 && j >= 0 && i < sz && j < sz;
+    if (c.bmap[t]) near.add('house');
+    if (on && isWater(S, x + i, y + j)) wet = true;
+    if (on && S.tree[t]) near.add('tree');
+    if (on && S.rock[t]) near.add('rock');
+    if (on && c.crops.has(t)) near.add('crop');
+  }
+  if (wet) return 'It would stand in the water';
+  if (near.has('house')) return 'Too close to another building';
+  if (near.has('rock')) return 'A boulder is in the way. Pick it up first';
+  if (near.has('tree')) return 'A tree is in the way. Pull it up first';
+  if (near.has('crop')) return 'Wheat is growing here';
+  if (!level) return 'The ground is not level here';
+  const r = roadAt(c.net, x + sz / 2, y + sz / 2);
+  if (r && r.d < (home ? 0.9 : sz / 2 + 0.38)) return 'It would stand on the road';
+  return k === 'fish' ? 'A fishing hut stands right beside water' : 'No room for it here';
 }
 
 /** What a place would mean for a building, in a few words. */
