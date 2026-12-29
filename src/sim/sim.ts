@@ -3,6 +3,7 @@ import { BMAX, STRUCTS, TOOL, TOOLS, type StructKind, type ToolId } from './defs
 import type { SimEvent } from './events';
 import { bloom, festival, rain } from './blessings';
 import { spreadTrees } from './flora';
+import { allFrom, gatherNext, grabGrain, isLoad, takeFrom, type Taken } from './gather';
 import { QUESTS } from './quests';
 import {
   PETS, feedPet, fixPet, mkPet, petCatch, stepPet, stepPoos, teach, watchLearn, type Habit, type Leash, type PetCtx, type PetKind,
@@ -332,6 +333,16 @@ export class Sim implements Ctx, PetCtx {
     return scoop(this, k);
   }
 
+  /** Take hold of a tile of ripe wheat. */
+  grabGrain(x: number, y: number): boolean {
+    return grabGrain(this, wrap(x), wrap(y));
+  }
+
+  /** The next thing of the kind in the hand is drawn up to it from the circle round (x, y). */
+  gather(x: number, y: number, treeKind?: (x: number, y: number) => number): Taken | null {
+    return gatherNext(this, wrap(x), wrap(y), treeKind);
+  }
+
   grabRock(x: number, y: number): boolean {
     return grabFlora(this, wrap(x), wrap(y), 'rock');
   }
@@ -340,17 +351,19 @@ export class Sim implements Ctx, PetCtx {
   drop(x: number, y: number, thrown = false): void {
     const h = this.S.held;
     if (!h) return;
-    this.S.held = null;
-    if (!petCatch(this, h, x, y, thrown)) land(this, h, x, y, thrown);
+    if (isLoad(h)) for (const o of allFrom(this.S)) this.landed(o, x, y, thrown);
+    else this.landed(this.release()!, x, y, thrown);
   }
 
   /**
    * Let go of the held object into the air. Physics then owns its motion and calls
    * `landed` when it comes to rest. It counts as part of the village while flying.
+   * Trees and rocks go one at a time, and counted things up to `n` at a time.
    */
-  release(): Held | null {
-    const h = this.S.held;
-    this.S.held = null;
+  release(n = 1e9): Held | null {
+    let h = this.S.held;
+    if (isLoad(h)) h = takeFrom(this.S, n);
+    else this.S.held = null;
     if (h) this.S.flying.push(h);
     return h;
   }
@@ -359,7 +372,8 @@ export class Sim implements Ctx, PetCtx {
   landed(obj: Held, x: number, y: number, thrown: boolean, quiet = false): void {
     const i = this.S.flying.indexOf(obj);
     if (i >= 0) this.S.flying.splice(i, 1);
-    if (!petCatch(this, obj, x, y, thrown)) land(this, obj, x, y, thrown, quiet);
+    const o: Held = obj.k === 'grain' ? { k: 'food', n: obj.n * BALANCE.gather.grainFood } : obj;
+    if (!petCatch(this, o, x, y, thrown)) land(this, o, x, y, thrown, quiet);
   }
 
   // ---------------------------------------------------------------- the pet

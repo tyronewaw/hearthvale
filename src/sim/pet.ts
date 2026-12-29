@@ -824,10 +824,11 @@ export function petCatch(c: Ctx, obj: Held, x: number, y: number, thrown: boolea
   }
   if (obj.k === 'food') {
     P.need.food = Math.min(100, P.need.food + obj.n * 3);
-    P.xp += 5;
-    P.love = Math.min(100, P.love + 4);
+    const part = Math.min(1, obj.n / BALANCE.scoop); // (poured out bit by bit, it is still one meal)
+    P.xp += 5 * part;
+    P.love = Math.min(100, P.love + 4 * part);
     c.emit({ k: 'gift', to: 'pet' });
-    nudgeNature(S, BALANCE.natureKind);
+    nudgeNature(S, BALANCE.natureKind * part);
     spark(c, P.x, P.y, 'heart', 4);
     petVoice(c, 'eat', P.kind);
     toast(c, `${P.name} eats out of your hand`);

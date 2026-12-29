@@ -163,7 +163,7 @@ describe('jobs and production', () => {
     const sim = flatSim(), S = sim.S;
     S.tree[idx(95, 95)] = 3;
     expect(sim.grabTree(95, 95, 1)).toBe(true);
-    expect(S.held).toEqual({ k: 'tree', tree: 1 });
+    expect(S.held).toEqual({ k: 'tree', tree: 1, at: idx(95, 95) });
     expect(S.tree[idx(95, 95)]).toBe(0);
   });
 

@@ -13,6 +13,16 @@ export interface ControlsHost {
   act(id: ToolId, hit: GroundHit): void;
   /** Try to pick something up with the hand at a screen point. True if something was grabbed. */
   tryGrab(clientX: number, clientY: number): boolean;
+  /** Does the hand hold things rather than a person? They stay in it until they're put down, poured or thrown. */
+  loaded(): boolean;
+  /** The button is held on something that can be gathered: draw more of it in. */
+  gather(dt: number): void;
+  /** The button is held with a full hand held still: pour some out. */
+  pour(dt: number): void;
+  /** Let one thing go. */
+  loadOne(): void;
+  /** Put it all down here, or throw it if the hand was moving. `gently` never throws. */
+  unload(gently: boolean): void;
   /** Let go of what the hand holds at this ground point. */
   drop(hit: GroundHit | null): void;
   /** Is the pet under this screen point? */
@@ -52,7 +62,7 @@ interface Drag {
   rep: boolean;
   /** Wrapped world point held under the pointer while panning. */
   grab: { x: number; z: number } | null;
-  mode: 'pan' | 'orbit' | 'carry' | 'pet' | 'cast' | 'draw' | null;
+  mode: 'pan' | 'orbit' | 'carry' | 'gather' | 'load' | 'pet' | 'cast' | 'draw' | null;
   /** Recent pointer speed (pixels a millisecond) and when it was measured. */
   v: number;
   vt: number;
@@ -71,6 +81,10 @@ const KEY_TOOLS: Record<string, ToolId> = {
 };
 const HOLD_DELAY = 380;
 const HOLD_EVERY = 140;
+/** Held this long, a press on something gathers (or, with a full hand, pours) instead of picking one up (or putting all down). */
+const GATHER_AFTER = 190;
+/** Shaking the hand empties it: this many quick turns, each at least this far (pixels), within this long. */
+const SHAKE = { turns: 5, far: 45, within: 800 };
 
 /**
  * Pointer, wheel, touch and keyboard input. Dragging empty land pans the camera as if the
@@ -85,6 +99,10 @@ export class Controls {
   private pinch: Pinch | null = null;
   /** The stroke being drawn, in client pixels. */
   private ink: Pt[] = [];
+  /** The way the hand is swinging, how far it has come since it turned, and when it last turned back. */
+  private sway = { dir: 0, run: 0, turns: [] as number[] };
+  /** When the hand last took or let go of things, so a quick pick-up and put-down isn't a double click on the land. */
+  private handled = 0;
   private keys = new Set<string>();
   private ndc = new Vector2();
   /** How fast the land is being pulled along (units a second), for the glide when it's let go. */
@@ -109,6 +127,7 @@ export class Controls {
     });
     el.addEventListener('dblclick', (e) => {
       // fly down to what was double-clicked
+      if (performance.now() - this.handled < 600) return;
       if (e.button || this.host.tool() !== 'hand' || !this.hover || this.host.overPet(e.clientX, e.clientY)) return;
       this.rig.flyTo(wrap(this.hover.x), wrap(this.hover.z), Math.min(this.rig.zoom, this.rig.zoom > 0.3 ? 0.2 : 0.06));
     });
@@ -144,6 +163,17 @@ export class Controls {
     return this.drag?.mode === 'cast';
   }
 
+  /** Drawing things in from the land. */
+  get gathering(): boolean {
+    return this.drag?.mode === 'gather' && performance.now() - this.drag.t0 > GATHER_AFTER;
+  }
+
+  /** The button is down with a full hand, held still enough to pour. */
+  get pouring(): boolean {
+    const d = this.drag, now = performance.now();
+    return d?.mode === 'load' && now - d.t0 > GATHER_AFTER && (d.v < 0.45 || now - d.vt > 60);
+  }
+
   /** A finger on the land, drawing a miracle. */
   get drawing(): boolean {
     return this.drag?.mode === 'draw';
@@ -172,6 +202,7 @@ export class Controls {
   }
 
   private startDrawing(x: number, y: number, btn: number, pt: string): void {
+    if (this.host.loaded()) return; // no finger free
     this.rig.still();
     this.drag = { x, y, btn, pt, moved: true, t0: performance.now(), last: 0, rep: false, grab: null, mode: 'draw', v: 0, vt: performance.now() };
     this.ink = [{ x, y }];
@@ -211,13 +242,18 @@ export class Controls {
       this.drag.mode = 'cast';
       this.drag.moved = true;
     } else if (e.button === 0 && this.host.tool() === 'hand') {
-      if (this.host.overPet(e.clientX, e.clientY)) {
+      if (this.host.loaded()) {
+        this.drag.mode = 'load';
+        this.drag.moved = true;
+        this.handled = performance.now();
+      } else if (this.host.overPet(e.clientX, e.clientY)) {
         // the pet can be stroked, never picked up
         this.drag.mode = 'pet';
         this.drag.moved = true;
       } else if (this.host.tryGrab(e.clientX, e.clientY)) {
-        this.drag.mode = 'carry';
+        this.drag.mode = this.host.loaded() ? 'gather' : 'carry';
         this.drag.moved = true;
+        this.handled = performance.now();
       }
     }
   }
@@ -246,7 +282,8 @@ export class Controls {
       const dx = e.clientX - d.x, dy = e.clientY - d.y;
       if (!d.moved && Math.hypot(dx, dy) > (d.pt === 'mouse' ? 6 : 12)) {
         d.moved = true;
-        if (d.btn === 0) {
+        // (a full hand can't take hold of the land, so then the right button moves it)
+        if (d.btn === 0 || (d.btn === 2 && this.host.loaded())) {
           d.mode = 'pan';
           const p = this.planePoint(d.x, d.y);
           d.grab = p ? { x: wrap(p.x), z: wrap(p.z) } : null;
@@ -258,7 +295,7 @@ export class Controls {
           d.rep = true;
           this.host.petSlap();
         } else if (!d.rep) this.host.petRub(px);
-      } else if (d.mode === 'carry' || d.mode === 'cast') {
+      } else if (d.mode === 'carry' || d.mode === 'cast' || d.mode === 'gather' || d.mode === 'load') {
         /* the held thing follows the hover point */
       } else if (d.moved && d.mode === 'pan' && d.grab) this.panTo(d.grab, e.clientX, e.clientY);
       else if (d.moved && d.mode === 'orbit') {
@@ -268,6 +305,25 @@ export class Controls {
       }
     }
     this.updateHover();
+    if (!d && e.pointerType === 'mouse') this.swayed(e.movementX || 0);
+  }
+
+  /** Shaking the hand lets go of what is in it. */
+  private swayed(dx: number): void {
+    const W = this.sway, dir = Math.sign(dx);
+    if (!dir) return;
+    if (dir !== W.dir) {
+      const now = performance.now();
+      if (W.run > SHAKE.far) W.turns.push(now);
+      W.turns = W.turns.filter((t) => now - t < SHAKE.within);
+      W.dir = dir;
+      W.run = 0;
+      if (W.turns.length >= SHAKE.turns && this.host.loaded()) {
+        W.turns.length = 0;
+        this.host.unload(true);
+      }
+    }
+    W.run += Math.abs(dx);
   }
 
   /** Move the camera so the grabbed world point sits under the pointer again. */
@@ -303,6 +359,15 @@ export class Controls {
       this.host.drop(this.hover);
       return;
     }
+    if (d?.mode === 'gather' || d?.mode === 'load') {
+      const quick = performance.now() - d.t0 <= GATHER_AFTER, touch = e.pointerType !== 'mouse';
+      this.handled = performance.now();
+      this.pointer = { x: e.clientX, y: e.clientY };
+      this.updateHover();
+      // a click puts everything down and a flick throws it; after pouring, what's left stays in the hand
+      if (!cancel && (touch || (d.mode === 'load' && (quick || (d.v >= 0.45 && performance.now() - d.vt <= 60))))) this.host.unload(false);
+      return;
+    }
     if (d?.mode === 'cast') {
       this.pointer = { x: e.clientX, y: e.clientY };
       this.updateHover();
@@ -325,7 +390,8 @@ export class Controls {
     if (!h) return;
     const tool = this.host.tool();
     if (d.btn === 2) {
-      if (this.host.overPet(e.clientX, e.clientY)) this.host.petSlap();
+      if (this.host.loaded()) this.host.loadOne();
+      else if (this.host.overPet(e.clientX, e.clientY)) this.host.petSlap();
       else this.host.act('lower', h);
     } else if (d.btn === 0 && !this.host.click(h) && tool !== 'hand') this.host.act(tool, h);
     if (e.pointerType !== 'mouse') {
@@ -373,6 +439,8 @@ export class Controls {
     } else if (k === 'h') this.host.toggleHelp();
     else if (k === 'g') {
       if (!e.repeat && !this.drag && !this.pinch && this.pointer) this.startDrawing(this.pointer.x, this.pointer.y, -1, 'key');
+    } else if (k === 'escape' || k === 'backspace') {
+      if (this.host.loaded()) this.host.unload(true);
     } else if (k === 'b') this.host.toggleBorder();
     else if (k === '+' || k === '=') this.rig.zoomBy(-0.1, null);
     else if (k === '-') this.rig.zoomBy(0.1, null);
@@ -399,8 +467,10 @@ export class Controls {
       rig.apply();
       this.updateHover();
     }
+    if (this.gathering) this.host.gather(rdt);
+    else if (this.pouring) this.host.pour(rdt);
     const d = this.drag, tool = this.host.tool();
-    if (d && !d.moved && (d.btn === 2 || (d.btn === 0 && (tool === 'raise' || tool === 'lower'))) && now - d.t0 > HOLD_DELAY && now - d.last > HOLD_EVERY && !(this.pointer && this.host.overPet(this.pointer.x, this.pointer.y))) {
+    if (d && !d.moved && ((d.btn === 2 && !this.host.loaded()) || (d.btn === 0 && (tool === 'raise' || tool === 'lower'))) && now - d.t0 > HOLD_DELAY && now - d.last > HOLD_EVERY && !(this.pointer && this.host.overPet(this.pointer.x, this.pointer.y))) {
       d.last = now;
       d.rep = true;
       this.updateHover();

@@ -42,6 +42,14 @@ const FLOWER_DIST = 34;
 
 const m4 = new Matrix4(), q4 = new Quaternion(), lean = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
 
+/** A tree's leaves at a season, by its kind (as in `S.tree`) and its tile's hash. */
+export function crownColour(kind: number, h: number, se: number): Color {
+  const pal = kind === 2 ? PINE[se]! : LEAF[se]!;
+  // blossom (index 3 of spring) is rare
+  return pal[kind !== 2 && se === 0 ? ((h >>> 9) % 23 === 0 ? 3 : (h >>> 9) % 3) : (h >>> 9) % pal.length]!;
+}
+export const rockColour = (h: number): Color => ROCK[(h >>> 4) % 3]!;
+
 /** The kind of tree (as in `S.tree`) that stands on a tile: pines high up, and by the sea small trees instead of bushes, which would hang over the bank. */
 export function treeKind(S: State, x: number, y: number): number {
   const kind = S.tree[idx(x, y)]!, h = surfaceY(S, x + 0.5, y + 0.5);
@@ -202,19 +210,17 @@ export class Flora {
           const gx = (surfaceY(S, px + 0.2, pz) - surfaceY(S, px - 0.2, pz)) * 2.5, gz = (surfaceY(S, px, pz + 0.2) - surfaceY(S, px, pz - 0.2)) * 2.5;
           if (k === 2) q4.premultiply(lean.setFromUnitVectors(up, v3.set(-gx, 1, -gz).normalize()));
           m4.compose(v3.set(ox + px, gy - 0.03 - (k === 2 ? 0.075 * sc : Math.min(0.12, Math.hypot(gx, gz) * 0.09)), oz + pz), q4, s3.set(sc, sc * (0.9 + ((h >>> 17) % 17) / 70), sc));
-          const pal = k === 1 ? PINE[se]! : LEAF[se]!;
-          // blossom (index 3 of spring) is rare
-          const ci = k !== 1 && se === 0 ? ((h >>> 9) % 23 === 0 ? 3 : (h >>> 9) % 3) : (h >>> 9) % pal.length;
+          const leaves = crownColour(k + 1, h, se);
           if (Math.hypot(ox + px - camX, oz + pz - camZ) > this.q.trees || near[k]![pick]! >= T.crown.instanceMatrix.count) {
             const i = farN[k]![pick]!++;
             T.far.setMatrixAt(i, m4);
-            T.far.setColorAt(i, pal[ci]!);
+            T.far.setColorAt(i, leaves);
           } else {
             const i = near[k]![pick]!++;
             T.crown.setMatrixAt(i, m4);
             T.trunk.setMatrixAt(i, m4);
             T.shade.setMatrixAt(i, m4);
-            T.crown.setColorAt(i, pal[ci]!);
+            T.crown.setColorAt(i, leaves);
           }
         }
         if (flower && se !== 3 && (se !== 2 || h % 4 === 0) && surfaceY(S, x + 0.5, y + 0.5) < ALPINE && ((h >>> 20) % 100) / 100 < this.q.flowers && Math.hypot(ox + x - camX, oz + y - camZ) < FLOWER_DIST) {
@@ -237,7 +243,7 @@ export class Flora {
           q4.setFromAxisAngle(up, ((h >>> 8) % 628) / 100);
           m4.compose(v3.set(ox + px, surfaceY(S, px, pz) + 0.05 * sc, oz + pz), q4, s3.set(sc * 1.15, sc * (0.8 + ((h >>> 14) % 30) / 80), sc));
           m.setMatrixAt(nr[k]!, m4);
-          m.setColorAt(nr[k]!, ROCK[(h >>> 4) % 3]!);
+          m.setColorAt(nr[k]!, rockColour(h));
           nr[k]!++;
         }
       }

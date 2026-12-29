@@ -143,7 +143,12 @@ export interface Vill {
 }
 
 /** What the god hand is holding. */
-export type Held = { k: 'v'; v: Vill } | { k: 'tree'; tree: number } | { k: 'rock'; rock: number } | { k: 'food' | 'wood'; n: number };
+export type Held = { k: 'v'; v: Vill } | { k: 'tree'; tree: number; at?: number; more?: Extra[] } | { k: 'rock'; rock: number; at?: number; more?: Extra[] } | { k: 'food' | 'wood' | 'grain'; n: number };
+/** Another tree or rock in the same armful: its kind or size, and the tile it came from. */
+export interface Extra {
+  v: number;
+  at: number;
+}
 
 export interface Stats {
   strokes: number;
@@ -175,6 +180,8 @@ export interface State {
   structs: Struct[];
   vills: Vill[];
   held: Held | null;
+  /** Crop tiles the hand has reaped, and when (in `t`) each is ripe again. */
+  cut: Record<number, number>;
   /** Things the hand threw or dropped that are still in the air (physics owns their motion). */
   flying: Held[];
   totem: [number, number] | null;

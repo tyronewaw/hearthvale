@@ -25,8 +25,9 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
     a god with a nature and two voices to argue about it, and a village that lives.
   - phase 21: the pets again ("looping until you can hold them against B&W2's pet models and say they're better"), this time judged beside
     real pictures of that game: all nine sculpted anew with loose hair and feathers, muscle, great hands, and faces, mouths and dances of their own.
-  - phase 23: more to do with the god hand (the user approved a four-agent design, linked in the PR). First, blessings drawn on the land.
-    Still to come, once phase 22's villagers are merged: the hand laid down and knocking, gathering an armful, and a reach that fades past the border.
+  - phase 23: more to do with the god hand (the user approved a four-agent design, linked in the PR). Blessings drawn on the land; then gathering by the
+    armful ("use Black and White 2's designs… left click hold, particles, AoE effect while picking up an area of rocks or grain… AoE increases based on power").
+    Still to come, once phase 22's villagers are merged: the hand laid down and knocking, gathering villagers, and a reach that fades past the border.
 
   - phase 24: the first of sixteen pieces the user ticked on the studio team's work plan: a sun that sets into the sea, a moon with phases, stars.
 
@@ -37,7 +38,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (input, tour, village, phone, blessings, migration, pet, rival, tiers, pwa, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (input, tour, village, phone, blessings, gather, migration, pet, rival, tiers, pwa, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -50,7 +51,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - Close looks, all with the clock stepped by hand (`scripts/stage.mjs`), so each is quick and repeatable; usage at the top of each script:
   - `npm run petlook -- monkey1 --act idle,eat@1.2,dance --view front,side,back,face,head,mug,profile,hand,palm,foot [--seq 8] [--size 900] [--tod 0.93] [--calm] [--al -1|1]` → `shots/pet-<name>.jpg`
   - `npm run handlook -- [pose …] --view game,top,palm,thumb,close,front,nails [--god -1|1] [--power 1]` → `shots/hand.jpg`
-  - `npm run playlook -- [stroke slap leash grab tree store miracles draw folk nature]` plays with a real mouse → `shots/play-*.jpg`
+  - `npm run playlook -- [stroke slap leash grab tree store gather gatherfilm miracles draw folk nature]` (`gather --what tree,rock,grain,wood --best 900 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
   - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night]`
 - `npm run voicesheet` rewrites the villager voice sheet (`voices/`) from `src/audio/voice-lines.json`; `npm run voices -- <zip or folder>` turns recordings (the user's, or `scripts/voicegen/` output) into game clips.
 - `npm run voicepreview` strings the clips together as the game plays them, for listening: `shots/voices-preview.mp3` (villagers) and `shots/pet-<kind>.mp3` (each pet's sounds at young pitch, then some at baby and grand pitch).
@@ -79,6 +80,7 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   balance.ts  every tunable number ("proto" = the prototype's, "×N" = scaled for 128²)
   events.ts   SimEvent union (terrain, flora, season, toast, sfx, spark, ui)
   flora.ts    tree spread (treeCanGrow, spreadTrees)
+  gather.ts   armfuls: the hand's power, how far and fast it gathers, what it can hold, reaping and regrowing wheat
   village.ts  the prototype's village rules on the torus: fields, levelFor, recheck, findSpot,
               settlers/residents/workers/builders, production, syncResidents, popCount,
               validSite/placeStruct, the hand's grab/land rules. Works on a Ctx (the Sim).
@@ -132,6 +134,7 @@ src/render/   three.js only, and it reads sim state
   hand.ts     the god hand: sculpted, skinned, eight blended poses, a painted sun, leans with motion, casts a shadow
   miracle.ts  blessings as balls of light: held, poured, thrown, bursting
   stroke.ts   the line of light left by the finger while a blessing is drawn: reeled into the palm, or burnt out
+  whirl.ts    gathering: the wind round the hand (streaks, motes), things spiralling up, the heap they make in the palm
   leash.ts    the rope from hand or stake to the loop round the pet's neck (`PetView.tie`), lying over its body; swing.ts: what hangs from the hand lags and settles
   scale.ts    sim→world mapping: STEP per level, SEA_FLOOR, WATER_Y, surfaceY/standY
   camera-rig.ts orbit camera around a wrapped focus; zoom also tilts and strengthens the bend
@@ -263,6 +266,17 @@ legacy/       the 2D prototype (design reference; do not edit)
       `GESTURE` holds the thresholds; its test draws 200 wobbly copies of each shape and 300 scribbles. A very wobbly circle can still pass for Level.
     - It costs what the key costs. The blessing goes into the hand to pour or throw, and the hand is empty again afterwards (`drawn` in main). A miss is free.
     - While drawing, the `write` pose puts the fingertip exactly on the line, and `uClear` holds the hand in front of the hillside in depth alone.
+  - **Gathering** (phase 23, after Black & White 2's own hand): a press on a tree, rock, patch of wheat or store pile takes one; holding it (190 ms) draws in
+    everything of that kind from a circle round the hand, nearest first, and sweeping reaches more.
+    - Radius, speed and armful all grow with `handPower(S)`, the square root of the most people you've had (`BALANCE.gather`). It is one function, so it can follow belief later.
+    - With the mouse the load stays in the hand (`isLoad`). Click puts it all down, holding still pours it, press and flick throws it scattered,
+      right-click lets one go, right-drag moves the land, and Esc, Backspace, another tool or shaking the hand puts it down gently. On touch, lifting the finger drops it.
+      Villagers are still press, drag, release.
+    - Trees and rocks are kept one by one (`Held.more`, each with the tile it came from, so a save puts it back); landed ones take the nearest free tile (`freeTile`).
+      Trees that land in the sea or by the Hearth become wood, as before. Wheat is a sheaf a tile, worth `grainFood`, and grows back in `regrow` seconds (`S.cut`).
+    - What the hand takes keeps its colours: `crownColour`/`rockColour` by the tile it came from (`at`), and loose leaves turn with the season (`turnLeaves`).
+      Wheat is ripe only in summer and autumn (`harvest`).
+    - Snow on trees and rocks belongs to the ground beneath them, or a tree thrown over a green valley would turn white in the air.
   - **A thrown blessing is paid for as it leaves the hand** (`sim.payFor`, then `useTool(…, paid)` where it lands), and at most three are in the air.
   - **Camera:** drags with momentum, zooms to the pointer, and comes right down to the pet's nose.
   - A tree between the camera and what it looks at dissolves.
@@ -357,7 +371,8 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Gravity is 14 u/s²** (1 unit ≈ a villager's height × 2): snappy arcs, not floaty.
 - **Culling.** `GameRenderer.cull()` tests each of the 64 chunks against the camera frustum using its *bent* bounds: the drop is lowest at the far corner and highest at the near one, plus 2.2 headroom for trees and huts. The terrain hides culled chunks, and the flora only lays out instances in visible chunks. Instanced meshes stay `frustumCulled = false` because their bounds are unbent.
 - **Tree LOD.** Trees beyond `quality.trees` units (26 / 20 / 11) from the camera use a lighter crown with a plain cheap trunk; it also stands in for the near crowns in the shadow pass. The flora re-lays out when the visible chunk set or the camera's 4-unit LOD cell changes.
-- **Budgets (`npm run perf`, 1280×800, village of about 80; it fails when over).** High 230 calls / 2.2M triangles, medium 160 / 1.25M,
+- **Budgets (`npm run perf`, 1280×800, village of about 80; it fails when over).** For the world alone; the god hand may add 8 calls / 50k and an armful
+  of 24 trees 16 / 80k more. (Until phase 23 the probe never drew the hand, because the loading screen caught the mouse: older figures leave it out.) High 230 calls / 2.2M triangles, medium 160 / 1.25M,
   low 145 / 1.15M (raised in phase 19: grass, leaf-card trees and a finer terrain mesh; the game is PC-only and the user's GPU is an RX 7900 XTX).
   - phase 21 (pets with loose hair): high 1.54M–2.11M (222–228 calls); medium 0.90–1.13M (140–154); low 0.82–0.99M (111–124).
   - phase 20 (every model sculpted): high 1.53M–2.10M (222–228 calls); medium 0.90–1.12M (140–154); low 0.81–0.98M (111–129). Nose to nose with
