@@ -27,7 +27,8 @@ import { Goods } from './goods';
 import { Graves } from './graves';
 import { Leash } from './leash';
 import { castsShadow, worldMat } from './materials';
-import { Miracles } from './miracle';
+import { Miracles, type Landed } from './miracle';
+import type { Pour } from '../sim/miracles';
 import { Nap } from './nap';
 import { Particles } from './particles';
 import { Post } from './post';
@@ -65,6 +66,8 @@ export interface ViewState {
   handTouch?: boolean;
   /** The blessing held in the hand as a ball of light, and whether it can be cast yet. */
   miracle?: { id: ToolId; ready: boolean } | null;
+  /** What is running out of the hand. */
+  pour?: Pour | null;
   /** The leash: what it's tied to (the hand, or a stake at a torus point), or null for none. */
   leash?: 'hand' | [number, number] | null;
   /** Things in the air (from physics). */
@@ -148,7 +151,7 @@ export class GameRenderer {
   readonly border: Border;
   private post: Post | null;
   /** Thrown blessings that came down since the game last looked. */
-  readonly landed: { id: ToolId; x: number; z: number }[] = [];
+  readonly landed: Landed[] = [];
   private dirty = new Set<number>();
   /** Which chunks the camera can see this frame (frustum test on bent bounds). */
   readonly vis = new Uint8Array(CHUNKS * CHUNKS);

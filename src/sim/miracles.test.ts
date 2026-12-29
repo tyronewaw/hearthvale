@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import { powerCap } from './belief';
-import { burntAt, costOf, domeAt, wetAt } from './miracles';
+import { barTools, burntAt, costOf, domeAt, wetAt } from './miracles';
 import { reapable } from './gather';
 import { deserialize, serialize } from './save';
 import { Sim, homeGrowth } from './sim';
@@ -96,6 +96,17 @@ describe('what a miracle costs', () => {
 });
 
 describe('who has which', () => {
+  it('stand in the bar in fixed places, the last three empty until they are given', () => {
+    const S = sim.S, common = ['hand', 'build', 'totem', 'water', 'fest'];
+    S.tier = 0;
+    expect(barTools(S)).toEqual([...common, null, null, null]);
+    S.tier = 1;
+    expect(barTools(S)).toEqual([...common, 'heal', 'shield', null]);
+    S.tier = -2;
+    expect(barTools(S)).toEqual([...common, 'fire', 'bolt', 'meteor']);
+    expect(barTools(S, true)).toHaveLength(11);
+  });
+
   it('Water comes with a village, and the Festival with a big one', () => {
     sim.S.best = 10;
     expect(sim.pourFrom('water', X, Y)).toBe(false);

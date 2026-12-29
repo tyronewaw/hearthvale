@@ -1,7 +1,9 @@
 import { BALANCE } from '../sim/balance';
-import { STRUCTS, STRUCT_KINDS, TOOLS, inPlay, type StructKind, type ToolId } from '../sim/defs';
+import { STRUCTS, STRUCT_KINDS, TOOL, inPlay, isMiracle, type StructKind, type ToolId } from '../sim/defs';
 import { DAY, HANDS, SEASONS, season, tod, type Hands, type State } from '../sim/world';
-import { SHAPES, isDrawn, shapeSvg, type Drawn } from '../input/gesture';
+import { CALLS, SHAPES, shapeOf, shapeSvg, type Shape } from '../input/gesture';
+import { costOf, rested } from '../sim/miracles';
+import { lately } from '../sim/nature';
 import { glyph, picture } from './icons';
 import { blueHomes, tribePop } from '../sim/village';
 import { QUESTS } from '../sim/quests';
@@ -60,7 +62,7 @@ export class Ui {
 
   constructor(private h: UiHandlers) {
     for (const e of document.querySelectorAll<HTMLElement>('[data-g]')) e.insertAdjacentHTML('afterbegin', glyph(e.dataset.g!));
-    $('shapes').innerHTML = (Object.keys(SHAPES) as Drawn[]).filter(inPlay).map((k) => `<div>${shapeSvg(k)}<b>${TOOLS.find((t) => t.id === k)!.name}</b></div>`).join('');
+    $('shapes').innerHTML = (Object.keys(SHAPES) as Shape[]).filter((k) => k !== 'spiral' && CALLS[k].some(inPlay)).map((k) => `<div>${shapeSvg(k)}<b>${CALLS[k].map((id) => TOOL[id]!.name).join(' or ')}</b></div>`).join('');
     face('bMenu', 'menu', 'Menu');
     face('bHelp', 'help', 'Help');
     face('bNew', 'globe', 'New world');
@@ -158,14 +160,20 @@ export class Ui {
     document.body.classList.toggle('paused', p);
   }
 
-  /** A line about a tool, shown over the toolbar while you point at it and for a while after you pick it. */
-  private describe(id: ToolId, k: BuildPick, best: number, stay: boolean): void {
-    const T = TOOLS.find((t) => t.id === id)!, wood = (n: number) => (n ? `${n} wood` : 'free');
-    const [name, cost, text] = id === 'build'
-      ? k === 'home' || k === 'road' || k === 'clear' ? [PLAIN[k].name, k === 'clear' ? '' : 'free', PLAIN[k].desc] : [STRUCTS[k].name, wood(STRUCTS[k].wood), STRUCTS[k].desc]
-      : [T.name, best < T.need ? `unlocks at ${T.need} villagers` : T.cost ? `${T.cost} prayer power` : '', T.desc];
-    const el = $('desc');
-    el.innerHTML = `${isDrawn(id) ? shapeSvg(id) : ''}<b>${name}</b>${cost ? `<i>${cost}</i>` : ''}<span>${text}${isDrawn(id) ? ' Or draw its shape on the land.' : ''}</span>`;
+  /** A line about a tool, shown over the toolbar while you point at it and for a while after you pick it. Null is a gift not yet given. */
+  private describe(id: ToolId | null, k: BuildPick, stay: boolean): void {
+    const el = $('desc'), S = this.barS, wood = (n: number) => (n ? `${n} wood` : 'free');
+    if (!S) return;
+    if (!id) {
+      const way = lately(S), far = Math.abs(way);
+      el.innerHTML = `<b>A gift</b><span>Kind gods are given one miracle here, and cruel gods another. ${far < 0.08 ? 'It has not made up its mind about you yet.' : `It is leaning towards something ${way > 0 ? 'gentle' : 'wicked'}.`} Go on as you mean to, and it will come.</span>`;
+    } else {
+      const T = TOOL[id]!, shape = shapeOf(id);
+      const [name, cost, text] = id === 'build'
+        ? k === 'home' || k === 'road' || k === 'clear' ? [PLAIN[k].name, k === 'clear' ? '' : 'free', PLAIN[k].desc] : [STRUCTS[k].name, wood(STRUCTS[k].wood), STRUCTS[k].desc]
+        : [T.name, this.barAll ? '' : S.best < T.need ? `unlocks at ${T.need} villagers` : isMiracle(id) ? `${costOf(S, id)} prayer power` : T.cost ? `${T.cost} prayer power` : '', T.desc];
+      el.innerHTML = `${shape ? shapeSvg(shape) : ''}<b>${name}</b>${cost ? `<i>${cost}</i>` : ''}<span>${text}${shape ? ' Or hold <kbd>G</kbd> and draw its shape.' : ''}</span>`;
+    }
     el.classList.add('peek');
     clearTimeout(this.descT);
     if (!stay) this.descT = window.setTimeout(() => el.classList.remove('peek'), id === 'build' ? 500 : 7000);
@@ -180,16 +188,27 @@ export class Ui {
     if (html && ms) this.descT = window.setTimeout(() => el.classList.remove('peek'), ms);
   }
 
-  drawBar(tool: ToolId, bsel: BuildPick, best: number, hands: Hands, have: readonly StructKind[]): void {
-    const bar = $('bar'), sub = $('sub'), hover = (el: HTMLElement, id: ToolId, k: BuildPick) => {
-      el.onpointerenter = (e) => e.pointerType === 'mouse' && this.describe(id, k, best, true);
-      el.onpointerleave = (e) => e.pointerType === 'mouse' && this.describe(tool, bsel, best, false);
+  private barS: State | null = null;
+  private barAll = false;
+  private bar: readonly (ToolId | null)[] = [];
+
+  /** `tools` stand in the bar in key order (null: a gift not given yet); `all` says nothing is locked. */
+  drawBar(S: State, tool: ToolId, bsel: BuildPick, tools: readonly (ToolId | null)[], have: readonly StructKind[], all: boolean): void {
+    const hands = S.hands, bar = $('bar'), sub = $('sub'), hover = (el: HTMLElement, id: ToolId | null, k: BuildPick) => {
+      el.onpointerenter = (e) => e.pointerType === 'mouse' && this.describe(id, k, true);
+      el.onpointerleave = (e) => e.pointerType === 'mouse' && this.describe(tool, bsel, false);
     };
-    bar.innerHTML = TOOLS.map((t, i) => {
-      const lk = best < t.need;
-      return `<button class="tool ${t.need ? 'bless' : 'work'}${t.id === tool ? ' on' : ''}${lk ? ' locked' : ''}" id="t-${t.id}" aria-pressed="${t.id === tool}" aria-label="${t.name}${lk ? `, unlocks at ${t.need} villagers` : ''}">` +
-        `<span class="stone">${glyph(t.id)}<kbd>${(i + 1) % 10}</kbd></span><span class="nm">${t.name}</span><em>${lk ? glyph('folk') + t.need : t.cost ? glyph('faith') + t.cost : ''}</em></button>`;
+    // (a gift that has just come glows)
+    const fresh = this.barS === S ? tools.filter((id, i) => id && this.bar.length > i && this.bar[i] === null) : [];
+    [this.barS, this.barAll, this.bar] = [S, all, tools];
+    bar.innerHTML = tools.map((id, i) => {
+      const key = i < 10 ? `<kbd>${(i + 1) % 10}</kbd>` : '';
+      if (!id) return `<button class="tool bless gift" id="t-gift${i}" aria-label="A gift not yet given"><span class="stone">${glyph('gift')}${key}</span><span class="nm">A gift</span><em></em></button>`;
+      const t = TOOL[id]!, lk = !all && S.best < t.need, magic = isMiracle(id);
+      return `<button class="tool ${magic || t.need ? 'bless' : 'work'}${id === tool ? ' on' : ''}${lk ? ' locked' : ''}${fresh.includes(id) ? ' fresh' : ''}" id="t-${id}" aria-pressed="${id === tool}" aria-label="${t.name}${lk ? `, unlocks at ${t.need} villagers` : ''}">` +
+        `<span class="stone">${glyph(id)}${magic ? '<i class="rest"></i>' : ''}${key}</span><span class="nm">${t.name}</span><em>${lk ? glyph('folk') + t.need : all ? '' : magic ? glyph('faith') + `<u>${costOf(S, id)}</u>` : t.cost ? glyph('faith') + t.cost : ''}</em></button>`;
     }).join('');
+    this.freshen(S);
     sub.classList.toggle('show', tool === 'build');
     // (there is only ever one Hearth, so it needs no card once it stands)
     const picks = PICKS.filter((k) => k !== 'hearth' || !have.includes(k));
@@ -206,11 +225,11 @@ export class Ui {
       el.onpointerenter = () => this.say(`<b>Who builds? ${WHO[h][0]}</b><span>${WHO[h][1]}.</span>`, 0);
       el.onpointerleave = () => this.say('', 1);
     }
-    for (const t of TOOLS) {
-      const el = $('t-' + t.id);
-      el.onclick = () => this.h.pickTool(t.id);
-      hover(el, t.id, bsel);
-    }
+    tools.forEach((id, i) => {
+      const el = $(id ? 't-' + id : 't-gift' + i);
+      el.onclick = () => (id ? this.h.pickTool(id) : this.describe(null, bsel, false));
+      hover(el, id, bsel);
+    });
     for (const k of picks) {
       const el = $('s-' + k);
       el.onclick = () => this.h.pickStruct(k);
@@ -219,9 +238,27 @@ export class Ui {
     const key = tool + bsel;
     if (key !== this.barKey) {
       // say what a newly picked tool does; the very first drawing of the bar stays quiet
-      if (this.barKey) this.describe(tool, bsel, best, false);
+      if (this.barKey) this.describe(tool, bsel, false);
       this.barKey = key;
     }
+  }
+
+  /** What changes from moment to moment in the bar: what miracles cost, which are resting or out of reach, how near a gift is. */
+  private freshen(S: State): void {
+    if (this.barAll) return;
+    this.bar.forEach((id, i) => {
+      if (!id) {
+        const need = BALANCE.nature.tier[i === this.bar.length - 1 ? 1 : 0]![0]!, way = lately(S), el = $('t-gift' + i);
+        el.style.setProperty('--near', String(Math.min(1, Math.abs(way) / need)));
+        el.classList.toggle('dark', way < 0);
+        return;
+      }
+      if (!isMiracle(id)) return;
+      const el = $('t-' + id), cost = costOf(S, id), u = el.querySelector('u');
+      if (u) u.textContent = String(cost);
+      el.style.setProperty('--rest', String(1 - rested(S, id)));
+      el.classList.toggle('poor', S.faith < cost * (id === 'fest' ? 1 : BALANCE.miracles.least));
+    });
   }
 
   /** While something is being laid or placed, the menu keeps out of the way. */
@@ -233,6 +270,7 @@ export class Ui {
   hud(S: State, rdt: number): void {
     if ((this.hudT -= rdt) > 0) return;
     this.hudT = 0.25;
+    if (this.barS === S) this.freshen(S);
     const cap = powerCap(S), daily = dailyPower(S), prayer = prayerPower(S), full = S.faith >= cap - 0.5;
     $('hf').textContent = String(Math.floor(S.faith));
     $('hfb').style.width = Math.min(100, (S.faith / cap) * 100) + '%';

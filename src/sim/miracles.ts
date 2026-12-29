@@ -9,7 +9,7 @@
 import { BALANCE } from './balance';
 import { awe, might, powerCap } from './belief';
 import { festival } from './blessings';
-import { TOOL, type MiracleId } from './defs';
+import { MIRACLES, TOOL, TOOLS, type MiracleId, type ToolId } from './defs';
 import type { Strike as StrikeKind } from './events';
 import { mark } from './land';
 import { lately, nudgeNature } from './nature';
@@ -39,6 +39,11 @@ export function hasMiracle(S: State, id: MiracleId): boolean {
 export function rested(S: State, id: MiracleId): number {
   const r = S.rest[id];
   return r && r[0] > S.t ? 1 - (r[0] - S.t) / r[1] : 1;
+}
+/** The tools as they stand in the bar. The last three places are gifts, for a kind god or a cruel one: null until you are far enough gone. */
+export function barTools(S: State, all = false): (ToolId | null)[] {
+  const plain = TOOLS.filter((t) => !t.side).map((t) => t.id), kind = MIRACLES.filter((id) => TOOL[id]!.side === 1), cruel = MIRACLES.filter((id) => TOOL[id]!.side === -1);
+  return all ? [...plain, ...kind, ...cruel] : [...plain, ...kind.map((id, i) => [id, cruel[i]!].find((o) => hasMiracle(S, o)) ?? null)];
 }
 const tire = (S: State, id: MiracleId, used: number): void => {
   const s = M.rest * Math.max(0.25, Math.min(1, used));

@@ -1,5 +1,5 @@
 import { Vector2, type Vector3 } from 'three';
-import { TOOLS, type ToolId } from '../sim/defs';
+import type { ToolId } from '../sim/defs';
 import { wd, wrap, type State } from '../sim/world';
 import type { CameraRig } from '../render/camera-rig';
 import type { Pt } from './gesture';
@@ -44,8 +44,14 @@ export interface ControlsHost {
   petLet(): void;
   /** Is this a blessing that's held in the hand, to be poured or thrown? */
   castable(id: ToolId): boolean;
-  /** Let the held blessing go here: thrown if the hand was moving, poured out if not. */
-  cast(id: ToolId, hit: GroundHit): void;
+  /** Begin to pour the held miracle out here. False if it can't be. */
+  pourOut(hit: GroundHit): boolean;
+  /** The button is up: the hand closes on what is left of it. */
+  pourDone(): void;
+  /** Let go of the held miracle: thrown if the hand was swinging, or a drop of it spilt here if not. */
+  toss(hit: GroundHit | null): void;
+  /** The tool standing at this place in the bar (0 is the first). */
+  toolAt(i: number): ToolId | null;
   /** The finger touches the land to draw a miracle. */
   drawStart(): void;
   /** It has moved on: the stroke so far (pixels), and the ground under it now. */
@@ -94,7 +100,8 @@ interface Pinch {
   grab: { x: number; z: number } | null;
 }
 
-const KEY_TOOLS: Record<string, ToolId> = Object.fromEntries(TOOLS.map((t, i) => [String((i + 1) % 10), t.id]));
+/** A miracle pours once the button has been down this long and the hand is slower than this (pixels a millisecond), or after `POUR_LATEST` at any speed. */
+const POUR_AFTER = 170, POUR_SPEED = 0.45, POUR_LATEST = 650;
 const HOLD_DELAY = 380;
 const HOLD_EVERY = 140;
 /** A press shorter than this, that hardly moved, is a click: what it picked up stays in the hand. */
@@ -467,7 +474,8 @@ export class Controls {
     if (d?.mode === 'cast') {
       this.pointer = { x: e.clientX, y: e.clientY };
       this.updateHover();
-      if (!cancel && this.hover) this.host.cast(this.host.tool(), this.hover);
+      if (d.rep) this.host.pourDone();
+      else if (!cancel) this.host.toss(this.hover);
       return;
     }
     if (d?.mode === 'pan' && !cancel) {
@@ -534,7 +542,7 @@ export class Controls {
     if (t && t.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
     const k = e.key.toLowerCase();
     if (k === 'shift') this.shift = true;
-    const tool = KEY_TOOLS[k];
+    const n = /^\d$/.test(k) ? (Number(k) + 9) % 10 : -1, tool = n < 0 ? null : this.host.toolAt(n);
     if (tool) this.host.setTool(tool);
     else if (k === ' ') {
       e.preventDefault();
@@ -579,6 +587,14 @@ export class Controls {
     if (c?.mode === 'carry' && c.crowd && this.host.loaded()) c.mode = 'gather';
     if (this.gathering) this.host.gather(rdt);
     else if (this.pouring) this.host.pour(rdt);
+    // held still, or for long enough, a miracle runs out of the hand; let go in full swing, it flies
+    if (c?.mode === 'cast' && !c.rep && this.hover) {
+      const held = now - c.t0, still = now - c.vt > 60 || c.v < POUR_SPEED;
+      if (held > POUR_LATEST || (held > POUR_AFTER && still)) {
+        if (this.host.pourOut(this.hover)) c.rep = true;
+        else c.mode = null;
+      }
+    }
     const d = this.drag, tool = this.host.tool();
     if (d && !d.moved && shapes(tool) && d.btn !== 1 && now - d.t0 > HOLD_DELAY && now - d.last > HOLD_EVERY && !(this.pointer && this.host.overPet(this.pointer.x, this.pointer.y))) {
       d.last = now;

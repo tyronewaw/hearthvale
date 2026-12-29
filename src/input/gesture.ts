@@ -9,7 +9,11 @@ export interface Pt {
   x: number;
   y: number;
 }
-export type Drawn = 'bloom' | 'flat' | 'rain' | 'isle' | 'fest';
+export type Shape = 'zigzag' | 'spiral' | 'star' | 'loop' | 'double' | 'peak' | 'square';
+/** What each shape calls. Where there are two, a kind god gets the first and a cruel one the second. */
+export const CALLS: Record<Shape, readonly ToolId[]> = {
+  zigzag: ['water'], spiral: ['water'], star: ['fest'], loop: ['heal', 'fire'], double: ['shield', 'bolt'], peak: ['verdant', 'meteor'], square: ['flat'],
+};
 
 export const GESTURE = {
   /** Shortest stroke that counts, and the smallest it may be across (pixels). */
@@ -17,6 +21,8 @@ export const GESTURE = {
   minSize: 44,
   /** How close a stroke must be to its shape (1 is perfect), and how far ahead of the next shape. */
   accept: 0.77,
+  /** (a scribble makes a loop easily, so a loop must be a better one) */
+  acceptLoop: 0.81,
   lead: 0.04,
   /** A stroke this much longer than wide is a line, not a shape. */
   thin: 0.24,
@@ -37,13 +43,21 @@ const star = Array.from({ length: 6 }, (_, i) => {
   return { x: Math.cos(a), y: Math.sin(a) };
 });
 
-/** The shape of each miracle as the game shows it (y down, first point first). */
-export const SHAPES: Record<Drawn, Pt[]> = {
-  bloom: spiral(2.25),
-  flat: P(0, 0, 1, 0, 1, 1, 0, 1, 0, 0),
-  rain: P(0, 0, 1, 0.22, 0, 0.5, 1, 0.76, 0.06, 1),
-  isle: P(0, 1, 0.5, 0, 1, 1),
-  fest: star,
+/** A ribbon's loop: up from one side, over the top and down again across itself, with tails this long. */
+const ribbon = (tail: number, wide = 1): Pt[] => Array.from({ length: 60 }, (_, i) => {
+  const t = ((i / 59) * 2 - 1) * tail;
+  return { x: t * (t * t - 1) * wide, y: t * t };
+});
+
+/** The shapes as the game shows them (y down, first point first). */
+export const SHAPES: Record<Shape, Pt[]> = {
+  zigzag: P(0, 0, 1, 0.22, 0, 0.5, 1, 0.76, 0.06, 1),
+  spiral: spiral(2.25),
+  star,
+  loop: ribbon(1.32),
+  double: P(0, 0, 0.27, 1, 0.5, 0.3, 0.73, 1, 1, 0),
+  peak: P(0, 1, 0.5, 0, 1, 1),
+  square: P(0, 0, 1, 0, 1, 1, 0, 1, 0, 0),
 };
 
 const mirror = (p: Pt[]): Pt[] => p.map((q) => ({ x: -q.x, y: q.y }));
@@ -52,12 +66,14 @@ const fromEach = (p: Pt[]): Pt[][] => p.slice(1).map((_, i) => [...p.slice(i, -1
 const bothWays = (list: Pt[][]): Pt[][] => list.flatMap((p) => [p, [...p].reverse()]);
 
 /** Every way of drawing each shape, and shapes that are near one but mean nothing (`null`). */
-const WAYS: [Drawn | null, Pt[][]][] = [
-  ['bloom', bothWays([1.6, 2, 2.4, 2.8, 3.3].flatMap((t) => [0, 1, 2, 3].flatMap((q) => [1, -1].map((w) => turn(spiral(t, w), (q * TAU) / 4)))))],
-  ['flat', bothWays(fromEach(SHAPES.flat))],
-  ['rain', bothWays([SHAPES.rain, mirror(SHAPES.rain), P(0, 0, 1, 0.3, 0, 0.7, 1, 1), P(0, 0, 1, 0.17, 0, 0.38, 1, 0.6, 0, 0.8, 1, 1)].flatMap((p) => [p, mirror(p)]))],
-  ['isle', bothWays([SHAPES.isle, P(0, 1, 0.4, 0.1, 0.5, 0, 0.6, 0.1, 1, 1)])],
-  ['fest', bothWays(fromEach(SHAPES.fest))],
+const WAYS: [Shape | null, Pt[][]][] = [
+  ['spiral', bothWays([1.6, 2, 2.4, 2.8, 3.3].flatMap((t) => [0, 1, 2, 3].flatMap((q) => [1, -1].map((w) => turn(spiral(t, w), (q * TAU) / 4)))))],
+  ['square', bothWays(fromEach(SHAPES.square))],
+  ['zigzag', bothWays([SHAPES.zigzag, mirror(SHAPES.zigzag), P(0, 0, 1, 0.3, 0, 0.7, 1, 1), P(0, 0, 1, 0.17, 0, 0.38, 1, 0.6, 0, 0.8, 1, 1)].flatMap((p) => [p, mirror(p)]))],
+  ['peak', bothWays([SHAPES.peak, P(0, 1, 0.4, 0.1, 0.5, 0, 0.6, 0.1, 1, 1)])],
+  ['star', bothWays(fromEach(SHAPES.star))],
+  ['loop', bothWays([1.18, 1.32, 1.5].flatMap((t) => [0.7, 1, 1.5].map((w) => ribbon(t, w))))],
+  ['double', bothWays([SHAPES.double, P(0, 0, 0.27, 1, 0.5, 0, 0.73, 1, 1, 0), P(0, 0, 0.25, 1, 0.5, 0.6, 0.75, 1, 1, 0)])],
   [null, bothWays([...fromEach(P(0, 1, 0.5, 0, 1, 1, 0, 1)), P(0, 0, 0, 1, 1, 1), P(0, 0, 1, 0, 1, 1), P(0, 0, 0.5, 1, 1, 0), P(0, 1, 0, 0, 1, 1, 1, 0), P(0, 0, 0, 1, 1, 1, 1, 0), P(0, 1, 0, 0, 1, 0, 1, 1)])],
 ];
 
@@ -134,7 +150,7 @@ function bendOf(p: Pt[], n: number): number {
 }
 
 /** What each shape scores for this stroke, best first (1 is perfect). Empty if it is too small or only a line. */
-export function scores(stroke: readonly Pt[]): { id: Drawn | null; score: number }[] {
+export function scores(stroke: readonly Pt[]): { id: Shape | null; score: number }[] {
   if (stroke.length < 3 || pathLength(stroke) < GESTURE.minPath) return [];
   const { w, h } = box(stroke), big = Math.max(w, h);
   if (big < GESTURE.minSize || Math.min(w, h) < big * GESTURE.thin) return [];
@@ -142,20 +158,21 @@ export function scores(stroke: readonly Pt[]): { id: Drawn | null; score: number
   return READY.map(([id, list]) => {
     let d = 9;
     for (const l of leans) for (const t of list) d = Math.min(d, apart(l, t, d));
-    return { id, score: id === 'flat' && bendOf(s, 4) < GESTURE.corner ? 0 : 1 - d / Math.SQRT1_2 };
+    return { id, score: id === 'square' && bendOf(s, 4) < GESTURE.corner ? 0 : 1 - d / Math.SQRT1_2 };
   }).sort((a, b) => b.score - a.score);
 }
 
-/** Which miracle this stroke calls, if any. */
-export function recognise(stroke: readonly Pt[]): Drawn | null {
+/** Which shape this stroke is, if any. */
+export function recognise(stroke: readonly Pt[]): Shape | null {
   const [a, b] = scores(stroke);
-  return a?.id && a.score >= GESTURE.accept && a.score - b!.score >= GESTURE.lead ? a.id : null;
+  return a?.id && a.score >= (a.id === 'loop' ? GESTURE.acceptLoop : GESTURE.accept) && a.score - b!.score >= GESTURE.lead ? a.id : null;
 }
 
-export const isDrawn = (id: ToolId): id is Drawn => id in SHAPES;
+/** The shape that calls this, if it can be drawn. */
+export const shapeOf = (id: ToolId): Shape | null => (Object.keys(CALLS) as Shape[]).find((k) => CALLS[k].includes(id)) ?? null;
 
 /** A small picture of a shape: the stroke, with a dot where it begins. */
-export function shapeSvg(id: Drawn): string {
+export function shapeSvg(id: Shape): string {
   const p = SHAPES[id], xs = p.map((q) => q.x), ys = p.map((q) => q.y);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), k = 32 / Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0);
   const ox = (48 - (Math.max(...xs) - x0) * k) / 2, oy = (48 - (Math.max(...ys) - y0) * k) / 2;
