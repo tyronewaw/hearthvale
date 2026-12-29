@@ -119,7 +119,8 @@ describe('winning them over', () => {
     const sim = redSim(), S = sim.S, red = S.homes.find((b) => b.tribe === 1)!;
     sim.sandbox = true;
     S.best = 999;
-    sim.useTool('bloom', 70, 62);
+    sim.hurl('water');
+    sim.burst('water', 70, 62, 0, 0);
     expect(red.bel).toBeCloseTo(BALANCE.impressBless);
     S.nature = 0; // (a kind god impresses them more: feel.test.ts)
     sim.choosePet('monkey', 'Pip', 70.5, 61.5);
@@ -196,7 +197,8 @@ describe('Red tribe life', () => {
     expect(rivalMood(S, red)).toMatch(/celebrating/);
     sim.sandbox = true;
     S.best = 999;
-    sim.useTool('bloom', 70, 62);
+    sim.hurl('water');
+    sim.burst('water', 70, 62, 0, 0);
     expect(red.bel).toBeCloseTo(BALANCE.impressBless * BALANCE.rivalFestJoy);
     // it ends, and the next one is a couple of days away
     for (let i = 0; i < BALANCE.rivalFestSeconds; i++) stepRival(sim, 1);

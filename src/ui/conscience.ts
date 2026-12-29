@@ -3,7 +3,7 @@
  * and Pocket, a magpie who hopes you won't. They speak now and then, one at a time, and never nag.
  */
 export type Voice = 'glim' | 'pocket';
-export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm';
+export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm' | 'kindwork' | 'cruelwork' | 'kindgift' | 'cruelgift';
 
 const LINES: Record<Moment, [Voice, string][]> = {
   throw: [['pocket', 'Ha! Look at them go. Further next time.'], ['glim', 'Oh! They landed softly… but do ask first.'], ['pocket', 'Mine would have cleared the roof.'], ['glim', 'I shut my eyes for that one.']],
@@ -28,6 +28,10 @@ const LINES: Record<Moment, [Voice, string][]> = {
   faraway: [['glim', 'We are far from anyone who knows you. Your hand is growing thin.'], ['pocket', 'Out here you are only weather. Turn back.']],
   wreck: [['glim', 'There were people in there. They are standing in the road.'], ['pocket', 'And down it comes. They will not forget your name now.'], ['glim', 'That was somebody\'s whole life, that roof.']],
   storm: [['pocket', 'Now THAT is weather. Look at them run.'], ['glim', 'It is only rain. Why does it feel like shouting?']],
+  kindwork: [['glim', 'Oh, that is what hands are for.'], ['pocket', 'Very pretty. Does it do anything?'], ['glim', 'See? Their shoulders came down.']],
+  cruelwork: [['pocket', 'Warm in here, is it not?'], ['glim', 'They built all that. It took them years.'], ['pocket', 'Again. I blinked.'], ['glim', 'It will grow back. Things do. That is not a reason.']],
+  kindgift: [['glim', 'Something new has come to your hand. You earned it by being gentle.'], ['pocket', 'A reward for good behaviour. How very dull.']],
+  cruelgift: [['pocket', 'Feel that? Something wicked just arrived. Try it. Try it now.'], ['glim', 'I hoped that one would stay away.']],
   kindly: [['glim', 'Your hand is starting to shine. Had you noticed?']],
   cheekily: [['pocket', 'Your fingertips have gone a lovely scorched black.']],
   hungry: [['glim', 'Your friend is hungry. Bring it a basket from the store.'], ['pocket', 'That stomach. I can hear it from here.']],

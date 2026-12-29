@@ -254,6 +254,116 @@ export class Audio {
     this.note(f, t, 0.35, 'sine', 0.03);
   }
 
+  // ----- miracles
+  private pours: Record<string, { g: GainNode; f: BiquadFilterNode } | null> = {};
+  private spill = 0;
+  /** A miracle pouring from the hand: water falls, fire roars, the kind ones shimmer. Null when nothing pours. */
+  pour(id: string | null): void {
+    const ac = this.ready();
+    if (!ac) return;
+    const t = ac.currentTime, sway = 1 + 0.12 * Math.sin(t * 5.3) + 0.08 * Math.sin(t * 13.1);
+    this.stream('water', id === 'water', 0.13 * sway, 1700, 0.5);
+    this.stream('drum', id === 'water', 0.07, 420, 0.8);
+    this.stream('fire', id === 'fire', 0.3 * sway, 210 * sway, 0.6);
+    this.stream('spit', id === 'fire', 0.035 * sway, 2600, 0.9);
+    this.stream('air', id === 'heal' || id === 'shield' || id === 'verdant' || id === 'fest', 0.022, 3200, 2.2);
+    if (!id || t < this.spill) return;
+    if (id === 'fire') {
+      this.noise(t, 0.03, 1400 + Math.random() * 2600, 0.12); // a crackle
+      this.spill = t + 0.05 + Math.random() * 0.14;
+    } else if (id === 'heal' || id === 'verdant' || id === 'fest' || id === 'shield') {
+      const S = id === 'shield' ? [392, 587, 784] : id === 'verdant' ? [330, 392, 494, 587] : id === 'heal' ? [523, 659, 784, 988, 1175] : SCALE;
+      this.note(S[Math.floor(Math.random() * S.length)]! * (id === 'fest' ? 2 : 1), t, id === 'shield' ? 1.4 : 0.8, 'sine', 0.032);
+      this.spill = t + (id === 'fest' ? 0.09 : 0.14) + Math.random() * 0.1;
+    }
+  }
+  private stream(k: string, on: boolean, vol: number, freq: number, q: number): void {
+    this.pours[k] = this.hiss(this.pours[k] ?? null, on ? 1 : 0, vol, freq, q);
+  }
+
+  /** Noise whose pitch falls away as it dies, rounder than `noise`: thunder, a blast, a gust. */
+  private boom(t0: number, d: number, f0: number, f1: number, vol: number, rise = 0.004): void {
+    const ac = this.ac!, n = Math.floor(ac.sampleRate * Math.min(d, 2)), buf = ac.createBuffer(1, n, ac.sampleRate), ch = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = buf;
+    src.loop = true;
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(f0, t0);
+    f.frequency.exponentialRampToValueAtTime(f1, t0 + d);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + rise);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+    src.connect(f).connect(g).connect(this.master!);
+    src.start(t0);
+    src.stop(t0 + d + 0.05);
+  }
+
+  private struck: Record<string, number> = {};
+  /** Something a miracle does to the world. `vol` is how near it is, 0..1. */
+  strike(what: string, vol: number): void {
+    const ac = this.ready();
+    if (!ac || vol < 0.04) return;
+    const t = ac.currentTime, v = vol;
+    // (a dozen of the same at once is one sound)
+    if (t - (this.struck[what] ?? -9) < 0.07) return;
+    this.struck[what] = t;
+    if (what === 'bolt' || what === 'link') {
+      const k = what === 'bolt' ? v : v * 0.45;
+      this.noise(t, 0.05, 5200, 0.5 * k); // the crack
+      this.noise(t + 0.03, 0.12, 2300, 0.4 * k);
+      this.boom(t + 0.02, what === 'bolt' ? 0.5 : 0.25, 1500, 180, 0.5 * k);
+      if (what === 'bolt') this.boom(t + 0.16, 2.6, 260, 48, 0.55 * k, 0.12); // and the sky answers
+    } else if (what === 'crackle') {
+      for (let i = 0; i < 4; i++) this.noise(t + Math.random() * 0.25, 0.02, 3000 + Math.random() * 3000, 0.16 * v);
+    } else if (what === 'meteor') {
+      this.boom(t, 1.8, 900, 42, 0.95 * v);
+      this.slide(95, 26, t, 1.1, 'sine', 0.6 * v);
+      for (let i = 0; i < 9; i++) this.noise(t + 0.35 + Math.random() * 1.1, 0.05, 500 + Math.random() * 1500, 0.14 * v); // stones coming down
+    } else if (what === 'blaze') {
+      this.boom(t, 0.9, 1100, 140, 0.55 * v, 0.03);
+      this.slide(130, 45, t, 0.4, 'sine', 0.3 * v);
+    } else if (what === 'splash') {
+      this.noise(t, 0.5, 850, 0.42 * v);
+      this.boom(t, 0.35, 700, 160, 0.35 * v);
+      this.noise(t + 0.3, 0.8, 2600, 0.12 * v);
+    } else if (what === 'gust') {
+      this.boom(t, 0.9, 380, 1500, 0.4 * v, 0.28);
+      [196, 294, 392].forEach((f, i) => this.note(f, t + i * 0.05, 1.5, 'sine', 0.07 * v));
+    } else if (what === 'heal') {
+      [523, 659, 784, 1047, 1319].forEach((f, i) => this.note(f, t + i * 0.075, 1.6, 'sine', 0.06 * v));
+      this.note(262, t, 1.9, 'triangle', 0.05 * v);
+    } else if (what === 'wood') {
+      for (let i = 0; i < 14; i++) this.noise(t + i * 0.07 + Math.random() * 0.05, 0.05, 420 + i * 60, 0.13 * v);
+      this.noise(t + 0.3, 1.1, 2200, 0.14 * v);
+      [294, 370, 440, 587].forEach((f, i) => this.note(f, t + 0.15 + i * 0.13, 1.3, 'triangle', 0.045 * v));
+    } else if (what === 'firework') {
+      this.boom(t, 0.55, 1300, 90, 0.5 * v);
+      for (let i = 0; i < 10; i++) this.noise(t + 0.25 + Math.random() * 0.9, 0.018, 3600 + Math.random() * 2600, 0.09 * v);
+    } else if (what === 'cheer') {
+      [392, 523, 659, 784, 1047].forEach((f, i) => this.note(f, t + i * 0.09, 0.6, 'triangle', 0.08 * v));
+      this.noise(t, 0.35, 3000, 0.12 * v);
+    } else if (what === 'douse' || what === 'snuff') {
+      this.noise(t, 0.9, 5200, 0.16 * v);
+      this.noise(t, 0.4, 2400, 0.1 * v);
+    } else if (what === 'fizzle') {
+      this.slide(1180, 780, t, 0.4, 'sine', 0.07 * v);
+      this.noise(t, 0.3, 3200, 0.12 * v);
+    }
+  }
+
+  /** The whistle of something coming down out of the sky, or a rocket going up. */
+  whistle(up: boolean, vol: number): void {
+    const ac = this.ready();
+    if (!ac || vol < 0.05) return;
+    const t = ac.currentTime;
+    if (up) this.slide(620, 1900, t, 0.75, 'sine', 0.028 * vol);
+    else {
+      this.slide(1500, 210, t, 0.95, 'sine', 0.05 * vol);
+      this.boom(t, 0.95, 300, 2200, 0.28 * vol, 0.8);
+    }
+  }
+
   sfx(k: string): void {
     const ac = this.ready();
     if (!ac) return;
@@ -275,6 +385,11 @@ export class Audio {
     else if (k === 'fizzle') {
       this.noise(t, 0.4, 2600, 0.06);
       this.slide(520, 240, t, 0.35, 'sine', 0.04);
+    } else if (k === 'hiss') this.noise(t, 0.7, 5000, 0.12);
+    else if (k === 'gift') {
+      // something new comes to the hand
+      [196, 294, 392, 587, 784, 1175].forEach((f, i) => this.note(f, t + i * 0.11, 2.4, 'sine', 0.07));
+      this.slide(98, 196, t, 1.6, 'triangle', 0.07);
     } else if (k === 'uproot') this.uproot(t);
     else if (k === 'charm') [392, 523, 784].forEach((f, i) => this.slide(f, f * 1.5, t + i * 0.05, 0.5, 'sine', 0.035));
     else if (k === 'grab') this.note(880, t, 0.08, 'triangle', 0.08);

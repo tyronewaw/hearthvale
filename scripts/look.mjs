@@ -88,8 +88,8 @@ try {
       r.fx = x + 0.5; r.fz = y + 0.5; r.zoom = Math.max(0, zoom); r.yaw = yaw; r.apply();
       window.__hv.setTime((day - 1) * 150 + tod * 150);
       S.rains = []; S.fest = 0; S.rival.fest = 0; hv.setTool('hand');
-      if (name === 'rain') { hv.sim().useTool('rain', x, y); hv.setTool('rain'); }
-      if (name === 'bloom') hv.sim().useTool('bloom', x, y);
+      if (name === 'rain') { hv.sim().burst('water', x, y, 0, 0); hv.setTool('water'); }
+      if (name === 'bloom') hv.sim().burst('verdant', x, y, 0, 0);
       if (name === 'festival') hv.sim().useTool('fest', x, y);
       if (name === 'redfest') S.rival.fest = 30;
       if (name === 'ghost') { hv.setTool('build'); document.getElementById('s-farm')?.click(); }

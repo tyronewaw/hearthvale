@@ -3,6 +3,7 @@ import { CHUNK, CHUNKS, wd } from '../sim/world';
 import { G, GROUND_GLSL, groundUniforms, type GroundMaps } from './ground';
 import { MARKS_GLSL, markUniforms } from './border';
 import { extendShader, worldMat } from './materials';
+import { skyUniforms } from './skycolour';
 import { PAVING_GLSL } from './roads';
 import { SUB, WATER_Y } from './scale';
 import { TURF, turfTexture } from './turf';
@@ -52,12 +53,12 @@ function groundMaterial(): MeshLambertMaterial {
   const near = 11; // closer than this the flowers are real ones (flora.ts)
   const uTurf = { value: turfTexture(1024) };
   return extendShader(worldMat(new MeshLambertMaterial()), 'ground', (sh) => {
-    Object.assign(sh.uniforms, groundUniforms, markUniforms, { uTurf });
+    Object.assign(sh.uniforms, groundUniforms, markUniforms, { uTurf, uWetSky: skyUniforms.uHorizon });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float level;\nvarying vec3 vGP;\nvarying vec2 vGN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGP = (modelMatrix * vec4(position, 1.0)).xyz;\nvGN = vec2(normal.y, level);');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vGP;\nvarying vec2 vGN;\nuniform sampler2D uTurf;\n#define PETAL 0.95 * smoothstep(${near.toFixed(1)}, ${(near * 1.9).toFixed(1)}, 1.0 / gl_FragCoord.w)\n#define PETAL_FAR smoothstep(26.0, 58.0, 1.0 / gl_FragCoord.w)\n${GROUND_GLSL}\n${MARKS_GLSL}\n${CRACKS_GLSL}\n${PAVING_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vGP;\nvarying vec2 vGN;\nuniform sampler2D uTurf;\nuniform vec3 uWetSky;\n#define PETAL 0.95 * smoothstep(${near.toFixed(1)}, ${(near * 1.9).toFixed(1)}, 1.0 / gl_FragCoord.w)\n#define PETAL_FAR smoothstep(26.0, 58.0, 1.0 / gl_FragCoord.w)\n${GROUND_GLSL}\n${MARKS_GLSL}\n${CRACKS_GLSL}\n${PAVING_GLSL}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
   vec4 gBig = texture2D(uNoise, vGP.xz / 32.0), gMid = texture2D(uNoise, vGP.xz / 8.0), gFine = texture2D(uNoise, vGP.xz / 2.0);
   vec3 gMask;
@@ -95,7 +96,22 @@ function groundMaterial(): MeshLambertMaterial {
     gEmber += vec3(0.30, 0.060, 0.010) * exp(-ck.z * 9.0) * hot * (1.0 - open) * 0.55;
   }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gEmber + gGlow;')
-      .replace('#include <opaque_fragment>', `{ vec4 marks = groundMarks(vGP.xz, length(vViewPosition), 1.0 - smoothstep(0.24, 0.42, gRoad(vGP.xz).x)); outgoingLight = mix(outgoingLight, marks.rgb, marks.a * smoothstep(${(WATER_Y - 0.03).toFixed(3)}, ${(WATER_Y + 0.01).toFixed(3)}, vGP.y)); }\n#include <opaque_fragment>`)
+      .replace('#include <opaque_fragment>', `{
+  vec4 won = gWonder(vGP.xz);
+  // rain lies in the hollows and gives back the sky
+  float wet = smoothstep(0.1, 0.6, won.g + (gMid.r - 0.5) * 0.3) * (1.0 - gMask.z);
+  if (wet > 0.0) {
+    vec3 eye = normalize(vViewPosition);
+    float pool = smoothstep(0.60, 0.66, gBig.r * 0.35 + gMid.g * 0.5 + gFine.r * 0.15) * smoothstep(0.55, 0.95, vGN.y), fres = pow(1.0 - clamp(dot(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), pool), eye), 0.0, 1.0), 4.0);
+    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.62, 0.66, 0.72), pool * wet * 0.7);
+    outgoingLight = mix(outgoingLight, uWetSky, wet * mix(0.02 + 0.22 * fres, 0.16 + 0.75 * fres, pool));
+  }
+  outgoingLight += wonderLight(vGP.xz, diffuseColor.rgb, won, gMid, gFine);
+  // char goes on smouldering a little while after the flames
+  float ash = smoothstep(0.93, 1.0, won.r) * smoothstep(0.60, 0.74, gFine.g * 0.6 + gFine.b * 0.4) * (0.6 + 0.4 * sin(uTime * 2.3 + gMid.r * 40.0));
+  outgoingLight += vec3(1.5, 0.30, 0.04) * ash;
+}
+{ vec4 marks = groundMarks(vGP.xz, length(vViewPosition), 1.0 - smoothstep(0.24, 0.42, gRoad(vGP.xz).x)); outgoingLight = mix(outgoingLight, marks.rgb, marks.a * smoothstep(${(WATER_Y - 0.03).toFixed(3)}, ${(WATER_Y + 0.01).toFixed(3)}, vGP.y)); }\n#include <opaque_fragment>`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
   normal = normalize(normal + (viewMatrix * vec4(gLean.x, 0.0, gLean.y, 0.0)).xyz);
   {

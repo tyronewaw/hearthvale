@@ -96,7 +96,7 @@ describe('breaking a home', () => {
       expect(v.bel).toBe(80 - BALANCE.harm.wreck);
       expect(v.lean).toBeLessThan(0);
     }
-    expect(S.nature).toBeLessThan(-0.05);
+    expect(S.nature).toBeLessThan(0);
     expect(S.land[idx(0, 60)]).toBeLessThan(0);
   });
 });

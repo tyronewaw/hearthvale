@@ -80,6 +80,7 @@ uniform float uReach;
 uniform vec4 uWhirl;
 varying vec3 vGrass;
 varying vec4 vLit;
+varying vec3 vWon;
 ${GROUND_GLSL}
 #define CURSOR_BLUR(r) 0.0
 ${CURSOR_GLSL}
@@ -128,18 +129,27 @@ vec2 cellHash(vec2 c) {
   float gFlat = min(1.0, length(gLay));
   transformed.xz += gLay * blade.z * (0.4 + 0.6 * blade.z) * gTall * 1.15;
   transformed.y *= 1.0 - 0.78 * gFlat;
+  // a ring of light running out over the land lays it over as it goes by
+  for (int i = 0; i < 4; i++) {
+    if (i >= uRings) break;
+    vec2 gO = mod(gAt - uRingAt[i].xy + GN * 0.5, GN) - GN * 0.5;
+    float gR = length(gO), gHit = smoothstep(1.1, 0.0, abs(gR - uRingAt[i].z)) * min(1.0, dot(uRingCol[i], vec3(0.8)));
+    transformed.xz += gO / max(gR, 0.01) * gHit * blade.z * blade.z * gTall * 1.3;
+    transformed.y *= 1.0 - 0.45 * gHit * blade.z;
+  }
   transformed.xz += gAt;
   transformed.y += gHF.r - 0.012;
   vGrass = gCol * mix(vec3(0.84, 0.9, 0.82), vec3(1.2, 1.28, 1.04), blade.z) * (0.9 + 0.2 * blade.w);
   vGrass *= 1.0 + (gust - 0.5) * 0.35 * blade.z;
   // a blessing's ring lights the blades as it lights the ground
-  vLit = vec4(uCursorCol, cursorMark(transformed.xz, 0.05));`);
+  vLit = vec4(uCursorCol, cursorMark(transformed.xz, 0.05));
+  vWon = wonderLight(gAt, vGrass, gWonder(gAt), gMid, gFine);`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;\nvarying vec4 vLit;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;\nvarying vec4 vLit;\nvarying vec3 vWon;')
         // blades are lit like the ground under them, from both sides
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vGrass;')
-        .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, vLit.rgb, vLit.a);\n#include <opaque_fragment>');
+        .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight + vWon, vLit.rgb, vLit.a);\n#include <opaque_fragment>');
     });
     mat.side = 2;
     this.near = make(false, 0, this.nearN);

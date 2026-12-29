@@ -5,6 +5,8 @@
  */
 import { canReach, drown, letGo, raise, served } from './building';
 import { FRONT, ROAD, byRoad, roadAt, type RoadNet } from './roads';
+import { nudgeNature } from './nature';
+import { wetAt } from './miracles';
 import { BALANCE, RULES } from './balance';
 import { BMAX, BN, BTH, LODGE, STRUCTS, ROLE_NAME, UNIQUE, type StructKind } from './defs';
 import type { SimEvent, SparkKind } from './events';
@@ -195,7 +197,7 @@ function elbowRoom(c: Ctx, x: number, y: number): boolean {
 export const BLANK = {
   type: 'resident' as VillType, role: 'settler' as Vill['role'], job: null, home: null, think: 0, blocked: 0, tribe: 0 as Tribe, c: 0, sk: 0, face: 0, st: '' as Vill['st'], t: 0, dizzy: 0,
   wave: 0, mv: false, spot: null, spotT: 0, carry: 0, goal: null, chop: null, plant: null,
-  ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, end: 0, more: 0, lives: 0, grief: 0, kids: 0, bel: BALANCE.belStart as number, lean: 0, hail: 0, in: false, rush: 0, help: 0, load: 0,
+  ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, end: 0, more: 0, lives: 0, grief: 0, kids: 0, bel: BALANCE.belStart as number, lean: 0, hail: 0, in: false, rush: 0, help: 0, load: 0, spur: 0,
 };
 
 /** Someone new: a grown-up unless told otherwise. */
@@ -824,7 +826,7 @@ function stepWorker(c: Ctx, w: Vill, dt: number, night: number): void {
         w.st = 'work';
         w.carry = 0;
         faceHome(w, b);
-        workOn(c, b, (dt * BALANCE.homeBuilder * (1 + Math.max(0, -S.nature) * BALANCE.cheekyBuild)) / BALANCE.homeWork[b.lv]!);
+        workOn(c, b, (dt * BALANCE.homeBuilder * willing(S, w) * (1 + Math.max(0, -S.nature) * BALANCE.cheekyBuild)) / BALANCE.homeWork[b.lv]!);
       } else {
         w.st = '';
         w.carry = 1;
@@ -859,12 +861,12 @@ function stepWorker(c: Ctx, w: Vill, dt: number, night: number): void {
   }
   w.mv = false;
   w.st = 'work';
-  const se = season(S.t), rainy = S.rains.some((r) => tdist(r.x, r.y, j.x, j.y) < (r.r ?? 5)) ? 2.5 : 1;
-  if (w.role === 'farmer') S.food += dt * BALANCE.farmerFood * BALANCE.farmSeason[se]! * (j.fert > 0 ? 2 : 1) * rainy;
-  else if (w.role === 'fisher') S.food += dt * BALANCE.fisherFood * (se === 3 ? 0.7 : 1);
-  else if (w.role === 'priest') gainPower(S, dt * BALANCE.priestFaith * (0.5 + w.bel / 100));
+  const se = season(S.t), will = willing(S, w), rainy = wetAt(S, centreX(j), centreY(j)) ? 2.5 : 1;
+  if (w.role === 'farmer') S.food += dt * BALANCE.farmerFood * BALANCE.farmSeason[se]! * (j.fert > 0 ? 2 : 1) * rainy * will;
+  else if (w.role === 'fisher') S.food += dt * BALANCE.fisherFood * (se === 3 ? 0.7 : 1) * will;
+  else if (w.role === 'priest') gainPower(S, dt * BALANCE.priestFaith * (0.5 + w.bel / 100) * will);
   else if (w.role === 'forester') {
-    w.t += dt;
+    w.t += dt * will;
     if (w.t > 6) {
       w.t = 0;
       if (w.chop && S.tree[idx(...w.chop)]) {
@@ -923,6 +925,9 @@ function drawn(c: Ctx, w: Vill, b: Home): boolean {
   if (w.st === 'sit') w.st = '';
   return true;
 }
+
+/** How hard someone works: harder for a while after they were healed, or saw lightning. */
+export const willing = (S: State, v: Vill): number => (v.spur > S.t ? BALANCE.miracles.will : 1);
 
 /** One villager step. */
 export function stepV(c: Ctx, v: Vill, dt: number, night: number): void {
@@ -1113,11 +1118,6 @@ export function grabFlora(c: Ctx, x: number, y: number, what: 'tree' | 'rock', k
   return true;
 }
 
-/** Move the god's nature towards kind (+) or mischievous (−); it moves less the further it has gone. */
-export function nudgeNature(S: State, d: number): void {
-  S.nature = Math.max(-1, Math.min(1, S.nature + d * (1 - Math.max(0, S.nature * Math.sign(d)) * 0.7)));
-}
-
 /** Where the store's piles stand, beside our Hearth. */
 export function storeSpots(S: State): { k: 'food' | 'wood'; x: number; y: number }[] {
   const H = S.structs.find((s) => s.k === 'hearth' && s.tribe === 0);
@@ -1136,7 +1136,7 @@ export function startle(c: Ctx, x: number, y: number, r: number): void {
     if (n++ < 4) spark(c, v.x, v.y, 'bang', 1);
   }
   if (n) {
-    nudgeNature(c.S, -BALANCE.natureCheeky * 0.4);
+    nudgeNature(c.S, 'fright', -1, 0.4);
     c.S.scare = Math.min(1, c.S.scare + BALANCE.scareBoulder);
     mark(c, x, y, 2.2, -1);
     awe(c, 'fright', x, y, r + 5, BALANCE.awe.fright, -1);
@@ -1214,7 +1214,7 @@ export function marvel(c: Ctx, x: number, y: number, r: number): void {
 /** An armful of food or wood comes to rest: a gift to whoever is there, or it is carried home to the store. */
 function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number): void {
   // (a gift poured out bit by bit counts as the one gift it is)
-  const S = c.S, b = c.bmap[idx(Math.floor(x), Math.floor(y))], share = Math.min(1, n / BALANCE.scoop), kind = BALANCE.natureKind * share;
+  const S = c.S, b = c.bmap[idx(Math.floor(x), Math.floor(y))], share = Math.min(1, n / BALANCE.scoop);
   sfx(c, 'land');
   if (k === 'wood' && feedSite(c, x, y, n)) {
     // (a chore well done: it says nothing about what kind of god you are)
@@ -1240,7 +1240,7 @@ function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number):
       c.emit({ k: 'gift', to: red ? 'red' : 'home' });
       voice(c, 'grow', x, y, home.id);
       marvel(c, x, y, 4);
-      return nudgeNature(S, kind);
+      return nudgeNature(S, 'gift', 1, share);
     }
   }
   S[k] = Math.min(999, S[k] + n);
@@ -1309,7 +1309,7 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
   if (thrown) {
     if (!quiet) {
       S.stat.throws++;
-      nudgeNature(S, -BALANCE.natureCheeky * share);
+      nudgeNature(S, 'throw', -1, share);
     }
     spark(c, x, y, 'star', 1);
   } else if (!quiet) S.stat.drops++;

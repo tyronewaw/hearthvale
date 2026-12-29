@@ -45,6 +45,10 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
     "so terraforming atm dont need"). Raise, Lower, Level and Rise are out of play behind `RULES.shaping` (code and tests kept), and new worlds have wide plains.
   - the main menu (the user's ask: "we need a main menu", after Black & White 2's). See *The main menu*.
 
+  - phase 28: the miracles again ("Miracles need a rework, think black and white two"): eight of them, each poured or thrown to do clearly different things,
+    three that only a kind god is given and three that only a cruel one is, and a nature that takes ages to earn ("getting super good or super evil takes ages
+    and takes even longer to go the other way"). War comes next.
+
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
 ## Commands
@@ -52,7 +56,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (input, tour, village, building, phone, blessings, gather, buttons, palm, migration, menu, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (input, tour, village, building, phone, miracles, gather, buttons, palm, migration, menu, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -65,6 +69,8 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - `node scripts/icons.mjs` regenerates `public/icons/*.png` from `scripts/hut.webp` (made by `uiart`).
 - `npm run perf` checks draw calls and triangles against the budgets on every tier at three zooms (`--parts` breaks them down), with a grown village.
   `--save crowd.json` measures a big village instead, against budgets of its own (make one with `SAVE=/tmp/crowd.json DAYS=14 npm run balance`).
+- `npm run wonderlook -- fire bolt [--how pour,throw] [--tod 0.93] [--zoom 0.2] [--every 5] [--save village.json] [--at open|fields|village|wood]` films miracles used with a
+  real mouse, a contact sheet each: `shots/wonder-<name>-<pour|throw>.jpg`. Look at day *and* night after any change.
 - `npm run buildshots` renders every building (home levels, work buildings, a site at three stages, Red homes) into `shots/buildings.png`, for reviewing building art.
 - `npm run petshots` renders every pet species at every growth stage into `shots/pets-growth.jpg` (3×3), for reviewing pet art.
 - Close looks, all with the clock stepped by hand (`scripts/stage.mjs`), so each is quick and repeatable; usage at the top of each script:
@@ -119,7 +125,9 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   pet.ts      the god pet (prototype mkPet/startAct/finishAct/stepPet/teach/watchLearn): needs,
               habit-weighted action choice, species help/mischief, tricks, stages, leash, droppings,
               petCatch (trees dropped on it are snacks, gently dropped villagers are playmates)
-  blessings.ts bloom / rain / festival effects (tools in defs.TOOLS; the pet's tricks use them too)
+  miracles.ts the eight miracles: cost, rest, pouring (`startPour`/`stepPour`/`endPour`), thrown (`burst`), and what is left standing or on its way (`stepMiracles`)
+  nature.ts   how good or evil you are: a slow scale with inertia, and the gifts it opens (`stepTier`)
+  blessings.ts the older effects some miracles and the creature's tricks still use
   quests.ts   the quest chain (prototype's 13 + pen + tricks), stable ids, remapQuest() for older saves
   migrate.ts  migrateV2(): the prototype's 64² save set into a cleared basin at the planet's centre
   rival.ts    the Red tribe: spawnRival (far shore), beliefRate/stepRival (winning homes over, the
@@ -173,7 +181,10 @@ src/render/   three.js only, and it reads sim state
   pet-props.ts what it holds: its meal, sticks, seeds, a watering can
   pets.ts     PetView: which creature, where, how big, what it is feeling; footprints, nature, thought bubble, pick()
   hand.ts     the god hand: sculpted, skinned, eight blended poses, a painted sun, leans with motion, casts a shadow
-  miracle.ts  blessings as balls of light: held, poured, thrown, bursting
+  miracle.ts  miracles as balls of light: held, thrown
+  wonders.ts  what each miracle looks like when it pours, flies and lands, driven by the sim's `strike` events, `S.zones` and `S.strikes`
+  scars.ts    a map of what miracles leave on the ground (soot, wet, glow, holy light) and the rings that run out over it, read by the ground, grass and water shaders
+  bits.ts, ribbons.ts, dome.ts the wonders' particles, lightning and fiery tails, and the Shield
   stroke.ts   the line of light left by the finger while a blessing is drawn: reeled into the palm, or burnt out
   nap.ts      which way the grass lies where the hand has been over it
   whirl.ts    gathering: the wind round the hand (streaks, motes), things spiralling up, the heap they make in the palm
@@ -350,7 +361,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **LOD.** Close, middle and far models by distance from the camera. Empty instanced meshes are hidden, since they would still cost a draw call.
 - **The mouse is Black & White 2's** (its manual: https://archive.org/stream/manual_BLACK_AND_WHITE_2/BLACK_AND_WHITE_2_djvu.txt). A right click never does anything to the world. Smoke section `buttons` tries every button on everything and checks no land height changes.
   - Left is the hand or the tool: click picks up and keeps, click puts down, click as it swings throws, press-pull-release carries, hold gathers or pours; on open ground it lays the hand down, on a home or the Hearth a click knocks; rub the creature to stroke, swipe hard to slap.
-  - Right-drag moves the land, a double right-click flies there. Middle-drag turns and tilts. Hold G to draw. Keys: 1 Hand, 2 Build, 3 Totem, 4 Bloom, 5 Rain, 6 Festival; Esc and Backspace empty the hand or go back to it.
+  - Right-drag moves the land, a double right-click flies there. Middle-drag turns and tilts. Hold G to draw. Keys: 1 Hand, 2 Build, 3 Totem, 4 Water, 5 Festival, 6 to 8 the gifts; Esc and Backspace empty the hand or go back to it.
   - Presses are timed by the event's own clock (`stamp`), so a slow frame can't turn a click into a hold.
 - **Reshaping is off** (`RULES.shaping` in `balance.ts`): `inPlay(id)` in `defs.ts` keeps its tools, blessings, drawn shapes and creature tricks out of the bar, Help and quests. Older saves keep their land exactly.
 - **The hand** picks what is *drawn* under the pointer: the pointer's ray against whole people, trees and rocks (`meets`, `tilesUnder` in `picking.ts`, `pickThing` in main), with a few pixels' slack. A building under the pointer beats a near miss, and hides what's behind it.
@@ -368,7 +379,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Things you do with it** (phase 20, as in Black & White 2): pull up trees and rocks (a tug, then roots and clods), scoop food and wood from the
     store's piles, hold a blessing as a ball of light and pour it (hold the button) or throw it, rub the pet to stroke it, swipe hard to slap.
     What you carry swings on its weight (`swing.ts`).
-  - **Drawing blessings** (phase 23): hold G and draw. Bloom is a spiral, Rain a zigzag, Festival a star (Level a square and Rise a caret, when shaping is on).
+  - **Drawing blessings** (phase 23): hold G and draw. Water is a zigzag or a spiral, Festival a star, a loop is Heal or Fire, a W Shield or Lightning, a peak Verdant or Meteor (which of the two depends on the god; Level a square, when shaping is on).
     - `gesture.ts` compares the stroke, evened out and turned level, with every way of drawing each shape (the "$1" method) and with lookalikes that mean nothing.
       `GESTURE` holds the thresholds; its test draws 200 wobbly copies of each shape and 300 scribbles. A very wobbly circle can still pass for Level.
     - It costs what the key costs. The blessing goes into the hand to pour or throw, and the hand is empty again afterwards (`drawn` in main). A miss is free.
@@ -388,7 +399,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Hand down** (a press on open ground, or Shift over anything): main passes the palm's real path to `sim.hand.palm`; `stepPalm`/`underPalm` herd below `tumble` tiles a second and bowl over above it, at most `most` a sweep.
     Lying still, people step out from under it, and from under the forearm (`arm`). Over a building it makes a fist and waits (`poised`); click knocks (`BEATS`, `knocking()`, then `sim.knock`), the house shudders (`jolt`) and the family comes out one after another (`comeOut`). Bowled-over people fly through physics (`launch`, `by: 'palm'`).
   - **Reach:** `beyond` is how far past our land the hand is, `stepGrip` how fast the hold wears off; `uGrip` runs the painted sun down and turns the hand to glass. Off in the sandbox.
-  - **A thrown blessing is paid for as it leaves the hand** (`sim.payFor`, then `useTool(…, paid)` where it lands), and at most three are in the air.
+  - **A thrown miracle is paid for as it leaves the hand** (`sim.hurl`, then `sim.burst` where it lands), and at most three are in the air.
   - **Camera:** drags with momentum, zooms to the pointer, and comes right down to the pet's nose.
 - **A god with a nature** (phase 20). `S.nature` runs −1 (mischievous) to 1 (kind). Gifts, blessings and strokes raise it; throws, slaps and scaring
   people lower it (`nudgeNature`, `BALANCE.nature*`). It changes the hand (gold and glowing, or dark with ember cracks), the colour
@@ -425,7 +436,21 @@ legacy/       the 2D prototype (design reference; do not edit)
   - Leash: Free / Follow (walks to `sim.handGround`, set each frame from the hover point) / Stay / Send (pick a spot).
   - Monkey mischief flings villagers through a `launch` event that physics flies. Those landings are `quiet` and don't count as the player's throws.
   - New worlds open the choose screen after the help.
-- **Blessings** keep the prototype's costs and unlocks (Bloom 15 faith at 25 villagers, Level 20 at 60, Rain 30 at 110, Rise 40 at 180, Festival 80 at 280). Casting any blessing near the pet (within 10 tiles) teaches it. Level and Rise are out of play (`RULES.shaping`).
+- **Miracles** (phase 28, after Black & White 2; `miracles.ts`, `BALANCE.miracles`, design in the project's `plan/brief/miracles.md`).
+  - **Two uses.** Hold the button and it pours for as long as you hold, paid for bit by bit; swing and click and it is thrown, all at once, and does something clearly different.
+    Water: a stream that ripens wheat and mends burnt land / a splash. Festival: the dance / fireworks that bring a crowd running. Kind: Heal, Shield (a dome / a gust that bowls people over),
+    Verdant (a green path / a whole wood). Cruel: Fire (a wall of flame / a bouncing ball), Lightning (bolts / a ball that leaps from thing to thing), Meteor (three / nine).
+  - **Costs** are a share of the most power you can hold, so they never become cheap. Each but Water rests 45 s.
+  - **Gifts.** The last three places on the bar are empty until `S.tier` (±1, ±2) fills them: half an hour or so of steady behaviour for the first, more than an hour for the last,
+    and going back is slower still (`BALANCE.nature`). A gift that has left you leaves your hand.
+  - **Nobody dies.** Fire, bolts and stones throw people clear and frighten them. Your own homes are spared by Meteor and put Fire out; burnt land feeds the fields when it has cooled.
+  - **State:** `S.zones` (fires, domes, rain), `S.strikes` (on their way down), `S.burnt`, `S.wet`, `S.ripe` (tile to the second it ends). Everything seen comes from these and `{k:'strike'}`.
+  - **Colour.** Anything brighter than about 1 glows, and glowing orange turns pale pink: fire peaks near 0.9 to 1.25 with only its heart above 1. Coloured light on green grass comes out
+    lime, so `wonderLight()` in `ground.ts` lights a mostly grey ground instead.
+  - **How they look** (`wonders.ts`). Each is judged against its opposite and against its own other use, so no two read alike. Water thrown is a crown (`Rush`, a torn ring of water whose foot follows the land),
+    Shield thrown is the same ring as a wall of air, which lays grass and wheat flat (`gust`, `nap.sweep`). Fire that meets a wall is a `snuff` (flares, then dark smoke), and fire that meets water a `douse` (steam).
+    Meteors (`chiselled`, `pitted`) glow only where they face the way they fall. Fireworks take their colours in turn, or two running come out alike.
+  - Using any miracle near the creature teaches it.
 - **Quests** are the prototype's chain plus new ones. "A real village" asks for goal/5 (200) and the last quest for the goal (1000). Each gives faith, and finishing them all shows the win screen (play continues).
   - Quests have stable ids. Saves store `qv` (`QUEST_VERSION`); `remapQuest()` maps an index from an older chain to the same quest in today's chain (v2 saves and pre-phase-9 v3 saves use chain 1). New quests that land before the player's current one are skipped. When you change the chain, bump `QUEST_VERSION` and add the old id list to `CHAINS`.
 - **The pet pen** (phase 9) is a unique building (12 wood, no workers; `UNIQUE` in defs, also the Hearth). It needs a pet.

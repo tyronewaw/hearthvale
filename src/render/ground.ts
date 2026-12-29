@@ -1,6 +1,6 @@
 import {
   Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, RGFormat, RedFormat,
-  RepeatWrapping, SRGBColorSpace, UnsignedByteType, Vector3, type Texture,
+  RepeatWrapping, SRGBColorSpace, UnsignedByteType, Vector3, Vector4, type Texture,
 } from 'three';
 import { buildNet, roadAt } from '../sim/roads';
 import { Rng, hash2 } from '../sim/rng';
@@ -87,6 +87,15 @@ function mapTexture(data: Uint16Array<ArrayBuffer> | Uint8Array<ArrayBuffer>, si
   return t;
 }
 
+/** What miracles have done to the ground (scars.ts): soot, wet, firelight and holy light; rings of light running out; and when each tile's tree sprang up. */
+export const wonderUniforms = {
+  uWonder: { value: null as Texture | null },
+  uBorn: { value: null as Texture | null },
+  uRingAt: { value: [0, 1, 2, 3].map(() => new Vector4()) },
+  uRingCol: { value: [0, 1, 2, 3].map(() => new Vector3()) },
+  uRings: { value: 0 },
+};
+
 /** Shared by every material that needs to know the ground: the terrain, the grass and the sea. */
 export const groundUniforms = {
   uNoise: { value: null as Texture | null },
@@ -100,7 +109,42 @@ export const groundUniforms = {
   uPal: { value: KEYS.map(() => new Vector3()) },
   uCover: { value: 0 },
   ...roadUniforms,
+  ...wonderUniforms,
 };
+
+/** GLSL: what miracles have left here, and the light they throw on the ground. */
+export const WONDER_GLSL = /* glsl */ `
+uniform sampler2D uWonder;
+uniform vec4 uRingAt[4];
+uniform vec3 uRingCol[4];
+uniform int uRings;
+// soot, wet, firelight, holy light
+vec4 gWonder(vec2 p) { return textureLod(uWonder, p / ${N}.0, 0.0); }
+vec3 ringLight(vec2 p) {
+  vec3 c = vec3(0.0);
+  for (int i = 0; i < 4; i++) {
+    if (i >= uRings) break;
+    vec2 d = mod(p - uRingAt[i].xy + ${N / 2}.0, ${N}.0) - ${N / 2}.0;
+    // (a clean ring is marked by a width below nothing; any other has a torn front that runs further here than there)
+    float rag = step(0.0, uRingAt[i].w), w = max(abs(uRingAt[i].w), 0.01);
+    vec4 n = textureLod(uNoise, p * ${8 / N}, 0.0), m = textureLod(uNoise, p * ${32 / N}, 0.0);
+    float tear = (n.r - 0.5) * 1.5 + (m.g - 0.5) * 0.7, r = length(d) - uRingAt[i].z * (1.0 + rag * 0.62 * tear);
+    // a front with a long, soft wake behind it
+    c += uRingCol[i] * (r > 0.0 ? smoothstep(w * mix(0.22, 0.75, rag), 0.0, r) : pow(max(0.0, 1.0 + r / (w * 2.2)), 3.0)) * mix(1.0, smoothstep(0.30, 0.66, m.r * 0.55 + n.g * 0.45), rag);
+  }
+  return c;
+}
+// what the ground gives back of a miracle's light: warm and unsteady by a fire, pale gold in veins where it is holy
+vec3 wonderLight(vec2 p, vec3 albedo, vec4 w, vec4 nMid, vec4 nFine) {
+  // (its own colour more than the grass's, or firelight on green comes out yellow and gold comes out lime)
+  vec3 pale = mix(albedo, vec3(dot(albedo, vec3(0.3, 0.6, 0.1))) * 1.25, 0.82);
+  vec3 c = ringLight(p) * (0.2 + 2.2 * pale);
+  c += (pale * 4.0 + 0.02) * vec3(1.0, 0.27, 0.04) * w.b * w.b * 0.85;
+  float vein = pow(max(0.0, 1.0 - abs(nMid.r + nFine.g * 0.15 - 0.57 + 0.1 * sin(uTime * 1.3 + p.x)) * 5.0), 2.0);
+  c += (pale * 1.5 + 0.06) * vec3(1.0, 0.76, 0.36) * w.a * (0.75 + 0.7 * vein);
+  return c;
+}
+`;
 
 /** GLSL: map lookups and the ground's painted colour, periodic in the planet's size. */
 export const GROUND_GLSL = /* glsl */ `
@@ -118,6 +162,7 @@ float gShore(vec2 p) { return textureLod(uShoreD, (p + 0.25) / GN, 0.0).r; }
 float gLand(vec2 p) { return textureLod(uLand, p / GN, 0.0).r * 2.55 - 1.28; }
 vec2 gWear(vec2 p) { return textureLod(uWear, (p + ${(0.5 / SUB).toFixed(4)}) / GN, 0.0).rg; }
 ${ROAD_GLSL}
+${WONDER_GLSL}
 vec2 gNap(vec2 p) { vec2 n = textureLod(uNap, p / GN, 0.0).rg * 2.0 - 1.004; return n * step(0.0225, dot(n, n) * 9.0); }
 // Returns the colour; mask.x is how much grass can grow here, mask.y how rocky it is, mask.z how deep the snow lies.
 vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMid, vec4 nFine, out vec3 mask) {
@@ -205,7 +250,13 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   vec2 nap = gNap(p);
   float laid = min(1.0, length(nap)) * (1.0 - beach) * (1.0 - rocky) * (1.0 - worn) * verge;
   c *= 1.0 + laid * (0.27 + 0.2 * dot(nap, vec2(-0.6, -0.8)) + 0.25 * (nFine.g - 0.5)) - 0.75 * laid * (1.0 - laid);
-  mask = vec3((1.0 - beach) * (1.0 - rocky) * (1.0 - snow * 0.92) * (1.0 - smoothstep(0.26, 0.5, tread)) * (1.0 - wear.g) * (1.0 - 0.72 * dread) * verge, rocky, snow);
+  // what miracles leave: char with torn edges and embers' ash in it, and ground dark with rain
+  vec4 wonder = gWonder(p + (nMid.rb - 0.5) * 0.7);
+  float sooty = smoothstep(0.24, 0.52, wonder.r + (nFine.g - 0.5) * 0.34 + (nMid.g - 0.5) * 0.34) * (1.0 - 0.45 * beach);
+  c = mix(c, vec3(0.17, 0.098, 0.052) * (0.7 + 0.6 * nFine.b), smoothstep(0.08, 0.3, wonder.r + (nFine.g - 0.5) * 0.3) * 0.55);
+  c = mix(c, cinder, sooty * 0.93);
+  c *= mix(vec3(1.0), vec3(0.56, 0.60, 0.62), smoothstep(0.05, 0.5, wonder.g + (nMid.r - 0.5) * 0.25) * (1.0 - snow * 0.6));
+  mask = vec3((1.0 - sooty * 0.94) * (1.0 - beach) * (1.0 - rocky) * (1.0 - snow * 0.92) * (1.0 - smoothstep(0.26, 0.5, tread)) * (1.0 - wear.g) * (1.0 - 0.72 * dread) * verge, rocky, snow);
   return c;
 }
 `;

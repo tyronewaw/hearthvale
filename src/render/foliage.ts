@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { N } from '../sim/world';
 import { Rng } from '../sim/rng';
 import { bent } from './bend';
-import { groundUniforms } from './ground';
+import { groundUniforms, wonderUniforms } from './ground';
 import { extendShader, tintable, worldMat } from './materials';
 import { chiselled, worn } from './rocks';
 import { skyUniforms } from './skycolour';
@@ -446,17 +446,23 @@ export function setTreeSwap(from: number, to: number, bloom: number): void {
  */
 function grove<T extends Material>(m: T, part: 'leaves' | 'wood' | 'woodshade' | 'nearshade' | 'farshade'): T {
   const shade = part.endsWith('shade'), cards = !part.startsWith('wood');
+  // (boughs above the cut draw in to the trunk, or they would lie flat across it like spokes)
+  const lopped = 'transformed.xz *= max(1.0 - max(transformed.y - top, 0.0) * 6.0, 0.0); transformed.y = min(transformed.y, top);';
   return extendShader(m, 'grove' + part, (sh) => {
     sh.uniforms.uClear = clearView;
     sh.uniforms.uEyeView = eyeView;
     sh.uniforms.uEyeProj = eyeProj;
     sh.uniforms.uEye = eyeAt;
     sh.uniforms.uSwap = swapAt;
+    sh.uniforms.uBorn = wonderUniforms.uBorn;
+    sh.uniforms.uNowT = groundUniforms.uTime;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
 uniform float uClear;
 uniform mat4 uEyeView, uEyeProj;
 uniform vec3 uEye;
 uniform vec2 uSwap;
+uniform highp sampler2D uBorn;
+uniform float uNowT;
 ${cards ? 'attribute vec4 card;' : ''}`).replace('#include <morphtarget_vertex>', `#include <morphtarget_vertex>
 #ifdef USE_INSTANCING
   {
@@ -474,8 +480,18 @@ ${cards ? 'attribute vec4 card;' : ''}`).replace('#include <morphtarget_vertex>'
     float top = mix(1.75, -0.13, gone);
 ${cards ? `    bool light = card.w > 1.9;
     float t = light ? card.w - 2.0 : card.w, here = ${part === 'nearshade' ? 'step(w, 0.5)' : part === 'farshade' ? '1.0 - step(w, 0.5)' : 'light ? w : 1.0 - w'};
-    if (t > 1.2) { transformed *= step(0.5001, here); transformed.y = min(transformed.y, top); } // its dark heart, or its trunk: not a leaf
-    else transformed = mix(card.xyz, transformed, clamp((here * 1.25 - t) * 4.0, 0.0, 1.0) * clamp((top - card.y) * 5.0 + 1.0 - t * 0.8, 0.0, 1.0));` : '    transformed *= step(w, 0.5);\n    transformed.y = min(transformed.y, top);'}
+    if (t > 1.2) { // its dark heart, which goes just ahead of the leaves round it, or its trunk
+      transformed *= step(0.5001, here);
+      if (uv.x < 1.5) transformed = mix(card.xyz, transformed, clamp((top - card.y) * 7.0, 0.0, 1.0));
+      else { ${lopped} }
+    }
+    else transformed = mix(card.xyz, transformed, clamp((here * 1.25 - t) * 4.0, 0.0, 1.0) * clamp((top - card.y) * 5.0 + 1.0 - t * 0.8, 0.0, 1.0));` : `    transformed *= step(w, 0.5);\n    ${lopped}`}
+    // one that a miracle has just called up springs out of the ground, a little too far, and settles
+    float age = (uNowT - texelFetch(uBorn, ivec2(mod(instanceMatrix[3].xz, ${N}.0)), 0).r) / 2.4;
+    if (age < 1.0) {
+      float q = max(age, 0.0), s = 1.0 - q, up = 1.0 - s * s * s * cos(q * 6.0), out_ = smoothstep(0.12, 0.85, q); // (the stem first, then the crown opens)
+      transformed *= vec3(mix(0.30, 1.0, out_), up, mix(0.30, 1.0, out_)) * step(0.0, age);
+    }
   }
 #endif`);
   });
@@ -502,9 +518,10 @@ function cardsOf(g: BufferGeometry, light: boolean, seed: number): BufferGeometr
 const wither = (sheds: boolean): string => `#ifdef USE_INSTANCING
   if (uv.x < 1.5) {
     vec2 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+    float burn = smoothstep(0.62, 0.85, textureLod(uWonder, root / ${N}.0, 0.0).r); // fire takes every leaf
     float dying = clamp(-(textureLod(uLand, root / ${N}.0, 0.0).r * 2.55 - 1.28) * 1.4 - 0.15, 0.0, 1.0);
     float spray = fract(sin(float(gl_VertexID / 6) * 12.9898 + dot(floor(mod(root, ${N}.0) * 2.0), vec2(3.1, 7.7))) * 43758.5);
-    ${sheds ? 'if (uv.x == 0.5 && uv.y == 0.5) transformed = mix(transformed, vec3(0.0, 0.5, 0.0), step(0.3, dying)); else' : ''} if (spray < dying * ${sheds ? '0.72' : '0.42'}) transformed = vec3(0.0, 0.5, 0.0);
+    ${sheds ? 'if (uv.x == 0.5 && uv.y == 0.5) transformed = mix(transformed, vec3(0.0, 0.5, 0.0), step(0.3, max(dying, burn))); else' : ''} if (spray < max(dying * ${sheds ? '0.72' : '0.42'}, burn * ${sheds ? '0.97' : '0.86'})) transformed = vec3(0.0, 0.5, 0.0);
   }
 #endif`;
 
@@ -514,9 +531,10 @@ function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLam
   return extendShader(held ? m : grove(m, 'leaves'), 'leafy' + sheds, (sh) => {
     sh.uniforms.uBare = bare.uBare;
     sh.uniforms.uLand = groundUniforms.uLand;
+    sh.uniforms.uWonder = wonderUniforms.uWonder;
     // a far tree's trunk is part of this mesh: it takes no tint, and an opaque spot of the leaf picture
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWood;\nvarying vec2 vSoul;\nuniform sampler2D uLand;')
-      .replace('#include <color_vertex>', `#include <color_vertex>\n  vWood = step(1.5, uv.x);\n  if (vWood > 0.5) { vColor.rgb = color; vMapUv = vec2(0.5); }\n#ifdef USE_INSTANCING\n  { vec2 at = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz; vSoul = vec2(textureLod(uLand, at / ${N}.0, 0.0).r * 2.55 - 1.28, fract(sin(dot(floor(mod(at, ${N}.0) * 2.0), vec2(12.99, 78.23))) * 4375.5)); }\n#else\n  vSoul = vec2(0.0);\n#endif`);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWood;\nvarying vec2 vSoul;\nuniform sampler2D uLand, uWonder;')
+      .replace('#include <color_vertex>', `#include <color_vertex>\n  vWood = step(1.5, uv.x);\n  if (vWood > 0.5) { vColor.rgb = color; vMapUv = vec2(0.5); }\n#ifdef USE_INSTANCING\n  { vec2 at = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz; vSoul = vec2(textureLod(uLand, at / ${N}.0, 0.0).r * 2.55 - 1.28, fract(sin(dot(floor(mod(at, ${N}.0) * 2.0), vec2(12.99, 78.23))) * 4375.5)); float soot = smoothstep(0.5, 0.85, textureLod(uWonder, at / ${N}.0, 0.0).r); vSoul.x = mix(vSoul.x, -1.0, soot); if (vWood > 0.5) vColor.rgb *= 1.0 - 0.82 * soot; }\n#else\n  vSoul = vec2(0.0);\n#endif`);
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
 ${wither(sheds)}`);
     sh.fragmentShader = sh.fragmentShader
@@ -551,7 +569,8 @@ ${wither(sheds)}`);
 function leafDepth(map: CanvasTexture, near = false): MeshDepthMaterial {
   return extendShader(grove(sways(bent(new MeshDepthMaterial({ map, alphaTest: 0.4, side: DoubleSide })), 'leafdepth', true), near ? 'nearshade' : 'farshade'), 'wither', (sh) => {
     sh.uniforms.uLand = groundUniforms.uLand;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D uLand;').replace('#include <begin_vertex>', `#include <begin_vertex>\n${wither(true)}`);
+    sh.uniforms.uWonder = wonderUniforms.uWonder;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D uLand, uWonder;').replace('#include <begin_vertex>', `#include <begin_vertex>\n${wither(true)}`);
   });
 }
 
@@ -612,6 +631,13 @@ export function setBare(on: boolean): void {
   M.leaf.map = M.held.leaf.map = M.leafDepth.map = M.leafDepthNear.map = M.heldDepth.leaf.map = on ? twigMap : leafMap;
 }
 
+/** A trunk that has burnt is black. */
+const sooted = (m: MeshLambertMaterial): MeshLambertMaterial => extendShader(m, 'sooted', (sh) => {
+  sh.uniforms.uWonder = wonderUniforms.uWonder;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D uWonder;')
+    .replace('#include <color_vertex>', `#include <color_vertex>\n#ifdef USE_INSTANCING\n  vColor.rgb *= 1.0 - 0.85 * smoothstep(0.5, 0.85, textureLod(uWonder, (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz / ${N}.0, 0.0).r);\n#endif`);
+});
+
 let mats: FoliageMaterials | null = null;
 /** Made once, after the sky has registered its shadows. */
 export function foliageMaterials(): FoliageMaterials {
@@ -620,7 +646,7 @@ export function foliageMaterials(): FoliageMaterials {
   twigMap = sprayTexture('twig');
   return (mats = {
     leaf: leafMaterial(leafT, true), pine: leafMaterial(pineT, false),
-    bark: grove(sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark'), 'wood'),
+    bark: sooted(grove(sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark'), 'wood')),
     held: { leaf: leafMaterial(leafT, true, true), pine: leafMaterial(pineT, false, true), bark: sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark') },
     rock: snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true })))),
     flower: extendShader(sways(tintable(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), 'flower'), 'flowerlit', (sh) => {

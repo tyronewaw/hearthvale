@@ -8,7 +8,9 @@ import { CELL, Sprites } from './sprites';
 
 const MAX = 420, GOLD = new Color('#ffb648'), 
   /** The line's colour for each miracle: deeper than the ball's, since light laid over light goes white. */
-  HUES: Partial<Record<ToolId, Color>> = { bloom: new Color('#8ef03c'), flat: new Color('#ffc23c'), rain: new Color('#4aa8ff'), isle: new Color('#ff7a2c'), fest: new Color('#ff4fae') }, PALE = new Color('#fff1c8'), ASH = new Color('#ff6a2a');
+  HUES: Partial<Record<ToolId, Color>> = {
+    water: new Color('#4aa8ff'), fest: new Color('#ff4fae'), heal: new Color('#ffd45a'), shield: new Color('#a79cff'), verdant: new Color('#8ef03c'), fire: new Color('#ff5a14'), bolt: new Color('#7f7bff'), meteor: new Color('#ff8a2c'), flat: new Color('#ffc23c'),
+  }, PALE = new Color('#fff1c8'), ASH = new Color('#ff6a2a');
 const a = new Vector3(), b = new Vector3(), eye = new Vector3(), side = new Vector3();
 
 interface Ember {

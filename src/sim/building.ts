@@ -411,7 +411,7 @@ export function raise(c: Ctx, w: Vill, s: Struct, dt: number, rate: number, done
   w.mv = false;
   w.st = 'work';
   w.face = Math.atan2(wd(w.y, centreY(s)), wd(w.x, centreX(s)));
-  s.prog = Math.min(top, s.prog + (dt / BALANCE.builderBuild) * rate * (1 + Math.max(0, -S.nature) * BALANCE.cheekyBuild));
+  s.prog = Math.min(top, s.prog + (dt / BALANCE.builderBuild) * rate * (w.spur > S.t ? BALANCE.miracles.will : 1) * (1 + Math.max(0, -S.nature) * BALANCE.cheekyBuild));
   if (s.prog >= 1) {
     delete s.got;
     delete S.hinted['w' + s.id];
