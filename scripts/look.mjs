@@ -18,6 +18,9 @@ const VIEWS = {
   dawn: [0.2, 4.2, 0.262, 4], dusk: [0.2, 2.2, 0.735, 4], night: [0.22, 0.7, 0.93, 4], autumn: [0.3, 0.3, 0.45, 7], winter: [0.3, 0.3, 0.45, 10],
   field: [0.04, 0.9, 0.45, 4, 8, 0], harvest: [0.04, 0.9, 0.42, 7, 8, 0], stubble: [0.04, 0.9, 0.42, 10, 8, 0], sprout: [0.04, 0.9, 0.42, 1, 8, 0],
   twigs: [0.05, 0.3, 0.45, 10, 5, 5], spring: [0.2, 0.9, 0.42, 13], woods: [0.06, 5.4, 0.4, 4, -9, 4], peak: [0.3, 1.5, 0.42, 4, 'peak'], red: [0.25, 0.7, 0.45, 4, 'red'], hearth: [-1, 0.9, 0.44, 4],
+  // the sky: the sun going down, the moon coming up over the sea, stars over the village
+  sunset: [0.05, 1.97, 0.752, 4, 'west'], sundown: [0.05, 1.97, 0.772, 4, 'west'], moonrise: [0.05, 4.0, 0.84, 4, 'east'], stars: [0, 0.7, 0.97, 4], moonhome: [0, 3.5, 0.98, 4], starsea: [0.03, 4.31, 0.02, 5, 'east'], sunup: [0.05, 4.31, 0.262, 4, 'east'],
+  afterglow: [0.05, 1.97, 0.79, 4, 'west'], farnight: [1, 1.97, 0.9, 4], fardusk: [1, 1.97, 0.76, 4], fullmoon: [0.05, 4.08, 0.9, 1, 'east'],
   // playing: blessings, a building site under the pointer, a thing in flight, the great lodge
   rain: [0.16, 0.7, 0.45, 4], festival: [0.12, 0.9, 0.79, 4], bloom: [0.1, 0.7, 0.45, 4, 6, 4], ghost: [0.14, 0.7, 0.45, 4], lodge: [0.03, 0.9, 0.42, 4, 'lodge'], redfest: [0.2, 0.7, 0.8, 4, 'red'],
   grip: [0.1, 0.7, 0.42, 4], point: [0.1, 0.7, 0.42, 4], folk: [0, 0, 0.36, 4, 'folk'], hand: [0.1, 0.7, 0.42, 4], pet: [0, 0.7, 0.36, 4, 'pet'],
@@ -48,7 +51,19 @@ try {
       const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128;
       let [x, y] = S.start;
       if (ox === 'peak') { let b = 0; S.h.forEach((v, i) => { if (v > b) { b = v; x = i % N; y = (i / N) | 0; } }); }
-      else if (ox === 'red') { const s = S.structs.find((o) => o.tribe === 1 && o.k === 'hearth'); x = s.x; y = s.y; }
+      else if (ox === 'west' || ox === 'east') {
+        // a beach near home with the widest stretch of open sea towards the setting sun, or the rising moon
+        const X = ox === 'west' ? -0.92 : 0.92, Z = 0.387, at = (a, b) => S.h[((Math.round(b) + N) % N) * N + ((Math.round(a) + N) % N)];
+        const [hx, hy] = S.start;
+        let best = -1e9;
+        for (let i = -30; i <= 30; i++) for (let j = -30; j <= 30; j++) {
+          if (at(hx + i, hy + j) !== 1) continue;
+          let sea = 0;
+          for (let k = 2; k < 30; k++) for (const e of [-4, 0, 4]) if (!at(hx + i + X * k - Z * e, hy + j + Z * k + X * e)) sea++;
+          const v = sea - Math.hypot(i, j) * 0.4;
+          if (v > best) { best = v; x = (hx + i + N) % N; y = (hy + j + N) % N; }
+        }
+      } else if (ox === 'red') { const s = S.structs.find((o) => o.tribe === 1 && o.k === 'hearth'); x = s.x; y = s.y; }
       else if (ox === 'folk') {
         // a few of us, one of each job, lined up facing the camera
         const us = S.vills.filter((v) => v.tribe === 0).slice(0, 7), roles = ['settler', 'farmer', 'forester', 'settler', 'fisher', 'builder', 'priest'];

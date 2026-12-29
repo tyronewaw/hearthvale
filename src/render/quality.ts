@@ -26,9 +26,9 @@ export interface Quality {
 }
 
 const TIERS: Record<Tier, Omit<Quality, 'tier' | 'pixelRatio'>> = {
-  low: { antialias: false, shadows: 'single', shadowSize: 1024, softShadows: false, stars: 160, clouds: 6, flowers: 0.5, trees: 11, straw: [6, 20], grass: 0, post: 'none' },
-  medium: { antialias: true, shadows: 'single', shadowSize: 2048, softShadows: true, stars: 300, clouds: 10, flowers: 1, trees: 20, straw: [8, 24], grass: 12, post: 'glow' },
-  high: { antialias: true, shadows: 'csm', shadowSize: 2048, softShadows: true, stars: 400, clouds: 12, flowers: 1, trees: 26, straw: [11, 28], grass: 20, post: 'full' },
+  low: { antialias: false, shadows: 'single', shadowSize: 1024, softShadows: false, stars: 2200, clouds: 6, flowers: 0.5, trees: 11, straw: [6, 20], grass: 0, post: 'none' },
+  medium: { antialias: true, shadows: 'single', shadowSize: 2048, softShadows: true, stars: 4500, clouds: 10, flowers: 1, trees: 20, straw: [8, 24], grass: 12, post: 'glow' },
+  high: { antialias: true, shadows: 'csm', shadowSize: 2048, softShadows: true, stars: 7000, clouds: 12, flowers: 1, trees: 26, straw: [11, 28], grass: 20, post: 'full' },
 };
 
 export function detectQuality(): Quality {

@@ -2,6 +2,8 @@ import { Color, Vector3, type Scene } from 'three';
 import { Rng } from '../sim/rng';
 import { N, wd, wrap } from '../sim/world';
 import { CLOUD_SHADE, type Post } from './post';
+import { bendDrop } from './bend';
+import { skyUniforms } from './skycolour';
 import { CELL, Sprites } from './sprites';
 
 interface Puff { x: number; y: number; z: number; r: number; spin: number }
@@ -9,7 +11,8 @@ interface Cloud { x: number; z: number; y: number; s: number; speed: number; puf
 
 const c = new Color();
 const DAY_HI = new Color('#ffffff'), DAY_LO = new Color('#b4c3d8'), DUSK_HI = new Color('#ffc9a0'), DUSK_LO = new Color('#b0758e');
-const NIGHT_HI = new Color('#5d6a96'), NIGHT_LO = new Color('#2a335a');
+const NIGHT_HI = new Color('#5d6a96'), NIGHT_LO = new Color('#2a335a'), MOONLIT = new Color('#dfe7ff');
+const eye = new Vector3();
 
 /** Heaped clouds of soft puffs drifting round the planet, each with its own shadow on the land. */
 export class Clouds {
@@ -43,11 +46,14 @@ export class Clouds {
       const r = Math.hypot(x - fx, z - fz), near = Math.min(1, Math.max(0, (r - 7 - dist * 0.12) / (6 + dist * 0.22))), far = Math.min(1, Math.max(0, (62 + dist * 0.3 - r) / 16));
       const alpha = near * near * (3 - 2 * near) * far;
       if (alpha <= 0) continue;
+      // a cloud that drifts across the moon lights up at the edges
+      eye.set(x - cam.x, k.y - bendDrop(x, z) - cam.y, z - cam.z).normalize();
+      const moon = skyUniforms.uMoonUp.value * Math.max(0, eye.dot(skyUniforms.uMoon.value)) ** 24;
       for (const p of k.puffs) {
         const top = Math.min(1, p.y * 0.75 + 0.35 + p.x * sun.x * 0.12);
         c.copy(DAY_LO).lerp(DAY_HI, top).lerp(DUSK_LO, dusk * (1 - top) * 0.9).lerp(DUSK_HI, dusk * top * 0.9);
-        c.lerp(NIGHT_LO, night * (1 - top)).lerp(NIGHT_HI, night * top);
-        S.put(CELL.puff, x + p.x * k.s * 1.25, k.y + p.y * k.s, z + p.z * k.s, p.r * k.s * 1.5, c, alpha * 0.92, p.spin * 0.08 - 0.25, 0.86, 1.05);
+        c.lerp(NIGHT_LO, night * (1 - top)).lerp(NIGHT_HI, night * top).lerp(MOONLIT, moon * (0.45 + 0.55 * top));
+        S.put(CELL.puff, x + p.x * k.s * 1.25, k.y + p.y * k.s, z + p.z * k.s, p.r * k.s * 1.5, c, alpha * 0.92, p.spin * 0.08 - 0.25, 0.86, 1.05 + moon * 1.6);
       }
     }
     S.end();

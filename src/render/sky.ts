@@ -1,27 +1,30 @@
 import {
-  AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, DirectionalLight, Fog, HemisphereLight, MathUtils, Mesh,
-  PCFShadowMap, Points, PointsMaterial, ShaderMaterial, SphereGeometry, Vector3, type Scene, type WebGLRenderer,
+  AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, DirectionalLight, Fog, HemisphereLight, MathUtils, Matrix3, Matrix4, Mesh,
+  PCFShadowMap, Points, ShaderMaterial, SphereGeometry, Vector3, type Scene, type WebGLRenderer,
 } from 'three';
 import { CSM } from 'three/addons/csm/CSM.js';
 import { Rng } from '../sim/rng';
-import { nightF, tod } from '../sim/world';
+import { DAY, nightF, tod } from '../sim/world';
 import type { CameraRig } from './camera-rig';
 import { sight } from './casters';
 import { useCSM } from './materials';
 import type { Quality } from './quality';
-import { SKY_GLSL, skyNoise, skyUniforms } from './skycolour';
+import { MOON_R, SKY_GLSL, skyNoise, skyUniforms } from './skycolour';
 
 type Key = readonly [number, string];
 /** Sky (background and fog) through the day; timing follows the prototype's SKY table. */
 const SKY: readonly Key[] = [
-  [0, '#2a3a68'], [0.2, '#2a3a68'], [0.255, '#d99a8c'], [0.32, '#a9d8f2'],
-  [0.67, '#a9d8f2'], [0.72, '#f0c79a'], [0.75, '#e2a08c'], [0.81, '#2a3a68'], [1, '#2a3a68'],
+  [0, '#2a3a68'], [0.165, '#2a3a68'], [0.205, '#66597f'], [0.255, '#d99a8c'], [0.32, '#a9d8f2'],
+  [0.67, '#a9d8f2'], [0.72, '#f0c79a'], [0.75, '#e2a08c'], [0.8, '#7a5d80'], [0.87, '#2a3a68'], [1, '#2a3a68'],
 ];
 /** The sky overhead through the day: deeper than the haze at the horizon. */
 const ZENITH: readonly Key[] = [
-  [0, '#0a1230'], [0.2, '#0a1230'], [0.255, '#6f7fb8'], [0.32, '#5a9ad6'],
-  [0.69, '#5a9ad6'], [0.75, '#7d6fa8'], [0.81, '#0a1230'], [1, '#0a1230'],
+  [0, '#0a1230'], [0.165, '#0a1230'], [0.205, '#232a58'], [0.255, '#6f7fb8'], [0.32, '#5a9ad6'],
+  [0.69, '#5a9ad6'], [0.75, '#7d6fa8'], [0.8, '#2f2f60'], [0.87, '#0a1230'], [1, '#0a1230'],
 ];
+/** Nights from one full moon to the next. */
+const MONTH = 8;
+const DEG = Math.PI / 180;
 const SUNRISE = 0.245, SUNSET = 0.765;
 
 /** A dome round the camera, painted by skyColour(): haze, zenith, sun and high clouds. */
@@ -64,10 +67,73 @@ function sample(keys: readonly Key[], t: number, out: Color): Color {
   return out.set(keys[0]![1]);
 }
 
-/** Direction to a body crossing the sky: phase 0 = rising in the east, 1 = setting in the west. */
-function arc(phase: number, maxEl: number, out: Vector3): Vector3 {
-  const az = Math.PI * phase, el = Math.max(MathUtils.degToRad(19), Math.sin(Math.PI * phase) * maxEl);
+/** Lowest angle the key light shines from, so shadows never stretch for ever (the sun itself goes right down). */
+const LIGHT_LOW = MathUtils.degToRad(17);
+
+/** Direction to a body crossing the sky: phase 0 = rising in the east, 1 = setting in the west, below the horizon outside that. */
+function arc(phase: number, maxEl: number, out: Vector3, least = -1): Vector3 {
+  const az = Math.PI * phase, el = Math.max(least, Math.sin(Math.PI * phase) * maxEl);
   return out.set(Math.cos(az) * Math.cos(el), Math.sin(el), 0.42 * Math.cos(el)).normalize();
+}
+
+/** Points for stars: each has its own size, colour and twinkle, thins into the haze and hides behind cloud. */
+function starfield(n: number, pixelRatio: number): Points<BufferGeometry, ShaderMaterial> {
+  const R = new Rng(7), pos = new Float32Array(n * 3), look = new Float32Array(n * 3), col = new Float32Array(n * 3), c = new Color();
+  const v = new Vector3(), band = skyUniforms.uBand.value;
+  for (let i = 0; i < n; i++) {
+    // evenly over the whole sphere, and two in five gathered along the band
+    const y = R.next() * 2 - 1, a = R.next() * Math.PI * 2, r = Math.sqrt(1 - y * y);
+    v.set(Math.cos(a) * r, y, Math.sin(a) * r);
+    if (i % 5 < 2) v.addScaledVector(band, -v.dot(band) * (0.55 + 0.45 * R.next())).normalize();
+    v.toArray(pos, i * 3);
+    // a handful of bright ones, many faint, like the real sky
+    const m = Math.pow(R.next(), i % 5 < 2 ? 7 : 4.5);
+    look.set([1.9 + m * 2.8, 0.5 + m * 1.5, R.next() * 6.283], i * 3);
+    const k = R.next();
+    c.set(k < 0.18 ? '#ffd2a0' : k < 0.45 ? '#fff0d6' : k < 0.8 ? '#f4f6ff' : '#bcd0ff').toArray(col, i * 3);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(pos, 3));
+  g.setAttribute('look', new BufferAttribute(look, 3));
+  g.setAttribute('tint', new BufferAttribute(col, 3));
+  const m = new ShaderMaterial({
+    uniforms: { ...skyUniforms, ...skyNoise, uPx: { value: pixelRatio }, uTurn: { value: new Matrix3() } },
+    vertexShader: /* glsl */ `
+      attribute vec3 look, tint;
+      uniform sampler2D uNoise;
+      uniform float uTime, uPx;
+      uniform mat3 uTurn;
+      varying vec3 vCol;
+      ${SKY_GLSL}
+      void main() {
+        vec3 d = uTurn * position;
+        // low stars shimmer more, and drown in the haze along the horizon
+        float shimmer = 1.0 - (0.12 + 0.3 * smoothstep(0.5, 0.0, d.y)) * (0.5 + 0.5 * sin(uTime * (1.7 + look.z * 0.45) + look.z * 9.0));
+        float moon = 1.0 - 0.75 * uMoonUp * smoothstep(0.93, 0.995, dot(d, uMoon));
+        float a = uStars * look.y * shimmer * moon * (0.75 + 0.25 * smoothstep(-0.3, 0.0, d.y)) * (1.0 - 0.94 * skyCloud(d, 1.0).x);
+        // the last to come out are the ones in the sunset
+        a *= 1.0 - uDusk.x * smoothstep(-0.5, 0.6, dot(d.xz, normalize(uSun.xz + 1e-5))) * 0.97;
+        a *= step(${(MOON_R * 1.02).toFixed(4)}, acos(clamp(dot(d, uMoon), -1.0, 1.0)));
+        vCol = tint * a;
+        gl_PointSize = look.x * uPx;
+        gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * d, 1.0);
+        gl_Position.z = gl_Position.w * 0.999999;
+        if (a < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vCol;
+      void main() {
+        vec2 p = gl_PointCoord * 2.0 - 1.0;
+        gl_FragColor = vec4(vCol * smoothstep(1.0, 0.15, length(p)), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, fog: false, blending: AdditiveBlending,
+  });
+  const p = new Points(g, m);
+  p.frustumCulled = false;
+  p.renderOrder = -1;
+  return p;
 }
 
 /**
@@ -86,7 +152,10 @@ export class Sky {
   private key: DirectionalLight | null = null;
   /** Exposed for debugging through window.__hv.renderer.sky.csm. */
   readonly csm: CSM | null = null;
-  private stars: Points;
+  private stars: Points<BufferGeometry, ShaderMaterial>;
+  /** What the stars turn about. */
+  private axis = new Vector3(0.12, 0.62, -0.77).normalize();
+  private turn = new Matrix4();
   /** Direction to the sun or moon. */
   readonly dir = new Vector3();
   private lastFar = 0;
@@ -129,20 +198,7 @@ export class Sky {
     const maps = q.shadows === 'none' ? [] : this.csm ? this.csm.lights : [this.key!];
     sight.slices.splice(0, 9, ...maps.map((l) => ({ camera: l.shadow.camera, lo: 0, hi: 0 })));
 
-    // Stars: points on a dome that travels with the camera, faded in at night.
-    const R = new Rng(7), n = q.stars, pos = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const a = R.next() * Math.PI * 2, y = 0.08 + R.next() * 0.92, r = Math.sqrt(1 - y * y);
-      pos.set([Math.cos(a) * r * 300, y * 300, Math.sin(a) * r * 300], i * 3);
-    }
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(pos, 3));
-    this.stars = new Points(g, new PointsMaterial({
-      color: '#fff6dc', size: 2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false,
-      depthWrite: false, blending: AdditiveBlending,
-    }));
-    this.stars.frustumCulled = false;
-    this.stars.renderOrder = -1;
+    this.stars = starfield(q.stars, gl.getPixelRatio());
     scene.add(this.stars);
   }
 
@@ -161,12 +217,12 @@ export class Sky {
     const col = tmpA;
     if (d > SUNRISE && d < SUNSET) {
       const p = (d - SUNRISE) / (SUNSET - SUNRISE), up = Math.sin(Math.PI * p);
-      arc(p, MathUtils.degToRad(62), this.dir);
+      arc(p, MathUtils.degToRad(62), this.dir, LIGHT_LOW);
       intensity = 3.1 * MathUtils.smoothstep(up, 0, 0.12);
       col.set('#ffb074').lerp(tmpB.set('#fff0da'), MathUtils.smoothstep(up, 0.08, 0.5));
     } else {
       const p = ((d - SUNSET + 1) % 1) / (1 - SUNSET + SUNRISE), up = Math.sin(Math.PI * p);
-      arc(p, MathUtils.degToRad(48), this.dir);
+      arc(p, MathUtils.degToRad(40), this.dir, LIGHT_LOW);
       intensity = 1.9 * MathUtils.smoothstep(up, 0, 0.35);
       col.set('#a9b9ff');
     }
@@ -177,16 +233,36 @@ export class Sky {
     this.hemi.intensity = 1.0 + 0.3 * day + 0.75 * low + 0.3 * this.night + 0.9 * gap;
     this.hemi.color.set('#5a72b8').lerp(tmpB.set('#d3e2ff'), day).lerp(tmpB.set('#c79ab4'), low * 0.6);
     this.hemi.groundColor.set('#232a48').lerp(tmpB.set('#64694a'), day);
-    du.uSun.value.copy(this.dir);
-    du.uSunCol.value.copy(col).multiplyScalar(d > SUNRISE && d < SUNSET ? MathUtils.smoothstep(intensity, 0, 1) : 0);
+    // what you see in the sky: the sun really goes down, a while after its light has faded from the land
+    const ps = (d - SUNRISE) / (SUNSET - SUNRISE), pm = ((d < 0.5 ? d + 1 : d) - SUNSET) / (1 - SUNSET + SUNRISE);
+    arc(MathUtils.clamp(ps, -0.12, 1.12), MathUtils.degToRad(62), du.uSun.value);
+    const el = du.uSun.value.y, sink = (hi: number, lo: number): number => 1 - MathUtils.smoothstep(el, lo, hi), down = sink(0.42, 0.02);
+    du.uSunCol.value.set('#fff0da').lerp(tmpB.set('#ff8a3c'), down).lerp(tmpB.set('#ff4a1c'), sink(0.05, -0.1) * 0.7)
+      .multiplyScalar(MathUtils.smoothstep(el, -0.27, -0.19));
+    // how far into the night we are, by the clock: the glow lingers after the sun has gone, and only then do the stars come out
+    const gone = d > 0.5 ? MathUtils.smoothstep(d, 0.79, 0.875) : 1 - MathUtils.smoothstep(d, 0.155, 0.215);
+    du.uDusk.value.set(sink(0.36, 0.08) * (1 - gone), sink(0.05, -0.2));
+    du.uDisc.value.set('#fff6e2').multiplyScalar(6).lerp(tmpB.set('#ffe7a8').multiplyScalar(1.5), down).lerp(tmpB.set('#ffc46a').multiplyScalar(1.6), sink(0.02, -0.14));
+    // the moon comes up out of the sea as the sun goes, and rides low, because from above the village
+    // you only ever see the bottom of the sky
+    const mp = MathUtils.clamp(pm, -0.15, 1.15), az = Math.PI * mp, up = (-10 + 15.5 * Math.sin(az)) * DEG, m = du.uMoon.value;
+    m.set(Math.cos(az) * Math.cos(up), Math.sin(up), 0.42 * Math.cos(up)).normalize();
+    du.uMoonUp.value = MathUtils.smoothstep(this.night, 0.2, 0.9) * MathUtils.smoothstep(m.y, -0.2, -0.12);
+    // from a young crescent through full to an old one, a step each night; the dark of the moon is passed over
+    const a = (((Math.floor(t / DAY + 0.5) + 3) % MONTH + 0.5) / MONTH * 2 - 1) * Math.PI * 0.8;
+    du.uMoonLit.value.set(-Math.sin(a), 0.22, Math.cos(a)).normalize();
+    du.uSpread.value = MathUtils.lerp(0.7, 0.34, Math.max(low, this.night, du.uDusk.value.x));
+    du.uStars.value = gone;
     // high clouds: white by day, lit from below at dusk and dawn, faint in the moonlight
-    du.uCloudHi.value.set('#5a6488').lerp(tmpB.set('#ffffff'), day).lerp(tmpB.set('#ffc79a'), low * 0.9);
+    du.uCloudHi.value.set('#3f4a74').lerp(tmpB.set('#ffffff'), day).lerp(tmpB.set('#ffc79a'), low * 0.9);
     du.uCloudLo.value.set('#1c2342').lerp(tmpB.set('#c3d3e6'), day).lerp(tmpB.set('#a3668a'), low * 0.85);
     const cam = this.rig.camera;
     this.dome.position.copy(cam.position);
     this.dome.scale.setScalar(cam.far * 0.9);
-    (this.stars.material as PointsMaterial).opacity = MathUtils.smoothstep(this.night, 0.3, 1);
-    this.stars.position.copy(this.rig.camera.position);
+    this.stars.visible = du.uStars.value > 0.01;
+    this.stars.position.copy(cam.position);
+    // the heavens wheel round slowly through the night
+    (this.stars.material.uniforms.uTurn!.value as Matrix3).setFromMatrix4(this.turn.makeRotationAxis(this.axis, (t / DAY) * 1.1));
 
     const { fx, fy, fz } = this.rig;
     if (this.csm) {
