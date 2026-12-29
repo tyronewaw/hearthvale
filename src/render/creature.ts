@@ -365,11 +365,11 @@ ${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
     }
     ld = sqrt(ld);
     float full = mix((0.72 + 0.28 * lh.w) * (1.0 - 0.38 * smoothstep(0.2, 0.95, ld)), (0.72 + 0.28 * lh.w) * (1.0 - 0.42 * smoothstep(0.3, 1.0, ld)), wool);
-    full = mix(full, 0.9 + 0.1 * lh.w, crShort);
+    full = mix(full, 0.96 + 0.04 * lh.w, crShort);
     float px = length(fwidth(vRest)), crFar = smoothstep(0.004, 0.011, px);
     float crCalm = smoothstep(0.0022, 0.006, px) * (1.0 - wool); // from further off the locks close up into one coat
     full = mix(full, 0.86 + 0.06 * lh.w, crCalm * 0.85);
-    crLean *= 1.0 - 0.8 * crCalm;
+    crLean *= (1.0 - 0.8 * crCalm) * (1.0 - 0.85 * crShort);
     // strands (seen from the side they broaden, or the gaps between layers would show): fine ones, finer still where the coat is short
     float fine = uStrand * mix(mix(1.7, 2.4, crShort), 0.62, wool), fw = px * fine, graze = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
     vec3 q = vRest * fine, fc = floor(q - 0.5);
@@ -392,10 +392,10 @@ ${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
     }
     // a curl wound into the face of every lock, spun from fine fibres
     float fibre = sin(ld * 34.0 + atan(crLean.y, crLean.x + crLean.z) * 3.0 + (crNoise(vOut * 170.0) - 0.5) * 9.0 + lh.x * 6.28) * (1.0 - smoothstep(0.7, 2.0, fwidth(ld) * 34.0));
-    if (wool > 0.0) id = mix(id, 0.5 + 0.17 * fibre + (mix((0.08 + 0.2 * lh.z) * sin(ld * 19.0 + lh.x * 6.28 + atan(crLean.y, crLean.x + crLean.z) + (crNoise(vOut * 120.0) - 0.5) * 3.0), 0.16 * sin(wave * 2.0 + lh.x * 6.28 + (crLean.x + crLean.z) * 4.0), uLock) + 0.5 * (crNoise(vOut * 170.0) - 0.5) + 0.45 * (crNoise(vOut * 480.0) - 0.5)) * (1.0 - crFar), wool);
+    if (wool > 0.0) id = mix(id, 0.5 + 0.24 * fibre + (mix((0.08 + 0.2 * lh.z) * sin(ld * 19.0 + lh.x * 6.28 + atan(crLean.y, crLean.x + crLean.z) + (crNoise(vOut * 120.0) - 0.5) * 3.0), 0.16 * sin(wave * 2.0 + lh.x * 6.28 + (crLean.x + crLean.z) * 4.0), uLock) + 0.5 * (crNoise(vOut * 170.0) - 0.5) + 0.45 * (crNoise(vOut * 480.0) - 0.5)) * (1.0 - crFar), wool);
     float mass = clamp((full * 0.86 * dens - vShell) / max(fwidth(full) * 0.7, 0.03) + 0.5, 0.0, 1.0);
     // fleece is a crowd of round tufts, packed solid beneath and standing clear of each other at the top
-    float tuft = mix(1.25, 0.34 + 0.24 * lh.w, smoothstep(0.25, 1.0, vShell)) * smoothstep(0.0, 0.5, dens) + 0.3 * graze * graze + ((crNoise(vOut * 420.0) - 0.5) * 0.3 + (crNoise(vOut * 900.0) - 0.5) * 0.42 * vShell + fibre * 0.1 * vShell) * (1.0 - crFar) - ld;
+    float tuft = mix(1.25, 0.34 + 0.24 * lh.w, smoothstep(0.25, 1.0, vShell)) * smoothstep(0.0, 0.5, dens) + 0.3 * graze * graze + ((crNoise(vOut * 420.0) - 0.5) * 0.3 + (crNoise(vOut * 900.0) - 0.5) * 0.75 * vShell + fibre * 0.1 * vShell) * (1.0 - crFar) - ld;
     mass = mix(mass, clamp(tuft / max(fwidth(ld) * 0.8, 0.05) + 0.5, 0.0, 1.0), wool);
     cov = mix(cov, mass, blur);
     if (cov < 0.06) discard;
@@ -403,11 +403,11 @@ ${HASH}`).replace('#include <color_fragment>', `#include <color_fragment>
     ${NATURE}
     float shade = mix(0.55, 1.0, vMade.x), deep = clamp(vShell / max(0.2, full), 0.0, 1.0);
     // dark at the roots, light at the tips, each strand and lock its own tone
-    float tone = mix(mix(0.58, 0.74, wool), mix(1.38, 1.15, wool), mix(mix(deep * deep, 0.62, crShort), 1.0 - smoothstep(0.15, 0.95, ld), wool)) * mix(0.72 + 0.56 * id, 0.66 + 0.68 * id, wool) * mix(0.88 + 0.24 * lh.y, 0.93 + 0.14 * lh.y, wool);
+    float tone = mix(mix(0.58, 0.80, wool), mix(1.38, 1.13, wool), mix(mix(deep * deep, 0.62, crShort), 1.0 - smoothstep(0.15, 0.95, ld), wool)) * mix(0.72 + 0.56 * id, 0.72 + 0.56 * id, wool) * mix(mix(0.88, 0.97, crShort) + mix(0.24, 0.06, crShort) * lh.y, 0.93 + 0.14 * lh.y, wool);
     diffuseColor.rgb *= shade * mix(1.0, tone, 0.25 + 0.75 * dens);
   }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   // light catches the round of each lock
-  normal = normalize(mix(normal, vComb, 0.3) + (viewMatrix * vec4(crLean, 0.0)).xyz * (0.2 + 0.35 * uCurl * step(0.24, vMade.y)) * dens);`).replace('#include <lights_fragment_end>', `${WARM}
+  normal = normalize(mix(normal, vComb, 0.3) + (viewMatrix * vec4(crLean, 0.0)).xyz * (0.2 + 0.18 * uCurl * step(0.24, vMade.y)) * dens);`).replace('#include <lights_fragment_end>', `${WARM}
 #if NUM_DIR_LIGHTS > 0
   {
     // hair shines in bands across its length
