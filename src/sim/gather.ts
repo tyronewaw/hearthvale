@@ -1,33 +1,37 @@
 /**
  * Gathering, after Black & White 2: hold the button over grain, trees, rocks or the store, and everything of
  * that kind in a circle round the hand is drawn up into it. The circle and the armful grow with your power.
+ * People come the same way when the hand is held over one of them, a few at a time.
  */
 import { BALANCE } from './balance';
 import type { Ctx } from './village';
-import { storeSpots } from './village';
-import { N, clamp, idx, season, tdist, wrap, type Held, type State } from './world';
+import { lift, storeSpots, voice } from './village';
+import { N, clamp, idx, season, tdist, wrap, type Held, type Person, type State, type Vill } from './world';
 
-/** Everything the hand can hold but a villager. */
-export type Load = Exclude<Held, { k: 'v' }>;
+/** Several people gathered up together. */
+export type Crowd = Person & { more: Vill[] };
+/** Everything the hand can hold but one villager by themselves. */
+export type Load = Exclude<Held, Person> | Crowd;
 export type LoadKind = Load['k'];
 
-const G = BALANCE.gather;
+const G = BALANCE.gather, C = BALANCE.crowd;
 
-/** How mighty the hand is, 0 (a handful of followers) to 1 (a thousand). It never shrinks: it follows the most people you've had. */
-export const handPower = (S: State): number => Math.sqrt(clamp(S.best / G.full, 0, 1));
+/** How mighty the hand is, 0 (nobody believes) to 1: it grows with your people's belief in you, as your miracles do. */
+export const handPower = (S: State): number => Math.sqrt(clamp(S.belief / BALANCE.mightFull, 0, 1));
 /** How far round the hand it gathers (tiles). */
 export const gatherRadius = (S: State): number => G.radius[0] + (G.radius[1] - G.radius[0]) * handPower(S);
 /** The most of a kind the hand can hold. */
 export function armfulMax(S: State, k: LoadKind): number {
+  if (k === 'v') return Math.min(C.most, C.least + Math.floor(Math.sqrt(S.belief) / C.people));
   const [a, b] = G.most[k];
   return Math.round(a + (b - a) * handPower(S));
 }
 /** Seconds between one thing leaving the ground and the next. */
-export const gatherEvery = (S: State): number => G.every[0] + (G.every[1] - G.every[0]) * handPower(S);
+export const gatherEvery = (S: State): number => (S.held?.k === 'v' ? C.every : G.every[0] + (G.every[1] - G.every[0]) * handPower(S));
 
-export const isLoad = (h: Held | null): h is Load => !!h && h.k !== 'v';
+export const isLoad = (h: Held | null): h is Load => !!h && (h.k !== 'v' || !!h.more);
 /** How many (or how much) of its kind a load holds. */
-export const loadSize = (h: Load): number => (h.k === 'tree' || h.k === 'rock' ? 1 + (h.more?.length ?? 0) : h.n);
+export const loadSize = (h: Load): number => ('n' in h ? h.n : 1 + (h.more?.length ?? 0));
 
 /** How grown the wheat on a crop tile is: 1 ripe, 0 just cut. */
 export function ripeness(S: State, t: number): number {
@@ -45,7 +49,7 @@ export interface Taken {
   /** Where it was. */
   x: number;
   y: number;
-  /** Which kind of tree or size of rock. */
+  /** Which kind of tree or size of rock, or whose id. */
   v: number;
 }
 
@@ -72,6 +76,7 @@ export function grabGrain(c: Ctx, x: number, y: number): boolean {
  */
 export function gatherNext(c: Ctx, x: number, y: number, treeKind?: (x: number, y: number) => number): Taken | null {
   const S = c.S, h = S.held;
+  if (h?.k === 'v') return gatherPerson(c, h, x, y);
   if (!isLoad(h) || loadSize(h) >= armfulMax(S, h.k)) return null;
   const r = gatherRadius(S);
   if (h.k === 'food' || h.k === 'wood') {
@@ -107,10 +112,33 @@ export function gatherNext(c: Ctx, x: number, y: number, treeKind?: (x: number, 
   return { k: h.k, x: tx + 0.5, y: ty + 0.5, v };
 }
 
+/** Whoever of ours is nearest comes up to join those in the hand. (The very old on their last walk are left in peace.) */
+function gatherPerson(c: Ctx, h: Person, x: number, y: number): Taken | null {
+  const S = c.S, n = 1 + (h.more?.length ?? 0);
+  if (h.v.tribe !== 0 || n >= armfulMax(S, 'v')) return null;
+  let best: Vill | null = null, bd = gatherRadius(S);
+  for (const v of S.vills) {
+    if (v.tribe !== 0 || v.in || v.dizzy > 0 || v.end) continue;
+    const d = tdist(v.x, v.y, x, y);
+    if (d < bd) [best, bd] = [v, d];
+  }
+  if (!best) return null;
+  lift(S, best);
+  (h.more ??= []).push(best);
+  h.lot = n + 1;
+  if (n % 3 === 1) voice(c, 'pickup', best.x, best.y, best.id);
+  return { k: 'v', x: best.x, y: best.y, v: best.id };
+}
+
 /** Part of a load leaves the hand: one tree or rock, or up to `n` of what is counted. The rest stays. */
 export function takeFrom(S: State, n = 1): Load | null {
   const h = S.held;
   if (!isLoad(h)) return null;
+  if (h.k === 'v') {
+    const v = h.more.pop();
+    if (!v) S.held = null;
+    return { k: 'v', v: v ?? h.v, lot: h.lot } as Crowd;
+  }
   if (h.k === 'tree' || h.k === 'rock') {
     const o = h.more?.pop();
     if (o) return h.k === 'tree' ? { k: 'tree', tree: o.v, at: o.at } : { k: 'rock', rock: o.v, at: o.at };
@@ -130,7 +158,7 @@ export function takeFrom(S: State, n = 1): Load | null {
 export function allFrom(S: State, most = 8): Load[] {
   const h = S.held, out: Load[] = [];
   if (!isLoad(h)) return out;
-  const each = h.k === 'tree' || h.k === 'rock' ? 1 : Math.max(G.pour[h.k], Math.ceil(h.n / most));
+  const each = !('n' in h) ? 1 : Math.max(G.pour[h.k], Math.ceil(h.n / most));
   for (let o = takeFrom(S, each); o; o = takeFrom(S, each)) out.push(o);
   return out;
 }

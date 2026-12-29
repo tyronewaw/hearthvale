@@ -1,6 +1,6 @@
 # Hearthvale
 
-A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and keyboard first; phones only need to keep working, with no new phone-specific work). It looks like Populous: The Beginning (a small curved planet, terrain you reshape live, round thatched huts, little tribespeople) and plays like Black & White 2 (a physical god hand, a creature you raise and teach). The style is stylised low-poly with soft light. Villagers live, have families and, like Black & White 2's, die of old age (a switch: `RULES.death`); nothing else kills.
+A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and keyboard first; phones only need to keep working, with no new phone-specific work). It looks like Populous: The Beginning (a small curved planet, round thatched huts, little tribespeople) and plays like Black & White 2 (a physical god hand, a creature you raise and teach). The style is stylised low-poly with soft light. Villagers live, have families and, like Black & White 2's, die of old age (a switch: `RULES.death`); nothing else kills.
 
 - **Design reference:** `legacy/index.html` is the original 2D pixel prototype, unchanged and playable at `/legacy/`. When porting a rule, read it there first; it is the spec.
 - **Plan:** an 8-phase rebuild; each phase ends playable and gets its own branch and PR. Done so far: phase 1 (curved wrap-around terrain and land editing), phase 2 (water, sky, day/night, seasons, shadows, trees), phase 3 (huts, villagers, growth, economy, building, saves), phase 4 (the 3D god hand with Rapier physics throws), phase 5 (the god pet) and phase 6 (blessings, quests, sound, prototype save migration). Phase 7 (performance: chunk frustum culling with the bend, tree LOD) and phase 8 (installable PWA that plays offline) are done; all eight planned phases are merged to main. The user chose these and they were built after that:
@@ -31,7 +31,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
     sheets for the models on everything … 2d designed with rotations"). The user says "creature", not "pet".
   - phase 23: more to do with the god hand (the user approved a four-agent design, linked in the PR). Blessings drawn on the land; then gathering by the
     armful ("use Black and White 2's designs… left click hold, particles, AoE effect while picking up an area of rocks or grain… AoE increases based on power").
-    Still to come, once phase 22's villagers are merged: the hand laid down and knocking, gathering villagers, and a reach that fades past the border.
+    Then the hand among people: laid down (Shift) to herd or bowl over, knocking, people by the handful, and a reach that fades past the border.
 
   - phase 24: the first of sixteen pieces the user ticked on the studio team's work plan: a sun that sets into the sea, a moon with phases, stars.
 
@@ -41,6 +41,9 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
   - phase 26: building as in Black & White 2 (the user's ask: "the building mechanics from black and white two as well, but maybe a setting to allow villagers to build or a mix, roads etc").
     Roads, homes and workplaces put where you want them, timber carried to each site, and a switch for who builds.
 
+  - phase 27: the mouse, "from black and white two", and flat land ("planets should be large enough to have flatland areas … without having to terraform",
+    "so terraforming atm dont need"). Raise, Lower, Level and Rise are out of play behind `RULES.shaping` (code and tests kept), and new worlds have wide plains.
+
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
 ## Commands
@@ -48,7 +51,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (input, tour, village, building, phone, blessings, gather, migration, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (input, tour, village, building, phone, blessings, gather, buttons, palm, migration, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -68,7 +71,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
   - `npm run turnaround -- monkey1 [--rows turn,face] [--no-sheet]` puts a creature under its drawing in `design/sheets/`, turned the same ways.
   - `npm run folklook -- man:ac woman:bd:priest child@walk [--view front,side,mug] [--act …] [--seq 8]` → `shots/folk-<tag>.jpg` (letters are clothes and hair).
   - `npm run handlook -- [pose …] --view game,top,palm,thumb,close,front,nails [--god -1|1] [--power 1]` → `shots/hand.jpg`
-  - `npm run playlook -- [hand stroke slap leash grab tree store gather gatherfilm miracles draw folk nature]` (`gather --what tree,rock,grain,wood --best 900 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
+  - `npm run playlook -- [hand stroke slap leash grab tree store gather gatherfilm palm knock crowd reach miracles draw folk nature]` (`gather --what tree,rock,grain,wood --belief 200 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
   - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night] [--same] [--grow 0..5 [--red]]` (`--same` compares sizes; `--grow` shows a home turning into the next)
 - The test rack is `rack.html` (`src/rack/`): any creature, any movement, slow motion, close-ups. `node scripts/racksite.mjs [folder]` builds it as a site of its own.
 - `npm run voicesheet` rewrites the villager voice sheet (`voices/`) from `src/audio/voice-lines.json`; `npm run voices -- <zip or folder>` turns recordings (the user's, or `scripts/voicegen/` output) into game clips.
@@ -81,7 +84,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
   - `scripts/creatures/creatures.py [monkey1 …]` the pets, `folk.py` the villagers, `hand.py` the god hand (10 s each; a pet takes longer, so name the ones you changed)
   - `scripts/buildings/buildings.py [home5 …]` the buildings, `textures.py` their painted surfaces, `clay.py` the Red tribe's, `parts.py` what both share
   - They write `src/assets/{creatures,folk,hand,buildings}` and `surfaces.webp`. Run `npm run uiart` afterwards for the menu pictures.
-- `npm run balance` runs a headless scripted player for `DAYS` (default 30) and writes a day-by-day table to `shots/balance.txt`. It takes about 3 s.
+- `npm run balance` runs a headless scripted player for `DAYS` (default 30; `LOAD=save.json` carries on from a save) and writes a day-by-day table to `shots/balance.txt`. It takes about 3 s.
 - Add `?fresh` to start a new world instead of loading the save, and `?nosave` to stop autosaving.
 
 ## Stack
@@ -94,12 +97,13 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   world.ts    constants (N=128, MAXH=9, CHUNK=16, DAY=150, TICK=0.1), torus helpers, State type
   rng.ts      seeded xorshift Rng and hash2. All randomness goes through sim.rng.
   terrain.ts  tileFlat, isWater, hAt, cascade, bump, setVertices, level, rise, slopeOk
-  worldgen.ts tileable archipelago generator, landmasses, start site
+  worldgen.ts tileable archipelago generator with wide plains, landmasses, start site (the one with most level room round it)
   defs.ts     BN/BMAX/BTH home sizes, ROLES, STRUCTS, TOOLS (ported constants)
   balance.ts  every tunable number ("proto" = the prototype's, "×N" = scaled for 128²)
   events.ts   SimEvent union (terrain, flora, season, toast, sfx, spark, ui)
   flora.ts    tree spread (treeCanGrow, spreadTrees)
   gather.ts   armfuls: the hand's power, how far and fast it gathers, what it can hold, reaping and regrowing wheat
+  palm.ts     the hand laid on the land (herding, bowling over), knocking, and how its hold wears off past the border
   village.ts  the prototype's village rules on the torus: fields, levelFor, recheck, findSpot,
               settlers/residents/workers/builders, production, syncResidents, popCount,
               validSite/placeStruct, the hand's grab/land rules. Works on a Ctx (the Sim).
@@ -169,6 +173,7 @@ src/render/   three.js only, and it reads sim state
   hand.ts     the god hand: sculpted, skinned, eight blended poses, a painted sun, leans with motion, casts a shadow
   miracle.ts  blessings as balls of light: held, poured, thrown, bursting
   stroke.ts   the line of light left by the finger while a blessing is drawn: reeled into the palm, or burnt out
+  nap.ts      which way the grass lies where the hand has been over it
   whirl.ts    gathering: the wind round the hand (streaks, motes), things spiralling up, the heap they make in the palm
   leash.ts    the rope from hand or stake to the loop round the pet's neck (`PetView.tie`), lying over its body; swing.ts: what hangs from the hand lags and settles
   scale.ts    sim→world mapping: STEP per level, SEA_FLOOR, WATER_Y, surfaceY/standY
@@ -178,7 +183,7 @@ src/render/   three.js only, and it reads sim state
 src/physics/  physics.ts  Rapier world: 64 chunk heightfields on the torus, thrown bodies, buoyancy, settle
   throw.ts    throwVelocity() from the hand's trail; trimTrail()
   ballistic.ts simple arc used before Rapier's WASM loads (and in tests)
-src/input/    controls.ts (pointer, wheel, pinch, twist, keys, hold-to-repeat, carry, drawing), picking.ts,
+src/input/    controls.ts (Black & White 2's mouse, wheel, pinch, twist, keys, carry, drawing), picking.ts (the ground, and what stands on it),
               gesture.ts (which blessing a drawn stroke is, and the shapes' pictures for Help and the toolbar)
 src/audio/    audio.ts  synthesised WebAudio sound effects and generative music (ported), Sound toggle
   ambient.ts the sound of the place: wind, surf, leaves, birds, crickets, the fire (synthesised)
@@ -215,7 +220,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     twig texture (`setBare`). `alphaToCoverage` needs multisampling: the low tier turns it off (`renderer.ts`), or leaves punch holes in the canvas.
   - **Haze:** things that stick up past the planet's edge fade to the sky behind them (the fog patch in `snowy()`), not to the paler fog colour.
   - **Light:** Neutral tone mapping (`?tm=none|aces|agx|neutral`, `?ex=` to compare), a warm sun, cool shadows; at night colours drain and the fires lead (firelit grass is held to amber in `post.ts`, or orange light on green comes out lime).
-  - **Land** (phase 22): a median pass in `worldgen.ts` keeps hills broad and calm, `shelve()` in `scale.ts` lets beaches slope gently and `wander()` keeps the shore off the grid;
+  - **Land** (phases 22 and 26): over half of all land is dead level plain, in one or two broad steps, with hills kept to their own places; a median pass in `worldgen.ts` keeps them broad and calm, `shelve()` in `scale.ts` lets beaches slope gently and `wander()` keeps the shore off the grid;
     high ground is bare stone with snow on top. Paths go round trees and rocks. `borderstones.ts` lays the row of small stones along each tribe's land, some rubbed with its dye.
   - **Groves:** worldgen gathers trees into woods and clearings, pines on high ground and flowers in drifts (its own Rng, so terrain seeds are unchanged).
     What stands on a tile is `treeKind()` (`render/flora.ts`): pines high up, small trees by the sea where a bush would hang over the bank.
@@ -332,7 +337,13 @@ legacy/       the 2D prototype (design reference; do not edit)
     - The build preview anchors the footprint so its centre is the vertex nearest the pointer (`buildAnchor` in main).
     - Rendering: a 2×2 building is drawn at its centre, ×1.55. The great lodge gets a compound (palisade of pointed stakes, carved gate with a banner, fire pit and drying rack; a plain ring when far away). A great lodge always has its 5×5 to itself, so the yard never overlaps anything.
   - **LOD.** Close, middle and far models by distance from the camera. Empty instanced meshes are hidden, since they would still cost a draw call.
-- **The hand** picks villagers, trees and rocks in screen space from their drawn positions, not from the ground behind them. Held things hang from its grip point.
+- **The mouse is Black & White 2's** (its manual: https://archive.org/stream/manual_BLACK_AND_WHITE_2/BLACK_AND_WHITE_2_djvu.txt). A right click never does anything to the world. Smoke section `buttons` tries every button on everything and checks no land height changes.
+  - Left is the hand or the tool: click picks up and keeps, click puts down, click as it swings throws, press-pull-release carries, hold gathers or pours; on open ground it lays the hand down, on a home or the Hearth a click knocks; rub the creature to stroke, swipe hard to slap.
+  - Right-drag moves the land, a double right-click flies there. Middle-drag turns and tilts. Hold G to draw. Keys: 1 Hand, 2 Build, 3 Totem, 4 Bloom, 5 Rain, 6 Festival; Esc and Backspace empty the hand or go back to it.
+  - Presses are timed by the event's own clock (`stamp`), so a slow frame can't turn a click into a hold.
+- **Reshaping is off** (`RULES.shaping` in `balance.ts`): `inPlay(id)` in `defs.ts` keeps its tools, blessings, drawn shapes and creature tricks out of the bar, Help and quests. Older saves keep their land exactly.
+- **The hand** picks what is *drawn* under the pointer: the pointer's ray against whole people, trees and rocks (`meets`, `tilesUnder` in `picking.ts`, `pickThing` in main), with a few pixels' slack. A building under the pointer beats a near miss, and hides what's behind it.
+  It reaches as far off as the thing is (`reachFor`, `under()`), since the ground behind a tree on a ridge can be a long way past it. Held things hang from its grip point.
   - Pose by context: open when idle, reach when over something grabbable, point for the building and land tools, grip (lowered, fist) while you
     pan the world, hold while carrying goods or leading the pet, cup under a blessing, stroke and slap on the pet. Villagers are pinched and hang
     below the fingertips (`pinch`); trees stand in the fist like a torch (`club`). On the pet, the palm goes where you point (`handTouch`), and to
@@ -342,24 +353,28 @@ legacy/       the 2D prototype (design reference; do not edit)
     `hover()` sets its resting height: towards the eye for an empty hand, straight up for a laden one or from low down.
     A laden hand goes straight up instead. Pointing at a home puts it above that roof. On the creature its arm comes in from the side, clear of the face. Judge it over land with `playlook hand` (positive "under by" is buried), never only in mid-air with `handlook`.
   - **Things you do with it** (phase 20, as in Black & White 2): pull up trees and rocks (a tug, then roots and clods), scoop food and wood from the
-    store's piles, hold a blessing as a ball of light and pour it (hold the button) or throw it, rub the pet to stroke it, right-click to slap.
+    store's piles, hold a blessing as a ball of light and pour it (hold the button) or throw it, rub the pet to stroke it, swipe hard to slap.
     What you carry swings on its weight (`swing.ts`).
-  - **Drawing blessings** (phase 23): hold the middle button (or G) and draw. Bloom is a spiral, Level a square, Rain a zigzag, Rise a caret, Festival a star.
+  - **Drawing blessings** (phase 23): hold G and draw. Bloom is a spiral, Rain a zigzag, Festival a star (Level a square and Rise a caret, when shaping is on).
     - `gesture.ts` compares the stroke, evened out and turned level, with every way of drawing each shape (the "$1" method) and with lookalikes that mean nothing.
       `GESTURE` holds the thresholds; its test draws 200 wobbly copies of each shape and 300 scribbles. A very wobbly circle can still pass for Level.
     - It costs what the key costs. The blessing goes into the hand to pour or throw, and the hand is empty again afterwards (`drawn` in main). A miss is free.
     - While drawing, the `write` pose puts the fingertip exactly on the line, and `uClear` holds the hand in front of the hillside in depth alone.
   - **Gathering** (phase 23, after Black & White 2's own hand): a press on a tree, rock, patch of wheat or store pile takes one; holding it (190 ms) draws in
     everything of that kind from a circle round the hand, nearest first, and sweeping reaches more.
-    - Radius, speed and armful all grow with `handPower(S)`, the square root of the most people you've had (`BALANCE.gather`). It is one function, so it can follow belief later.
-    - With the mouse the load stays in the hand (`isLoad`). Click puts it all down, holding still pours it, press and flick throws it scattered,
-      right-click lets one go, right-drag moves the land, and Esc, Backspace, another tool or shaking the hand puts it down gently. On touch, lifting the finger drops it.
-      Villagers are still press, drag, release.
+    - Radius, speed and armful all grow with `handPower(S)`, the square root of how much your people believe in you (`BALANCE.gather`, `mightFull`).
+    - With the mouse the load stays in the hand (`isLoad`). Click puts it all down, holding still pours it, a click or flick as it swings throws it scattered,
+      and Esc, Backspace, another tool or shaking the hand puts it down gently. On touch, lifting the finger drops it.
     - Trees and rocks are kept one by one (`Held.more`, each with the tile it came from, so a save puts it back); landed ones take the nearest free tile (`freeTile`).
       Trees that land in the sea or by the Hearth become wood, as before. Wheat is a sheaf a tile, worth `grainFood`, and grows back in `regrow` seconds (`S.cut`).
     - What the hand takes keeps its colours: `crownColour`/`rockColour` by the tile it came from (`at`), and loose leaves turn with the season (`turnLeaves`).
       Wheat is ripe only in summer and autumn (`harvest`).
     - Snow on trees and rocks belongs to the ground beneath them, or a tree thrown over a green valley would turn white in the air.
+  - **People by the handful:** holding still (`CROWD_AFTER`, 430 ms) on a villager draws others in; a quick drag is still one person. `Load` with `more` is a crowd (`isLoad`).
+    They stand in the palm at `hand.seat(i, n)`, smaller than life, and the hand swells (`grown`) when it is close in. A crowd reports as one (`lot`): one toast, one fright, no matches made.
+  - **Hand down** (a press on open ground, or Shift over anything): main passes the palm's real path to `sim.hand.palm`; `stepPalm`/`underPalm` herd below `tumble` tiles a second and bowl over above it, at most `most` a sweep.
+    Lying still, people step out from under it, and from under the forearm (`arm`). Over a building it makes a fist and waits (`poised`); click knocks (`BEATS`, `knocking()`, then `sim.knock`), the house shudders (`jolt`) and the family comes out one after another (`comeOut`). Bowled-over people fly through physics (`launch`, `by: 'palm'`).
+  - **Reach:** `beyond` is how far past our land the hand is, `stepGrip` how fast the hold wears off; `uGrip` runs the painted sun down and turns the hand to glass. Off in the sandbox.
   - **A thrown blessing is paid for as it leaves the hand** (`sim.payFor`, then `useTool(…, paid)` where it lands), and at most three are in the air.
   - **Camera:** drags with momentum, zooms to the pointer, and comes right down to the pet's nose.
 - **A god with a nature** (phase 20). `S.nature` runs −1 (mischievous) to 1 (kind). Gifts, blessings and strokes raise it; throws, slaps and scaring
@@ -393,11 +408,11 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **It takes its time** (the user: it "seems to run about doing stuff constantly too really quickly"). After each thing it does it stands about for `petCalm` seconds (`Pet.calm`), which is when its idle movements show. It sleeps 30 to 60 s,
     and lies down, dances and stands only where its whole body has room (`openGround`, `ROOM` by stage), never half inside a home. The leash cuts a rest short.
   - It walks round buildings (`roundabout`, `BULK` by stage, `girthOf` in village.ts), squeezes through tight gaps and stops at a wall it can't pass. Its pen is open to it.
-  - With the Hand: click the pet to stroke, right-click to scold. It's never picked up, but sweeping the open hand through it nudges it, and it's a kinematic ball in physics, so thrown things bounce off it.
+  - With the Hand: rub the pet to stroke, swipe hard to scold. It's never picked up, but sweeping the open hand through it nudges it, and it's a kinematic ball in physics, so thrown things bounce off it.
   - Leash: Free / Follow (walks to `sim.handGround`, set each frame from the hover point) / Stay / Send (pick a spot).
   - Monkey mischief flings villagers through a `launch` event that physics flies. Those landings are `quiet` and don't count as the player's throws.
   - New worlds open the choose screen after the help.
-- **Blessings** keep the prototype's costs and unlocks (Bloom 15 faith at 25 villagers, Level 20 at 60, Rain 30 at 110, Rise 40 at 180, Festival 80 at 280). Casting any blessing near the pet (within 10 tiles) teaches it. Keys 6–0.
+- **Blessings** keep the prototype's costs and unlocks (Bloom 15 faith at 25 villagers, Level 20 at 60, Rain 30 at 110, Rise 40 at 180, Festival 80 at 280). Casting any blessing near the pet (within 10 tiles) teaches it. Level and Rise are out of play (`RULES.shaping`).
 - **Quests** are the prototype's chain plus new ones. "A real village" asks for goal/5 (200) and the last quest for the goal (1000). Each gives faith, and finishing them all shows the win screen (play continues).
   - Quests have stable ids. Saves store `qv` (`QUEST_VERSION`); `remapQuest()` maps an index from an older chain to the same quest in today's chain (v2 saves and pre-phase-9 v3 saves use chain 1). New quests that land before the player's current one are skipped. When you change the chain, bump `QUEST_VERSION` and add the old id list to `CHAINS`.
 - **The pet pen** (phase 9) is a unique building (12 wood, no workers; `UNIQUE` in defs, also the Hearth). It needs a pet.
