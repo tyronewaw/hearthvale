@@ -488,12 +488,12 @@ const sections = {
         await frames(pg, 24);
         const off = await pg.evaluate(({ x, y }) => {
           const hv = window.__hv, h = hv.renderer.hand, c = hv.rig.camera, V = c.position.clone(), W = V.clone();
-          h.tip(0, V); h.tip(1, W); V.add(W).multiplyScalar(0.5);
+          h.tip(0, V); h.tip(4, W); V.add(W).multiplyScalar(0.5);
           V.y -= hv.bendDrop(V.x, V.z);
           V.project(c);
           return Math.hypot(((V.x + 1) / 2) * innerWidth - x, ((1 - V.y) / 2) * innerHeight - y);
         }, t);
-        if (i === 0 && off > 32) errors.push(`gather: at zoom ${zoom} the fingertips are ${off.toFixed(0)} px from the pointer`);
+        if (i === 0 && off > 32) errors.push(`gather: at zoom ${zoom} finger and thumb are ${off.toFixed(0)} px from the pointer`);
         if (i < 2) await snap(pg, `aim-${zoom}-${i}`);
         await pg.mouse.down();
         await pg.mouse.up();
@@ -739,6 +739,25 @@ const sections = {
       await click();
       const did = await pg.waitForFunction(() => window.__hv.sim().S.vills.some((v) => v.call), null, { timeout: 15000, polling: 50 }).then(() => true, () => false);
       ok(`left click on the ${name} knocks`, did, await look());
+    }
+
+    // near enough is good enough: a click well beside a thing still takes it, and one further off is a click on the ground
+    for (const [name, k] of [['tree', 't'], ['rock', 'r'], ['villager', 'v']]) for (const [far, takes] of [[1, true], [3.2, false]]) {
+      await stage(...G, 0.3);
+      await pg.evaluate(([x, y, k]) => { // one of its kind, and nothing else about
+        const hv = window.__hv, S = hv.sim().S, N = 128, at = (a, b) => ((b + N) % N) * N + ((a + N) % N);
+        for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) S.tree[at(x + i, y + j)] = S.rock[at(x + i, y + j)] = 0;
+        if (k !== 'v') S.vills = S.vills.filter((v) => v.id < 7000), (k === 't' ? S.tree : S.rock)[at(x, y)] = 1;
+        hv.renderer.onEvent({ k: 'flora', tiles: [] });
+      }, [at.x, at.y, k]);
+      await frames(pg, 3);
+      const p = await px(...G, name === 'tree' ? 0.4 : 0.1);
+      await pg.mouse.move(p.x - 30 * far, p.y);
+      await frames(pg, 3);
+      await click();
+      await frames(pg, 2);
+      const b = await look();
+      ok(`left click ${30 * far} px beside a ${name}`, takes ? b.held === { t: 'tree', r: 'rock', v: 'v' }[k] : b.held === null, b);
     }
 
     // the creature: stroked by rubbing, slapped by a hard swipe, never picked up; the right button leaves it alone

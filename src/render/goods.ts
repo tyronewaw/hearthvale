@@ -7,7 +7,7 @@ import { season, tdist, wd, wrap, type State } from '../sim/world';
 import { sheafGeo, wheatColour } from './crops';
 import { snowy } from './foliage';
 import { HOMES, LOG, PANNIER, STRUCT_MODELS } from './housemodels';
-import { castsShadow, worldMat } from './materials';
+import { castsShadow, glows, worldMat } from './materials';
 import { surfaceY } from './scale';
 import { surfaced } from './surfaces';
 
@@ -36,7 +36,7 @@ export class Goods {
   private nb = 0;
 
   constructor(scene: Scene) {
-    const mat = snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.22);
+    const mat = glows(snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.22), 'heap');
     [this.logs, this.baskets] = [LOG.geo[0], PANNIER.geo[0]].map((g) => {
       const m = new InstancedMesh(g, mat, CAP);
       m.frustumCulled = false;

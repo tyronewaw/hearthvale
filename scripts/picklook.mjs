@@ -36,7 +36,7 @@ for (const zoom of zooms) {
   const near = list.filter((t) => t.d < 45), few = near.filter((_, i) => i % Math.max(1, Math.floor(near.length / 8)) === 0).slice(0, 8);
   const seen = () => page.evaluate(() => {
     const hv = window.__hv, h = hv.renderer.hand, c = hv.rig.camera, V = c.position.clone(), W = V.clone(), px = (v) => { v.y -= hv.bendDrop(v.x, v.z); v.project(c); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; };
-    h.tip(0, V); h.tip(1, W); V.add(W).multiplyScalar(0.5);
+    h.tip(0, V); h.tip(4, W); V.add(W).multiplyScalar(0.5);
     return { tip: px(V), palm: px(h.fist.clone()) };
   });
   const click = async (t) => {

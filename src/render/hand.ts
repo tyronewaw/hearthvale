@@ -31,7 +31,8 @@ interface Pose {
 
 const POSES: Record<HandPose, Pose> = {
   open: { f: [[0.16, 0.26, 0.16], [0.22, 0.32, 0.2], [0.3, 0.38, 0.24], [0.38, 0.4, 0.26]], t: [0.12, 0.12, 0.2], spread: 1.15, swing: 0, opp: 0.1, pitch: -0.12, roll: -0.12, yaw: 0.16 },
-  reach: { f: [[0.34, 0.52, 0.36], [0.42, 0.6, 0.4], [0.5, 0.62, 0.42], [0.56, 0.62, 0.42]], t: [0.3, 0.3, 0.35], spread: 1.7, swing: 0.05, opp: 0.55, pitch: -0.2, roll: -0.08, yaw: 0.12 },
+  // a slight pinch, about to take something: finger and thumb held apart, the others following loosely
+  reach: { f: [[0.36, 0.56, 0.34], [0.52, 0.66, 0.38], [0.62, 0.66, 0.42], [0.66, 0.62, 0.42]], t: [0.34, 0.3, 0.2], spread: 1.0, swing: 0.16, opp: 0.75, pitch: -0.16, roll: -0.34, yaw: 0.42 },
   point: { f: [[0.02, 0.1, 0.06], [1.28, 1.62, 0.9], [1.36, 1.66, 0.95], [1.4, 1.62, 0.95]], t: [0.5, 0.65, 0.75], spread: 0.6, swing: 0.32, opp: 0.75, pitch: -0.3, roll: 0.1, yaw: 0.3 },
   // the first finger set down on the land to draw
   write: { f: [[0.3, 0.4, 0.22], [1.3, 1.62, 0.9], [1.38, 1.66, 0.95], [1.42, 1.62, 0.95]], t: [0.5, 0.65, 0.75], spread: 0.6, swing: 0.32, opp: 0.8, pitch: -0.2, roll: -0.1, yaw: 0.62 },
@@ -494,6 +495,7 @@ export class Hand {
     else if (pose === 'stroke' || touch) tv.set(0, -0.085, -0.2).applyMatrix4(this.wrist.matrixWorld).sub(this.root.position); // the hollow of the palm
     else if (pose === 'write') this.tip(0, tv).sub(this.root.position); // the fingertip
     else if (pose === 'pinch' || pose === 'club') tv.copy(this.grip).sub(this.root.position).setY(0);
+    else if (pose === 'reach') tv.copy(this.tip(0, tv)).add(this.tip(THUMB, tv2)).multiplyScalar(0.5).sub(this.root.position); // in the gap between finger and thumb
     else if (TIPS.has(pose)) tv.copy(this.tip(0, tv)).add(this.tip(1, tv2)).multiplyScalar(0.5).sub(this.root.position); // between the first two fingertips
     else tv.set(0, 0, 0);
     this.writing = pose === 'write' ? Math.min(1, this.writing + dt * 7) : 0;

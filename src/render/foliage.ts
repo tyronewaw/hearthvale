@@ -450,6 +450,8 @@ export function thinned(cam: PerspectiveCamera, x: number, y: number, z: number,
   return Math.max(s(2.4, 1.3, far), s(0.32, 0.06, Math.hypot(gx * 1.3, gy)) * s(0.78, 0.55, far / clear) * s(24, 18, clear));
 }
 
+/** GLSL: boughs draw in to the trunk as the top of a tree comes down past them, or they would be left standing out like a bare star. */
+const DRAWN = 'min(1.0, (0.08 + 1.4 * max(top - transformed.y, 0.0)) / max(length(transformed.xz), 0.001))';
 /**
  * Trees come and go leaf by leaf, never all at once. As one gets further off, the leaves of its fine model shrink away
  * one after another while those of its light model grow in; and one standing between the camera and what you're looking
@@ -486,8 +488,8 @@ ${cards ? 'attribute vec4 card;' : ''}`).replace('#include <morphtarget_vertex>'
     float top = mix(1.75, -0.13, gone);
 ${cards ? `    bool light = card.w > 1.9;
     float t = light ? card.w - 2.0 : card.w, here = ${part === 'nearshade' ? 'step(w, 0.5)' : part === 'farshade' ? '1.0 - step(w, 0.5)' : 'light ? w : 1.0 - w'};
-    if (t > 1.2) { transformed *= step(0.5001, here); if (uv.x < 1.5) transformed.xz *= clamp((top - transformed.y) * 4.0, 0.0, 1.0); transformed.y = min(transformed.y, top); } // its dark heart (which draws in to the trunk), or its trunk: not a leaf
-    else transformed = mix(card.xyz, transformed, clamp((here * 1.25 - t) * 4.0, 0.0, 1.0) * clamp((top - card.y) * 5.0 + 1.0 - t * 0.8, 0.0, 1.0));` : '    transformed *= step(w, 0.5);\n    transformed.y = min(transformed.y, top);'}
+    if (t > 1.2) { transformed *= step(0.5001, here); transformed.xz *= uv.x < 1.5 ? clamp((top - transformed.y) * 4.0, 0.0, 1.0) : ${DRAWN}; transformed.y = min(transformed.y, top); } // its dark heart (which draws in to the trunk), or its trunk: not a leaf
+    else transformed = mix(card.xyz, transformed, clamp((here * 1.25 - t) * 4.0, 0.0, 1.0) * clamp((top - card.y) * 5.0 + 1.0 - t * 0.8, 0.0, 1.0));` : `    transformed *= step(w, 0.5);\n    transformed.xz *= ${DRAWN};\n    transformed.y = min(transformed.y, top);`}
   }
 #endif`);
   });

@@ -456,11 +456,11 @@ export class Villagers {
     if (this.acts.size > figs.length * 2 + 200) for (const [id, a] of this.acts) if (a.seen < time) this.acts.delete(id);
   }
 
-  /** Nearest drawn villager to a screen point, within `px` pixels. */
-  pick(camera: PerspectiveCamera, ray: Ray, high: number, slack = 18): { v: Vill; at: Meet } | null {
+  /** The drawn villager the pointer means: under it, or the nearest one beside it. */
+  pick(camera: PerspectiveCamera, ray: Ray): { v: Vill; at: Meet } | null {
     let best: { v: Vill; at: Meet } | null = null;
     for (const { v, p } of this.drawn) {
-      const at = meets(ray, camera, high, p.x, p.y - 0.2, p.y + 0.22, p.z, 0.1, slack);
+      const at = meets(ray, camera, p.x, p.y - 0.2, p.y + 0.22, p.z, 0.1);
       if (at && (!best || better(at, best.at))) best = { v, at };
     }
     return best;

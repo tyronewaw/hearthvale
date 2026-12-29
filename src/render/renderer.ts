@@ -82,8 +82,8 @@ export interface ViewState {
   astray?: boolean;
   /** The blessing area under the cursor. */
   bless: { at: { vx: number; vz: number }; r: number; square: boolean; ok: boolean } | null;
-  /** What the hand would take hold of now: a villager by id, or the place (torus) where a tree or rock stands. It is lit up. */
-  aim?: number | { x: number; z: number } | null;
+  /** What the hand would take hold of now: a villager by id, or the place (torus) where a tree or rock stands (with `r`, a patch that wide, or below 0 a heap). It is lit up. */
+  aim?: number | { x: number; z: number; r: number } | null;
   /** A home or building the hand is about to bring down. */
   warn: { x: number; z: number; r: number } | null;
 }
@@ -297,7 +297,7 @@ export class GameRenderer {
     // (somebody walking is followed; something else starts afresh)
     const same = this.lit === a || Math.hypot(uAim.value.x - v.x, uAim.value.y - v.z) < 0.02;
     this.lit = typeof a === 'number' ? a : null;
-    uAim.value.set(v.x, v.z, Math.min(0.86 + 0.14 * Math.sin(time * 5), (same ? uAim.value.z : 0.35) + view.dt * 6));
+    uAim.value.set(v.x, v.z, Math.min(0.86 + 0.14 * Math.sin(time * 5), (same ? uAim.value.z : 0.35) + view.dt * 6), typeof a === 'object' ? (a?.r ?? 0) : 0);
   }
   private lit: number | null = null;
 
