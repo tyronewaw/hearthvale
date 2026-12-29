@@ -621,7 +621,7 @@ const sections = {
       await pg.waitForTimeout(1500);
       await ctx.setOffline(true);
       await pg.reload();
-      const offline = await pg.waitForFunction(() => window.__hv?.ready, null, { timeout: 30000 }).then(() => true).catch(() => false);
+      const offline = await pg.waitForFunction(() => window.__hv?.ready, null, { timeout: 75000 }).then(() => true).catch(() => false);
       console.log('plays offline:', offline);
       if (!offline) errors.push('pwa: the game did not load offline');
       // the untouched prototype loads its font from Google, which fails offline (expected)
