@@ -70,6 +70,7 @@ export class Effects {
     this.poles = new InstancedMesh(new CylinderGeometry(0.028, 0.042, POLE_H, 6).translate(0, POLE_H / 2, 0), worldMat(new MeshLambertMaterial({ color: '#7a5330' })), 64);
     this.lanternMat = bent(new MeshBasicMaterial({ color: '#ffd27a' }));
     this.lanterns = new InstancedMesh(new CylinderGeometry(0.034, 0.03, 0.09, 7), this.lanternMat, 2048);
+    this.flags.setColorAt(0, new Color());
     for (const m of [this.flags, this.strings, this.poles, this.lanterns]) {
       m.frustumCulled = false;
       m.count = 0;

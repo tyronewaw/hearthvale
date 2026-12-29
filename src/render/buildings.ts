@@ -106,7 +106,7 @@ const builtTo = (c: Color, h: number) => {
 };
 
 /** Work buildings are modelled for a 2×2 footprint; the one-tile ones in older saves are drawn smaller. */
-const scaleFor = (sz: number) => (sz >= 2 ? 1 : 1 / 1.55);
+export const scaleFor = (sz: number) => (sz >= 2 ? 1 : 1 / 1.55);
 
 /**
  * World placement of a building whose footprint (side sz tiles) starts at tile (x, y), at

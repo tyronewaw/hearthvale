@@ -63,7 +63,7 @@ describe('the pet pen', () => {
     expect(tdist(P.x, P.y, centreX(pen), centreY(pen))).toBeLessThan(0.5);
     const e0 = P.need.energy;
     run(sim, 2);
-    expect(P.need.energy - e0).toBeCloseTo(2 * 2.4 * BALANCE.penRest, 0);
+    expect(P.need.energy - e0).toBeCloseTo(2 * BALANCE.petSleep * BALANCE.penRest, 0);
     expect(run(sim, 40, () => P.act?.id !== 'sleep')).toBe(true);
     expect(near.fert).toBeGreaterThan(0);
     expect(far.fert).toBe(0);

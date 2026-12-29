@@ -85,7 +85,7 @@ float swell(vec2 p) {
     float calm = 1.0 / (1.0 + wDist * 0.03);
     vec3 wn = normalize(vec3((h0 - swell(vW + vec2(e, 0.0))) / e * 0.3 * calm, 1.0, (h0 - swell(vW + vec2(0.0, e))) / e * 0.3 * calm));
     vec3 toEye = normalize((vec4(vViewPosition, 0.0) * viewMatrix).xyz);
-    float fres = 0.025 + 0.975 * pow(1.0 - max(dot(wn, toEye), 0.0), 5.0);
+    float fres = 0.025 + 0.975 * pow(max(1.0 - max(dot(wn, toEye), 0.0), 0.0), 5.0);
     vec3 r = reflect(-toEye, wn);
     r.y = abs(r.y);
     vec3 mirror = skyColour(normalize(r), 0.0);

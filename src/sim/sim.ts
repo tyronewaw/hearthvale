@@ -498,7 +498,7 @@ export class Sim implements Ctx, PetCtx {
     if (!P) return;
     P.mode = 'stay';
     P.post = [wrap(x), wrap(y)];
-    P.act = { id: 'follow', ph: 'go', tx: P.post[0], ty: P.post[1], t: 0.1, tile: [Math.floor(P.post[0]), Math.floor(P.post[1])], go: 0 };
+    P.act = { id: 'follow', ph: 'go', tx: P.post[0], ty: P.post[1], t: 0.1, tile: [Math.floor(P.post[0]), Math.floor(P.post[1])], go: 0, reach: 0.4 };
     this.emit({ k: 'toast', msg: msg ?? `${P.name} is on its way and will stay there` });
   }
 

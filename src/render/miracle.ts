@@ -28,9 +28,9 @@ function orbMaterial(): MeshBasicMaterial {
       .replace('#include <color_fragment>', `#include <color_fragment>
   vec3 q = vO * 3.2;
   for (int i = 0; i < 4; i++) q += sin(q.yzx * 1.7 + uTime * vec3(1.1, -0.8, 0.9)) * 0.55;
-  float veil = pow(0.5 + 0.5 * sin(q.x + q.y + q.z), 2.2);
-  diffuseColor.rgb = mix(uDeep, uHot, veil) * (0.55 + 1.9 * veil) + uHot * pow(vRim, 2.6) * 1.6;
-  diffuseColor.a = 0.5 + 0.35 * veil + 0.4 * pow(vRim, 2.0);`);
+  float veil = pow(max(0.0, 0.5 + 0.5 * sin(q.x + q.y + q.z)), 2.2);
+  diffuseColor.rgb = mix(uDeep, uHot, veil) * (0.55 + 1.9 * veil) + uHot * pow(max(vRim, 0.0), 2.6) * 1.6;
+  diffuseColor.a = 0.5 + 0.35 * veil + 0.4 * pow(max(vRim, 0.0), 2.0);`);
   });
 }
 

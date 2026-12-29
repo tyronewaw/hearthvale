@@ -1,6 +1,6 @@
 import {
   BufferAttribute, CanvasTexture, CatmullRomCurve3, Group, IcosahedronGeometry, Mesh, Quaternion, SRGBColorSpace, Sphere, Sprite, SpriteMaterial,
-  TubeGeometry, Vector3, type Bone, type Ray, type Scene,
+  TubeGeometry, Vector3, type Bone, type Object3D, type Ray, type Scene,
 } from 'three';
 import { PET_STAGE_SCALE, alignment, petHolds, petStage, type Pet, type PetKind } from '../sim/pet';
 import { isWater } from '../sim/terrain';
@@ -196,19 +196,26 @@ export class PetView {
     this.bubble.frustumCulled = false;
   }
 
+  /** Settles once the creature last asked for is here. */
+  loaded: Promise<void> = Promise.resolve();
+  /** Gets a new creature's shaders built before it's shown, so that growing up doesn't hold the game up. */
+  prepare: ((o: Object3D) => Promise<unknown>) | null = null;
+
   /** Fetch the look for this species and age; the old one stays until the new one is ready. */
   private build(kind: PetKind, stage: number): void {
     const key = kind + stage;
     if (key === this.want) return;
     this.want = key;
-    Creature.load(kind, stage, this.layers).then((c) => {
+    this.loaded = Creature.load(kind, stage, this.layers).then(async (c) => {
+      if (c) await this.prepare?.(c.root);
       if (!c || this.want !== key) return c?.dispose();
-      this.creature?.dispose();
+      const old = this.creature;
       this.creature = c;
       this.have = key;
       this.anim = new Animator(c, kind, stage);
       this.feel(c);
       this.group.add(c.root);
+      old?.dispose();
     }).catch((e) => console.warn('The pet could not be loaded', e));
   }
 

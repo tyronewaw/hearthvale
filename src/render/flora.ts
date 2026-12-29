@@ -1,8 +1,8 @@
-import { Color, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3, type Scene } from 'three';
+import { Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
 import { sizeOf } from '../sim/village';
-import { CHUNK, CHUNKS, N, idx, wd, type State } from '../sim/world';
-import { barkDepth, boulderGeo, castsLeafShadow, flowerGeo, foliageMaterials, setBare, treeShapes } from './foliage';
+import { CHUNK, CHUNKS, N, chunkOfTile, chunksRound, idx, wd, type State } from '../sim/world';
+import { barkDepth, boulderGeo, castsLeafShadow, flowerGeo, foliageMaterials, setBare, setTreeSwap, treeShapes } from './foliage';
 import { castsShadow } from './materials';
 import type { Quality } from './quality';
 import type { GroundMaps } from './ground';
@@ -24,19 +24,67 @@ const PINE = [
 const FLOWERS = ['#f0809f', '#f7cf4a', '#fbfaf2', '#a98be0'].map((c) => new Color(c));
 const ROCK = ['#a29a8b', '#948c7f', '#aea798'].map((c) => new Color(c));
 
-/** One shape of tree: its crown near and far, and its trunk. */
-interface Shape {
-  crown: InstancedMesh;
-  far: InstancedMesh;
-  /** Casts the near crowns' shadows with the simpler shape; never seen itself. */
-  shade: InstancedMesh;
-  trunk: InstancedMesh;
+/** Copies of something, standing about the planet: 16 numbers of matrix each (x and z as on the torus) and 3 of colour. */
+interface Copies { at: number[]; hue: number[] }
+const copies = (): Copies => ({ at: [], hue: [] });
+
+/** Everything that grows in one chunk, worked out once and kept until something there changes. */
+interface Patch {
+  trees: Copies[];
+  rocks: Copies[];
+  flowers: Copies;
+}
+
+/** Meshes that draw the same copies (a crown, its trunk, its shadow), and so share what is sent to the graphics card. */
+class Rows {
+  private at: InstancedBufferAttribute;
+  private hue: InstancedBufferAttribute;
+  private n = 0;
+
+  constructor(readonly meshes: InstancedMesh[], private cap: number) {
+    this.at = new InstancedBufferAttribute(new Float32Array(cap * 16), 16).setUsage(DynamicDrawUsage);
+    this.hue = new InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(DynamicDrawUsage);
+    for (const m of meshes) {
+      m.instanceMatrix = this.at;
+      m.instanceColor = this.hue;
+    }
+  }
+
+  /** Copy number `i` of `c`, moved to its chunk's nearest image. */
+  add(c: Copies, i: number, ox: number, oz: number): void {
+    if (this.n >= this.cap) return;
+    const A = this.at.array, H = this.hue.array, a = this.n * 16, h = this.n * 3;
+    for (let k = 0; k < 16; k++) A[a + k] = c.at[i * 16 + k]!;
+    A[a + 12]! += ox;
+    A[a + 14]! += oz;
+    for (let k = 0; k < 3; k++) H[h + k] = c.hue[i * 3 + k]!;
+    this.n++;
+  }
+
+  /** Send just the copies in use. */
+  done(): void {
+    for (const m of this.meshes) {
+      m.count = this.n;
+      m.visible = this.n > 0;
+    }
+    if (this.n)
+      for (const b of [this.at, this.hue]) {
+        b.clearUpdateRanges();
+        b.addUpdateRange(0, this.n * b.itemSize);
+        b.needsUpdate = true;
+      }
+    this.n = 0;
+  }
 }
 
 /** How far a tree's trunk keeps from the middle of a home, by the home's level, so no crown grows through a roof. */
 const CLEAR = [0.6, 0.75, 0.85, 1.0, 1.25, 1.5, 2.2];
 /** From here up it's mountain: only (snow-dusted) pines, and no flowers. */
 const ALPINE = 3.15;
+
+/** Room kept clear of trees round a building's middle. */
+interface Yard { x: number; z: number; r: number }
+const ROCK_SEEDS = [3, 8, 21];
 
 /** Flowers further than this aren't drawn: they'd be specks. */
 const FLOWER_DIST = 34;
@@ -70,30 +118,46 @@ export interface TreeLook {
   leaf: Color;
 }
 
+/** How far the camera moves before what is near and far is sorted again. The lists overlap by this much, so nothing shows. */
+const STRIDE = 2;
+
 /**
- * Trees, flowers and rocks as instanced meshes. Instances are laid out at their chunk's
- * nearest image to the camera focus (the same rule as the terrain), and only re-laid when
- * that layout changes, the flora changes or the season turns.
+ * Trees, flowers and rocks as instanced meshes, laid out at their chunk's nearest image to the
+ * camera focus (the same rule as the terrain). Each chunk's are worked out once and kept; laying
+ * them out only copies the chunks in view. Trees near the changeover from fine to light model are
+ * in both lists, and the shader swaps their leaves over one by one (`grove` in foliage.ts).
  */
 export class Flora {
-  /** Two or three shapes for each of the sim's three kinds of tree. */
-  private shapes: Shape[][];
-  private flowers: InstancedMesh;
-  /** Three shapes of boulder up close, and one light one for the distance. */
-  private rocks: InstancedMesh[];
+  /** Shapes in each of the sim's three kinds of tree, and where each kind's first one is in `near` and `far`. */
+  private picks: number[];
+  private near: Rows[] = [];
+  private far: Rows[] = [];
+  private flowers: Rows;
+  /** Three shapes of boulder up close, and the same three made light. */
+  private rocks: Rows[];
+  private patches: (Patch | null)[] = Array.from({ length: CHUNKS * CHUNKS }, () => null);
+  /** Chunks still showing last season's colours, which turn a few at a time. */
+  private stale = new Set<number>();
+  /** Chunks changed since the shoreline was last worked out: flowers keep off new sand once it has been. */
+  private touched = new Set<number>();
+  private shore = 0;
+  private trod = 0;
   private layoutKey = '';
+  private laid = new Vector3(1e9, 0, 0);
   private dirty = true;
   private season = -1;
   private homesKey = '';
   /** The homes and buildings standing on or next to each tile, for keeping trees off their roofs and out of their yards. */
-  private homesAt = new Map<number, { x: number; z: number; r: number }[]>();
+  private homesAt = new Map<number, Yard[]>();
 
   constructor(private S: State, scene: Scene, private q: Quality, private maps: GroundMaps) {
-    const cap = (N * N) / 6, M = foliageMaterials();
+    const M = foliageMaterials();
+    setTreeSwap(q.trees - Math.min(5, q.trees * 0.28), q.trees, FLOWER_DIST);
     const add = (m: InstancedMesh) => {
       m.frustumCulled = false;
       m.receiveShadow = true;
       m.count = 0;
+      m.visible = false;
       scene.add(m);
       return m;
     };
@@ -107,33 +171,49 @@ export class Flora {
       };
       return u;
     });
-    this.shapes = treeShapes().map((pair) => pair.map((t) => {
+    const shapes = treeShapes();
+    this.picks = shapes.map((l) => l.length);
+    for (const t of shapes.flat()) {
       const mat = t.pine ? M.pine : M.leaf;
-      const crown = add(new InstancedMesh(t.crown, mat, 1400)), far = add(new InstancedMesh(t.far, mat, cap)), trunk = add(new InstancedMesh(t.trunk, M.bark, 1400));
-      const shade = add(new InstancedMesh(t.far, unseen[t.pine ? 1 : 0], 1400));
-      castsLeafShadow(shade, t.pine);
-      castsLeafShadow(far, t.pine);
+      const crown = add(new InstancedMesh(t.crown, mat, 1)), far = add(new InstancedMesh(t.far, mat, 1)), trunk = add(new InstancedMesh(t.trunk, M.bark, 1));
+      // casts the near crowns' shadows with the light shape; never seen itself
+      const shade = add(new InstancedMesh(t.far, unseen[t.pine ? 1 : 0], 1));
+      castsLeafShadow(shade, t.pine, 'near');
+      castsLeafShadow(far, t.pine, 'far');
       castsShadow(trunk);
       trunk.customDepthMaterial = barkDepth();
-      return { crown, far, trunk, shade };
-    }));
-    this.flowers = add(new InstancedMesh(flowerGeo(), M.flower, N * N));
-    this.rocks = [3, 8, 21, 8].map((seed, i) => {
-      const m = add(new InstancedMesh(boulderGeo(seed, i === 3), M.rock, N * N / 8));
+      this.near.push(new Rows([crown, trunk, shade], 1800));
+      this.far.push(new Rows([far], (N * N) / 6));
+    }
+    this.flowers = new Rows([add(new InstancedMesh(flowerGeo(), M.flower, 1))], N * N);
+    this.rocks = [false, true].flatMap((light) => ROCK_SEEDS.map((seed) => {
+      const m = add(new InstancedMesh(boulderGeo(seed, light), M.rock, 1));
       castsShadow(m);
-      return m;
-    });
+      return new Rows([m], N * N / 8);
+    }));
   }
 
   setState(S: State): void {
     this.S = S;
-    this.dirty = true;
+    this.homesKey = '';
+    this.blooms.fill(0);
     this.felt = 0;
     this.stirred();
+    this.markDirty();
   }
 
-  markDirty(): void {
+  /** Something has changed: what grows on these tiles, or the ground under them (everywhere, if none are named). */
+  markDirty(tiles?: readonly number[]): void {
     this.dirty = true;
+    if (!tiles) this.patches.fill(null);
+    else {
+      const hit = new Set<number>();
+      for (const t of tiles) chunksRound(t, hit);
+      for (const c of hit) {
+        this.patches[c] = null;
+        this.touched.add(c);
+      }
+    }
   }
 
   /** Which tiles bloom for love, and which have lost their flowers to dread, last time we laid them out. */
@@ -142,62 +222,90 @@ export class Flora {
   /** The land feels differently somewhere: now and then, see whether that shows in the flowers. */
   stirred(): void {
     if (this.felt++ % 5) return;
+    const turned: number[] = [];
     for (let t = 0; t < N * N; t++) {
       const l = this.S.land[t]!, b = l < -25 ? -1 : l > 22 && hash2(t, 61) % 100 < (l - 12) * 1.1 ? 1 : 0;
-      if (b !== this.blooms[t]) [this.blooms[t], this.dirty] = [b, true];
+      if (b === this.blooms[t]) continue;
+      this.blooms[t] = b;
+      turned.push(t);
     }
+    if (turned.length) this.markDirty(turned);
   }
 
   setSeason(se: number): void {
     if (se !== this.season) {
       this.season = se;
       setBare(se === 3);
-      this.dirty = true;
+      this.patches.forEach((p, c) => p && this.stale.add(c));
     }
   }
 
+  /** Which homes and buildings stand where, and which chunks have to make room for a change to them. */
+  private mapHomes(): void {
+    const S = this.S, was = this.homesAt, at = (this.homesAt = new Map());
+    const yards = [...S.homes.map((b) => ({ x: b.x, y: b.y, n: 1, r: CLEAR[b.lv + (b.up > 0 ? 1 : 0)]! })), ...S.structs.map((s) => ({ x: s.x, y: s.y, n: sizeOf(s), r: sizeOf(s) * 0.62 + 0.45 }))];
+    for (const b of yards)
+      for (let dy = -2; dy <= 1 + b.n; dy++)
+        for (let dx = -2; dx <= 1 + b.n; dx++) {
+          const t = idx(b.x + dx, b.y + dy), yard = { x: b.x + b.n / 2, z: b.y + b.n / 2, r: b.r };
+          const list = this.homesAt.get(t);
+          if (list) list.push(yard);
+          else this.homesAt.set(t, [yard]);
+        }
+    const same = (a?: Yard[], b?: Yard[]) => a?.length === b?.length && (a ?? []).every((p, i) => p.x === b![i]!.x && p.z === b![i]!.z && p.r === b![i]!.r);
+    for (const t of new Set([...was.keys(), ...at.keys()]))
+      if (S.tree[t] && !same(was.get(t), at.get(t))) {
+        this.patches[chunkOfTile(t)] = null;
+        this.dirty = true;
+      }
+  }
+
   /**
-   * Lay out the instances in visible chunks. Re-laid only when the chunk images flip (the
-   * focus crosses a line at 8 + 16k), the visible set changes, the camera moves to another
-   * LOD cell, or the flora or season changes.
+   * Lay out what grows in the chunks that show. Laid again only when their images flip (the focus
+   * crosses a line at 8 + 16k), other chunks come into view, the camera has moved a stride, or
+   * something has grown or gone.
    */
-  update(fx: number, fz: number, vis: Uint8Array, camX: number, camY: number, camZ: number): void {
-    let mask = '';
-    for (let i = 0; i < vis.length; i += 16) {
-      let w = 0;
-      for (let j = 0; j < 16; j++) w = (w << 1) | (vis[i + j] ? 1 : 0);
-      mask += w.toString(36) + '.';
-    }
+  update(fx: number, fz: number, vis: Uint8Array, cam: Vector3): void {
     let grown = 0;
     for (const b of this.S.homes) grown += b.id * 7 + b.lv + (b.up > 0 ? 3 : 0);
     const homes = `${this.S.homes.length},${grown},${this.S.structs.length}`;
     if (homes !== this.homesKey) {
       this.homesKey = homes;
-      this.dirty = true;
-      this.homesAt.clear();
-      const yards = [...this.S.homes.map((b) => ({ x: b.x, y: b.y, n: 1, r: CLEAR[b.lv + (b.up > 0 ? 1 : 0)]! })), ...this.S.structs.map((s) => ({ x: s.x, y: s.y, n: sizeOf(s), r: sizeOf(s) * 0.62 + 0.45 }))];
-      for (const b of yards)
-        for (let dy = -2; dy <= 1 + b.n; dy++)
-          for (let dx = -2; dx <= 1 + b.n; dx++) {
-            const t = idx(b.x + dx, b.y + dy), at = { x: b.x + b.n / 2, z: b.y + b.n / 2, r: b.r };
-            const list = this.homesAt.get(t);
-            if (list) list.push(at);
-            else this.homesAt.set(t, [at]);
-          }
+      this.mapHomes();
     }
-    const key = `${Math.floor((fx - CHUNK / 2) / CHUNK)},${Math.floor((fz - CHUNK / 2) / CHUNK)}|${mask}|${Math.round(camX / 4)},${Math.round(camY / 4)},${Math.round(camZ / 4)}`;
-    if (!this.dirty && key === this.layoutKey) return;
+    if (this.shore !== this.maps.shoreAnew) {
+      this.shore = this.maps.shoreAnew;
+      for (const c of this.touched) this.stale.add(c);
+      this.touched.clear();
+    }
+    // nothing blooms where a path has come
+    if (this.trod !== this.maps.trodAnew) {
+      this.trod = this.maps.trodAnew;
+      this.blooms.forEach((b, t) => b > 0 && this.stale.add(chunkOfTile(t)));
+    }
+    // the season's new colours spread over the land, a chunk or two a frame
+    let turn = 2;
+    for (const c of this.stale) {
+      if (turn-- <= 0) break;
+      this.stale.delete(c);
+      this.patches[c] = null;
+      if (vis[c]) this.dirty = true;
+    }
+    const key = `${Math.floor((fx - CHUNK / 2) / CHUNK)},${Math.floor((fz - CHUNK / 2) / CHUNK)}|${vis.join('')}`;
+    if (!this.dirty && key === this.layoutKey && this.laid.distanceToSquared(cam) < STRIDE * STRIDE) return;
     this.dirty = false;
     this.layoutKey = key;
-    this.rebuild(fx, fz, vis, camX, camY, camZ);
+    this.laid.copy(cam);
+    this.lay(fx, fz, vis, cam);
   }
 
   /** The tile whose tree is out of the ground, in the pet's arms. */
   private pulled = -1;
   pull(tile: number): void {
     if (tile === this.pulled) return;
+    const was = this.pulled;
     this.pulled = tile;
-    this.dirty = true;
+    this.markDirty([was, tile].filter((t) => t >= 0));
   }
 
   /** Just which tree stands on a tile, and how: its shape, place (torus x/z), size, turn and colour. */
@@ -227,7 +335,7 @@ export class Flora {
       }
       tight = Math.min(tight, 0.62 + 0.38 * (e / b.r));
     }
-    const alpine = gy > ALPINE, k = Math.max(0, treeKind(S, x, y) - 1), pick = (h >>> 21) % this.shapes[k]!.length;
+    const alpine = gy > ALPINE, k = Math.max(0, treeKind(S, x, y) - 1), pick = (h >>> 21) % this.picks[k]!;
     // a few old giants, many of middling size, and saplings; stunted near the tops
     const age = ((h >>> 12) % 97) / 97, sc = (k === 1 ? 0.72 + age * 0.62 : k === 2 ? 0.8 + age * 0.75 : 0.82 + age * age * 0.72) * tight * (alpine ? 0.8 : 1);
     const q = new Quaternion().setFromAxisAngle(up, ((h >>> 3) % 628) / 100);
@@ -237,72 +345,68 @@ export class Flora {
     return { k, pick, px, pz, y: gy - 0.03 - (k === 2 ? 0.075 * sc : Math.min(0.12, Math.hypot(gx, gz) * 0.09)), q, sc, tall: sc * (0.9 + ((h >>> 17) % 17) / 70), leaf: crownColour(k + 1, h, se) };
   }
 
-  private rebuild(fx: number, fz: number, vis: Uint8Array, camX: number, camY: number, camZ: number): void {
-    const S = this.S, se = Math.max(0, this.season);
-    const near = [[0, 0, 0], [0, 0], [0, 0]], farN = [[0, 0, 0], [0, 0], [0, 0]], nr = [0, 0, 0, 0];
-    let nf = 0;
-    const half = CHUNK / 2;
-    for (let y = 0; y < N; y++)
-      for (let x = 0; x < N; x++) {
+  /** Work out everything that grows in one chunk. */
+  private grow(c: number): Patch {
+    const S = this.S, se = Math.max(0, this.season), x0 = (c % CHUNKS) * CHUNK, y0 = ((c / CHUNKS) | 0) * CHUNK;
+    const p: Patch = { trees: this.near.map(copies), rocks: ROCK_SEEDS.map(copies), flowers: copies() };
+    const put = (to: Copies, col: Color) => {
+      for (const e of m4.elements) to.at.push(e);
+      to.hue.push(col.r, col.g, col.b);
+    };
+    for (let y = y0; y < y0 + CHUNK; y++)
+      for (let x = x0; x < x0 + CHUNK; x++) {
         const t = idx(x, y), tree = S.tree[t]!, bloom = this.blooms[t]!, flower = bloom < 0 ? 0 : S.flower[t]! || (bloom && !tree && !S.rock[t] ? 1 + (hash2(t, 62) % 4) : 0), rock = S.rock[t]!;
         if (!tree && !flower && !rock) continue;
-        if (!vis[((y / CHUNK) | 0) * CHUNKS + ((x / CHUNK) | 0)]) continue;
-        // place with the tile's chunk, exactly as the terrain does
-        const ccx = x - (x % CHUNK) + half, ccz = y - (y % CHUNK) + half;
-        const ox = fx + wd(fx, ccx) - ccx, oz = fz + wd(fz, ccz) - ccz;
         const h = hash2(x, y);
         if (tree && t !== this.pulled) {
-          const L = this.treeOn(x, y), { k, pick, px, pz } = L, T = this.shapes[k]![pick]!;
-          m4.compose(v3.set(ox + px, L.y, oz + pz), L.q, s3.set(L.sc, L.tall, L.sc));
-          if (Math.hypot(ox + px - camX, L.y - camY, oz + pz - camZ) > this.q.trees || near[k]![pick]! >= T.crown.instanceMatrix.count) {
-            const i = farN[k]![pick]!++;
-            T.far.setMatrixAt(i, m4);
-            T.far.setColorAt(i, L.leaf);
-          } else {
-            const i = near[k]![pick]!++;
-            T.crown.setMatrixAt(i, m4);
-            T.trunk.setMatrixAt(i, m4);
-            T.shade.setMatrixAt(i, m4);
-            T.crown.setColorAt(i, L.leaf);
-          }
+          const L = this.treeOn(x, y);
+          m4.compose(v3.set(L.px, L.y, L.pz), L.q, s3.set(L.sc, L.tall, L.sc));
+          put(p.trees[this.picks.slice(0, L.k).reduce((a, b) => a + b, 0) + L.pick]!, L.leaf);
         }
-        if (flower && se !== 3 && (se !== 2 || h % 4 === 0) && surfaceY(S, x + 0.5, y + 0.5) < ALPINE && ((h >>> 20) % 100) / 100 < this.q.flowers && Math.hypot(ox + x - camX, oz + y - camZ) < FLOWER_DIST) {
+        if (flower && se !== 3 && (se !== 2 || h % 4 === 0) && surfaceY(S, x + 0.5, y + 0.5) < ALPINE && ((h >>> 20) % 100) / 100 < this.q.flowers) {
           // a drift of one or two colours, thicker in the middle
           const n = 7 + ((h >>> 5) % 6), cx = x + 0.35 + ((h >>> 8) % 31) / 100, cz = y + 0.35 + ((h >>> 13) % 31) / 100;
-          for (let j = 0; j < n && nf < this.flowers.instanceMatrix.count; j++) {
+          for (let j = 0; j < n; j++) {
             const hj = hash2(x * 7 + j, y * 13 + j * 3), a = ((hj % 628) / 100), r = 0.42 * Math.sqrt(((hj >>> 10) % 100) / 100);
             const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, gy = surfaceY(S, px, pz), sc = (0.46 + ((hj >>> 17) % 50) / 160) * (bloom ? 0.92 : 1);
             if (this.maps.sandy(px, pz, gy) || (bloom && this.maps.kept(px, pz))) continue;
             q4.setFromAxisAngle(v3.set(Math.cos(a), 6, Math.sin(a)).normalize(), a * 3);
-            m4.compose(v3.set(ox + px, gy - 0.01, oz + pz), q4, s3.setScalar(sc));
-            this.flowers.setMatrixAt(nf, m4);
-            this.flowers.setColorAt(nf, FLOWERS[(flower - 1 + (j % 4 === 3 ? 1 : 0)) % 4]!);
-            nf++;
+            m4.compose(v3.set(px, gy - 0.01, pz), q4, s3.setScalar(sc));
+            put(p.flowers, FLOWERS[(flower - 1 + (j % 4 === 3 ? 1 : 0)) % 4]!);
           }
         }
         if (rock) {
           const sc = 0.6 + rock * 0.3, px = x + 0.5 + ((h % 29) / 29 - 0.5) * 0.3, pz = y + 0.5 + (((h >>> 5) % 29) / 29 - 0.5) * 0.3;
-          const k = Math.hypot(ox + px - camX, surfaceY(S, px, pz) - camY, oz + pz - camZ) > this.q.trees ? 3 : h % 3, m = this.rocks[k]!;
           q4.setFromAxisAngle(up, ((h >>> 8) % 628) / 100);
-          m4.compose(v3.set(ox + px, surfaceY(S, px, pz) + 0.05 * sc, oz + pz), q4, s3.set(sc * 1.15, sc * (0.8 + ((h >>> 14) % 30) / 80), sc));
-          m.setMatrixAt(nr[k]!, m4);
-          m.setColorAt(nr[k]!, rockColour(h));
-          nr[k]!++;
+          m4.compose(v3.set(px, surfaceY(S, px, pz) + 0.05 * sc, pz), q4, s3.set(sc * 1.15, sc * (0.8 + ((h >>> 14) % 30) / 80), sc));
+          put(p.rocks[h % 3]!, rockColour(h));
         }
       }
-    const flush = (m: InstancedMesh, n: number) => {
-      m.count = n;
-      m.visible = n > 0;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    };
-    this.shapes.forEach((pair, k) => pair.forEach((T, i) => {
-      flush(T.crown, near[k]![i]!);
-      flush(T.trunk, near[k]![i]!);
-      flush(T.shade, near[k]![i]!);
-      flush(T.far, farN[k]![i]!);
-    }));
-    flush(this.flowers, nf);
-    this.rocks.forEach((m, k) => flush(m, nr[k]!));
+    return p;
+  }
+
+  private lay(fx: number, fz: number, vis: Uint8Array, cam: Vector3): void {
+    const half = CHUNK / 2, T = this.q.trees, from = T - Math.min(5, T * 0.28) - STRIDE, to = T + STRIDE;
+    for (let c = 0; c < vis.length; c++) {
+      if (!vis[c]) continue;
+      const p = (this.patches[c] ??= this.grow(c));
+      // place with the chunk, exactly as the terrain is
+      const ccx = (c % CHUNKS) * CHUNK + half, ccz = ((c / CHUNKS) | 0) * CHUNK + half, ox = fx + wd(fx, ccx) - ccx, oz = fz + wd(fz, ccz) - ccz;
+      const off = (l: Copies, i: number) => Math.hypot(l.at[i * 16 + 12]! + ox - cam.x, l.at[i * 16 + 13]! - cam.y, l.at[i * 16 + 14]! + oz - cam.z);
+      p.trees.forEach((l, k) => {
+        for (let i = 0; i * 16 < l.at.length; i++) {
+          const d = off(l, i);
+          if (d < to) this.near[k]!.add(l, i, ox, oz);
+          if (d > from) this.far[k]!.add(l, i, ox, oz);
+        }
+      });
+      p.rocks.forEach((l, k) => {
+        for (let i = 0; i * 16 < l.at.length; i++) this.rocks[off(l, i) > T ? k + 3 : k]!.add(l, i, ox, oz);
+      });
+      const l = p.flowers;
+      for (let i = 0; i * 16 < l.at.length; i++)
+        if (Math.hypot(l.at[i * 16 + 12]! + ox - cam.x, l.at[i * 16 + 14]! + oz - cam.z) < FLOWER_DIST + STRIDE) this.flowers.add(l, i, ox, oz);
+    }
+    for (const r of [...this.near, ...this.far, ...this.rocks, this.flowers]) r.done();
   }
 }

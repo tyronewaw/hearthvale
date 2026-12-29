@@ -1,6 +1,5 @@
 import { Color, InstancedMesh, Matrix4, Quaternion, Vector3, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
-import { influenceField } from '../sim/village';
 import { CHUNK, CHUNKS, N, idx, wd, wrap, type State, type Tribe } from '../sim/world';
 import { foliageMaterials, pebbleGeo } from './foliage';
 import type { GroundMaps } from './ground';
@@ -36,16 +35,16 @@ export class BorderStones {
     });
   }
 
-  /** Lay one tribe's row again, after its land or the ground has changed. */
-  lay(S: State, t: Tribe, maps: GroundMaps): void {
-    const row: Stone[] = (this.rows[t] = []), F = influenceField(S, t);
-    this.key = '';
+  /** Lay one tribe's row again, after its land (`F`, its influence) or the ground has changed. */
+  *lay(S: State, t: Tribe, F: Float32Array, maps: GroundMaps): Generator<void, void> {
+    const row: Stone[] = [];
     const at = (x: number, z: number) => {
       const x0 = Math.floor(x), z0 = Math.floor(z), a = x - x0, b = z - z0;
       return (F[idx(x0, z0)]! * (1 - a) + F[idx(x0 + 1, z0)]! * a) * (1 - b) + (F[idx(x0, z0 + 1)]! * (1 - a) + F[idx(x0 + 1, z0 + 1)]! * a) * b;
     };
     const M = N / CELL;
-    for (let j = 0; j < M; j++)
+    for (let j = 0; j < M; j++) {
+      if (j % 2) yield;
       for (let i = 0; i < M; i++) {
         const x = (i + 0.5) * CELL, z = (j + 0.5) * CELL;
         if (Math.abs(F[idx(Math.floor(x), Math.floor(z))]!) > 2) continue;
@@ -59,6 +58,9 @@ export class BorderStones {
         const c = ((h >>> 20) % 100 < 52 ? DYED[t]![(h >>> 15) % 3]! : STONE[(h >>> 15) % 4]!).clone().multiplyScalar(0.86 + ((h >>> 4) % 19) / 66);
         row.push({ x: px, y: y + r * 0.22, z: pz, q, r, tall: r * (0.72 + ((h >>> 24) % 9) / 20), c, shape: (h >>> 18) & 1 });
       }
+    }
+    this.rows[t] = row;
+    this.key = '';
   }
 
   /** Draw the rows round the focus, where the ground itself is in view: each stone with its chunk's nearest image, as the terrain is. */

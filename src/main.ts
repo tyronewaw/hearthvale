@@ -27,7 +27,7 @@ import { bendDrop } from './render/bend';
 import { CameraRig } from './render/camera-rig';
 import { treeKind } from './render/flora';
 import { detectQuality } from './render/quality';
-import { uGod, uGrip } from './render/hand';
+import { hover, uGod, uGrip } from './render/hand';
 import { isMiracle } from './render/miracle';
 import { HOMES, STRUCT_MODELS } from './render/housemodels';
 import { GameRenderer, handSize } from './render/renderer';
@@ -39,7 +39,6 @@ import { Physics, VILL_CENTRE } from './physics/physics';
 import { throwVelocity, trimTrail, type TrailPoint } from './physics/throw';
 import type { HandPose } from './render/hand';
 import { better, meets, tilesUnder, type GroundHit, type Meet } from './input/picking';
-import { cleared } from './render/foliage';
 import { Ui } from './ui/hud';
 import { Conscience } from './ui/conscience';
 import { PetCard } from './ui/petcard';
@@ -287,7 +286,6 @@ function pickFlora(cx: number, cy: number): Flora | null {
     let at: Meet | null;
     if (k === 'tree') {
       const L = R.treeOn(x, y), wx = fx + wd(fx, L.px), wz = fz + wd(fz, L.pz), y0 = L.y - bendDrop(wx, wz), [r, tall] = [[0.36, 1.1], [0.26, 1.35], [0.26, 0.2]][L.k]!;
-      if (cleared(wx, y0 + 0.75 * L.tall, wz, cam)) continue;
       at = meets(ray, cam, high, wx, y0, y0 + tall! * L.tall, wz, r! * L.sc, 14);
     } else {
       const sc = 0.6 + S.rock[t]! * 0.3, wx = fx + wd(fx, x + 0.5), wz = fz + wd(fz, y + 0.5), y0 = surfaceY(S, x + 0.5, y + 0.5) - bendDrop(wx, wz);
@@ -843,7 +841,7 @@ function chatter(rdt: number): void {
 }
 
 /** Pointing at the sky, the hand hangs in the air a little way off, so it never vanishes. */
-function againstSky(cx: number, cy: number): { x: number; y?: number; z: number } {
+function againstSky(cx: number, cy: number): Vector3 {
   const p = ndc(cx, cy), at = rig.rayFrom(pn.set(p.x, p.y)).ray.at(rig.dist * 1.2 + 2.5, new Vector3());
   at.y = Math.max(at.y + bendDrop(at.x, at.z), standY(sim.S, wrap(at.x), wrap(at.z)) + 0.6);
   return at;
@@ -853,15 +851,23 @@ function againstSky(cx: number, cy: number): { x: number; y?: number; z: number 
 const over = { y: 0, t: 0 };
 
 /** Where the hand hovers and how it's posed, from what the player is doing. */
+/** The hand on the creature is of a size to stroke it, but from high up it never shrinks to a speck. */
+const petHand = (sc: number): number => {
+  const usual = handSize(rig.dist);
+  return Math.max(Math.min(usual, 0.5 + sc * 0.27), usual * 0.6);
+};
 function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3; scale?: number; touch?: boolean } {
   if (rap) return knocking(rap);
   if (!controls.pointer && !tow) return { target: null, pose: 'open' };
-  const hit = tow ? { x: rig.fx + wd(rig.fx, tow.x), y: undefined, z: rig.fz + wd(rig.fz, tow.z) } : !controls.pointer ? { x: 0, z: 0 } : under() ?? againstSky(controls.pointer.x, controls.pointer.y);
-  let h = 1.45, pose: HandPose = 'open';
+  // where it goes: with the crowd it sets down, to what it would take hold of, or up against the sky
+  const on = tow ? { x: rig.fx + wd(rig.fx, tow.x), z: rig.fz + wd(rig.fz, tow.z) } : under();
+  const sky = on || !controls.pointer ? null : againstSky(controls.pointer.x, controls.pointer.y), hit = on ?? sky!;
+  let roof: Vector3 | null = null; // (a home pointed at)
+  let h = 0.6, pose: HandPose = 'open';
   const P = sim.S.pet, drawing = controls.drawing;
   if (handAnim.t > 0 && P && !drawing && controls.pointer) {
     // stroke along the pet's back, or a quick swat
-    const c = R.pet.centre, sc = PET_STAGE_SCALE[petStage(P)]!, size = Math.min(handSize(rig.dist), 0.5 + sc * 0.27);
+    const c = R.pet.centre, sc = PET_STAGE_SCALE[petStage(P)]!, size = petHand(sc);
     const k = handAnim.k === 'slap' ? Math.max(0, handAnim.t / 0.45) : 0, right = rig.axes().right;
     // the pet's centre is stored with the bend applied; undo it, since the hand is bent in its shader
     const at = petAt(controls.pointer.x, controls.pointer.y, 0.1)?.p ?? new Vector3(c.x, c.y + bendDrop(c.x, c.z) + 0.45 * sc, c.z);
@@ -873,7 +879,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     // over the pet the hand lies along its body, and strokes where you rub
     const on = petAt(controls.pointer.x, controls.pointer.y, 0.05) ?? (controls.touching ? petAt(controls.pointer.x, controls.pointer.y, 0.3 * PET_STAGE_SCALE[petStage(P)]!) : null); // (a rub that slips off its edge stays on it)
     if (on) {
-      const size = Math.min(handSize(rig.dist), 0.5 + PET_STAGE_SCALE[petStage(P)]! * 0.27), n = on.n.clone();
+      const size = petHand(PET_STAGE_SCALE[petStage(P)]!), n = on.n.clone();
       // a hand never flattens itself against a flank like a wall: it reaches over, fingers trailing down the side
       n.y = Math.max(n.y, 0.12) + (on.head ? 2.4 : 0.75);
       n.normalize();
@@ -911,12 +917,12 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   } else if (isLoad(sim.S.held)) {
     const L = sim.S.held, n = loadSize(L), many = controls.gathering || L.k === 'grain' || L.k === 'v' || n > (L.k === 'food' || L.k === 'wood' ? 20 : 1);
     // one tree stands in the fist and one rock hangs from the fingers; an armful lies in the open palm
-    h = many ? (controls.gathering ? 2.1 : controls.pouring ? 2.3 : 1.75) : 1.3;
-    if (L.k === 'v') h = controls.gathering ? 1.6 : controls.pouring || tow ? 0.8 : 1.35;
+    h = many ? (controls.gathering ? 1.5 : controls.pouring ? 1.7 : 1.2) : 1.0;
+    if (L.k === 'v') h = controls.gathering ? 1.25 : controls.pouring || tow ? 0.8 : 1.1;
     pose = !many ? (L.k === 'tree' ? 'club' : 'hold') : L.k === 'v' ? (controls.pouring || tow ? 'offer' : 'cup') : controls.dragging ? 'cup' : controls.pouring ? 'tip' : 'cup';
   } else if (controls.carrying || inHand() || (tow && sim.S.held)) {
     const k = sim.S.held?.k;
-    h = k === 'v' ? 1.2 : 1.3;
+    h = k === 'v' ? 1.2 : 1.0;
     pose = k === 'v' ? 'pinch' : k === 'tree' ? 'club' : 'hold';
   } else if (openT > 0) {
     // arm out, palm open, watching them go
@@ -926,29 +932,37 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     h = 0.35;
     pose = 'grip';
   } else if (isMiracle(tool) && !sendMode) {
-    h = controls.casting ? 1.8 : 1.55;
+    h = controls.casting ? 1.4 : 1.1;
     pose = 'cup';
   } else if (tool !== 'hand' || sendMode) {
-    h = 1.0;
+    h = 0.6;
     pose = 'point';
   } else if (overGrab) {
-    h = 0.85;
+    h = 0.5;
     pose = 'reach';
   } else if (P?.mode === 'follow') {
     // the leash is in it, held at the pet's side rather than over its face
     pose = 'hold';
-    h = 1.05;
+    h = 0.8;
+  }
+  if (tool === 'hand' && !drawing && !tow && controls.pointer && controls.hover) {
+    const p = ndc(controls.pointer.x, controls.pointer.y);
+    roof = R.roof(rig.rayFrom(pn.set(p.x, p.y)).ray, hit);
+    if (roof) h = sim.S.held ? 0.8 : 0.5;
   }
   // tip a little with the slope below
   const S = sim.S, e = 0.6, ht = (x: number, z: number) => standY(S, wrap(x), wrap(z));
   const normal = new Vector3((ht(hit.x - e, hit.z) - ht(hit.x + e, hit.z)) / (2 * e) * 0.5, 1, (ht(hit.x, hit.z - e) - ht(hit.x, hit.z + e)) / (2 * e) * 0.5).normalize();
   if (drawing) normal.set(0, 1, 0); // it stands on its fingertip, wrist clear of the hill
   // up against the sky it shows its back
-  if (hit.y !== undefined) normal.set(rig.camera.position.x - hit.x, 0, rig.camera.position.z - hit.z).normalize().multiplyScalar(0.9).setY(1).normalize();
+  if (sky) normal.set(rig.camera.position.x - hit.x, 0, rig.camera.position.z - hit.z).normalize().multiplyScalar(0.9).setY(1).normalize();
   // reaching off towards the horizon it grows a little, so it never shrinks to a speck
   const c = rig.camera.position, scale = handSize(Math.min(Math.max(Math.hypot(c.x - hit.x, c.y - ht(hit.x, hit.z), c.z - hit.z), rig.dist), rig.dist * 1.6 + 6)) * grown;
   const lift = h * (drawing ? scale : Math.max(0.72, scale / 1.35));
-  return { target: new Vector3(hit.x, hit.y === undefined ? ht(hit.x, hit.z) + lift : hit.y, hit.z), pose, normal, scale };
+  if (roof) return { target: roof.setY(roof.y + lift), pose, scale };
+  if (sky) return { target: sky, pose, normal, scale };
+  // it hovers towards the eye, so it stays under the pointer; laden or low down it hovers straight above what it points at
+  return { target: hover(new Vector3(hit.x, ht(hit.x, hit.z), hit.z), c, pose, lift), pose, normal, scale };
 }
 
 const smoothTo = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
@@ -1372,7 +1386,7 @@ requestAnimationFrame((t) => {
   last = t;
   frame(t);
   // the world opens once its houses and people are there
-  R.ready.catch((e) => console.warn('Some models did not load', e)).then(() => {
+  R.ready.catch((e) => console.warn('Some models did not load', e)).then(() => R.warm()).then(() => {
     ui.loaded();
     window.__hv.ready = true;
   });

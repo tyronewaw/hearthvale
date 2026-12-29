@@ -4,8 +4,10 @@
 //        npm run smoke -- --no-build
 //        npm run smoke -- --only=pet,rival   (just these sections, while fixing one)
 import { execSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { createServer as createHttp } from 'node:http';
 import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
 import { preview } from 'vite';
 
 const require = createRequire(import.meta.url);
@@ -639,7 +641,7 @@ const sections = {
     l0 = l1;
     await pet();
     await pg.mouse.down();
-    for (let i = 1; i <= 5; i++) await pg.mouse.move(c.x + i * 60, c.y);
+    for (let i = 1; i <= 4; i++) await pg.mouse.move(c.x + i * 110, c.y);
     await pg.mouse.up();
     await frames(pg, 2);
     l1 = await calm();
@@ -1025,6 +1027,51 @@ const sections = {
       if (!legacyOffline) errors.push('pwa: /legacy/ did not load offline');
     }
     await ctx.close();
+  },
+
+  // ---------- a new version shows the first time the game is opened after it goes live ----------
+  update: async () => {
+    // the built game from a server of our own, whose index.html can change under the browser's feet
+    const root = resolve('dist'), type = { html: 'text/html', js: 'text/javascript', css: 'text/css', webmanifest: 'application/manifest+json', wasm: 'application/wasm' };
+    let title = 'Hearthvale';
+    const host = createHttp((q, r) => {
+      const path = decodeURIComponent(new URL(q.url, BASE).pathname), file = join(root, path.endsWith('/') ? path + 'index.html' : path);
+      if (!file.startsWith(root) || !existsSync(file)) return void r.writeHead(404).end();
+      const body = readFileSync(file);
+      // (GitHub Pages lets the browser keep a page for ten minutes; the game has to look past that too)
+      r.writeHead(200, { 'content-type': type[file.split('.').pop()] ?? 'application/octet-stream', 'cache-control': 'max-age=600' });
+      r.end(file === join(root, 'index.html') ? String(body).replace(/<title>[^<]*/, '<title>' + title) : body);
+    });
+    await new Promise((r) => host.listen(PORT + 1, r));
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), url = `http://localhost:${PORT + 1}/?${RES}&seed=42&nohelp&nopet&nosave`;
+    const visit = async () => {
+      const pg = await ctx.newPage();
+      watch(pg, 'update', (t) => /Failed to load resource|ERR_|net::/.test(t));
+      await pg.goto(url, { waitUntil: 'commit' });
+      await pg.waitForFunction(() => document.querySelector('title')?.textContent, null, { timeout: 30000 });
+      return pg;
+    };
+    try {
+      let pg = await visit();
+      await pg.evaluate(() => navigator.serviceWorker.ready);
+      await pg.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 60000 });
+      await pg.close();
+      title = 'Hearthvale, newer';
+      pg = await visit();
+      const first = await pg.title();
+      console.log('opened after an update:', first);
+      if (first !== title) errors.push(`update: the old game (${first}) opened after a new one went live`);
+      await pg.close();
+      await new Promise((r) => { host.close(r); host.closeAllConnections(); });
+      pg = await visit();
+      const plays = await pg.waitForFunction(() => window.__hv?.ready, null, { timeout: 60000 }).then(() => true, () => false);
+      console.log('plays with the server gone:', plays);
+      if (!plays) errors.push('update: the game did not open with the server gone');
+    } finally {
+      host.closeAllConnections();
+      host.close();
+      await ctx.close();
+    }
   },
 
   // ---------- legacy prototype ----------

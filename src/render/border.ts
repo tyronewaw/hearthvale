@@ -3,6 +3,7 @@ import { influenceField, influenceSources } from '../sim/village';
 import { N, type State, type Tribe } from '../sim/world';
 import { BorderStones } from './borderstones';
 import type { GroundMaps } from './ground';
+import { Spread } from './spread';
 
 const field = new Uint16Array(N * N * 2);
 const tex = new DataTexture(field, N, N, RGFormat, HalfFloatType);
@@ -114,6 +115,7 @@ export class Border {
   shaken = false;
   private trod = -1;
   private crossings = [0, 0];
+  private job = new Spread();
 
   constructor(scene: Scene, private maps: GroundMaps) {
     this.stones = new BorderStones(scene);
@@ -126,34 +128,39 @@ export class Border {
   }
 
   /** Re-read a tribe's influence if its homes or buildings changed (checked twice a second). */
-  private refresh(S: State, t: Tribe, moved: boolean): void {
+  private *refresh(S: State, t: Tribe, moved: boolean): Generator<void, void> {
     const src = influenceSources(S, t), sig = src.map((s) => s.join(',')).join(';');
     if (sig === this.sig[t]) {
-      if (moved) this.stones.lay(S, t, this.maps);
+      if (moved) yield* this.stones.lay(S, t, influenceField(S, t), this.maps);
       return;
     }
     this.sig[t] = sig;
+    yield;
+    const f = influenceField(S, t), half = new Uint16Array(N * N);
+    yield;
     let n = 0;
     if (src.length) {
-      const f = influenceField(S, t);
       for (let i = 0; i < N * N; i++) {
-        field[i * 2 + t] = DataUtils.toHalfFloat(Math.max(-60, Math.min(60, f[i]!)));
+        half[i] = DataUtils.toHalfFloat(Math.max(-60, Math.min(60, f[i]!)));
         if (i % N && f[i]! > 0 !== f[i - 1]! > 0) n++;
       }
-    } else for (let i = 0; i < N * N; i++) field[i * 2 + t] = DataUtils.toHalfFloat(-60);
+    } else half.fill(DataUtils.toHalfFloat(-60));
+    for (let i = 0; i < N * N; i++) field[i * 2 + t] = half[i]!;
     this.crossings[t] = n;
-    this.stones.lay(S, t, this.maps);
     tex.needsUpdate = true;
+    yield* this.stones.lay(S, t, f, this.maps);
   }
 
   update(S: State, time: number, rdt: number, night: number, fx: number, fz: number, vis: Uint8Array, dist: number): void {
     const show = [this.visible, this.visible && !!S.rival && !S.rival.united];
-    if ((this.t -= rdt) <= 0) {
+    if ((this.t -= rdt) <= 0 && !this.job.busy) {
       this.t = 0.5;
-      for (const t of [0, 1] as const) if (show[t]) this.refresh(S, t, this.shaken || this.trod !== this.maps.trodAnew);
+      const moved = this.shaken || this.trod !== this.maps.trodAnew, both = ([0, 1] as const).filter((t) => show[t]).map((t) => this.refresh(S, t, moved));
+      this.job.start((function* () { for (const g of both) yield* g; })());
       this.shaken = false;
       this.trod = this.maps.trodAnew;
     }
+    this.job.run(1.2);
     this.stones.update(fx, fz, show, vis, dist);
     const up = markUniforms.uMarkUp;
     up.value += ((this.strong ? 0.95 : 0.62) - up.value) * Math.min(1, rdt * 6);
