@@ -10,7 +10,9 @@ const ITEMS = [
   ...['hearth', 'farm', 'lumber', 'fish', 'shrine', 'nursery', 'pen'].map((k) => ({ name: k, struct: k })),
   // (each growth stage has its own look: 0 baby, 1 young, 2 grand; the menus use 1)
   ...['sheep', 'monkey', 'chicken'].flatMap((k) => [0, 1, 2].map((stage) => ({ name: stage === 1 ? k : k + stage, pet: k, stage }))),
+  { name: 'home', home: 2 },
   { name: 'hut', home: 3, size: 512 }, // for the app icon (scripts/icons.mjs)
+  { name: 'road', road: true }, // (last: it flattens the planet)
 ].filter((i) => !only.length || only.includes(i.name));
 const { page, finish } = await openStage({ width: 480, height: 480 });
 try {
@@ -29,6 +31,33 @@ try {
     const big = 1024, rt = new T.WebGLRenderTarget(big, big, { type: T.FloatType, samples: 4 });
     for (const it of items) {
       const size = it.size ?? std;
+      if (it.road) {
+        // a piece of paving cut from the ground itself, seen from above, with soft edges
+        S.homes = []; S.structs = []; S.tree.fill(0); S.rock.fill(0); S.flower.fill(0); S.bush?.fill(0); S.h.fill(2); S.t = 4.42 * 150;
+        const all = []; for (let i = 0; i < 128 * 128; i++) all.push(i);
+        sim.emit({ k: 'terrain', tiles: all }); sim.emit({ k: 'flora', tiles: all });
+        const L = []; for (let i = 0; i <= 40; i++) L.push([sx - 5 + i * 0.25, sy + 0.5 + Math.sin(i / 6.2) * 0.75]);
+        for (const t of [...sim.bmap.keys()]) sim.bmap[t] = null; console.log('road', sim.road(L));
+        r.fx = sx; r.fz = sy + 0.5; r.yaw = r.yawTo = 0.5; r.zoom = r.zoomTo = 0; r.apply();
+        window.__settle(80, 80);
+        const g = r.fy, apply = r.apply;
+        r.apply = r.update = () => { cam.position.set(sx + 1.1, g + 2.6, sy + 0.5 + 2.2); cam.lookAt(sx, g, sy + 0.4); cam.updateMatrixWorld(); };
+        window.__step(16);
+        const cv = document.createElement('canvas'), src = gl.domElement;
+        cv.width = cv.height = size;
+        const c2 = cv.getContext('2d'), s = Math.min(src.width, src.height) * 0.8;
+        c2.drawImage(src, (src.width - s) / 2, (src.height - s) / 2, s, s, 0, 0, size, size);
+        const im = c2.getImageData(0, 0, size, size);
+        for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+          const u = (i / size) * 2 - 1, v = (j / size) * 2 - 1, a = Math.atan2(v, u), e = Math.hypot(u, v * 1.18) + 0.03 * Math.sin(a * 7) + 0.02 * Math.sin(a * 17 + 1);
+          im.data[(j * size + i) * 4 + 3] = 255 * Math.max(0, Math.min(1, (0.93 - e) / 0.05));
+        }
+        c2.putImageData(im, 0, 0);
+        out[it.name] = cv.toDataURL('image/webp', 0.9).split(',')[1];
+        r.apply = apply;
+        delete r.update;
+        continue;
+      }
       S.t = 3 * 150 + 0.4 * 150;
       S.homes = it.home ? [{ kind: 'home', id: 900001, x: sx, y: sy, pop: 2, tb: 1, lv: it.home, tribe: 0, bel: 0 }] : [];
       S.structs = it.struct ? [{ kind: 'struct', id: 900000, x: sx, y: sy, fert: 0, k: it.struct, prog: 1, tribe: 0, sz: 2 }] : [];

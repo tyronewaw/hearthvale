@@ -36,7 +36,10 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
   - phase 24: the first of sixteen pieces the user ticked on the studio team's work plan: a sun that sets into the sea, a moon with phases, stars.
 
   - phase 25: "Same village, two gods" (the user's ask: a loved or feared god "like in black and white 2", and land that shows it). The first slice of the
-    design in the project's docs; good and evil miracles and buildings come next. War with the Reds is "later": don't build it until the user says.
+    design in the project's docs; good and evil miracles and buildings come next. War with the Reds comes after the miracles (the user, 29 Dec: "Miracles need a rework, think black and white two. Wars need implementing too").
+
+  - phase 26: building as in Black & White 2 (the user's ask: "the building mechanics from black and white two as well, but maybe a setting to allow villagers to build or a mix, roads etc").
+    Roads, homes and workplaces put where you want them, timber carried to each site, and a switch for who builds.
 
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
@@ -45,10 +48,13 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (input, tour, village, phone, blessings, gather, migration, rescue, pet, rival, tiers, pwa, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (input, tour, village, building, phone, blessings, gather, migration, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
+- `npm run sparks` looks for broken pixels: all nine creatures and six views (about 3 minutes; name some to be quicker, `--q low`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
+- `npm run hitches -- [--save village.json]` flies round a village and names the frames that ran long and what they were busy with (stutter);
+  `npm run pops -- [--zoom 0.25] [--yaw 0.7] [--turn 0.004] [--film x]` glides over a wood and flags any frame that changes far more than its neighbours (popping).
 - `npm run uiart` renders the menus' pictures (buildings, every pet stage) from the game's own models into `src/assets/ui/*.webp`, then the app icons.
   Run it after changing a building or pet. `npm run uishots` photographs every panel and dialog.
 - `node scripts/icons.mjs` regenerates `public/icons/*.png` from `scripts/hut.webp` (made by `uiart`).
@@ -62,7 +68,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
   - `npm run turnaround -- monkey1 [--rows turn,face] [--no-sheet]` puts a creature under its drawing in `design/sheets/`, turned the same ways.
   - `npm run folklook -- man:ac woman:bd:priest child@walk [--view front,side,mug] [--act …] [--seq 8]` → `shots/folk-<tag>.jpg` (letters are clothes and hair).
   - `npm run handlook -- [pose …] --view game,top,palm,thumb,close,front,nails [--god -1|1] [--power 1]` → `shots/hand.jpg`
-  - `npm run playlook -- [stroke slap leash grab tree store gather gatherfilm miracles draw folk nature]` (`gather --what tree,rock,grain,wood --best 900 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
+  - `npm run playlook -- [hand stroke slap leash grab tree store gather gatherfilm miracles draw folk nature]` (`gather --what tree,rock,grain,wood --best 900 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
   - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night] [--same] [--grow 0..5 [--red]]` (`--same` compares sizes; `--grow` shows a home turning into the next)
 - The test rack is `rack.html` (`src/rack/`): any creature, any movement, slow motion, close-ups. `node scripts/racksite.mjs [folder]` builds it as a site of its own.
 - `npm run voicesheet` rewrites the villager voice sheet (`voices/`) from `src/audio/voice-lines.json`; `npm run voices -- <zip or folder>` turns recordings (the user's, or `scripts/voicegen/` output) into game clips.
@@ -101,6 +107,8 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   land.ts     how each tile feels about its god, and how that spreads and fades
   belief.ts   what people believe (`awe`, `harm`, `feeling`), prayer power (`powerCap`, `might`), and what the village asks for (`WANTS`)
   homes.ts    homes worked up from one size to the next by the people in them
+  roads.ts    roads as lines: `smoothLine`, the net people walk by (`buildNet`, `byRoad`, `wayTo`)
+  building.ts laying and lifting roads, placing homes, why not (`whyNot`), what a place would mean (`outlook`), carrying timber (`raise`), and the village building for itself (`stepElders`)
   save.ts     serialize/deserialize (localStorage hearthvale-v3; maps as base64), and the spare copies (`openSave`, `keepSave`, `lastGood`)
   pet.ts      the god pet (prototype mkPet/startAct/finishAct/stepPet/teach/watchLearn): needs,
               habit-weighted action choice, species help/mischief, tricks, stages, leash, droppings,
@@ -121,6 +129,7 @@ src/render/   three.js only, and it reads sim state
   turf.ts     the ground up close: painted blades and grit, drawn on a canvas at start; the terrain lays it twice at two sizes so it never tiles
   grass.ts    grass round the camera: tufts on a planet-fixed grid, placed and bent entirely in the vertex shader
   skycolour.ts the sky's colour as GLSL, shared by the dome, the sea's reflections and the haze on things past the planet's edge
+  spread.ts   work done a little each frame (`Spread`)
   sky.ts      day/night: sun/moon key light, hemisphere fill, sky and fog colours, stars, shadows
   post.ts     full-screen passes: soft contact shading (AO), bloom, cloud shadows, night colour (none on low)
   water.ts    stylised sea: shore-distance texture (BFS from land, RepeatWrapping) → shallows, foam, sparkle
@@ -135,6 +144,7 @@ src/render/   three.js only, and it reads sim state
   kit.ts, models.ts code-built odds and ends (primitives with per-face colours, crystals, the tribes' colours)
   buildings.ts instanced buildings (one draw call per model, tribe colour per instance), sites and scaffolds, homes rising
               course by course, level-up puffs, light pools, hearth fire and point light, shrine crystals, build ghost, smoke
+  roads.ts    the map of roads the ground's shaders read, the paving's GLSL, and the chalk line of one being planned
   crops.ts    wheat that grows, ripens, is cut and bows in the wind, on tilled ridges
   goods.ts    the store's piles of logs and baskets by the Hearth, and armfuls in the hand or the air
   folk.ts     the villagers' bodies, looks, hats and tools; skinning on the graphics card from a texture of baked poses
@@ -204,7 +214,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Trees:** crowns are clumps of leaf cards with a small dark heart, each on its own bough. In winter broadleaf cards swap to a bare, snowy
     twig texture (`setBare`). `alphaToCoverage` needs multisampling: the low tier turns it off (`renderer.ts`), or leaves punch holes in the canvas.
   - **Haze:** things that stick up past the planet's edge fade to the sky behind them (the fog patch in `snowy()`), not to the paler fog colour.
-  - **Light:** Neutral tone mapping (`?tm=none|aces|agx|neutral`, `?ex=` to compare), a warm sun, cool shadows; at night colours drain and the fires lead.
+  - **Light:** Neutral tone mapping (`?tm=none|aces|agx|neutral`, `?ex=` to compare), a warm sun, cool shadows; at night colours drain and the fires lead (firelit grass is held to amber in `post.ts`, or orange light on green comes out lime).
   - **Land** (phase 22): a median pass in `worldgen.ts` keeps hills broad and calm, `shelve()` in `scale.ts` lets beaches slope gently and `wander()` keeps the shore off the grid;
     high ground is bare stone with snow on top. Paths go round trees and rocks. `borderstones.ts` lays the row of small stones along each tribe's land, some rubbed with its dye.
   - **Groves:** worldgen gathers trees into woods and clearings, pines on high ground and flowers in drifts (its own Rng, so terrain seeds are unchanged).
@@ -256,8 +266,17 @@ legacy/       the 2D prototype (design reference; do not edit)
     tribe mask. Three levels of detail each.
   - A model that hasn't arrived yet draws nothing and appears when it loads. Everything is precached for offline play (dist is about 25 MB).
 - **Materials.** Always create world materials through `worldMat()`. CSM's `setupMaterial` replaces `onBeforeCompile`, so the order is CSM, then bend, then any `extendShader` patches. Shadow casters use `castsShadow(mesh)`, which sets the bent depth material; without it, shadows slide off away from the focus.
+- **Broken pixels.** A power or root of something below nothing, or the direction of nothing, is "not a number" on a real graphics card, and the glow turns each into a white spark that
+  clings to a face. Software GL hides it, so nothing here shows it: the user's first recording did. The cause was vertex colours, which dip below nothing at a triangle's edge under multisampling
+  (`color_fragment` in `bend.ts` now stops them at 0). Write `pow(max(x, 0.0), …)`; `scripts/strict.mjs` makes such sums come out infinite and counts them, and `post.ts` drops any that slip through (`sound()`).
 - **Shadows.** The high tier uses three's CSM (three cascades, fade on, `maxFar` follows zoom). Medium and low use one directional shadow map centred on the focus and snapped to its texel grid. The terrain receives shadows but doesn't cast them: casting would add 64 draw calls per shadow pass, and the facets already show relief. r187 removed `PCFSoftShadowMap`, so use `PCFShadowMap`.
-- **Instanced flora layout.** Instances use their chunk's nearest image (the same rule as the terrain). They are only re-laid out when that layout changes (the focus crosses a line at 8 + 16k), the flora changes, or the season turns.
+- **Nothing pops, nothing stutters** (the user: "there are microstutters, and trees pop in and out strangely").
+  - `render/flora.ts` keeps one `Patch` a chunk, re-grown only when something on it changes (`markDirty(tiles)`; a new season's colours go round two chunks a frame),
+    and `Rows` uploads only the part of an instance buffer in use. Instances use their chunk's nearest image, as the terrain does.
+  - A tree changes model leaf by leaf by true distance from the eye (`grove()` in `foliage.ts`, the `card` attribute), so near and far lists overlap by a band and both must look alike: match a new near model with a far one as full.
+  - A tree makes way for the camera only if it really covers the middle of the picture, and goes from the top down.
+  - Slow work (shore distance, worn paths, borders) is a generator given a little time each frame (`spread.ts`). `stage.mjs` stops the clock, so there it all runs at once.
+  - `GameRenderer.warm()` draws everything once behind the loading screen, hidden things included, so no shader is built in mid-game. A new material must exist by then; a new creature goes through `prepare`.
 - **Hashes are unsigned.** `hash2` returns a uint32, so always shift it with `>>>`, never `>>`. A signed shift makes negative indices into palette arrays.
 - **Day/night timing** follows the prototype: night before 0.2 and after 0.81 (`nightF`). The sun rises at 0.245 and sets at 0.765, and its light fades to zero at the horizon, so the swap to the moon is invisible.
 - **What you see in the sky** (phase 24, `sky.ts` and `SKY_GLSL`). The key light and the bodies you see are separate: light never comes from below 17° (`LIGHT_LOW`),
@@ -283,6 +302,14 @@ legacy/       the 2D prototype (design reference; do not edit)
   and visits thin out over `visitFull`, so nearly 2,000 people still draw and step quickly.
 - **Safe worlds.** `openSave` tries a world for a moment before trusting it. An older version's save is kept before it's changed, two good copies
   are kept by turns, and a save that won't start brings up a card offering the last good one. Smoke section `rescue`.
+- **Building by hand** (phase 26, after Black & White 2). `State.hands` says who builds: `you`, `both` (you choose workplaces and roads, they also put up homes) or `them` (`stepElders` does it all).
+  - **Roads** (`S.roads`, unwrapped points as numbers). `sim.net` is derived. People walk 1.45 times as fast on one (`moveTo` asks `byRoad`), doors turn to it (`facing`), and a home within `FRONT` counts 4 more fields.
+    `ROAD.room` is the gap between a wall and a road everywhere, so a road that may be laid never shrinks a home. Trees and boulders keep off (`ROAD.verge`); the sea takes a road (`drown`).
+  - **Sites** wait for wood: `Struct.got` is what has been brought (missing = all of it, as in older saves). Neighbours with nothing to do help (`Vill.help`, `load`). The logs you see at a site are the ones really there (`goods.ts`).
+  - **Limits.** You build within 4 tiles of your border, never on Red land, with at most 8 plots standing empty. `whyNot` gives the reason in words, for the ghost, the toast and `sim.build` alike.
+  - **Looks.** Paving is worked out per pixel from `uRoad`: whole flagstones of all sizes, mossy where loved, black with embers where feared, swept in winter. `uLay` and `uFray` lay the newest road stone by stone.
+    The ghost shows the tent, and faintly the house it could become; a farm's ghost shows its fields.
+  - Old saves get no roads by themselves in `you` and `both`.
 - **Villagers render cheaply.** One instanced mesh per body and level of detail, skinned in the vertex shader. Only villagers within the view
   radius are drawn, nearest first, up to 900 (500 on low); near ones cast real shadows, the rest get blobs. Positions interpolate between
   ticks (`px`/`py` → `x`/`y`, wrap-aware).
@@ -311,6 +338,9 @@ legacy/       the 2D prototype (design reference; do not edit)
     below the fingertips (`pinch`); trees stand in the fist like a torch (`club`). On the pet, the palm goes where you point (`handTouch`), and to
     the crown of its head rather than over its face.
   - It keeps a steady size on screen (scale ≈ 0.11 × camera distance), like a cursor, and the OS cursor is hidden over the world.
+  - **It never sinks into anything** (`clearOf` in `hand.ts`, `under`/`roof` in `renderer.ts`): it feels the land, the roofs and the creature below it, forearm included, and comes up towards the eye, so it stays over what it points at.
+    `hover()` sets its resting height: towards the eye for an empty hand, straight up for a laden one or from low down.
+    A laden hand goes straight up instead. Pointing at a home puts it above that roof. On the creature its arm comes in from the side, clear of the face. Judge it over land with `playlook hand` (positive "under by" is buried), never only in mid-air with `handlook`.
   - **Things you do with it** (phase 20, as in Black & White 2): pull up trees and rocks (a tug, then roots and clods), scoop food and wood from the
     store's piles, hold a blessing as a ball of light and pour it (hold the button) or throw it, rub the pet to stroke it, right-click to slap.
     What you carry swings on its weight (`swing.ts`).
@@ -332,7 +362,6 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Snow on trees and rocks belongs to the ground beneath them, or a tree thrown over a green valley would turn white in the air.
   - **A thrown blessing is paid for as it leaves the hand** (`sim.payFor`, then `useTool(…, paid)` where it lands), and at most three are in the air.
   - **Camera:** drags with momentum, zooms to the pointer, and comes right down to the pet's nose.
-  - A tree between the camera and what it looks at dissolves.
 - **A god with a nature** (phase 20). `S.nature` runs −1 (mischievous) to 1 (kind). Gifts, blessings and strokes raise it; throws, slaps and scaring
   people lower it (`nudgeNature`, `BALANCE.nature*`). It changes the hand (gold and glowing, or dark with ember cracks), the colour
   of the light (`post.ts`) and how villagers greet the hand (cheering, or cowering). The pet's own habits colour its coat. A kind god impresses the Red tribe more; a mischievous one is built for faster. The two voices comment on it, one at a time.
@@ -361,6 +390,8 @@ legacy/       the 2D prototype (design reference; do not edit)
   - Strokes and scolds teach the habit acted on within `BALANCE.teachWindow` (20 s): ×(1+0.4·L) or ×(1−0.35·L), kept within 0.1..5. L is the species' learn rate (the monkey's is 1.5), ×1.3 for a baby.
   - Two sightings of a blessing within 10 tiles teach that trick.
   - It never dies: needs only drive what it wants.
+  - **It takes its time** (the user: it "seems to run about doing stuff constantly too really quickly"). After each thing it does it stands about for `petCalm` seconds (`Pet.calm`), which is when its idle movements show. It sleeps 30 to 60 s,
+    and lies down, dances and stands only where its whole body has room (`openGround`, `ROOM` by stage), never half inside a home. The leash cuts a rest short.
   - It walks round buildings (`roundabout`, `BULK` by stage, `girthOf` in village.ts), squeezes through tight gaps and stops at a wall it can't pass. Its pen is open to it.
   - With the Hand: click the pet to stroke, right-click to scold. It's never picked up, but sweeping the open hand through it nudges it, and it's a kinematic ball in physics, so thrown things bounce off it.
   - Leash: Free / Follow (walks to `sim.handGround`, set each frame from the hover point) / Stay / Send (pick a spot).
@@ -377,7 +408,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - Level smooths a gentle slope near homes. Rise turns shallow sea by the shore into beach. Build adds `petBuild` (0.25) to a site.
   - Tricks only start where they'd do some good (`trickTarget`). Land tricks go through `safeReshape()`: if any home or building would lose its footing, the heights are restored and nothing happens.
 - **The prototype's save is migrated** when there's no 3D save but `hearthvale-v2` exists. Its 64×64 island (65² vertices) is set into a cleared sea basin at offset 32 on a freshly generated planet, and the v2 save is left untouched. The smoke test does this end to end: it plays `/legacy/`, which saves on pagehide, then loads `/`.
-- **PWA.** vite-plugin-pwa provides the manifest and a service worker that precaches everything: game code, Rapier's WASM (inlined in its JS chunk, so `maximumFileSizeToCacheInBytes` is 8 MB), the font and the prototype. It auto-updates. `/legacy/` is excluded from the navigation fallback, so it stays the prototype. An Install button appears when the browser fires `beforeinstallprompt`. The smoke test reloads offline and checks both pages start.
+- **PWA.** vite-plugin-pwa provides the manifest and a service worker that precaches everything: game code, Rapier's WASM (inlined in its JS chunk, so `maximumFileSizeToCacheInBytes` is 8 MB), the font and the prototype. It auto-updates, and pages themselves are asked of the network first (4 s, then the kept copy), so a new version shows the first time the game is opened after it goes live (smoke section `update`). An Install button appears when the browser fires `beforeinstallprompt`. The smoke test reloads offline and checks both pages start.
 - **Sound.** Effects and music are synthesised (no files). Sound unlocks on the first pointer or key press, and the on/off setting is saved in localStorage (`hearthvale-sound`).
 - **Villager voices** (phase 15, the user's choices: villagers only, a made-up language. The user planned to record in VoiceStudio, then asked Claude to make them instead).
   - **One table:** `src/audio/voice-lines.json` holds the voices (descriptions for voice design), the events and the 48 lines (quick calls). It feeds `npm run voicesheet` (writes `voices/VOICE_SHEET.md` and `voices/lines.csv` for the user) and the game.
@@ -432,10 +463,11 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Settings:** the top bar's Voices button appears once clips exist, saved as `hearthvale-voices`. Workbox precaches `*.ogg` for offline play.
 - **Gravity is 14 u/s²** (1 unit ≈ a villager's height × 2): snappy arcs, not floaty.
 - **Culling.** `GameRenderer.cull()` tests each of the 64 chunks against the camera frustum using its *bent* bounds: the drop is lowest at the far corner and highest at the near one, plus 2.2 headroom for trees and huts. The terrain hides culled chunks, and the flora only lays out instances in visible chunks. Instanced meshes stay `frustumCulled = false` because their bounds are unbent.
-- **Tree LOD.** Trees beyond `quality.trees` units (26 / 20 / 11) from the camera use a lighter crown with a plain cheap trunk; it also stands in for the near crowns in the shadow pass. The flora re-lays out when the visible chunk set or the camera's 4-unit LOD cell changes.
+- **Tree LOD.** Trees beyond about `quality.trees` units (26 / 20 / 11) from the camera use a lighter crown with a plain cheap trunk, which also throws the near trees' shadows. `near` (not `visible`) chunks hold flora: it has a margin for tall trees and for shadows thrown from off screen.
 - **Budgets (`npm run perf`, 1280×800, village of about 80; it fails when over).** For the world alone; the god hand may add 8 calls / 50k and an armful
   of 24 trees 16 / 80k more. (Until phase 23 the probe never drew the hand, because the loading screen caught the mouse: older figures leave it out.) High 250 calls / 1.95M triangles, medium 180 / 1.2M,
   low 145 / 1.1M (raised in phase 19: grass, leaf-card trees and a finer terrain mesh; the game is PC-only and the user's GPU is an RX 7900 XTX).
+  - live fixes (29 Dec, overlapping tree models): high 1.21–1.78M (172–221 calls); medium 0.76–1.04M (136–146); low 0.65–0.77M (95–129).
   - phase 22: high 1.05M–1.50M (174–201 calls) of 250 / 1.95M; medium 0.68–0.88M (131–139) of 180 / 1.2M; low 0.57–0.77M (84–129) of 145 / 1.1M. Trees take their light shape by true distance from the camera, height included.
     A village of 1,939 people (`--save`): high 3.2–4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.
   - phase 21 (pets with loose hair): high 1.54M–2.11M (222–228 calls); medium 0.90–1.13M (140–154); low 0.82–0.99M (111–124).
@@ -461,7 +493,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Red villagers can be picked up only inside our influence (`inInfluence`: our homes 3 + level tiles, buildings 5, Hearth 8). Put down inside it, they join; Red wanderers standing in it join by chance.
   - **Unity.** When no Red homes or villagers are left, `rival.united` is set and their buildings become ours. `popCount` and the goal count only our tribe, and converts count once they've joined.
   - **Look.** Red villagers wear terracotta (`TRIBE_RED`). Every home carries a pennant: ours blue, theirs red, blending to blue with belief. The HUD's "Red tribe" row shows their number and jumps the camera there, which meets the "Neighbours" quest.
-  - **Quests.** "Neighbours", "A warm welcome" and "One people" (chain version 3).
+  - **Quests.** "Neighbours", "A warm welcome" and "One people" (chain version 3; version 5 added "The first road").
   - **Borders** (phase 11). `influenceSources(S, tribe)` defines each tribe's land, and `inInfluence` and `influenceField` both read it.
     - `influenceField` is r − d per vertex. Its 0 contour is exactly where `inInfluence` changes; a test checks this.
     - `render/border.ts` uploads a tribe's field only when its sources change (checked twice a second); the shader paints the daubs. They show more strongly while you build or bless.
@@ -481,6 +513,7 @@ legacy/       the 2D prototype (design reference; do not edit)
 - Cosy rules: people only ever die of old age (`RULES.death`), hunger only slows growth, throws always land safely.
 - Keep `src/sim` deterministic: seeded `Rng`, with no wall-clock time.
 - Write tests for every ported rule in `src/sim/*.test.ts`. After changing render or input, run `npm run smoke` and look at the screenshots.
+- **Each meaningful change gets a proper check with Playwright** (the user's rule, 2026-12-29): play it with a real mouse and keys in the browser, look at the pictures, and add it to `npm run smoke` when it can break.
 - Record every third-party asset and its licence in `ASSETS.md`. Only CC0, or licences that allow redistribution, after checking.
 - Branch per phase (`phase-N-…`) and a draft PR. **The user said "just auto merge"**: once `npm run check`, `npm run smoke` and CI are green, mark the PR ready and merge it yourself (merge commit), then tell the user it's live. Pushing to `main` deploys to GitHub Pages (`.github/workflows/deploy.yml`); CI runs on branches and PRs.
 

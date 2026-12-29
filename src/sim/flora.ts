@@ -14,14 +14,14 @@ export function treeCanGrow(S: State, x: number, y: number): boolean {
  * each tree found may seed a neighbouring slope. Nothing spreads in winter.
  * Returns the tiles that gained a tree.
  */
-export function spreadTrees(S: State, R: Rng): number[] {
+export function spreadTrees(S: State, R: Rng, free: (t: number) => boolean = () => true): number[] {
   if (season(S.t) === 3) return [];
   const grown: number[] = [];
   for (let i = 0; i < BALANCE.treeSpreadSamples; i++) {
     const t = R.int(N * N);
     if (!S.tree[t]) continue;
     const x = (t % N) + R.int(3) - 1, y = ((t / N) | 0) + R.int(3) - 1;
-    if (treeCanGrow(S, x, y) && R.next() < BALANCE.treeSpreadChance) {
+    if (treeCanGrow(S, x, y) && free(idx(x, y)) && R.next() < BALANCE.treeSpreadChance) {
       const n = idx(x, y);
       // mostly its parent's kind, so groves keep their character
       const k = R.int(9);

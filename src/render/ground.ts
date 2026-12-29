@@ -2,10 +2,13 @@ import {
   Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, RGFormat, RedFormat,
   RepeatWrapping, SRGBColorSpace, UnsignedByteType, Vector3, type Texture,
 } from 'three';
+import { buildNet, roadAt } from '../sim/roads';
 import { Rng, hash2 } from '../sim/rng';
 import { sizeOf } from '../sim/village';
 import { CHUNK, CHUNKS, N, idx, tdist, wd, wrap, type State } from '../sim/world';
+import { ROAD_GLSL, RoadMap, roadUniforms } from './roads';
 import { SUB, WATER_Y, surfaceY } from './scale';
+import { Spread } from './spread';
 
 /** Samples round the planet in the height map: the drawn mesh's own grid. */
 export const G = N * SUB;
@@ -94,6 +97,7 @@ export const groundUniforms = {
   uTime: { value: 0 },
   uPal: { value: KEYS.map(() => new Vector3()) },
   uCover: { value: 0 },
+  ...roadUniforms,
 };
 
 /** GLSL: map lookups and the ground's painted colour, periodic in the planet's size. */
@@ -111,9 +115,12 @@ float gShore(vec2 p) { return textureLod(uShoreD, (p + 0.25) / GN, 0.0).r; }
 // how the land feels about its god: -1 dread to 1 love (sim/land.ts)
 float gLand(vec2 p) { return textureLod(uLand, p / GN, 0.0).r * 2.55 - 1.28; }
 vec2 gWear(vec2 p) { return textureLod(uWear, (p + ${(0.5 / SUB).toFixed(4)}) / GN, 0.0).rg; }
+${ROAD_GLSL}
 // Returns the colour; mask.x is how much grass can grow here, mask.y how rocky it is, mask.z how deep the snow lies.
 vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMid, vec4 nFine, out vec3 mask) {
-  float shore = gShore(p);
+  // (the turf goes just ahead of the paving as a road is laid)
+  vec2 way = gRoad(p);
+  float shore = gShore(p), road = mix(way.x, 1.0, smoothstep(0.0, uFray + 0.001, way.y - uLay - uFray * 0.6 + (nFine.g - 0.5) * uFray)), verge = smoothstep(0.34, 0.56, road + (nFine.g - 0.5) * 0.12);
   vec2 wear = gWear(p);
   vec3 grass = mix(uPal[0], uPal[1], smoothstep(0.28, 0.78, nBig.r * 0.7 + nMid.g * 0.3));
   grass = mix(grass, uPal[2], flatness * (0.35 + 0.35 * nBig.g));
@@ -176,7 +183,7 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
     q += dot(q, q.yzx + 33.33);
     vec3 rnd = fract((q.xxy + q.yzz) * q.zyx);
     float drift = smoothstep(0.52, 0.66, nBig.b * 0.3 + nMid.r * 0.7 + love * 0.05);
-    float open = smoothstep(0.12, 0.45, love) * (1.0 - rocky) * (1.0 - beach) * (1.0 - snow) * (1.0 - smoothstep(0.2, 0.42, tread)) * (1.0 - wear.g);
+    float open = smoothstep(0.12, 0.45, love) * (1.0 - rocky) * (1.0 - beach) * (1.0 - snow) * (1.0 - smoothstep(0.2, 0.42, tread)) * (1.0 - wear.g) * verge;
     float d = length(fract(cell) - 0.24 - 0.52 * rnd.xy);
     // each drift keeps to a colour or two; from far off it melts into a soft wash of them
     vec3 petal = nBig.r + (rnd.x - 0.5) * 0.1 > 0.52 ? vec3(0.95, 0.92, 0.84) : nBig.g + (rnd.y - 0.5) * 0.1 > 0.5 ? vec3(0.93, 0.55, 0.62) : vec3(0.95, 0.74, 0.24);
@@ -191,7 +198,7 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   // pebbles and broken shell along the tide line
   float tide = smoothstep(0.045, 0.0, abs(y - 0.33 - (nBig.r - 0.5) * 0.12)) * smoothstep(0.45, 0.6, nMid.b);
   c = mix(c, mix(vec3(0.2, 0.19, 0.18), vec3(0.62, 0.58, 0.52), step(0.5, nFine.r)), tide * smoothstep(0.66, 0.74, nFine.g) * 0.75);
-  mask = vec3((1.0 - beach) * (1.0 - rocky) * (1.0 - snow * 0.92) * (1.0 - smoothstep(0.26, 0.5, tread)) * (1.0 - wear.g) * (1.0 - 0.72 * dread), rocky, snow);
+  mask = vec3((1.0 - beach) * (1.0 - rocky) * (1.0 - snow * 0.92) * (1.0 - smoothstep(0.26, 0.5, tread)) * (1.0 - wear.g) * (1.0 - 0.72 * dread) * verge, rocky, snow);
   return c;
 }
 `;
@@ -212,10 +219,16 @@ export class GroundMaps {
   private soul = new Uint8Array(N * N).fill(128);
   private soulNow = new Float32Array(N * N);
   private soulAt = 0;
+  /** Where the roads run. */
+  readonly roads = new RoadMap();
   private lTex = mapTexture(this.soul, N, false);
   private hTex = mapTexture(this.hf, G, true);
   private sTex = mapTexture(this.sf, SH, false);
   private wTex = mapTexture(this.wear, G, true);
+  /** The paths being worked out, before they are shown. */
+  private treading = new Uint8Array(G * G * 2);
+  private shoreJob = new Spread();
+  private wearJob = new Spread();
   private shoreAt = 0;
   private wearSig = '';
   private wearAt = 0;
@@ -238,10 +251,21 @@ export class GroundMaps {
     for (let c = 0; c < CHUNKS * CHUNKS; c++) this.sample(c);
     this.shoreAt = this.wearAt = 0;
     this.wearSig = '';
+    this.wearJob = new Spread();
+    this.shoreJob.start(this.bakeShore());
+    this.shoreJob.run();
     this.soulNow.set(S.land);
     this.soulAt = 0;
     this.bakeSoul(1);
-    this.bakeShore();
+    this.roads.bake(S, true);
+  }
+
+  /** A road was laid or taken up. */
+  roadsChanged(still = false): void {
+    this.roads.bake(this.S, still);
+    this.trodAnew++;
+    this.wearSig = 'road'; // (worked out again a little each frame)
+    this.wearAt = 0;
   }
 
   /** Re-sample one chunk's heights after an edit. */
@@ -300,12 +324,14 @@ export class GroundMaps {
     this.soulStill = false;
   }
 
+  /** Counts up each time the shore does. */
+  shoreAnew = 0;
   /** Counts up each time the paths change. */
   trodAnew = 0;
 
   /** Whether feet have worn the ground bare here. */
   trodden(x: number, z: number): boolean {
-    return this.wear[((Math.round(z * SUB) % G) * G + (Math.round(x * SUB) % G)) * 2]! > 90;
+    return this.wear[((Math.round(z * SUB) % G) * G + (Math.round(x * SUB) % G)) * 2]! > 90 || this.roads.on(x, z);
   }
 
   /** Whether this is a path, a yard or a field, where no wild flower would be left standing. */
@@ -314,10 +340,10 @@ export class GroundMaps {
   }
 
   /** Signed distance to the shoreline in tiles: positive out at sea, negative inland. */
-  private bakeShore(): void {
+  private *bakeShore(): Generator<void, void> {
     const wet = (x: number, z: number) => this.Y[z * SUB / 2 * G + x * SUB / 2]! < WATER_Y;
     const INF = 1e6, reach = SHORE_SEA * 2 + 2;
-    const edt = (inside: boolean): Float32Array => {
+    const edt = function* (inside: boolean): Generator<void, Float32Array> {
       const d = new Float32Array(SH * SH), g = new Float32Array(SH);
       // columns: distance to the nearest seed along z, going round the planet
       for (let x = 0; x < SH; x++) {
@@ -333,6 +359,7 @@ export class GroundMaps {
           run = wet(x, z) === inside ? 0 : run + 1;
           if (k < SH) d[z * SH + x] = Math.min(d[z * SH + x]!, run);
         }
+        if (x % 8 === 7) yield;
       }
       // rows: the nearest of the neighbours' columns
       for (let z = 0; z < SH; z++) {
@@ -345,25 +372,29 @@ export class GroundMaps {
           }
           d[z * SH + x] = Math.sqrt(best);
         }
+        if (z % 8 === 7) yield;
       }
       return d;
     };
-    const sea = edt(false), land = edt(true), raw = new Float32Array(SH * SH);
+    const sea = yield* edt(false), land = yield* edt(true), raw = new Float32Array(SH * SH), done = new Uint16Array(SH * SH);
     for (let i = 0; i < raw.length; i++) raw[i] = Math.max(-SHORE_LAND, Math.min(SHORE_SEA, (sea[i]! > 0 ? sea[i]! - 0.5 : 0.5 - land[i]!) / 2));
     // a small blur takes the stair-steps out
-    for (let z = 0; z < SH; z++)
+    for (let z = 0; z < SH; z++) {
+      if (z % 16 === 0) yield;
       for (let x = 0; x < SH; x++) {
         let s = 0;
         for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) s += raw[((z + j + SH) % SH) * SH + ((x + i + SH) % SH)]! * (i && j ? 1 : i || j ? 2 : 4);
-        this.sf[z * SH + x] = DataUtils.toHalfFloat(s / 16);
+        done[z * SH + x] = DataUtils.toHalfFloat(s / 16);
       }
+    }
+    this.sf.set(done);
     this.sTex.needsUpdate = true;
+    this.shoreAnew++;
   }
 
   /** Yards round buildings, and paths linking each tribe's homes and buildings back to its Hearth. */
-  private bakeWear(crops: Set<number>): void {
-    const S = this.S, W = this.wear;
-    this.trodAnew++;
+  private *bakeWear(fields: Set<number>): Generator<void, void> {
+    const S = this.S, W = this.treading, crops = new Set(fields);
     W.fill(0);
     const stamp = (x: number, z: number, r: number, soft: number, ch: number, amount: number) => {
       const R = r + soft, x0 = Math.floor((x - R) * SUB), x1 = Math.ceil((x + R) * SUB), z0 = Math.floor((z - R) * SUB), z1 = Math.ceil((z + R) * SUB);
@@ -374,6 +405,7 @@ export class GroundMaps {
           if (v * 255 > W[k]!) W[k] = v * 255;
         }
     };
+    const net = buildNet(S.roads);
     const dry = (x: number, z: number) => surfaceY(S, wrap(x), wrap(z)) > WATER_Y + 0.12;
     for (const tribe of [0, 1]) {
       type Node = { x: number; z: number; r: number; id: number };
@@ -388,10 +420,25 @@ export class GroundMaps {
       for (const n of nodes) {
         stamp(n.x, n.z, n.r * 0.75, 0.6, 0, 1);
         stamp(n.x, n.z, n.r * 0.8, 0.1, 1, 1);
+        yield;
       }
       if (nodes.length < 2) continue;
       // each place joins the nearest one already on the network, so paths branch like real ones
-      const on = [nodes[0]!], left = nodes.slice(1), near = left.map((n) => ({ to: on[0]!, d: tdist(n.x, n.z, on[0]!.x, on[0]!.z) }));
+      // (whoever lives by a road needs only the few steps to it)
+      const on = [nodes[0]!], left: Node[] = [];
+      for (const n of nodes) {
+        const r = tribe === 0 && net.bits.size ? roadAt(net, wrap(n.x), wrap(n.z), n.r + 2.4) : null;
+        if (r) {
+          const far = Math.max(0.01, r.d - 0.3), dx = wd(n.x, r.x) / r.d, dz = wd(n.z, r.y) / r.d;
+          // (it spreads where it meets the paving)
+          for (let s = 0; s <= far; s += 0.2) stamp(n.x + dx * s, n.z + dz * s, 0.06 + 0.16 * Math.max(0, 1 - (far - s) / 0.7), 0.34 + 0.2 * Math.max(0, 1 - (far - s) / 0.7), 0, 0.92);
+          if (n !== on[0]) on.push(n);
+        } else if (n !== nodes[0]) left.push(n);
+      }
+      const near = left.map((n) => on.reduce((b, o) => {
+        const d = tdist(n.x, n.z, o.x, o.z);
+        return d < b.d ? { to: o, d } : b;
+      }, { to: on[0]!, d: 1e9 }));
       while (left.length) {
         let bi = 0;
         for (let i = 1; i < left.length; i++) if (near[i]!.d < near[bi]!.d) bi = i;
@@ -425,6 +472,7 @@ export class GroundMaps {
           }
           if (work < least) [best, least] = [b, work];
         }
+        yield;
         let wet = 0;
         for (let i = 0; i <= steps; i++) if (!dry(...at(i / steps))) wet++;
         if (wet > steps * 0.08) continue;
@@ -434,7 +482,10 @@ export class GroundMaps {
         }
       }
     }
+    yield;
     for (const t of crops) stamp((t % N) + 0.5, ((t / N) | 0) + 0.5, 0.56, 0.12, 1, 1);
+    this.wear.set(W);
+    this.trodAnew++;
     this.wTex.needsUpdate = true;
   }
 
@@ -458,6 +509,7 @@ export class GroundMaps {
 
   update(time: number, dt: number, crops: Set<number>): void {
     groundUniforms.uTime.value = time;
+    this.roads.update(dt);
     if (this.blend < 1) {
       this.blend = Math.min(1, this.blend + dt / 2.5);
       KEYS.forEach((_, i) => groundUniforms.uPal.value[i]!.lerpVectors(this.from[i]!, this.to[i]!, this.blend));
@@ -469,17 +521,21 @@ export class GroundMaps {
       this.bakeSoul(0.09);
     }
     // the shoreline follows land edits a few times a second
-    if (this.shoreAt && time > this.shoreAt) {
-      this.bakeShore();
+    if (this.shoreAt > 1 && time > this.shoreAt && !this.shoreJob.busy) {
+      this.shoreJob.start(this.bakeShore());
       this.shoreAt = 0;
     } else if (this.shoreAt === 1) this.shoreAt = time + 0.12;
-    if (time > this.wearAt) {
+    this.shoreJob.run(1.5);
+    if (time > this.wearAt && !this.wearJob.busy) {
       this.wearAt = time + 0.7;
       const sig = this.S.homes.map((b) => `${b.id},${b.lv + (b.up > 0 ? 0.5 : 0)},${b.tribe}`).join(';') + '|' + this.S.structs.map((s) => `${s.id},${s.tribe}`).join(';') + '|' + crops.size;
       if (sig !== this.wearSig) {
+        // (the first time all at once, so a world never opens without its paths)
+        this.wearJob.start(this.bakeWear(crops));
+        if (!this.wearSig) this.wearJob.run();
         this.wearSig = sig;
-        this.bakeWear(crops);
       }
     }
+    this.wearJob.run(1.2);
   }
 }

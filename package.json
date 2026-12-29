@@ -26,6 +26,9 @@
     "voices": "node scripts/voices.mjs",
     "voicepreview": "node scripts/voicepreview.mjs",
     "look": "node scripts/look.mjs",
+    "hitches": "node scripts/hitches.mjs",
+    "pops": "node scripts/pops.mjs",
+    "sparks": "node scripts/sparks.mjs",
     "uishots": "node scripts/uishots.mjs",
     "uiart": "node scripts/uiart.mjs && node scripts/icons.mjs"
   },

@@ -1,6 +1,6 @@
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, IcosahedronGeometry, LinearFilter,
-  LinearMipmapLinearFilter, Matrix4, MeshDepthMaterial, MeshLambertMaterial, SRGBColorSpace, Vector3, type Camera, type InstancedMesh, type Material,
+  LinearMipmapLinearFilter, Matrix4, MeshDepthMaterial, MeshLambertMaterial, SRGBColorSpace, Vector2, Vector3, type Camera, type InstancedMesh, type Material,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { N } from '../sim/world';
@@ -207,9 +207,9 @@ export function pineCrown(tiers: number, boughs: number, radius: number, y0: num
       const a = turn + ((i + (R.next() - 0.5) * 0.6) / n) * Math.PI * 2, droop = 0.62 - f * 0.8 + (R.next() - 0.5) * 0.3, len = r * (0.8 + R.next() * 0.42), off = (R.next() - 0.5) * (H / tiers) * 1.1;
       const out = v().set(Math.cos(a) * Math.cos(droop), -Math.sin(droop), Math.sin(a) * Math.cos(droop)), base = v().set(0, y + H * 0.05 + off, 0);
       const lift = droop - 0.35 - R.next() * 0.25, tip = v().set(Math.cos(a) * Math.cos(lift), -Math.sin(lift), Math.sin(a) * Math.cos(lift)), bent = base.clone().addScaledVector(out, len * 1.06 * 0.58);
-      const nrm = (e: Vector3) => v().set(e.x, 0.5 * radius + (e.y - y) * 0.4, e.z).normalize(), shade = (e: Vector3) => 0.44 + 0.34 * f + 0.5 * Math.min(1, Math.hypot(e.x, e.z) / r) ** 1.4;
+      const nrm = (e: Vector3) => v().set(e.x, 0.5 * radius + (e.y - y) * 0.4, e.z).normalize(), shade = (e: Vector3) => (near ? 0.44 : 0.52) + 0.34 * f + 0.5 * Math.min(1, Math.hypot(e.x, e.z) / r) ** 1.4;
       // two halves folded down along the spine, so a bough has body from every side
-      const wide = len * 0.5 + 0.03;
+      const wide = near ? len * 0.5 + 0.03 : len * 0.78 + 0.05; // (a light tree has fewer boughs, so each is broader, or it would look bare)
       for (const s of [-1, 1]) {
         const side = v().set(-Math.sin(a) * s, -0.72, Math.cos(a) * s).normalize();
         if (!near) half(p, base, out, side, len * 1.06, wide, s, nrm, shade);
@@ -419,35 +419,83 @@ export function snowy<T extends Material>(m: T, amount = 1, paint = false, from 
   });
 }
 
-/** How far away the thing you're looking at is (0 = never mind): trees between you and it melt away. */
+/** How far away the thing you're looking at is (0 = never mind): trees standing between you and it thin out. */
 const clearView = { value: 0 };
 /** The camera's own view, for the shadow pass, which draws from the sun's. */
-const eyeView = { value: new Matrix4() }, eyeProj = { value: new Matrix4() };
+const eyeView = { value: new Matrix4() }, eyeProj = { value: new Matrix4() }, eyeAt = { value: new Vector3() };
+/** Between these two distances from the camera a tree turns from its fine model into its light one. */
+const swapAt = { value: new Vector2(21, 26) };
+/** Flowers have shrunk away to nothing by this far. */
+const bloomEnd = { value: 34 };
 export function setClearView(dist: number, cam: Camera): void {
   clearView.value = dist;
   eyeView.value.copy(cam.matrixWorldInverse);
   eyeProj.value.copy(cam.projectionMatrix);
+  eyeAt.value.setFromMatrixPosition(cam.matrixWorld);
+}
+export function setTreeSwap(from: number, to: number, bloom: number): void {
+  swapAt.value.set(from, to);
+  bloomEnd.value = bloom;
 }
 
-/** A tree between the camera and what you're looking at draws down into the ground, and so does its shadow. (It shrinks
- * rather than dissolves, because one caught halfway then still looks like a tree, only a smaller one.) */
-function clears<T extends Material>(m: T, shadow = false): T {
-  return extendShader(m, 'clears' + shadow, (sh) => {
+/**
+ * Trees come and go leaf by leaf, never all at once. As one gets further off, the leaves of its fine model shrink away
+ * one after another while those of its light model grow in; and one standing between the camera and what you're looking
+ * at thins out the same way. Both depend only on where the camera is, so nothing can pop.
+ * `part` is what is drawn: leaves (either model, by the `card` attribute), wood of its own, or the shadow of a near or a far tree.
+ */
+function grove<T extends Material>(m: T, part: 'leaves' | 'wood' | 'woodshade' | 'nearshade' | 'farshade'): T {
+  const shade = part.endsWith('shade'), cards = !part.startsWith('wood');
+  return extendShader(m, 'grove' + part, (sh) => {
     sh.uniforms.uClear = clearView;
     sh.uniforms.uEyeView = eyeView;
     sh.uniforms.uEyeProj = eyeProj;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uClear;\nuniform mat4 uEyeView, uEyeProj;').replace('#include <begin_vertex>', `#include <begin_vertex>
+    sh.uniforms.uEye = eyeAt;
+    sh.uniforms.uSwap = swapAt;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+uniform float uClear;
+uniform mat4 uEyeView, uEyeProj;
+uniform vec3 uEye;
+uniform vec2 uSwap;
+${cards ? 'attribute vec4 card;' : ''}`).replace('#include <morphtarget_vertex>', `#include <morphtarget_vertex>
 #ifdef USE_INSTANCING
-  if (uClear > 0.0) {
-    vec4 heart = uEyeView * (instanceMatrix * vec4(0.0, 0.75, 0.0, 1.0)), onScreen = uEyeProj * heart;
-    float far = -heart.z;
-    vec2 at = onScreen.xy / max(onScreen.w, 0.01);
-    // a tree behind the camera hides nothing, but its shadow stays only if it's well clear
-    float gone = max(smoothstep(0.83, 0.79, far / uClear) * smoothstep(0.88, 0.84, length(at * vec2(0.85, 0.8))) * step(0.0, far), smoothstep(1.9, 1.7, far) * step(${shadow ? '-0.5' : '-9.0'}, far));
-    transformed *= 1.0 - gone;
+  {
+    float w = clamp((distance(instanceMatrix[3].xyz, uEye) - uSwap.x) / (uSwap.y - uSwap.x), 0.0, 1.0);
+    vec4 heart = uEyeView * (instanceMatrix * vec4(0.0, 0.75, 0.0, 1.0));
+    float far = -heart.z, gone = 0.0;
+    if (uClear > 0.0 && far > 0.0) {
+      // how close its outline comes to the middle of the picture
+      vec2 lens = vec2(uEyeProj[0][0], uEyeProj[1][1]) / max(far, 0.3), body = vec2(0.5, 0.75) * length(instanceMatrix[1].xyz);
+      vec2 gap = max(abs(heart.xy) - body, 0.0) * lens;
+      gone = smoothstep(0.32, 0.06, length(gap * vec2(1.3, 1.0))) * smoothstep(0.78, 0.55, far / uClear) * smoothstep(24.0, 18.0, uClear);
+    }
+    ${shade ? '' : 'gone = max(gone, smoothstep(2.4, 1.3, far)); // nor should the camera ever be inside a crown'}
+    // it goes from the top down, so what is left is always a tree, only a shorter one
+    float top = mix(1.75, -0.13, gone);
+${cards ? `    bool light = card.w > 1.9;
+    float t = light ? card.w - 2.0 : card.w, here = ${part === 'nearshade' ? 'step(w, 0.5)' : part === 'farshade' ? '1.0 - step(w, 0.5)' : 'light ? w : 1.0 - w'};
+    if (t > 1.2) { transformed *= step(0.5001, here); transformed.y = min(transformed.y, top); } // its dark heart, or its trunk: not a leaf
+    else transformed = mix(card.xyz, transformed, clamp((here * 1.25 - t) * 4.0, 0.0, 1.0) * clamp((top - card.y) * 5.0 + 1.0 - t * 0.8, 0.0, 1.0));` : '    transformed *= step(w, 0.5);\n    transformed.y = min(transformed.y, top);'}
   }
 #endif`);
   });
+}
+
+/** Give every leaf card its own middle to shrink to, and its turn to go (0..1; the light model's have 2 added). What isn't a leaf (1.5) goes all together. */
+function cardsOf(g: BufferGeometry, light: boolean, seed: number): BufferGeometry {
+  const P = g.getAttribute('position'), U = g.getAttribute('uv'), A = new Float32Array(P.count * 4), R = new Rng(seed + 991), add = light ? 2 : 0;
+  for (let i = 0; i < P.count; i += 6) {
+    let x = 0, y = 0, z = 0, leaf = false;
+    for (let j = 0; j < 6; j++) {
+      x += P.getX(i + j) / 6;
+      y += P.getY(i + j) / 6;
+      z += P.getZ(i + j) / 6;
+      leaf ||= U.getX(i + j) !== U.getX(i) || U.getY(i + j) !== U.getY(i);
+    }
+    const t = leaf ? R.next() : 1.5;
+    for (let j = 0; j < 6; j++) A.set([x, y, z, t + add], (i + j) * 4);
+  }
+  return g.setAttribute('card', new BufferAttribute(A, 4));
 }
 
 /** GLSL: where a god is feared most of a tree's sprays have dropped (a card at a time), and the crown's dark heart with them. Expects uLand. */
@@ -463,7 +511,7 @@ const wither = (sheds: boolean): string => `#ifdef USE_INSTANCING
 /** Cards show the crown's shading from both sides, and light glows through leaves against the sun. */
 function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLambertMaterial {
   const m = snowy(sways(worldMat(new MeshLambertMaterial({ map, vertexColors: true, side: DoubleSide, alphaTest: 0.5, alphaToCoverage: true })), 'leaves', true), 0.85, false, 0.5);
-  return extendShader(held ? m : clears(m), 'leafy' + sheds, (sh) => {
+  return extendShader(held ? m : grove(m, 'leaves'), 'leafy' + sheds, (sh) => {
     sh.uniforms.uBare = bare.uBare;
     sh.uniforms.uLand = groundUniforms.uLand;
     // a far tree's trunk is part of this mesh: it takes no tint, and an opaque spot of the leaf picture
@@ -500,16 +548,16 @@ ${wither(sheds)}`);
   });
 }
 
-function leafDepth(map: CanvasTexture): MeshDepthMaterial {
-  return extendShader(clears(sways(bent(new MeshDepthMaterial({ map, alphaTest: 0.4, side: DoubleSide })), 'leafdepth', true), true), 'wither', (sh) => {
+function leafDepth(map: CanvasTexture, near = false): MeshDepthMaterial {
+  return extendShader(grove(sways(bent(new MeshDepthMaterial({ map, alphaTest: 0.4, side: DoubleSide })), 'leafdepth', true), near ? 'nearshade' : 'farshade'), 'wither', (sh) => {
     sh.uniforms.uLand = groundUniforms.uLand;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D uLand;').replace('#include <begin_vertex>', `#include <begin_vertex>\n${wither(true)}`);
   });
 }
 
-/** A trunk's shadow, which goes when its tree melts out of the way. */
+/** A near tree's trunk's shadow. */
 export function barkDepth(): MeshDepthMaterial {
-  return clears(sways(bent(new MeshDepthMaterial()), 'barkdepth'), true);
+  return grove(sways(bent(new MeshDepthMaterial()), 'barkdepth'), 'woodshade');
 }
 
 export interface TreeParts {
@@ -529,9 +577,9 @@ export function treeShapes(): TreeParts[][] {
   const bushA: Blob[] = [[0, 0.24, 0, 0.23], [0.2, 0.17, 0.07, 0.17], [-0.16, 0.18, 0.1, 0.17]];
   const bushB: Blob[] = [[0.02, 0.21, 0, 0.21], [-0.2, 0.16, -0.05, 0.17], [0.08, 0.17, 0.18, 0.16], [0.16, 0.15, -0.13, 0.15]];
   const leafy = (b: Blob[], n: number, s: number, seed: number, h: number, r: number): TreeParts =>
-    ({ crown: leafyCrown(b, n, s, seed), far: onTrunk(leafyCrown(b.slice(0, 5), Math.round(n / 3.4), s * 1.5, seed, 0), h, r, b, seed + 1), trunk: trunkGeo(h, r, b, seed + 1), pine: false });
+    ({ crown: cardsOf(leafyCrown(b, n, s, seed), false, seed), far: cardsOf(onTrunk(leafyCrown(b.slice(0, 5), Math.round(n / 3.4), s * 1.5, seed, 0), h, r, b, seed + 1), true, seed), trunk: trunkGeo(h, r, b, seed + 1), pine: false });
   const pine = (n: number, m: number, far: number, w: number, y: number, H: number, r: number, seed: number): TreeParts =>
-    ({ crown: pineCrown(n, m, w, y, H, seed), far: onTrunk(pineCrown(7, 6, far, y, H, seed), 0.4, r, [], seed + 1), trunk: trunkGeo(0.4, r, [], seed + 1), pine: true });
+    ({ crown: cardsOf(pineCrown(n, m, w, y, H, seed), false, seed), far: cardsOf(onTrunk(pineCrown(9, 6, far, y, H, seed), 0.4, r, [], seed + 1), true, seed), trunk: trunkGeo(0.4, r, [], seed + 1), pine: true });
   return [
     [leafy(leafyA, 150, 0.125, 1, 0.62, 0.06), leafy(leafyB, 140, 0.12, 2, 0.8, 0.045), leafy(leafyC, 145, 0.12, 13, 0.6, 0.052)],
     [pine(15, 9, 0.46, 0.45, 0.2, 1.36, 0.045, 5), pine(17, 8, 0.39, 0.38, 0.16, 1.55, 0.04, 7)],
@@ -547,8 +595,12 @@ export interface FoliageMaterials {
   flower: MeshLambertMaterial;
   /** The same for a tree in the hand or in the air, which never fades. */
   held: { leaf: MeshLambertMaterial; pine: MeshLambertMaterial; bark: MeshLambertMaterial };
+  /** The shadows of trees far off, and of those close by (drawn with the light model too, so they change hands unseen). */
   leafDepth: MeshDepthMaterial;
   pineDepth: MeshDepthMaterial;
+  leafDepthNear: MeshDepthMaterial;
+  pineDepthNear: MeshDepthMaterial;
+  heldDepth: { leaf: MeshDepthMaterial; pine: MeshDepthMaterial };
 }
 
 /** Bare twigs in winter: the leaf cards swap pictures and the crown's solid heart disappears. */
@@ -557,7 +609,7 @@ let leafMap: CanvasTexture, twigMap: CanvasTexture;
 export function setBare(on: boolean): void {
   const M = foliageMaterials();
   bare.uBare.value = on ? 1 : 0;
-  M.leaf.map = M.held.leaf.map = M.leafDepth.map = on ? twigMap : leafMap;
+  M.leaf.map = M.held.leaf.map = M.leafDepth.map = M.leafDepthNear.map = M.heldDepth.leaf.map = on ? twigMap : leafMap;
 }
 
 let mats: FoliageMaterials | null = null;
@@ -568,19 +620,26 @@ export function foliageMaterials(): FoliageMaterials {
   twigMap = sprayTexture('twig');
   return (mats = {
     leaf: leafMaterial(leafT, true), pine: leafMaterial(pineT, false),
-    bark: clears(sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark')),
+    bark: grove(sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark'), 'wood'),
     held: { leaf: leafMaterial(leafT, true, true), pine: leafMaterial(pineT, false, true), bark: sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark') },
     rock: snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true })))),
     flower: extendShader(sways(tintable(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), 'flower'), 'flowerlit', (sh) => {
+      // far enough off to be specks, they shrink away
+      sh.uniforms.uEye = eyeAt;
+      sh.uniforms.uBloomEnd = bloomEnd;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uEye;\nuniform float uBloomEnd;')
+        .replace('#include <morphtarget_vertex>', '#include <morphtarget_vertex>\n#ifdef USE_INSTANCING\n  transformed *= smoothstep(uBloomEnd, uBloomEnd * 0.72, distance(instanceMatrix[3].xz, uEye.xz));\n#endif');
       // stems and petals are lit alike from both sides, or half of them would be black
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;');
     }),
-    leafDepth: leafDepth(leafT), pineDepth: leafDepth(pineT),
+    leafDepth: leafDepth(leafT), pineDepth: leafDepth(pineT), leafDepthNear: leafDepth(leafT, true), pineDepthNear: leafDepth(pineT, true),
+    heldDepth: { leaf: sways(bent(new MeshDepthMaterial({ map: leafT, alphaTest: 0.4, side: DoubleSide })), 'leafdepth', true), pine: sways(bent(new MeshDepthMaterial({ map: pineT, alphaTest: 0.4, side: DoubleSide })), 'leafdepth', true) },
   });
 }
 
-/** Let a crown cast leaf-shaped shadows. */
-export function castsLeafShadow(m: InstancedMesh, pine: boolean): void {
+/** Let a crown cast leaf-shaped shadows: one held or in the air, or a wood's near or far trees. */
+export function castsLeafShadow(m: InstancedMesh, pine: boolean, wood?: 'near' | 'far'): void {
+  const M = foliageMaterials();
   m.castShadow = true;
-  m.customDepthMaterial = pine ? foliageMaterials().pineDepth : foliageMaterials().leafDepth;
+  m.customDepthMaterial = !wood ? (pine ? M.heldDepth.pine : M.heldDepth.leaf) : wood === 'near' ? (pine ? M.pineDepthNear : M.leafDepthNear) : pine ? M.pineDepth : M.leafDepth;
 }

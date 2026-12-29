@@ -22,11 +22,12 @@ export const QUESTS: readonly Quest[] = [
   { id: 'drop', t: 'Lend a hand', x: 'With the Hand, pick up a villager and put them down somewhere new.', ok: (S) => S.stat.drops + S.stat.throws > 0, r: 10 },
   { id: 'match', t: 'Matchmaker', x: 'Put a villager down right beside someone they could love, or beside their own partner. They will hope for a baby.', ok: (S) => S.vills.some((v) => v.tribe === 0 && v.keen > S.t) || !!S.hinted.match, r: 15 },
   { id: 'throw', t: 'Wheee!', x: 'Pick up a boulder and let go while your hand is moving, to throw it.', ok: (S) => S.stat.throws + S.stat.hurled > 0, r: 10 },
-  { id: 'room', t: 'Room to grow', x: 'Shape flat land until 6 homes stand.', ok: (S) => blueHomes(S) >= 6, r: 25 },
+  { id: 'room', t: 'Room to grow', x: 'Families settle where the land is flat and open. Help them, or choose Build and put homes down yourself, until 6 stand.', ok: (S) => blueHomes(S) >= 6, r: 25 },
   { id: 'family', t: 'Little feet', x: 'Families with room at home and food in the store have children. See 5 babies born.', ok: (S) => S.stat.born >= 5, r: 25 },
   { id: 'neighbours', t: 'Neighbours', x: 'A Red tribe lives on a far shore. Click "Red tribe" in the panel at the top left to go and look.', ok: (S) => !S.rival || !!S.hinted.metRival || S.rival.united, r: 15 },
   { id: 'builder', t: 'Many hands', x: 'Drop a villager on the Hearth to make them a builder.', ok: (S) => roleCount(S, 'builder') > 0, r: 15 },
   { id: 'farmer', t: 'Daily bread', x: 'Build a Farm, then drop a villager on it to make them a farmer.', ok: (S) => roleCount(S, 'farmer') > 0, r: 30 },
+  { id: 'road', t: 'The first road', x: 'Choose Build, then Road. Click beside a home, lead your hand to the Hearth, and click again.', ok: (S) => S.roads.some((r) => !r.by), r: 20 },
   { id: 'timber', t: 'Timber!', x: 'Pull up a tree and drop it on the Hearth, or give a Lumber camp a forester.', ok: (S) => S.stat.woodIn >= 4 || roleCount(S, 'forester') > 0, r: 20 },
   { id: 'goodpet', t: 'Good pet', x: 'Stroke your pet just after it helps, plants or dances. It will do that more often.', ok: (S) => S.stat.taught > 0, r: 25 },
   { id: 'pen', t: 'Home sweet pen', x: 'Build a Pet pen. Your pet sleeps there, rests faster and fertilises farms nearby.', ok: (S) => has(S, 'pen'), r: 20 },
@@ -46,6 +47,7 @@ const CHAINS: Record<number, readonly string[]> = {
   1: ['pet', 'hello', 'drop', 'throw', 'room', 'builder', 'farmer', 'timber', 'goodpet', 'village', 'shrine', 'lodge', 'goal'],
   2: ['pet', 'hello', 'drop', 'throw', 'room', 'builder', 'farmer', 'timber', 'goodpet', 'pen', 'village', 'shrine', 'tricks', 'lodge', 'goal'],
   3: ['pet', 'hello', 'drop', 'throw', 'room', 'neighbours', 'builder', 'farmer', 'timber', 'goodpet', 'pen', 'village', 'welcome', 'shrine', 'tricks', 'lodge', 'unite', 'goal'],
+  4: ['pet', 'hello', 'drop', 'match', 'throw', 'room', 'family', 'neighbours', 'builder', 'farmer', 'timber', 'goodpet', 'pen', 'belief', 'village', 'welcome', 'shrine', 'nursery', 'tricks', 'lodge', 'unite', 'goal'],
   [QUEST_VERSION]: QUESTS.map((q) => q.id),
 };
 

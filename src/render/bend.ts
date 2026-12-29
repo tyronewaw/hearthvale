@@ -1,4 +1,9 @@
-import { Vector2, type Material, type WebGLProgramParametersWithUniforms } from 'three';
+import { ShaderChunk, Vector2, type Material, type WebGLProgramParametersWithUniforms } from 'three';
+
+// With multisampling, a colour is worked out at the middle of a pixel even where the shape only covers its corner, so along
+// edges and creases a dark one comes out a little below nothing. A power of that is "not a number" on a real graphics
+// card: one broken pixel, which the glow then turns into a spark. So no colour gets into a shader below nothing.
+ShaderChunk.color_fragment = ShaderChunk.color_fragment.replace('*= vColor', '*= max( vColor, 0.0 )');
 
 /**
  * The Populous-style planet curve. Every world vertex drops by k·r², where r is its

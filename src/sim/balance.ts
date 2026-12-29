@@ -66,6 +66,9 @@ export const BALANCE = {
   trickCooldown: 110,
   /** A pet's Build trick adds this much progress to a building site (×1.4 when grand). */
   petBuild: 0.25,
+  /** Seconds a creature stands about between one thing and the next (least, most), and how fast a sleep restores it (proto 2.4 a second, and no rests). */
+  petCalm: [7, 18],
+  petSleep: 1.4,
   /** Seconds a creature laughs about its mischief (time to catch it in the act), and takes to get to its feet after a sleep. */
   petGloat: 1.8,
   petRise: [0.95, 1.1, 1.8],
@@ -118,6 +121,13 @@ export const BALANCE = {
    * 500 around day 11 and 1000 around day 14 on the 128² planet with a diligent player.
    */
   goal: 1000,
+  /**
+   * Building sites: how much wood one person carries, how many neighbours lend a hand at each, from how far, and their
+   * share of a builder's speed; how many homes may stand empty; and every how many of their turns the village lays a road.
+   */
+  build: { carry: 5, helpers: 2, helpFrom: 18, helper: 0.5, empties: 8, moveTo: 30, roadEvery: 5, elders: 6, evict: 6 },
+  /** A home by a road grows as if it had this many more open fields. */
+  roadFields: 4,
   // --- the hand's gifts, and what kind of god you are (new in phase 20)
   /** Most food or wood the hand scoops from the store at once. */
   scoop: 20,

@@ -3,6 +3,7 @@ import { influenceField, influenceSources } from '../sim/village';
 import { N, type State, type Tribe } from '../sim/world';
 import { BorderStones } from './borderstones';
 import type { GroundMaps } from './ground';
+import { Spread } from './spread';
 
 const field = new Uint16Array(N * N * 2);
 const tex = new DataTexture(field, N, N, RGFormat, HalfFloatType);
@@ -63,10 +64,10 @@ vec2 smoothField(vec2 p) {
   return (textureLod(uField, vec2(a.x, a.y) / S, 0.0).rg * g0.x + textureLod(uField, vec2(b.x, a.y) / S, 0.0).rg * g1.x) * g0.y
        + (textureLod(uField, vec2(a.x, b.y) / S, 0.0).rg * g0.x + textureLod(uField, vec2(b.x, b.y) / S, 0.0).rg * g1.x) * g1.y;
 }
-// land is how strongly borders show: less on the sea. The blessing cursor always shows in full.
+// land is how strongly borders show: less on the sea, and none on paving. The blessing cursor always shows in full.
 vec4 groundMarks(vec2 p, float viewDist, float land) {
   vec4 m = vec4(0.0);
-  if (uBorder.x + uBorder.y > 0.0) {
+  if (land > 0.0 && uBorder.x + uBorder.y > 0.0) {
     vec2 f = smoothField(p);
     // a little fainter while you just look around than when you build or bless
     float far = smoothstep(14.0, 40.0, viewDist), up = mix(uMarkUp, max(uMarkUp, 0.6), far);
@@ -82,7 +83,7 @@ vec4 groundMarks(vec2 p, float viewDist, float land) {
       line = smoothstep(vec2(wide), vec2(wide * 0.35), dist) * (0.62 + 0.38 * smoothstep(0.3, 0.6, dust.g)) * mix(0.45 + 0.55 * smoothstep(0.34, 0.5, spill.g), 1.0, far);
       line = max(line, smoothstep(vec2(0.24), vec2(0.0), dist) * smoothstep(0.5, 0.75, dust.b) * 0.35);
       // on land a row of stones marks the edge (borderstones.ts), with only a dusting of dye between them
-      if (land > 0.9) line *= mix(0.2 + 0.55 * smoothstep(0.62, 0.95, uMarkUp), 0.8, smoothstep(26.0, 60.0, viewDist));
+      if (land > 0.2) line *= mix(0.2 + 0.55 * smoothstep(0.62, 0.95, uMarkUp), 0.8, smoothstep(26.0, 60.0, viewDist));
     }
     line *= up;
     // a faint glow on the inner side, so it reads as the edge of something
@@ -114,6 +115,7 @@ export class Border {
   shaken = false;
   private trod = -1;
   private crossings = [0, 0];
+  private job = new Spread();
 
   constructor(scene: Scene, private maps: GroundMaps) {
     this.stones = new BorderStones(scene);
@@ -126,34 +128,39 @@ export class Border {
   }
 
   /** Re-read a tribe's influence if its homes or buildings changed (checked twice a second). */
-  private refresh(S: State, t: Tribe, moved: boolean): void {
+  private *refresh(S: State, t: Tribe, moved: boolean): Generator<void, void> {
     const src = influenceSources(S, t), sig = src.map((s) => s.join(',')).join(';');
     if (sig === this.sig[t]) {
-      if (moved) this.stones.lay(S, t, this.maps);
+      if (moved) yield* this.stones.lay(S, t, influenceField(S, t), this.maps);
       return;
     }
     this.sig[t] = sig;
+    yield;
+    const f = influenceField(S, t), half = new Uint16Array(N * N);
+    yield;
     let n = 0;
     if (src.length) {
-      const f = influenceField(S, t);
       for (let i = 0; i < N * N; i++) {
-        field[i * 2 + t] = DataUtils.toHalfFloat(Math.max(-60, Math.min(60, f[i]!)));
+        half[i] = DataUtils.toHalfFloat(Math.max(-60, Math.min(60, f[i]!)));
         if (i % N && f[i]! > 0 !== f[i - 1]! > 0) n++;
       }
-    } else for (let i = 0; i < N * N; i++) field[i * 2 + t] = DataUtils.toHalfFloat(-60);
+    } else half.fill(DataUtils.toHalfFloat(-60));
+    for (let i = 0; i < N * N; i++) field[i * 2 + t] = half[i]!;
     this.crossings[t] = n;
-    this.stones.lay(S, t, this.maps);
     tex.needsUpdate = true;
+    yield* this.stones.lay(S, t, f, this.maps);
   }
 
   update(S: State, time: number, rdt: number, night: number, fx: number, fz: number, vis: Uint8Array, dist: number): void {
     const show = [this.visible, this.visible && !!S.rival && !S.rival.united];
-    if ((this.t -= rdt) <= 0) {
+    if ((this.t -= rdt) <= 0 && !this.job.busy) {
       this.t = 0.5;
-      for (const t of [0, 1] as const) if (show[t]) this.refresh(S, t, this.shaken || this.trod !== this.maps.trodAnew);
+      const moved = this.shaken || this.trod !== this.maps.trodAnew, both = ([0, 1] as const).filter((t) => show[t]).map((t) => this.refresh(S, t, moved));
+      this.job.start((function* () { for (const g of both) yield* g; })());
       this.shaken = false;
       this.trod = this.maps.trodAnew;
     }
+    this.job.run(1.2);
     this.stones.update(fx, fz, show, vis, dist);
     const up = markUniforms.uMarkUp;
     up.value += ((this.strong ? 0.95 : 0.62) - up.value) * Math.min(1, rdt * 6);
@@ -162,8 +169,8 @@ export class Border {
     b.set(show[0] ? 0.8 + Math.sin(time * 1.8) * 0.1 : 0, show[1] ? 0.8 + Math.sin(time * 1.8 + 1) * 0.1 : 0);
   }
 
-  /** Show the area a blessing will touch: a ring of radius r, or Level's 4×4 square. `warn`: a jagged red ring instead, round what is about to be lost. */
-  cursor(at: { vx: number; vz: number } | null, r: number, square: boolean, ok: boolean, wisps = false, warn?: { x: number; z: number; r: number } | null): void {
+  /** Show the area a blessing will touch: a ring of radius r, or Level's 4×4 square. `warn`: a jagged red ring instead, round what is about to be lost. `plot`: half the width of the ground a building would take. */
+  cursor(at: { vx: number; vz: number } | null, r: number, square: boolean, ok: boolean, wisps = false, warn?: { x: number; z: number; r: number } | null, plot = 0): void {
     const c = markUniforms.uCursor.value;
     if (warn) {
       c.set(warn.x, warn.z, warn.r, 3);
@@ -174,7 +181,7 @@ export class Border {
       c.w = 0;
       return;
     }
-    c.set(at.vx, at.vz, square ? 2 : r, square ? 2 : wisps ? 0.75 : 1);
+    c.set(at.vx, at.vz, plot || (square ? 2 : r), square ? 2 : wisps ? 0.75 : 1);
     markUniforms.uCursorCol.value.set(ok ? '#ffd873' : '#ff6a4a');
   }
 }

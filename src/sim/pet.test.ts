@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
-import { HABITS, PET_STAGE_SCALE, SNATCH, alignment, mkPet, petHolds, petPulls, petStage, startAct, teach, watchLearn, type Habit } from './pet';
+import { HABITS, PET_STAGE_SCALE, ROOM, SNATCH, alignment, mkPet, petHolds, petPulls, petStage, startAct, teach, watchLearn, type Habit } from './pet';
 import { Sim } from './sim';
 import { centreX, centreY, girthOf, mkV, newHome } from './village';
 import { emptyState } from './worldgen';
@@ -133,6 +133,54 @@ describe('leash', () => {
     expect(P.mode).toBe('stay');
     run(sim, 8);
     expect(Math.hypot(P.x - 16, P.y - 12)).toBeLessThan(6);
+  });
+});
+
+describe('taking its time', () => {
+  it('stands about for a good while between one thing and the next, and is busy for less than half its day', () => {
+    for (const kind of ['sheep', 'monkey', 'chicken'] as const) {
+      const sim = petSim(kind), P = sim.S.pet!;
+      sim.S.food = 500;
+      let still = 0, calm = 0, starts = 0, was: unknown = null, n = 0;
+      for (let i = 0; i < 600 / TICK; i++) {
+        sim.tick();
+        n++;
+        if (!P.act) calm++;
+        if (!P.mv) still++;
+        if (P.act && P.act !== was) starts++;
+        was = P.act;
+      }
+      expect(calm / n).toBeGreaterThan(0.3);
+      expect(still / n).toBeGreaterThan(0.55);
+      expect(starts).toBeLessThan(600 / 9);
+    }
+  });
+
+  it('comes at once when the leash calls, rest or no rest', () => {
+    const sim = petSim('monkey', 20, 20), P = sim.S.pet!;
+    P.act = null;
+    P.calm = 60;
+    sim.setLeash('follow');
+    sim.handGround = [28, 20];
+    run(sim, 3);
+    expect(P.x).toBeGreaterThan(21.5);
+  });
+
+  it('lies down and dances clear of the walls, whole body and all', () => {
+    for (const [stage, xp] of [[0, 0], [1, 60], [2, 200]] as const) {
+      const sim = petSim('monkey', 20, 20), P = sim.S.pet!;
+      P.xp = xp;
+      P.stage = stage;
+      newHome(sim, 20, 20, 0);
+      newHome(sim, 22, 20, 0);
+      for (const id of ['sleep', 'dance', 'wander'] as const) {
+        startAct(sim, id);
+        for (const b of sim.S.homes) {
+          const [bx, by, g] = girthOf(b);
+          expect(tdist(P.act!.tx, P.act!.ty, bx, by)).toBeGreaterThanOrEqual(g + ROOM[stage]);
+        }
+      }
+    }
   });
 });
 

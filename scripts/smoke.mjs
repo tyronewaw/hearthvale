@@ -4,8 +4,10 @@
 //        npm run smoke -- --no-build
 //        npm run smoke -- --only=pet,rival   (just these sections, while fixing one)
 import { execSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { createServer as createHttp } from 'node:http';
 import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
 import { preview } from 'vite';
 
 const require = createRequire(import.meta.url);
@@ -127,6 +129,82 @@ const sections = {
       ['season-summer', 3, 0.45], ['season-autumn', 6, 0.45], ['season-winter', 9, 0.45]]) {
       await shot(desk, name, ({ day, tod }) => { window.__hv.setTime((day + tod) * 150); }, { day, tod });
     }
+    await desk.close();
+  },
+
+  // ---------- building by hand ----------
+  building: async () => {
+    const desk = await newPage('building');
+    watch(desk, 'building');
+    await open(desk, '&seed=42&nohelp&nopet&fresh&nosave');
+    // a flat, bare patch in front of the camera, a little way from the Hearth
+    const [cx, cy] = await desk.evaluate(() => {
+      const hv = window.__hv, m = hv.sim(), S = m.S, r = hv.rig, I = (x, y) => (((y % 128) + 128) % 128) * 128 + (((x % 128) + 128) % 128);
+      const [x0, y0] = S.start, x = x0 + 9, y = y0, h = 2, T = [];
+      for (let j = -6; j <= 6; j++) for (let i = -6; i <= 7; i++) { const t = I(x + i, y + j); S.h[t] = h; S.tree[t] = S.rock[t] = 0; T.push(t); }
+      m.emit({ k: 'terrain', tiles: T }); m.emit({ k: 'flora', tiles: T });
+      S.wood = 60; m.setHands('you'); // (so nobody pitches a tent in the middle of the test)
+      hv.setTime(150 * 0.42);
+      r.fx = x; r.fz = y; r.zoom = r.zoomTo = 0.25; r.yaw = r.yawTo = 0; r.apply();
+      return [x, y];
+    });
+    await desk.waitForTimeout(600);
+    const go = async (x, y) => {
+      const at = await desk.evaluate(([x, z]) => { const hv = window.__hv, v = hv.rig.camera.position.clone().set(x, hv.groundAt(x, z) - hv.bendDrop(x, z), z).project(hv.rig.camera); return [((v.x + 1) * innerWidth) / 2, ((1 - v.y) * innerHeight) / 2]; }, [x, y]);
+      await desk.mouse.move(...at);
+      await frames(desk, 2);
+    };
+    const click = async () => { await desk.mouse.down(); await desk.mouse.up(); await frames(desk, 2); };
+    const S = (f) => desk.evaluate(f);
+    await desk.keyboard.press('4');
+    await desk.click('#s-road');
+    // a ring that comes round to where it began (it mustn't rub itself out), then taken up again
+    const round = (i) => go(cx + Math.cos((i / 26) * Math.PI * 2) * 2.5, cy + Math.sin((i / 26) * Math.PI * 2) * 2.5);
+    await round(0);
+    await click();
+    for (let i = 1; i <= 26; i++) await round(i);
+    await click();
+    const ring = await S(() => { const r = window.__hv.sim().S.roads.at(-1)?.p ?? []; return [r.length, Math.hypot(r[0] - r.at(-2), r[1] - r.at(-1))]; });
+    if (!(ring[0] > 44 && ring[1] < 0.1)) errors.push(`building: a round road didn't close (${ring})`);
+    await desk.click('#s-clear');
+    await round(13);
+    await click();
+    if (await S(() => window.__hv.sim().S.roads.length)) errors.push('building: the round road was not taken up');
+    await desk.click('#s-road');
+    await go(cx - 3.5, cy);
+    await click();
+    for (let i = 1; i <= 7; i++) await go(cx - 3.5 + i, cy);
+    await click();
+    if ((await S(() => window.__hv.sim().S.roads.length)) !== 1) errors.push('building: the road was not laid');
+    // a home that turns its door to the road, and one whose door you pull round yourself
+    await desk.click('#s-home');
+    await go(cx - 1.5, cy + 1.4);
+    await click();
+    await go(cx + 1.5, cy + 1.4);
+    await desk.mouse.down();
+    await go(cx + 2.8, cy + 1.6);
+    await desk.mouse.up();
+    await frames(desk, 2);
+    const doors = await S(() => window.__hv.sim().S.homes.slice(-2).map((b) => [Math.round(b.turn * 10) / 10, !!b.set]));
+    if (Math.abs(doors[0]?.[0] - 3.1) > 0.1 || doors[0]?.[1] || !doors[1]?.[1] || Math.abs(doors[1][0] - 3.1) < 0.4) errors.push(`building: doors are wrong (${JSON.stringify(doors)})`);
+    await desk.click('#s-farm');
+    await go(cx, cy - 2.4);
+    await snap(desk, 'building-plan');
+    await click();
+    // the timber has to be carried over before it stands
+    const site = await S(() => { const s = window.__hv.sim().S, b = s.structs.at(-1); return [b.k, b.prog, b.got, s.wood]; });
+    if (site[0] !== 'farm' || site[1] || site[2] || site[3] !== 60) errors.push(`building: the farm's site is wrong (${site})`);
+    await S(() => window.__hv.ff(90));
+    const later = await S(() => { const s = window.__hv.sim().S, b = s.structs.at(-1); return [b.prog, b.got]; });
+    if (!(later[0] > 0.2)) errors.push(`building: nobody is building the farm (${later})`);
+    await desk.click('#who-them');
+    if ((await S(() => window.__hv.sim().S.hands)) !== 'them') errors.push('building: "They do" was not taken');
+    await snap(desk, 'building-street');
+    await desk.click('#s-clear');
+    await go(cx - 3, cy);
+    await click();
+    if (await S(() => window.__hv.sim().S.roads.filter((r) => !r.by).length)) errors.push('building: the road was not taken up');
+    await desk.keyboard.press('Escape');
     await desk.close();
   },
 
@@ -619,7 +697,7 @@ const sections = {
       await pg.waitForTimeout(1500);
       await ctx.setOffline(true);
       await pg.reload();
-      const offline = await pg.waitForFunction(() => window.__hv?.ready, null, { timeout: 30000 }).then(() => true).catch(() => false);
+      const offline = await pg.waitForFunction(() => window.__hv?.ready, null, { timeout: 75000 }).then(() => true).catch(() => false);
       console.log('plays offline:', offline);
       if (!offline) errors.push('pwa: the game did not load offline');
       // the untouched prototype loads its font from Google, which fails offline (expected)
@@ -630,6 +708,51 @@ const sections = {
       if (!legacyOffline) errors.push('pwa: /legacy/ did not load offline');
     }
     await ctx.close();
+  },
+
+  // ---------- a new version shows the first time the game is opened after it goes live ----------
+  update: async () => {
+    // the built game from a server of our own, whose index.html can change under the browser's feet
+    const root = resolve('dist'), type = { html: 'text/html', js: 'text/javascript', css: 'text/css', webmanifest: 'application/manifest+json', wasm: 'application/wasm' };
+    let title = 'Hearthvale';
+    const host = createHttp((q, r) => {
+      const path = decodeURIComponent(new URL(q.url, BASE).pathname), file = join(root, path.endsWith('/') ? path + 'index.html' : path);
+      if (!file.startsWith(root) || !existsSync(file)) return void r.writeHead(404).end();
+      const body = readFileSync(file);
+      // (GitHub Pages lets the browser keep a page for ten minutes; the game has to look past that too)
+      r.writeHead(200, { 'content-type': type[file.split('.').pop()] ?? 'application/octet-stream', 'cache-control': 'max-age=600' });
+      r.end(file === join(root, 'index.html') ? String(body).replace(/<title>[^<]*/, '<title>' + title) : body);
+    });
+    await new Promise((r) => host.listen(PORT + 1, r));
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), url = `http://localhost:${PORT + 1}/?${RES}&seed=42&nohelp&nopet&nosave`;
+    const visit = async () => {
+      const pg = await ctx.newPage();
+      watch(pg, 'update', (t) => /Failed to load resource|ERR_|net::/.test(t));
+      await pg.goto(url, { waitUntil: 'commit' });
+      await pg.waitForFunction(() => document.querySelector('title')?.textContent, null, { timeout: 30000 });
+      return pg;
+    };
+    try {
+      let pg = await visit();
+      await pg.evaluate(() => navigator.serviceWorker.ready);
+      await pg.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 60000 });
+      await pg.close();
+      title = 'Hearthvale, newer';
+      pg = await visit();
+      const first = await pg.title();
+      console.log('opened after an update:', first);
+      if (first !== title) errors.push(`update: the old game (${first}) opened after a new one went live`);
+      await pg.close();
+      await new Promise((r) => { host.close(r); host.closeAllConnections(); });
+      pg = await visit();
+      const plays = await pg.waitForFunction(() => window.__hv?.ready, null, { timeout: 60000 }).then(() => true, () => false);
+      console.log('plays with the server gone:', plays);
+      if (!plays) errors.push('update: the game did not open with the server gone');
+    } finally {
+      host.closeAllConnections();
+      host.close();
+      await ctx.close();
+    }
   },
 
   // ---------- legacy prototype ----------

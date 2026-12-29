@@ -1,18 +1,20 @@
 import {
   Box3, Color, ConeGeometry, CylinderGeometry, Frustum, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, PointLight,
-  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, NoToneMapping, Quaternion, Scene, Vector3, WebGLRenderer, type Fog,
+  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, NoToneMapping, Quaternion, Scene, type Ray, Vector3, WebGLRenderer, type Fog, type Object3D,
 } from 'three';
 import type { FlyerPose } from '../physics/physics';
-import { Hand, type HandPose } from './hand';
-import type { StructKind, ToolId } from '../sim/defs';
+import { Hand, type HandPose, type Under } from './hand';
+import { HOMES, STRUCT_MODELS } from './housemodels';
+import type { ToolId } from '../sim/defs';
 import type { SimEvent } from '../sim/events';
 import { petPulls } from '../sim/pet';
 import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
 import { hash2 } from '../sim/rng';
+import { centreX, centreY, sizeOf } from '../sim/village';
 import { CHUNK, CHUNKS, N, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
-import { Buildings } from './buildings';
+import { Buildings, scaleFor, type Plan } from './buildings';
 import type { CameraRig } from './camera-rig';
 import { Clouds } from './clouds';
 import { turnLeaves } from './particles';
@@ -32,6 +34,7 @@ import { Effects } from './effects';
 import { Border } from './border';
 import type { Quality } from './quality';
 import { WATER_Y, standY, surfaceY, yOf } from './scale';
+import { RoadPlan } from './roads';
 import { Sky } from './sky';
 import { LightStroke } from './stroke';
 import { Swing } from './swing';
@@ -67,7 +70,10 @@ export interface ViewState {
   crops: Set<number>;
   /** The circle the hand is gathering from, while it is. */
   whirl?: { x: number; z: number; r: number } | null;
-  ghost: { kind: StructKind; tile: [number, number]; ok: boolean } | null;
+  /** A building about to be put down. */
+  ghost: Plan | null;
+  /** A road about to be laid (or taken up), as points on the ground. */
+  plan: { p: readonly [number, number][]; bad: readonly boolean[] } | null;
   /** The blessing area under the cursor. */
   bless: { at: { vx: number; vz: number }; r: number; square: boolean; ok: boolean } | null;
   /** A home or building the hand is about to bring down. */
@@ -111,7 +117,10 @@ export class GameRenderer {
   readonly whirl: Whirl;
   /** Things that left a heap in the hand, growing back to their own size: seconds since, and how small they were. */
   private shrunk = new WeakMap<object, { t: number; s: number }>();
+  /** A paving stone goes down here. */
+  onStone: ((x: number, z: number) => void) | null = null;
   private goods: Goods;
+  private plan: RoadPlan;
   private graves: Graves;
   private leash: Leash;
   private stake: Mesh;
@@ -134,6 +143,8 @@ export class GameRenderer {
   private dirty = new Set<number>();
   /** Which chunks the camera can see this frame (frustum test on bent bounds). */
   readonly vis = new Uint8Array(CHUNKS * CHUNKS);
+  /** The same with a margin, for what grows: chunks whose trees or shadows can reach into the picture. */
+  private near = new Uint8Array(CHUNKS * CHUNKS);
   private exposure = 1;
   private frustum = new Frustum();
   private box = new Box3();
@@ -197,6 +208,7 @@ export class GameRenderer {
     }
     this.hand = new Hand(this.scene);
     this.pet = new PetView(this.scene, q.tier === 'low' ? 0 : q.tier === 'medium' ? 12 : 30);
+    this.pet.prepare = this.prepare;
     this.pet.treeOn = (x, y) => this.flora.treeOn(x, y);
     this.pet.onSpill = (what, p, n) => this.particles.emit(what, wrap(p.x), p.y, wrap(p.z), n);
     this.effects = new Effects(this.scene);
@@ -204,6 +216,11 @@ export class GameRenderer {
     this.stroke = new LightStroke(this.scene);
     this.whirl = new Whirl(this.scene);
     this.goods = new Goods(this.scene);
+    this.plan = new RoadPlan(this.scene);
+    this.maps.roads.onStone = (x, z) => {
+      this.particles.emit('puff', x, surfaceY(this.S, x, z) + 0.03, z, 1);
+      this.onStone?.(x, z);
+    };
     this.graves = new Graves(this.scene);
     this.leash = new Leash(this.scene);
     const post = new CylinderGeometry(0.045, 0.03, 0.62, 8), wood = snowy(worldMat(new MeshLambertMaterial({ color: '#7a5634' })), 0.6);
@@ -223,6 +240,38 @@ export class GameRenderer {
     this.clods.frustumCulled = false;
     this.scene.add(this.clods);
     if (q.tier !== 'low') this.scene.add((this.lamp = new PointLight('#ffd9a0', 0, 7, 1.5)));
+  }
+
+  /** What the hand must not sink into: the land, the roofs near it, and (unless it means to touch it) the creature. */
+  private under(at: Vector3, touching: boolean, wide = 0): Under {
+    const S = this.S, near: [number, number, number, number][] = [], reach = Math.max(wide, 3 + handSize(this.rig.dist) * 1.6);
+    const add = (x: number, y: number, r: number, h: number, base = standY(S, wrap(x), wrap(y))) => {
+      const dx = wd(at.x, x), dz = wd(at.z, y);
+      if (Math.hypot(dx, dz) < reach + r) near.push([at.x + dx, at.z + dz, r, base + h]);
+    };
+    for (const h of S.homes) add(h.x + 0.5, h.y + 0.5, HOMES[h.lv]!.r, HOMES[h.lv]!.h);
+    for (const s of S.structs) { const m = STRUCT_MODELS[s.k], k = scaleFor(sizeOf(s)); add(centreX(s), centreY(s), m.r * k, m.h * k * Math.min(1, s.prog)); }
+    if (!touching) for (const t of this.pet.trunk()) add(t.at.x, t.at.z, t.r, t.at.y + t.r, 0);
+    return {
+      eye: this.rig.camera.position,
+      top: (x, z) => {
+        let y = standY(S, wrap(x), wrap(z));
+        // (a roof falls away towards its eaves)
+        for (const [cx, cz, r, h] of near) { const d = Math.hypot(x - cx, z - cz) / r; if (d < 1) y = Math.max(y, y + (h - y) * (1 - 0.45 * d * d)); }
+        return y;
+      },
+    };
+  }
+
+  /** Where the pointer's ray first meets a roof on its way to the land at `to`, or null: the hand goes over a home it points at, not behind it. */
+  roof(ray: Ray, to: { x: number; z: number }): Vector3 | null {
+    const far = Math.hypot(to.x - ray.origin.x, to.z - ray.origin.z) / Math.max(0.05, Math.hypot(ray.direction.x, ray.direction.z)), from = Math.max(0, far - 14), at = v3.set(to.x, 0, to.z), { top } = this.under(at, true, 14);
+    for (let i = 0, n = Math.ceil((far - from) / 0.15); i < n; i++) {
+      const p = ray.at(from + i * 0.15, new Vector3()), y = top(p.x, p.z);
+      p.y += bendDrop(p.x, p.z);
+      if (p.y < y && y > standY(this.S, wrap(p.x), wrap(p.z)) + 0.05) return p.setY(y);
+    }
+    return null;
   }
 
   /** The hand has just taken a tree or rock out of the ground here: show the tug, and the hole it leaves. */
@@ -285,9 +334,14 @@ export class GameRenderer {
   onEvent(e: SimEvent): void {
     if (e.k === 'terrain') {
       for (const t of e.tiles) chunksRound(t, this.dirty);
-      this.flora.markDirty();
+      this.flora.markDirty(e.tiles);
       this.border.shaken = true;
-    } else if (e.k === 'flora') this.flora.markDirty();
+    } else if (e.k === 'flora') this.flora.markDirty(e.tiles);
+    else if (e.k === 'road') {
+      this.maps.roadsChanged(e.still);
+      this.flora.markDirty(e.tiles);
+      this.border.shaken = true;
+    }
     else if (e.k === 'land') {
       this.maps.stirred();
       this.flora.stirred();
@@ -315,7 +369,7 @@ export class GameRenderer {
   private cull(fx: number, fz: number): void {
     const cam = this.rig.camera;
     this.frustum.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-    const half = CHUNK / 2;
+    const half = CHUNK / 2, sun = this.sky.dir, long = 3 / Math.max(0.25, sun.y), sx = -sun.x * long, sz = -sun.z * long;
     for (let c = 0; c < this.vis.length; c++) {
       const ccx = (c % CHUNKS) * CHUNK + half, ccz = ((c / CHUNKS) | 0) * CHUNK + half;
       const x = fx + wd(fx, ccx), z = fz + wd(fz, ccz);
@@ -326,7 +380,57 @@ export class GameRenderer {
       this.box.min.set(x - half, Math.min(lo, 0.16 - bend.k * farD), z - half);
       this.box.max.set(x + half, hi, z + half);
       this.vis[c] = this.frustum.intersectsBox(this.box) ? 1 : 0;
+      // trees stand taller, and one out of the picture can still throw its shadow into it
+      this.box.max.y += 1.4;
+      this.box.min.x += Math.min(0, sx) - 1;
+      this.box.max.x += Math.max(0, sx) + 1;
+      this.box.min.z += Math.min(0, sz) - 1;
+      this.box.max.z += Math.max(0, sz) + 1;
+      this.near[c] = this.vis[c] || this.frustum.intersectsBox(this.box) ? 1 : 0;
     }
+  }
+
+  /**
+   * Draw one of everything, hidden things too, while the loading screen is still up. The graphics card builds a
+   * material's shader and takes in a model the first time it's drawn, which can hold a real one up for a good part of a
+   * second: better now than the first time night falls or it rains.
+   */
+  async warm(): Promise<void> {
+    await Promise.allSettled([this.ready, this.hand.loaded, this.pet.loaded]);
+    // most of them side by side first, where the graphics card can, so the loading screen keeps moving meanwhile
+    if (this.gl.extensions.has('KHR_parallel_shader_compile')) await Promise.race([this.prepare(this.scene).catch(() => {}), new Promise((r) => setTimeout(r, 20000))]);
+    const back: (() => void)[] = [];
+    this.scene.traverse((o) => {
+      if ((o as PointLight).isLight) return;
+      if (!o.visible) {
+        o.visible = true;
+        back.push(() => (o.visible = false));
+      }
+      const m = o as InstancedMesh;
+      if (m.isInstancedMesh && !m.count) {
+        m.count = 1;
+        back.push(() => (m.count = 0));
+      }
+    });
+    this.paint();
+    for (const f of back) f();
+  }
+
+  /** Build the shaders of something about to join the world. */
+  private prepare = (o: Object3D): Promise<unknown> => {
+    const was = this.gl.getRenderTarget();
+    if (this.post) this.gl.setRenderTarget(this.post.scene);
+    const at = [o, this.rig.camera, this.scene] as const;
+    const done = this.gl.extensions.has('KHR_parallel_shader_compile') ? this.gl.compileAsync(...at) : Promise.resolve(void this.gl.compile(...at));
+    this.gl.setRenderTarget(was);
+    return done;
+  };
+
+  private paint(): void {
+    const fog = this.scene.fog as Fog;
+    this.gl.info.reset();
+    if (this.post) this.post.render(this.scene, this.rig.camera, 1 - this.sky.night, fog.near, fog.far);
+    else this.gl.render(this.scene, this.rig.camera);
   }
 
   /** Off: everything moves but nothing is drawn. The smoke test draws only the frames it looks at. */
@@ -345,7 +449,7 @@ export class GameRenderer {
     this.cull(fx, fz);
     this.terrain.place(fx, fz, this.vis, this.rig.dist > 40);
     const cam = this.rig.camera.position;
-    this.flora.update(fx, fz, this.vis, cam.x, cam.y, cam.z);
+    this.flora.update(fx, fz, this.near, cam);
     this.maps.update(time, view.dt, view.crops);
     setClearView(this.rig.dist < 24 ? this.rig.dist : 0, this.rig.camera);
     this.grass.update(fx, fz, this.rig.dist, this.rig.yaw);
@@ -354,11 +458,13 @@ export class GameRenderer {
     const d = tod(S.t), dusk = Math.max(0, 1 - Math.abs(d - 0.25) / 0.05, 1 - Math.abs(d - 0.76) / 0.05);
     this.clouds.update(time, fx, fz, this.rig.dist, this.sky.night, dusk, this.sky.dir, cam, this.post);
     this.buildings.update(S, view.crops, fx, fz, time, view.dt, this.sky.night, se, cam.x, cam.z);
-    this.buildings.setGhost(view.ghost?.kind ?? null, S, view.ghost?.tile ?? null, view.ghost?.ok ?? false, fx, fz);
+    this.buildings.setGhost(view.ghost, S, fx, fz, time);
+    this.plan.show(S, view.plan, fx, fz, time);
 
     // The god hand, and what it holds hanging from its grip.
     // The hand keeps a steady size on screen (like a cursor), whatever the zoom.
-    this.hand.update(view.dt, time, view.handTarget, this.rig.yaw, view.handPose, view.handScale ?? handSize(this.rig.dist), view.handNormal, view.handTouch);
+    this.hand.night = this.sky.night;
+    this.hand.update(view.dt, time, view.handTarget, this.rig.yaw, view.handPose, view.handScale ?? handSize(this.rig.dist), view.handNormal, view.handTouch, view.handTarget ? this.under(view.handTarget, !!view.handTouch) : null);
     const extra: Figure[] = [];
     const nt = [0, 0, 0];
     let nr = 0;
@@ -382,6 +488,7 @@ export class GameRenderer {
       put(this.rocks, nr++, x, y, z, q, (0.7 + size * 0.25) * sc);
     };
     this.goods.begin(S, fx, fz);
+    this.goods.sites(S, fx, fz, this.rig.dist);
     this.graves.update(S, fx, fz, this.rig.dist);
     const h = S.held, load = isLoad(h) ? h : null, heap = load && (loadSize(load) > (load.k === 'food' || load.k === 'wood' ? 20 : load.k === 'grain' ? 0 : 1) || !!view.whirl) ? load : null;
     if (h && view.handTarget) {
@@ -484,7 +591,9 @@ export class GameRenderer {
       this.lamp.color.copy(on ? L.color : LAMP);
       this.lamp.intensity = view.handTarget ? (on ? L.power * (1.2 + this.sky.night * 3) * size * 0.5 : this.sky.night * 0.9 * size * 0.5) : 0;
       this.lamp.distance = 5 + size * 1.6;
-      this.lamp.position.copy(on ? this.hand.palm : this.hand.grip);
+      if (on) this.lamp.position.copy(this.hand.palm);
+      // its own glow comes from over the back of the hand, so that it shows the hand as well as what lies under it
+      else this.lamp.position.copy(this.rig.camera.position).sub(this.hand.root.position).setLength(size * 0.9).add(this.hand.root.position).setY(this.hand.root.position.y + size * 0.9);
       this.lamp.position.y -= bendDrop(this.lamp.position.x, this.lamp.position.z);
     }
     this.rocks.count = nr;
@@ -516,7 +625,9 @@ export class GameRenderer {
     this.border.strong = view.tool === 'build' || !!view.bless;
     this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6), fx, fz, this.vis, this.rig.dist);
     const G = view.whirl;
-    this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G, view.warn);
+    const plan = view.ghost, half = plan?.kind === 'home' ? 0.5 : 1;
+    if (plan && !view.warn) this.border.cursor({ vx: wrap(plan.tile[0] + half), vz: wrap(plan.tile[1] + half) }, 0, true, plan.ok, false, null, half + 0.06);
+    else this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G, view.warn);
     // festival music: notes rise from people dancing in the streets
     const redFest = !!S.rival && S.rival.fest > 0;
     if ((S.fest > 0 || redFest) && S.vills.length && Math.random() < view.dt * 6) {
@@ -547,9 +658,6 @@ export class GameRenderer {
     }
     // like eyes, the picture opens up a little when the light is low
     this.gl.toneMappingExposure = this.exposure * (1 + 0.35 * this.sky.low * (1 - this.sky.night));
-    if (!this.draw) return;
-    this.gl.info.reset();
-    if (this.post) this.post.render(this.scene, this.rig.camera, 1 - this.sky.night, fog.near, fog.far);
-    else this.gl.render(this.scene, this.rig.camera);
+    if (this.draw) this.paint();
   }
 }

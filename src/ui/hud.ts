@@ -1,6 +1,6 @@
 import { BALANCE } from '../sim/balance';
 import { STRUCTS, STRUCT_KINDS, TOOLS, type StructKind, type ToolId } from '../sim/defs';
-import { DAY, SEASONS, season, tod, type State } from '../sim/world';
+import { DAY, HANDS, SEASONS, season, tod, type Hands, type State } from '../sim/world';
 import { SHAPES, isDrawn, shapeSvg, type Drawn } from '../input/gesture';
 import { glyph, picture } from './icons';
 import { blueHomes, tribePop } from '../sim/village';
@@ -10,9 +10,25 @@ import { ADULT, ELDER, years } from '../sim/people';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
+/** What Build can put down: a home, any workplace, a road; or it takes things down. */
+export type BuildPick = StructKind | 'home' | 'road' | 'clear';
+const PICKS: readonly BuildPick[] = ['home', 'road', ...STRUCT_KINDS, 'clear'];
+const PLAIN: Record<'home' | 'road' | 'clear', { name: string; desc: string }> = {
+  home: { name: 'Home', desc: 'A plot for whoever needs somewhere to live. It starts as a tent and they build it up. Beside a road it grows bigger.' },
+  road: { name: 'Road', desc: 'Click where it starts, lead the hand along, and click where it ends. People walk half as fast again on it, and doors turn to face it.' },
+  clear: { name: 'Take down', desc: 'Click a building or a stretch of road to take it away. Half a workplace\'s wood comes back. People turned out of a home think less of you.' },
+};
+const WHO: Record<Hands, [string, string]> = {
+  you: ['You', 'You put every home and workplace down. People camp by the Hearth until you do'],
+  both: ['Both', 'You place workplaces and roads. Your people find spots for homes of their own'],
+  them: ['They do', 'Your people choose it all: homes, workplaces, jobs and roads. You can still build too'],
+};
+
 export interface UiHandlers {
   pickTool(id: ToolId): void;
-  pickStruct(k: StructKind): void;
+  pickStruct(k: BuildPick): void;
+  /** Who decides what gets built. */
+  setHands(h: Hands): void;
   togglePause(): boolean;
   cycleSpeed(): number;
   newWorld(): void;
@@ -143,20 +159,29 @@ export class Ui {
   }
 
   /** A line about a tool, shown over the toolbar while you point at it and for a while after you pick it. */
-  private describe(id: ToolId, k: StructKind, best: number, stay: boolean): void {
+  private describe(id: ToolId, k: BuildPick, best: number, stay: boolean): void {
     const T = TOOLS.find((t) => t.id === id)!, wood = (n: number) => (n ? `${n} wood` : 'free');
     const [name, cost, text] = id === 'build'
-      ? [STRUCTS[k].name, wood(STRUCTS[k].wood), STRUCTS[k].desc]
+      ? k === 'home' || k === 'road' || k === 'clear' ? [PLAIN[k].name, k === 'clear' ? '' : 'free', PLAIN[k].desc] : [STRUCTS[k].name, wood(STRUCTS[k].wood), STRUCTS[k].desc]
       : [T.name, best < T.need ? `unlocks at ${T.need} villagers` : T.cost ? `${T.cost} prayer power` : '', T.desc];
     const el = $('desc');
     el.innerHTML = `${isDrawn(id) ? shapeSvg(id) : ''}<b>${name}</b>${cost ? `<i>${cost}</i>` : ''}<span>${text}${isDrawn(id) ? ' Or draw its shape on the land.' : ''}</span>`;
     el.classList.add('peek');
     clearTimeout(this.descT);
-    if (!stay) this.descT = window.setTimeout(() => el.classList.remove('peek'), id === 'build' ? 12000 : 7000);
+    if (!stay) this.descT = window.setTimeout(() => el.classList.remove('peek'), id === 'build' ? 500 : 7000);
   }
 
-  drawBar(tool: ToolId, bsel: StructKind, best: number): void {
-    const bar = $('bar'), sub = $('sub'), hover = (el: HTMLElement, id: ToolId, k: StructKind) => {
+  /** Any line in the same place: it goes after `ms`, or stays until the next if that is 0. */
+  private say(html: string, ms: number): void {
+    const el = $('desc');
+    if (html) el.innerHTML = html;
+    el.classList.toggle('peek', !!html);
+    clearTimeout(this.descT);
+    if (html && ms) this.descT = window.setTimeout(() => el.classList.remove('peek'), ms);
+  }
+
+  drawBar(tool: ToolId, bsel: BuildPick, best: number, hands: Hands, have: readonly StructKind[]): void {
+    const bar = $('bar'), sub = $('sub'), hover = (el: HTMLElement, id: ToolId, k: BuildPick) => {
       el.onpointerenter = (e) => e.pointerType === 'mouse' && this.describe(id, k, best, true);
       el.onpointerleave = (e) => e.pointerType === 'mouse' && this.describe(tool, bsel, best, false);
     };
@@ -166,16 +191,27 @@ export class Ui {
         `<span class="stone">${glyph(t.id)}<kbd>${(i + 1) % 10}</kbd></span><span class="nm">${t.name}</span><em>${lk ? glyph('folk') + t.need : t.cost ? glyph('faith') + t.cost : ''}</em></button>`;
     }).join('');
     sub.classList.toggle('show', tool === 'build');
-    sub.innerHTML = STRUCT_KINDS.map((k) =>
-      `<button class="bcard${k === bsel ? ' on' : ''}" id="s-${k}" aria-pressed="${k === bsel}"><img alt="" src="${picture(k)}"><span class="nm">${STRUCTS[k].name}</span>` +
-      `<em>${STRUCTS[k].wood ? glyph('wood') + STRUCTS[k].wood : 'free'}</em></button>`,
-    ).join('');
+    // (there is only ever one Hearth, so it needs no card once it stands)
+    const picks = PICKS.filter((k) => k !== 'hearth' || !have.includes(k));
+    const card = (k: BuildPick) => {
+      const plain = k === 'home' || k === 'road' || k === 'clear', name = plain ? PLAIN[k].name : STRUCTS[k].name, wood = plain ? 0 : STRUCTS[k].wood;
+      return `<button class="bcard${k === bsel ? ' on' : ''}" id="s-${k}" aria-pressed="${k === bsel}">${k === 'clear' ? `<i class="pic">${glyph('clear')}</i>` : `<img alt="" src="${picture(k)}">`}<span class="nm">${name}</span>` +
+        `<em>${wood ? glyph('wood') + wood : k === 'clear' ? '' : 'free'}</em></button>`;
+    };
+    sub.innerHTML = `<div class="who" role="radiogroup" aria-label="Who builds"><span>Who builds?</span>${HANDS.map((h) => `<button role="radio" id="who-${h}" aria-checked="${h === hands}" >${WHO[h][0]}</button>`).join('')}</div>` +
+      `<div class="cards">${picks.map(card).join('')}</div>`;
+    for (const h of HANDS) {
+      const el = $('who-' + h);
+      el.onclick = () => this.h.setHands(h);
+      el.onpointerenter = () => this.say(`<b>Who builds? ${WHO[h][0]}</b><span>${WHO[h][1]}.</span>`, 0);
+      el.onpointerleave = () => this.say('', 1);
+    }
     for (const t of TOOLS) {
       const el = $('t-' + t.id);
       el.onclick = () => this.h.pickTool(t.id);
       hover(el, t.id, bsel);
     }
-    for (const k of STRUCT_KINDS) {
+    for (const k of picks) {
       const el = $('s-' + k);
       el.onclick = () => this.h.pickStruct(k);
       hover(el, 'build', k);
@@ -186,6 +222,11 @@ export class Ui {
       if (this.barKey) this.describe(tool, bsel, best, false);
       this.barKey = key;
     }
+  }
+
+  /** While something is being laid or placed, the menu keeps out of the way. */
+  aside(on: boolean): void {
+    $('dock').classList.toggle('aside', on);
   }
 
   /** Refresh the HUD numbers (throttled to 4 Hz). */

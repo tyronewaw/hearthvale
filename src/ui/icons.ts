@@ -34,6 +34,7 @@ const GLYPHS: Record<string, string> = {
   isle: `<path d="M8 32.500C12 25 18 22 24.500 22S37 25 40.500 32.500z" ${A}/>` + line('M25 23.500c1-5 .6-8.500-1.500-13', 3) + `<path d="M23.500 11C19 6.500 13.500 7 10.500 11.500c5-1 8.500-.5 13-.5zM23.500 11C27 5 33 4.500 37.500 8c-5 .5-9 1.500-14 3zM23.500 11c5.500 0 9 3 9.500 8-3-3.500-5.500-5.500-9.500-8zM23.500 11c-5 1.500-7.500 4.500-7 9.500 2-4 3.500-6.500 7-9.500z" ${C}/>` +
     line('M4 37.500c3.300-2.600 6.700-2.600 10 0s6.700 2.600 10 0 6.700-2.600 10 0 6.700 2.600 10 0M9 43c2.500-1.800 5-1.800 7.500 0s5 1.800 7.500 0 5-1.800 7.500 0 5 1.800 7.500 0', 2.6, 2),
   fest: line('M3.500 8c10 7.500 31 7.500 41 0', 2.2) + `<path d="M6.500 11l8 4-5.500 6.500zM33.500 15l8-4-2.500 10.500z" ${B}/><path d="M19.500 15.500h9L30 18H18z" ${A}/><path d="M17.500 19h13c4 4.500 4 12.500 0 17h-13c-4-4.500-4-12.500 0-17z" ${B}/><path d="M18 37h12l-1.500 2.500h-9z" ${A}/>` + line('M24 20v15M20 20.500c-1.800 4-1.800 10 0 14M28 20.500c1.800 4 1.800 10 0 14', 1.7, 3) + line('M24 40v4', 2),
+  clear: `<path d="M13 5h21l4 5-4 5H13c-3-2-3-8 0-10z" ${C}/><path d="M21 15h6v28a3 3 0 0 1-6 0z" ${A}/>` + line('M8 23l4 5-3 3 4 6M40 23l-4 5 3 3-4 6', 2.6, 2),
   // what the village has
   faith: `<circle cx="24" cy="24" r="9" ${B}/>` + rays(24, 24, 13.5, 19.5, 12, 3.4, 2) + line('M20.500 24.500c1 1.600 6 1.600 7 0', 1.8, 3),
   belief: line('M24 45V31', 5) + `<path d="M24 34C13 33 8 27 7 15l5-1c1 6 4 9.5 8 11l-1-15 5-.5 5 .5-1 15c4-1.500 7-5 8-11l5 1c-1 12-6 18-17 19z" ${A}/><circle cx="24" cy="7" r="4" ${B}/>` + line('M13.500 6l-2.500-3M34.500 6l2.500-3', 2.6, 2),
@@ -64,4 +65,4 @@ export const glyph = (id: string): string => `<svg class="g" viewBox="0 0 48 48"
 
 const files = import.meta.glob<string>('../assets/ui/*.webp', { eager: true, query: '?url', import: 'default' });
 /** The picture of a work building or a pet, rendered from its 3D model ('' if it hasn't been rendered yet). */
-export const picture = (k: StructKind | PetKind | `${PetKind}${number}`): string => files[`../assets/ui/${k}.webp`] ?? '';
+export const picture = (k: 'home' | 'road' | StructKind | PetKind | `${PetKind}${number}`): string => files[`../assets/ui/${k}.webp`] ?? '';
