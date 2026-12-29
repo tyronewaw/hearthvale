@@ -38,6 +38,7 @@ const LOOK: Record<ParticleKind, { cell: number; col: Color; alpha: number; lit:
   bang: { cell: CELL.bang, col: new Color('#ef5a40'), alpha: 1, lit: false, glow: 1 },
   dirt: { cell: CELL.drop, col: new Color('#6b4c31'), alpha: 1, lit: true, glow: 1 },
   crumb: { cell: CELL.drop, col: new Color('#6b4c31'), alpha: 1, lit: true, glow: 1 },
+  faith: { cell: CELL.glint, col: new Color('#8fd0ff'), alpha: 0.9, lit: false, glow: 2.4 },
   ember: { cell: CELL.star, col: new Color('#ff8a30'), alpha: 1, lit: false, glow: 4 },
 };
 /** How particles are born; anything not given comes from BASE. `rnd` scales a random extra. */
@@ -51,6 +52,7 @@ const BORN: Partial<Record<ParticleKind, Partial<typeof BASE>>> = {
   spark: { up: 1, burst: 1, out: 0.8, grav: 2, life: 1.1, size: 0.09 },
   star: { up: 1, burst: 1, out: 0.8, grav: 2, life: 1.1, size: 0.11 },
   ember: { up: 0.6, burst: 0.5, out: 0.18, grav: -0.2, life: 1.5, size: 0.028 },
+  faith: { up: 0.55, out: 0.05, grav: -0.35, life: 1.9, size: 0.075 },
   bang: { up: 1.2, size: 0.12 },
   dirt: { up: 1.6, burst: 2.2, out: 1.5, grav: 9, life: 0.8, size: 0.05 },
   crumb: { up: 0, out: 0.12, grav: 9, life: 0.6, size: 0.035 },
@@ -88,6 +90,15 @@ export class Particles {
         spin: kind === 'smoke' || kind === 'puff' || kind === 'leaf' || kind === 'chaff' ? a : (R.next() - 0.5) * 0.4, turn: kind === 'leaf' || kind === 'chaff' ? (R.next() - 0.5) * 8 : (R.next() - 0.5) * 0.5,
       });
     }
+  }
+
+  /** None left in the air (the test rack winds back). */
+  clear(): void {
+    this.ps.length = 0;
+  }
+
+  dispose(): void {
+    this.sprites.dispose();
   }
 
   /** `day` 0..1 dims the lit kinds after dark. */

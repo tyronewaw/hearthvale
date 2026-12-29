@@ -7,6 +7,7 @@ import { hash2, Rng } from '../sim/rng';
 import { isWater } from '../sim/terrain';
 import { season, tdist, wd, wrap, type State, type Struct } from '../sim/world';
 import { bent } from './bend';
+import { sight } from './casters';
 import { worldMat } from './materials';
 import { TRIBE_BLUE, TRIBE_RED } from './models';
 import { CELL, Sprites } from './sprites';
@@ -87,7 +88,9 @@ export class Effects {
 
   /** One stretch of bunting from a to b, sagging in the middle, with pennants that flutter and a lantern now and then. */
   private bunting(a: Vector3, b: Vector3, sag: number, cols: Color[], seed: number, fade: number, time: number, step = 0.17): void {
-    const len = a.distanceTo(b), n = Math.max(1, Math.round(len / step)), along = Math.atan2(-(b.z - a.z), b.x - a.x);
+    const len = a.distanceTo(b);
+    if (!sight.sees((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, len / 2 + 0.4)) return;
+    const n = Math.max(1, Math.round(len / step)), along = Math.atan2(-(b.z - a.z), b.x - a.x);
     const at = (f: number, o: Vector3) => o.lerpVectors(a, b, f).setY(a.y + (b.y - a.y) * f - sag * 4 * f * (1 - f));
     const p = new Vector3(), q = new Vector3();
     for (let i = 0; i < n; i++) {
@@ -116,18 +119,18 @@ export class Effects {
     this.clouds.begin();
     this.rain.begin();
     for (const r of S.rains) {
-      const k = Math.min(1, r.t / 2, (25 - r.t + 0.5) / 1.5 + 0.2);
+      const k = Math.min(1, r.t / 2, ((r.d ?? 25) - r.t + 0.5) / 1.5 + 0.2), wide = RAIN_R * ((r.r ?? 5) / 5), more = wide / RAIN_R;
       const x = fx + wd(fx, r.x + 0.5), z = fz + wd(fz, r.y + 0.5), base = standY(S, wrap(r.x + 0.5), wrap(r.y + 0.5));
       const top = base + 5.2 + Math.sin(time * 1.3 + r.x) * 0.1;
-      for (let i = 0; i < PUFFS; i++) {
+      for (let i = 0; i < PUFFS * more; i++) {
         const h = hash2(i, r.x * 17 + r.y), a = (h % 628) / 100, d = Math.sqrt(((h >>> 10) % 100) / 100), e = 1 - d;
         rainCol.copy(RAIN_LO).lerp(RAIN_HI, 0.2 + e * 0.6).multiplyScalar(1 - night * 0.7);
-        this.clouds.put(CELL.puff, x + Math.cos(a) * d * RAIN_R, top + e * ((h >>> 17) % 100) / 130, z + Math.sin(a) * d * RAIN_R * 0.85, (1 + e * 0.7) * Math.max(0.05, k), rainCol, 0.8 * Math.min(1, k + 0.1), a * 0.1);
+        this.clouds.put(CELL.puff, x + Math.cos(a) * d * wide, top + e * ((h >>> 17) % 100) / 130, z + Math.sin(a) * d * wide * 0.85, (1 + e * 0.7) * Math.max(0.05, k), rainCol, 0.8 * Math.min(1, k + 0.1), a * 0.1);
       }
       if (k <= 0.3) continue;
       dropCol.copy(DROP).multiplyScalar(1 - night * 0.6);
       for (let i = 0; i < STREAKS + SPLASHES; i++) {
-        const h = hash2(i, r.x * 31 + r.y), a = (h % 6283) / 1000, d = Math.sqrt(((h >>> 13) % 1000) / 1000) * RAIN_R, off = ((h >>> 23) % 100) / 100;
+        const h = hash2(i, r.x * 31 + r.y), a = (h % 6283) / 1000, d = Math.sqrt(((h >>> 13) % 1000) / 1000) * wide, off = ((h >>> 23) % 100) / 100;
         const dx = x + Math.cos(a) * d, dz = z + Math.sin(a) * d * 0.9;
         if (i < STREAKS) {
           const f = (time * 1.7 + off) % 1, drop = top - 0.3 - base;
@@ -150,12 +153,12 @@ export class Effects {
     if (S.fest > 0 || redFest > 0) {
       const a = new Vector3(), b2 = new Vector3();
       for (const b of S.homes) {
-        if (b.lv < 1) continue;
+        if (b.lv < 2) continue;
         const theirs = b.tribe === 1 && redFest > 0 && !(S.fest > 0);
         if (!(S.fest > 0) && !theirs) continue;
         const fade = Math.min(1, (theirs ? redFest : S.fest) / 2), cols = theirs ? FLAG_RED : FLAG;
         const cx = fx + wd(fx, b.x + 0.5), cz = fz + wd(fz, b.y + 0.5), gy = standY(S, b.x + 0.5, b.y + 0.5);
-        const rr = 0.47 + b.lv * 0.08, h = 0.4 + b.lv * 0.05, n = 6;
+        const rr = 0.39 + b.lv * 0.08, h = 0.35 + b.lv * 0.05, n = 6;
         for (let i = 0; i < n; i++) {
           const t = (i / n) * Math.PI * 2 + b.id, u = ((i + 1) / n) * Math.PI * 2 + b.id;
           this.bunting(a.set(cx + Math.cos(t) * rr, gy + h, cz + Math.sin(t) * rr), b2.set(cx + Math.cos(u) * rr, gy + h, cz + Math.sin(u) * rr), 0.05, cols, b.id + i, fade, time, 0.15);

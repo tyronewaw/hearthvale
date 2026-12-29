@@ -93,7 +93,9 @@ float swell(vec2 p) {
     // a sun on the horizon, or just past it, still lays its path across the water
     vec3 sunAt = normalize(vec3(uSun.x, max(uSun.y, 0.07), uSun.z));
     float seen = smoothstep(34.0, 9.0, wDist);
-    float glint = pow(max(dot(reflect(-toEye, gn), sunAt), 0.0), 1400.0) * seen * 0.9 + pow(max(dot(normalize(r), sunAt), 0.0), 70.0) * 0.05;
+    // (only in a loose road towards it, not scattered over the whole sea)
+    float road = smoothstep(0.35, 0.92, dot(normalize(r), sunAt));
+    float glint = pow(max(dot(reflect(-toEye, gn), sunAt), 0.0), 700.0) * seen * road * 0.6 + pow(max(dot(normalize(r), sunAt), 0.0), 70.0) * 0.05;
     // crests lean towards the light and show a little of the green inside them
     outgoingLight += vec3(0.012, 0.05, 0.045) * smoothstep(0.75, 1.1, h0) * dot(uSunCol, vec3(0.33));
     outgoingLight = mix(outgoingLight, mirror, clamp(fres * 1.15, 0.0, 0.92) * (1.0 - wFoam));
@@ -105,9 +107,9 @@ float swell(vec2 p) {
     // how clear the water looks follows the lie of the sea bed, not each crease in it
     float wBed = 0.25 * (gHeight(vW + vec2(0.45, 0.2)).r + gHeight(vW + vec2(-0.2, 0.45)).r + gHeight(vW + vec2(-0.45, -0.2)).r + gHeight(vW + vec2(0.2, -0.45)).r);
     float clear = 1.0 - exp(-max(mix(wDepth, ${WATER_Y.toFixed(3)} - wBed, smoothstep(0.0, 0.2, wDepth) * 0.85), 0.0) * 2.8);
-    clear = max(clear, smoothstep(0.6, 4.0, wOut));
+    clear = max(clear, smoothstep(0.5, 3.0, wOut));
     diffuseColor.a = clamp(max(max(clear, wFoam * 0.94), fres * 1.4) * smoothstep(-0.02, 0.035, wDepth + wFoam * 0.05), 0.0, 1.0);
-    vec4 marks = groundMarks(vW, wDist, 0.35);
+    vec4 marks = groundMarks(vW, wDist, 0.1);
     outgoingLight = mix(outgoingLight, marks.rgb, marks.a);
     diffuseColor.a = max(diffuseColor.a, marks.a * step(0.0, wDepth));
   }

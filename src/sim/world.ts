@@ -71,20 +71,28 @@ export function clamp(v: number, a: number, b: number): number {
 /** 0 is our (blue) tribe, 1 the Red tribe, who are won over rather than fought. */
 export type Tribe = 0 | 1;
 
-/** A home: grows from tepee (0) to great lodge (5) with the flat land around it. */
+/** A home: built up by its people from a tent for one (0) to a great lodge (6), as far as the flat land around it allows. */
 export interface Home {
   kind: 'home';
   id: number;
   x: number;
   y: number;
+  /** Its size (0..6: `BN` in defs.ts), the biggest its land allows, and how far they are with building the next (0..1). */
   lv: number;
-  /** Villagers living inside (fractional: grows continuously). */
+  land: number;
+  up: number;
+  /** How many people live here (they are the Vills with this home). */
   pop: number;
+  /** Growth saved up towards the next child, and whether a couple here could have one (more than 1: they are hoping for it). */
+  grow: number;
+  nest: number;
   /** Growth bonus from nearby trees (1 = none). */
   tb: number;
   tribe: Tribe;
   /** How won over a Red home is (0..100); it joins us at 100. */
   bel: number;
+  /** Built by the Red tribe, their way: in clay. It stays so when they join us. */
+  clay?: true;
 }
 
 /** A work building, or a construction site while prog < 1. */
@@ -100,6 +108,8 @@ export interface Struct {
   tribe: Tribe;
   /** Side of its square footprint in tiles, from (x, y): 2 since phase 14; absent (1) in older saves. */
   sz?: number;
+  /** Built by the Red tribe, their way: in clay. */
+  clay?: true;
 }
 
 export type VillType = 'settler' | 'resident' | 'worker';
@@ -128,7 +138,7 @@ export interface Vill {
   sk: number;
   /** Heading in radians (atan2 of movement in x/y). */
   face: number;
-  st: '' | 'sit' | 'work' | 'rest';
+  st: '' | 'sit' | 'work' | 'rest' | 'pray' | 'mourn';
   t: number;
   dizzy: number;
   wave: number;
@@ -140,7 +150,39 @@ export interface Vill {
   goal: [number, number] | null;
   chop: [number, number] | null;
   plant: [number, number] | null;
+  // --- their life (sim/people.ts)
+  /** 0 a man, 1 a woman. */
+  sex: 0 | 1;
+  /** When they were born (world seconds; before the world began for the first people). */
+  born: number;
+  /** Mother, father and partner (ids; 0 when there is none). */
+  ma: number;
+  pa: number;
+  mate: number;
+  /** Seconds until the baby she is expecting arrives (0: none), and whether she has a little one in her arms. */
+  baby: number;
+  arms: boolean;
+  /** Until when they are hoping for a child (the hand's matchmaking), and seconds of courting left. */
+  keen: number;
+  love: number;
+  /** Seconds left at the end of a long life (0: not yet), years given on top of their own, and how many times they have begun again. */
+  end: number;
+  more: number;
+  lives: number;
+  /** Seconds left of mourning somebody. */
+  grief: number;
+  /** Children she has had (in this life). */
+  kids: number;
+  /** How much they believe in you (0..100). */
+  bel: number;
+  /** Indoors, out of sight. */
+  in: boolean;
+  /** Running to someone they love. */
+  rush: number;
 }
+
+/** What a village can want of its god (sim/belief.ts). */
+export type WantId = 'food' | 'wood' | 'homes' | 'children' | 'play' | 'pray' | 'mercy';
 
 /** What the god hand is holding. */
 export type Held = { k: 'v'; v: Vill } | { k: 'tree'; tree: number; at?: number; more?: Extra[] } | { k: 'rock'; rock: number; at?: number; more?: Extra[] } | { k: 'food' | 'wood' | 'grain'; n: number };
@@ -156,6 +198,24 @@ export interface Stats {
   throws: number;
   woodIn: number;
   taught: number;
+  /** Children born, couples made, lives that ended, old lives begun again, and people Long Life has reached. */
+  born: number;
+  weds: number;
+  died: number;
+  again: number;
+  blessed: number;
+}
+
+/** Where somebody was laid to rest: who, how old they lived to be, their living children, and when (world seconds). */
+export interface Grave {
+  id: number;
+  x: number;
+  y: number;
+  t: number;
+  sex: 0 | 1;
+  age: number;
+  kids: number;
+  tribe: Tribe;
 }
 
 /** Persistent world state. Plain data only, so it serialises cleanly. */
@@ -191,7 +251,8 @@ export interface State {
   maxLv: number;
   popNow: number;
   won: boolean;
-  rains: { x: number; y: number; t: number }[];
+  /** Rain clouds: r is how far each reaches (5 when absent, in older saves). */
+  rains: { x: number; y: number; t: number; r?: number; d?: number }[];
   /** Festival seconds left. */
   fest: number;
   cheers: { x: number; y: number; t: number }[];
@@ -209,6 +270,24 @@ export interface State {
   nature: number;
   /** The Red tribe: null until it arrives (new worlds have it from the start). */
   rival: Rival | null;
+  // --- families and belief (phase 22)
+  /** 0: only a number of people per home (older saves); 2: everyone is a real person with a family, and homes count from the tent for one. */
+  fam: number;
+  /** Everyone's belief in you added up, how many are at prayer, and how content they are (0..1). Worked out once a second. */
+  belief: number;
+  praying: number;
+  mood: number;
+  /** What they want (0..1 each), and which of those they are still waiting for. */
+  wants: Partial<Record<WantId, number>>;
+  asked: Partial<Record<WantId, 1>>;
+  /** How frightened they are of you (fades), and how used to each wonder. */
+  scare: number;
+  stale: Record<string, number>;
+  /** Seconds until the next family comes to live here. */
+  newIn: number;
+  /** Graves, oldest first, and each tribe's burial ground (chosen when it is first needed). */
+  graves: Grave[];
+  yard: ([number, number] | null)[];
 }
 
 export interface Rival {

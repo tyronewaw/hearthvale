@@ -20,6 +20,10 @@ uniform mat4 uInvProj;
 uniform vec2 uPx;
 uniform float uScale, uRadius;
 vec3 viewAt(vec2 uv) {
+  // where that depth was really measured: this picture is half the size, so its points fall exactly between two rows of
+  // the full one, and guessing the wrong row tilts the surface and draws dark lines across flat sea and snow
+  vec2 full = vec2(textureSize(tDepth, 0));
+  uv = (floor(uv * full + 0.01) + 0.5) / full;
   vec4 p = uInvProj * vec4(vec3(uv, textureLod(tDepth, uv, 0.0).r) * 2.0 - 1.0, 1.0);
   return p.xyz / p.w;
 }

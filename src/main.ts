@@ -3,15 +3,19 @@ import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
 import { Vector2, Vector3 } from 'three';
-import { BMAX, BN, BTH, ROLE_NAME, STRUCTS, type StructKind, type ToolId } from './sim/defs';
-import { BALANCE } from './sim/balance';
-import { SAVE_KEY, deserialize, serialize } from './sim/save';
+import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, type StructKind, type ToolId } from './sim/defs';
+import { graveAt } from './render/graves';
+import { BALANCE, RULES } from './sim/balance';
+import type { State } from './sim/world';
+import { keepSave, lastGood, openSave } from './sim/save';
 import { V2_KEY, migrateV2 } from './sim/migrate';
 import { Ambient, type Place } from './audio/ambient';
 import { Audio } from './audio/audio';
 import { Voices, type Listener } from './audio/voices';
 import { TOOL } from './sim/defs';
 import { Sim } from './sim/sim';
+import { reach } from './sim/belief';
+import { ADULT, ELDER, TODDLER, familyOf, nameOf, years } from './sim/people';
 import { armfulMax, gatherEvery, gatherRadius, harvest, isLoad, loadSize, reapable } from './sim/gather';
 import { beliefRate, rivalMood } from './sim/rival';
 import { NEW_SIZE, centreX, centreY, fields, inInfluence, rivalHearth, sizeOf, startle, storeSpots, validSite, workersAt } from './sim/village';
@@ -36,7 +40,7 @@ import { Ui } from './ui/hud';
 import { Conscience } from './ui/conscience';
 import { PetCard } from './ui/petcard';
 import { HNAME, PET_STAGE_SCALE, keen, lesson, petStage, taught, type Habit } from './sim/pet';
-import type { Held } from './sim/world';
+import type { Held, Home, Vill } from './sim/world';
 
 /** Debug and test hook used by scripts/smoke.mjs. */
 export interface HvDebug {
@@ -63,6 +67,7 @@ export interface HvDebug {
   throwHeld(vx: number, vz: number): { x: number; z: number } | null;
   /** Jump the clock to a time of day (0..1) on the current day, for screenshots. */
   timeOfDay(t: number): void;
+  setTime(t: number): void;
   save(): void;
   /** Villager voice clips: how many are bundled, decoded and failed, and how many lines have played. */
   voices(): Promise<{ count: number; decoded: number; failed: string[]; said: number; spoken: string[]; on: boolean; running: boolean }>;
@@ -79,13 +84,19 @@ const buildAnchor = (h: GroundHit): [number, number] => [wrap(h.vx - NEW_SIZE / 
 const newSeed = () => (Date.now() ^ (Math.random() * 0xffffff)) & 0xffffff;
 const sandbox = params.has('sandbox');
 
+/** Whether it's safe to save: not over a world we could neither read nor copy. */
+let keep = true;
 /** Continue the saved world, unless the URL asks for a specific seed or a fresh start. */
-function boot(): { sim: Sim; loaded: boolean; migrated?: boolean } {
+function boot(): { sim: Sim; loaded: boolean; migrated?: boolean; lost?: boolean; rescued?: boolean } {
   if (!params.has('seed') && !params.has('fresh')) {
     try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      const S = raw ? deserialize(raw) : null;
-      if (S) return { sim: new Sim(S), loaded: true };
+      let sim: Sim | null = null;
+      const runs = (S: State) => !!(sim = new Sim(S));
+      const { S, was, safe } = openSave(localStorage, runs);
+      keep = safe;
+      if (S && sim) return { sim, loaded: true };
+      if (was === 'unreadable' && lastGood(localStorage, runs) && sim) return { sim, loaded: true, rescued: true };
+      if (was === 'unreadable') return { sim: Sim.newWorld(newSeed()), loaded: false, lost: true };
       // No 3D save yet, but a world from the 2D prototype? Carry it over (the old save stays).
       const old = localStorage.getItem(V2_KEY);
       const M = old ? migrateV2(old) : null;
@@ -103,11 +114,11 @@ sim.sandbox = sandbox;
 if (booted.loaded) sim.ensureRival();
 
 function save(): void {
-  if (params.has('nosave')) return;
+  if (params.has('nosave') || !keep) return;
   try {
-    localStorage.setItem(SAVE_KEY, serialize(sim.S));
+    keepSave(localStorage, sim.S);
   } catch {
-    /* storage full or blocked */
+    /* storage blocked */
   }
 }
 addEventListener('pagehide', save);
@@ -355,7 +366,7 @@ const controls = new Controls(canvas, rig, {
     R.stroke.end(null);
     if (cancel || pathLength(ink) < 60) return;
     audio.sfx('fizzle');
-    if (T) ui.toast(sim.S.best < T.need ? `${T.name} unlocks at ${T.need} villagers` : 'Not enough faith yet');
+    if (T) ui.toast(sim.S.best < T.need ? `${T.name} unlocks at ${T.need} villagers` : 'Not enough prayer power yet');
     else {
       ui.toast('The land did not know that word');
       conscience.note('scrawl');
@@ -429,7 +440,13 @@ function overPet(cx: number, cy: number): boolean {
 /** Launch something the sim wants flown (the monkey's mischief). */
 function launchFromSim(obj: Held, x: number, z: number, vx: number, vz: number): void {
   petFlung.add(obj);
-  const y = standY(sim.S, x, z) + 0.6;
+  let y = standY(sim.S, x, z) + 0.6;
+  if (R.pet.centre.visible) {
+    // out of its hand, wherever that has got to
+    const p = R.pet.handAt;
+    [x, z] = [wrap(p.x), wrap(p.z)];
+    y = Math.max(y, p.y);
+  }
   if (physics) physics.launch(obj, x, y, z, vx, 4, vz, true, 1);
   else {
     const l = ballisticLanding(sim.S, x, y, z, vx, 4, vz, true);
@@ -440,7 +457,7 @@ function launchFromSim(obj: Held, x: number, z: number, vx: number, vz: number):
 /** Homes and buildings a throw from here could bounce off. */
 function walls(x: number, z: number) {
   const S = sim.S, out: { x: number; y: number; z: number; r: number; h: number }[] = [];
-  for (const b of S.homes) if (tdist(b.x + 0.5, b.y + 0.5, x, z) < 22) out.push({ x: b.x + 0.5, y: surfaceY(S, b.x + 0.5, b.y + 0.5), z: b.y + 0.5, r: 0.36 + b.lv * 0.09, h: 0.8 + b.lv * 0.2 });
+  for (const b of S.homes) if (tdist(b.x + 0.5, b.y + 0.5, x, z) < 22) out.push({ x: b.x + 0.5, y: surfaceY(S, b.x + 0.5, b.y + 0.5), z: b.y + 0.5, r: 0.27 + b.lv * 0.09, h: 0.6 + b.lv * 0.2 });
   for (const s of S.structs) if (s.prog >= 1 && s.k !== 'hearth' && s.k !== 'pen' && tdist(centreX(s), centreY(s), x, z) < 22)
     out.push({ x: centreX(s), y: surfaceY(S, centreX(s), centreY(s)), z: centreY(s), r: sizeOf(s) * 0.42, h: 0.6 + sizeOf(s) * 0.4 });
   return out;
@@ -605,7 +622,7 @@ function chatter(rdt: number): void {
   if ((chatT -= rdt) > 0) return;
   chatT = 2.5 + Math.random() * 4;
   if (!voices.count || rig.dist > 30) return;
-  const S = sim.S, near = S.vills.filter((v) => v.dizzy <= 0 && Math.hypot(wd(rig.fx, v.x), wd(rig.fz, v.y)) < 10);
+  const S = sim.S, near = S.vills.filter((v) => !v.in && v.dizzy <= 0 && years(S, v) >= TODDLER && Math.hypot(wd(rig.fx, v.x), wd(rig.fz, v.y)) < 10);
   const v = near[Math.floor(Math.random() * near.length)];
   if (v) voices.say(v.tribe === 1 ? 'red_chatter' : 'chatter', v.x, v.y, v.id, listener(), 0.55);
 }
@@ -710,6 +727,9 @@ addEventListener('resize', resize);
 resize();
 pickTool(tool);
 ui.drawQuest(sim.S);
+if (booted.lost) setTimeout(() => ui.toast(keep ? 'Your saved world could not be opened, so this is a new one. The old save is kept safe, untouched.' : 'Your saved world could not be opened. It is untouched, and this new world will not be saved over it.'), 800);
+if (booted.rescued) ui.showRescue(Math.floor(sim.S.t / DAY) + 1, keep);
+if (!keep && !booted.lost && !booted.rescued) setTimeout(() => ui.toast('There is no room to copy your old save, so this visit will not be saved over it.'), 800);
 if (booted.migrated) setTimeout(() => ui.toast('Your island from the 2D Hearthvale has been carried over to this world'), 800);
 if (!params.has('nohelp') && !booted.loaded) ui.toggleHelp(true);
 else if (!sim.S.pet && !params.has('nopet')) setTimeout(() => petCard.openChoose(), 200);
@@ -717,6 +737,29 @@ else if (!sim.S.pet && !params.has('nopet')) setTimeout(() => petCard.openChoose
 /** When the pointer last moved. */
 let restedAt = 0;
 addEventListener('pointermove', () => (restedAt = performance.now()), { passive: true });
+
+/** Who a villager is: their name and age, what they do, their family and what they think of you. */
+function aboutVill(v: Vill): string {
+  const S = sim.S, age = Math.max(0, Math.floor(years(S, v))), f = familyOf(S, v), at = v.home !== null;
+  const what = age < TODDLER ? 'a baby' : age < ADULT ? 'a child' : v.role !== 'settler' ? (/^[aeiou]/.test(ROLE_NAME[v.role]) ? 'an ' : 'a ') + ROLE_NAME[v.role] : age >= ELDER ? 'an elder' : at ? '' : 'looking for a home';
+  const list = (l: string[]) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`);
+  const kin: string[] = [];
+  if (f.mate) kin.push(`Together with ${nameOf(f.mate)}`);
+  if (v.baby > 0) kin.push('Expecting a baby');
+  if (age < ADULT && (f.ma || f.pa)) kin.push(`Child of ${list([f.ma, f.pa].filter((o) => !!o).map((o) => nameOf(o)))}`);
+  if (f.kids.length) kin.push(f.kids.length > 4 ? `${f.kids.length} children` : `Children: ${list(f.kids.map(nameOf))}`);
+  const faith = v.bel < 25 ? 'Hardly believes in you' : v.bel < 45 ? 'Half believes in you' : v.bel < 65 ? 'Believes in you' : v.bel < 85 ? 'Believes in you deeply' : 'Would follow you anywhere';
+  return `<b>${nameOf(v)}</b>, ${age}${what ? `, ${what}` : ''}${kin.length ? `<br>${kin.join('<br>')}` : ''}<br><i>${v.end ? (RULES.death ? 'A long life is nearly over' : 'Going to the Hearth to begin again') : faith}</i>`;
+}
+
+/** How a home is getting on towards the next size, and what it still needs. */
+function homeNews(b: Home): string {
+  if (b.lv >= LODGE) return '<br>As grand as a home can be';
+  const next = BN[b.lv + 1]!.toLowerCase(), need = BALANCE.homeNeeds[b.lv]!;
+  if (b.land <= b.lv) return `<br>Size ${b.lv + 1} of ${LODGE + 1}. ${BTH[b.lv + 1]} open fields would make room for a ${next}`;
+  if (b.up > 0) return `<br><b>Building a ${next}: ${Math.floor(b.up * 100)}%</b>${sim.S.wood >= 1 ? '<br>Drop wood on it to help' : ''}`;
+  return `<br>Size ${b.lv + 1} of ${LODGE + 1}. ${b.pop < need ? `With ${need} people here they will build a ${next}` : `They will soon start on a ${next}`}`;
+}
 
 /** Tooltip for whatever is under the pointer (the prototype's hover()). */
 function tooltip(): string | null {
@@ -743,8 +786,7 @@ function tooltip(): string | null {
       if (v.tribe === 1)
         return `<b>Red tribe ${v.type === 'resident' ? 'villager' : 'wanderer'}</b><br>` +
           (inInfluence(S, v.x, v.y) ? 'Grab them and put them down in your land: they will join you' : 'Outside your land. Build homes nearer to win them over');
-      const what = v.role === 'settler' ? (v.type === 'resident' ? 'Villager at home' : 'Wanderer') : ROLE_NAME[v.role][0]!.toUpperCase() + ROLE_NAME[v.role].slice(1);
-      return `<b>${what}</b><br>Grab to carry. Drop on a building to give a job.`;
+      return aboutVill(v) + (S.stat.drops + S.stat.throws < 6 ? '<br>Grab to carry. Drop on a building to give a job, or beside somebody to make a match' : '');
     }
     const s = pickStore(ptr.x, ptr.y);
     if (s) {
@@ -762,6 +804,8 @@ function tooltip(): string | null {
     }
   }
   if (!hit) return null;
+  const g = graveAt(S, hit.x, hit.z);
+  if (g) return `<b>Here rests ${nameOf(g)}</b><br>${g.sex ? 'She' : 'He'} lived to ${g.age}${g.kids ? ` and had ${g.kids} ${g.kids > 1 ? 'children' : 'child'}` : ''}`;
   const b = sim.bmap[idx(hit.tx, hit.tz)];
   if (b?.kind === 'home' && b.tribe === 1) {
     const r = beliefRate(S, b);
@@ -771,8 +815,12 @@ function tooltip(): string | null {
   }
   if (b?.kind === 'home') {
     const f = fields(sim, b.x, b.y);
-    return `<b>${BN[b.lv]}</b><br>${Math.floor(b.pop)} of ${BMAX[b.lv]} villagers<br>Open fields ${f} of 25` +
-      (b.lv < 5 ? `<br>${BTH[b.lv + 1]} fields to become a ${BN[b.lv + 1]!.toLowerCase()}` : '') +
+    const folk = S.vills.filter((v) => v.home === b.id).sort((p, q) => p.born - q.born), kids = folk.filter((v) => years(S, v) < ADULT).length, due = folk.filter((v) => v.baby > 0);
+    const heads = folk.filter((v) => v.mate && years(S, v) < ELDER).slice(0, 2);
+    return `<b>${heads.length ? `${heads.map(nameOf).join(' and ')}'s ${BN[b.lv]!.toLowerCase()}` : BN[b.lv]}</b><br>${b.pop} of ${BMAX[b.lv]} live here${kids ? `, ${kids} of them ${kids === 1 ? 'a child' : 'children'}` : ''}` +
+      (due.length ? `<br>${due.map(nameOf).join(' and ')} ${due.length > 1 ? 'are' : 'is'} expecting` : b.pop >= BMAX[b.lv]! ? '<br>Full: the young ones will leave to find homes' : '') +
+      `<br>Open fields ${f} of 25` +
+      homeNews(b) +
       (b.tb > 1 ? `<br>Trees nearby: growth +${Math.round((b.tb - 1) * 100)}%` : '');
   }
   if (b?.kind === 'struct' && b.tribe === 1)
@@ -785,7 +833,11 @@ function tooltip(): string | null {
     if (b.k === 'pen')
       return `<b>${S.pet ? S.pet.name + "'s pen" : D.name}</b>${building}<br>Sleeps here and rests twice as fast` +
         `<br>Bedding fertilises farms within ${BALANCE.penFertR} tiles`;
+    if (b.k === 'nursery')
+      return `<b>${D.name}</b>${building}<br>Homes within ${BALANCE.nurseryR} tiles have more children, and children come to play` +
+        '<br>Put a couple down here and they will hope for a baby';
     return `<b>${D.name}</b>${building}<br>${n} of ${D.cap} ${D.role}s` +
+      (b.k === 'shrine' && b.prog >= 1 ? `<br>${S.praying ? `${S.praying} of your people are praying now` : 'People off work come here to pray by day'}` : '') +
       (b.k === 'hearth' ? `<br>Store: ${Math.floor(S.food)} food, ${Math.floor(S.wood)} wood` : '') +
       (b.fert > 0 ? '<br>Fertilised: double harvest' : '');
   }
@@ -845,6 +897,7 @@ function frame(now: number): void {
       learned = { title: HNAME[e.habit], now, next, text: `${P.name} will do this ${e.good ? 'more' : 'less'}`, t: 2.4 };
     }
     if (e.k === 'gift' && e.to !== 'pet') conscience.note(e.to === 'red' ? 'redgift' : e.to === 'site' ? 'build' : 'gift');
+    if (e.k === 'life' && e.ev === 'died') conscience.note('died');
     if (e.k === 'toast') ui.toast(e.msg);
     else if (e.k === 'sfx') audio.sfx(e.id);
     else if (e.k === 'voice') {
@@ -895,13 +948,13 @@ function frame(now: number): void {
   const hover = controls.dragging ? null : controls.hover;
   const td = TOOL[tool], blessing = !!td && td.r > 0 && hover && !controls.drawing;
   const bless = blessing && hover
-    ? { at: { vx: hover.vx, vz: hover.vz }, r: td!.r, square: tool === 'flat', ok: (sandbox || sim.S.best >= td!.need) && (sandbox || sim.S.faith >= td!.cost) }
+    ? { at: { vx: hover.vx, vz: hover.vz }, r: reach(sim.S, tool), square: tool === 'flat', ok: (sandbox || sim.S.best >= td!.need) && (sandbox || sim.S.faith >= td!.cost) }
     : null;
   const ghost = tool === 'build' && hover
     ? { kind: bsel, tile: buildAnchor(hover), ok: validSite(sim, bsel, ...buildAnchor(hover)) && (sandbox || sim.S.wood >= STRUCTS[bsel].wood) }
     : null;
   R.render(now / 1000, {
-    dt: rdt, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost, bless,
+    dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost, bless,
     handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
     miracle: isMiracle(tool) && !sendMode && !controls.drawing ? { id: tool, ready: sandbox || (sim.S.best >= TOOL[tool]!.need && sim.S.faith >= TOOL[tool]!.cost) } : null,
     whirl: controls.gathering && hover ? { x: hover.x, z: hover.z, r: gatherRadius(sim.S) } : null,
@@ -958,10 +1011,16 @@ window.__hv = {
     for (let i = 0; i < seconds / TICK; i++) sim.tick();
   },
   info: () => ({ calls: R.gl.info.render.calls, triangles: R.gl.info.render.triangles, fps, tier: R.q.tier }),
-  timeOfDay: (t) => {
-    const S = sim.S;
-    S.t = Math.floor(S.t / DAY) * DAY + t * DAY;
+  /** Jump to a moment. Everyone keeps the age they were. */
+  setTime: (t) => {
+    const S = sim.S, d = t - S.t;
+    S.t = t;
+    for (const v of [...S.vills, ...[S.held, ...S.flying].flatMap((o) => (o?.k === 'v' ? [o.v] : []))]) {
+      v.born += d;
+      v.keen += d;
+    }
   },
+  timeOfDay: (t) => window.__hv!.setTime(Math.floor(sim.S.t / DAY) * DAY + t * DAY),
   save,
   physicsReady: () => !!physics,
   lastThrow: () => lastThrow,

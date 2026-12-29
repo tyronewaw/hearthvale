@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import { finishAct, type PetAct } from './pet';
+import { bornAgo } from './people';
 import { QUESTS } from './quests';
-import { beliefRate, fixTribes, rivalMood, rivalShrine, stepRival } from './rival';
+import { beliefRate, festivalImpress, fixTribes, rivalMood, rivalShrine, stepRival } from './rival';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
-import { convertHome, inInfluence, influenceField, mkV, newHome, placeStruct, popCount, rivalHearth, tribePop } from './village';
+import { convertHome, convertVill, inInfluence, influenceField, mkV, newHome, placeStruct, popCount, rivalHearth, tribePop } from './village';
 import { emptyState } from './worldgen';
 import { DAY, N, TICK, idx, tdist } from './world';
 
@@ -36,7 +37,7 @@ describe('the Red tribe arrives', () => {
     expect(S.vills.some((v) => v.tribe === 1)).toBe(true);
     expect(tribePop(S, 1)).toBeGreaterThan(0);
     // they don't count as ours
-    expect(popCount(S)).toBe(5);
+    expect(popCount(S)).toBe(6);
   });
 
   it('they grow on their own, only round their own Hearth, and never move into our homes', () => {
@@ -72,13 +73,29 @@ describe('the Red tribe arrives', () => {
     fixTribes(sim.S);
     expect(JSON.stringify(sim.S.homes)).toBe(before);
   });
+
+  it('what they build is of clay, and stays so when it becomes ours; ours never is', () => {
+    const sim = Sim.newWorld(42), S = sim.S;
+    const built = () => [...S.homes, ...S.structs];
+    expect(built().every((b) => !!b.clay === (b.tribe === 1))).toBe(true);
+    const red = S.homes.find((b) => b.tribe === 1)!;
+    newHome(sim, red.x + 3, red.y, 2);
+    red.bel = 100;
+    festivalImpress(sim);
+    expect(red.tribe).toBe(0);
+    expect(red.clay).toBe(true);
+    // saves from before they had a style of their own
+    for (const b of built()) delete b.clay;
+    fixTribes(S);
+    expect(built().every((b) => !!b.clay === (b.tribe === 1))).toBe(true);
+  });
 });
 
 describe('winning them over', () => {
   it('our homes nearby raise their belief; on their own it fades', () => {
     const sim = redSim(), S = sim.S, red = S.homes.find((b) => b.tribe === 1)!;
     expect(beliefRate(S, red)).toBeLessThan(0);
-    for (const [x, y] of [[74, 60], [74, 64], [70, 64], [66, 64]] as const) newHome(sim, x, y, 2).lv = 3;
+    for (const [x, y] of [[74, 60], [74, 64], [70, 64], [66, 64]] as const) newHome(sim, x, y, 2).lv = 4;
     expect(beliefRate(S, red)).toBeGreaterThan(0);
     const b0 = red.bel;
     stepRival(sim, 1);
@@ -88,7 +105,7 @@ describe('winning them over', () => {
   it('a Red home at 100 joins us with everyone in it', () => {
     const sim = redSim(), S = sim.S, red = S.homes.find((b) => b.tribe === 1)!;
     S.vills.push(mkV(sim, 'resident', 70.5, 61, { home: red.id, tribe: 1 }));
-    newHome(sim, 74, 60, 2).lv = 3;
+    newHome(sim, 74, 60, 2).lv = 4;
     const ours = popCount(S);
     red.bel = 99.99;
     stepRival(sim, 1);
@@ -118,7 +135,7 @@ describe('winning them over', () => {
     const far = mkV(sim, 'settler', 61, 61, { tribe: 1 });
     S.vills.push(far);
     expect(sim.grab(far.id)).toBe(false);
-    newHome(sim, 64, 62, 2).lv = 2; // our home right by them
+    newHome(sim, 64, 62, 2).lv = 3; // our home right by them
     expect(inInfluence(S, 61, 61)).toBe(true);
     expect(sim.grab(far.id)).toBe(true);
     sim.drop(12, 12, false); // by our Hearth
@@ -139,10 +156,33 @@ describe('winning them over', () => {
 
   it('they stop growing at rivalMax', () => {
     const sim = redSim(), S = sim.S, red = S.homes.find((b) => b.tribe === 1)!;
-    red.pop = 2;
-    S.homes.push({ kind: 'home', id: S.uid++, x: 90, y: 90, lv: 5, pop: BALANCE.rivalMax, tb: 1, tribe: 1, bel: 0 });
+    for (let i = 0; i < BALANCE.rivalMax; i++) S.vills.push(mkV(sim, 'worker', 90, 90, { tribe: 1, sex: 0, dizzy: 1e9 }));
+    red.grow = 0;
     run(sim, 20);
-    expect(red.pop).toBe(2);
+    expect(red.grow).toBe(0);
+  });
+
+  it('a village full of old people still has children, or the whole tribe would die out together', () => {
+    const sim = redSim(), S = sim.S, red = S.homes.find((b) => b.tribe === 1)!;
+    for (let i = 0; i < BALANCE.rivalMax; i++) S.vills.push(mkV(sim, 'worker', 90, 90, { tribe: 1, sex: 0, dizzy: 1e9, born: bornAgo(S, 52) }));
+    red.grow = 0;
+    run(sim, 20);
+    expect(red.grow).toBeGreaterThan(0);
+  });
+
+  it('a Red villager in your hand comes along when their home joins', () => {
+    const sim = redSim(), S = sim.S, red = S.homes.find((b) => b.tribe === 1)!, v = S.vills.find((o) => o.home === red.id)!;
+    S.vills = S.vills.filter((o) => o !== v);
+    S.held = { k: 'v', v };
+    convertHome(sim, red);
+    expect(v.tribe).toBe(0);
+  });
+
+  it('winning over one of a couple sets both free to find somebody new', () => {
+    const sim = redSim(), S = sim.S, a = S.vills.find((v) => v.tribe === 1 && v.mate)!, b = S.vills.find((v) => v.id === a.mate)!;
+    run(sim, 0.2);
+    convertVill(sim, a);
+    expect([a.mate, b.mate, b.tribe]).toEqual([0, 0, 1]);
   });
 });
 
@@ -186,7 +226,7 @@ describe('Red tribe life', () => {
     const ours = newHome(sim, 74, 60, 2);
     ours.lv = 1;
     expect(rivalMood(S, red)).toMatch(/small/);
-    ours.lv = 3;
+    ours.lv = 4;
     expect(rivalMood(S, red)).toMatch(/Shrine/);
     placeStruct(sim, 'shrine', 74, 64, 1);
     expect(rivalMood(S, red)).toMatch(/Warming|Loyal/);

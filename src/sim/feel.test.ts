@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
-import { BMAX } from './defs';
+import { years } from './people';
 import { keen, lesson, petCatch, taught } from './pet';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
@@ -51,12 +51,12 @@ describe('armfuls from the store', () => {
     expect(farm.prog).toBeCloseTo(0.1 + 8 * BALANCE.woodBuild);
   });
 
-  it('food given to a family grows it, up to what the home holds; given to a Red family it warms them', () => {
+  it('food given to a family brings children sooner; given to a Red family it warms them', () => {
     const sim = village(), S = sim.S, home = newHome(sim, 80, 80, 1), red = newHome(sim, 90, 90, 1);
     land(sim, { k: 'food', n: 20 }, 80.5, 80.5, false);
-    expect(home.pop).toBeCloseTo(1 + 20 * BALANCE.foodGrow);
+    expect(home.grow).toBeCloseTo(20 * BALANCE.foodGrow); // that much nearer to a child
     land(sim, { k: 'food', n: 500 }, 80.5, 80.5, false);
-    expect(home.pop).toBe(BMAX[home.lv]);
+    expect(home.grow).toBe(3);
     red.tribe = 1;
     red.bel = 0;
     S.nature = 0;
@@ -198,12 +198,10 @@ describe('teaching by touch', () => {
 
 describe('village life', () => {
   const grown = () => {
-    const sim = village(), b = newHome(sim, 66, 60, 0);
-    b.pop = 6;
-    b.lv = 2;
+    const sim = village(), b = newHome(sim, 66, 60, 6);
     return { sim, b };
   };
-  const out = (sim: Sim, r: number) => sim.S.vills.filter((v) => v.type === 'resident' && tdist(v.x, v.y, 61, 61) < r).length;
+  const out = (sim: Sim, r: number) => sim.S.vills.filter((v) => !v.in && v.type === 'resident' && tdist(v.x, v.y, 61, 61) < r).length;
 
   it('people off work visit the Hearth by day and go home again', () => {
     const { sim } = grown();
@@ -223,25 +221,43 @@ describe('village life', () => {
     for (let i = 0; i < 40; i++) sim.tick();
     sim.S.fest = 40;
     for (let i = 0; i < 220; i++) sim.tick();
-    const all = sim.S.vills.filter((v) => v.type === 'resident').length;
+    const all = sim.S.vills.filter((v) => v.type === 'resident' && !v.in && years(sim.S, v) > 5).length; // toddlers may still be on their way
     expect(all).toBeGreaterThan(1);
-    expect(out(sim, 3.6)).toBe(all);
+    expect(out(sim, 3.6)).toBeGreaterThanOrEqual(all);
+  });
+
+  it('in a big village the ring round the fire fills up, and the rest dance outside their own doors', () => {
+    const { sim, b } = grown();
+    sim.S.t = 0.3 * DAY;
+    for (let i = 0; i < 40; i++) sim.tick();
+    sim.S.fest = 60;
+    const room = BALANCE.festFire, set = (n: number) => void ((BALANCE as { festFire: number }).festFire = n);
+    set(0); // as if the fire were already crowded
+    for (let i = 0; i < 160; i++) sim.tick();
+    set(room);
+    const all = sim.S.vills.filter((v) => v.type === 'resident' && v.home === b.id && !v.in && !v.mv && years(sim.S, v) > 5);
+    expect(all.length).toBeGreaterThan(1);
+    for (const v of all) {
+      const d = tdist(v.x, v.y, b.x + 0.5, b.y + 0.5);
+      expect(d).toBeLessThan(2.6);
+      expect(Math.cos(v.face - Math.atan2(b.y + 0.5 - v.y, b.x + 0.5 - v.x))).toBeGreaterThan(0.9); // facing the house
+    }
   });
 
   it('nobody vanishes in the open at nightfall: they walk home first', () => {
     const { sim, b } = grown();
     sim.S.t = 0.3 * DAY;
     for (let i = 0; i < 40; i++) sim.tick();
-    const v = sim.S.vills.find((o) => o.type === 'resident')!;
+    const v = sim.S.vills.find((o) => o.type === 'resident' && !o.in)!;
     [v.x, v.y] = [61, 63.2];
     v.spot = [61, 63.2];
     v.spotT = 99;
     [v.tx, v.ty] = v.spot;
     sim.S.t = 0.84 * DAY;
     for (let i = 0; i < 20; i++) sim.tick();
-    expect(sim.S.vills).toContain(v);
+    expect(v.in).toBe(false);
     for (let i = 0; i < 200; i++) sim.tick();
-    expect(sim.S.vills).not.toContain(v);
+    expect(v.in).toBe(true);
     expect(tdist(v.x, v.y, b.x + 0.5, b.y + 0.5)).toBeLessThan(2.4); // at the door, or a great lodge's gate
   });
 });

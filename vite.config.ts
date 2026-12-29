@@ -13,6 +13,8 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
         legacy: resolve(import.meta.dirname, 'legacy/index.html'),
+        // The creatures' test rack: every movement of every creature on a turntable, at /rack.html.
+        rack: resolve(import.meta.dirname, 'rack.html'),
       },
     },
   },
@@ -41,8 +43,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,woff,woff2,png,webp,webmanifest,ogg,bin}'],
         // Rapier's WASM is inlined in its JS chunk (~2 MB), so allow big files in the precache.
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-        // /legacy/ is its own page, not the 3D game's fallback.
-        navigateFallbackDenylist: [/\/legacy\//],
+        // /legacy/ and the test rack are pages of their own, not the 3D game's fallback.
+        navigateFallbackDenylist: [/\/legacy\//, /\/rack\.html/],
       },
     }),
   ],

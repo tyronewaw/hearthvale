@@ -72,7 +72,7 @@ export const lockUniforms = {
 export const IRIS = /* glsl */ `
   {
     float nv = abs(dot(normal, normalize(vViewPosition))), dark = (1.0 - smoothstep(0.05, 0.20, dot(diffuseColor.rgb, vec3(0.33)))) * smoothstep(0.9, 1.5, (diffuseColor.g + diffuseColor.b) / max(diffuseColor.r, 0.001));
-    totalEmissiveRadiance += mix(vec3(0.10, 0.05, 0.24), mix(vec3(0.02, 0.12, 0.24), vec3(0.03, 0.25, 0.15), smoothstep(0.6, 0.95, nv)), smoothstep(0.3, 0.7, nv)) * dark * 0.16 * crLight;
+    totalEmissiveRadiance += mix(vec3(0.10, 0.05, 0.24), mix(vec3(0.02, 0.12, 0.24), vec3(0.03, 0.25, 0.15), smoothstep(0.6, 0.95, nv)), smoothstep(0.3, 0.7, nv)) * dark * 0.16 * crLight * uIris;
   }`;
 
 /** What a feather looks like at t along it and x across it: cut to its outline, with a shaft, barbs and a coloured edge. */
@@ -116,6 +116,7 @@ attribute vec4 lkTip;
 attribute vec2 lkOwn;
 uniform float uTime;
 uniform float uFat;
+uniform float uClump;
 uniform float uWet;
 uniform vec3 uDrag;
 uniform vec3 uEye;
@@ -138,7 +139,7 @@ varying float vCurl; // how curly, or how slim a feather is`).replace('#include 
     // it hung straight down when it was combed; wherever down is now, it swings that way
     vec3 sway = uDrag * 0.9 + vec3(sin(uTime * 1.9 + lk0.y * 11.0 + lkOwn.x * 3.0), 0.0, cos(uTime * 1.4 + lk0.x * 13.0 + lkOwn.x * 2.0)) * 0.07;
     vec3 fall = ((down - M * down) * 1.5 + sway)${feather ? ' * mix(0.05, 0.55, lkOwn.y)' : ''}, rel = M * lkRel, root = transformed - rel;
-    float far = length(rel), off = dot(rel, N), press = smoothstep(0.1, 0.9, N.y);
+    float far = length(rel), off = dot(rel, N), press = smoothstep(0.1, 0.9, N.y)${feather ? '' : ' * (1.0 - smoothstep(0.72, 0.92, dot(normalize(lk1 - lk0 + 1e-5), normal)))'};
     rel -= N * max(0.0, off - ${feather ? '0.012' : '0.026'}) * ${feather ? '0.2' : '0.62'} * press; // on top of a shoulder it is pressed flat by its own weight
     vec3 way = rel / max(far, 0.0001);
     fall -= way * min(0.0, dot(fall, way)) * 0.5; // held up against its fall, it leans over sideways rather than folding double
@@ -158,10 +159,10 @@ varying float vCurl; // how curly, or how slim a feather is`).replace('#include 
 ${feather ? '' : `    transformed += (S * sin(wave) + N * cos(wave) * smoothstep(0.5, 1.0, lkOwn.y) * 0.8) * lkOwn.y * lkLen * 0.07 * t;
     T = normalize(T + S * cos(wave) * lkOwn.y * lkOwn.y * 0.7 * smoothstep(0.0, 0.3, t));`}
 ${feather ? `    transformed += N * (0.001 + 0.004 * lkOwn.x + 0.07 * lkLen * t * t); // each a hair's breadth above the next, its tip clear of the swell of the breast
-` : ''}    float wide = lkSide.w * uFat * (1.0 - 0.35 * uWet)${feather ? '' : ' * mix(0.7, 1.0, smoothstep(0.0, 0.25, t)) * (1.0 - 0.8 * pow(t, 1.6))'};
+` : ''}    float wide = lkSide.w * uFat * (1.0 - 0.35 * uWet)${feather ? '' : ' * mix(mix(0.7, 1.0, smoothstep(0.0, 0.25, t)) * (1.0 - 0.8 * pow(t, 1.6)), mix(0.62, 1.12, smoothstep(0.0, 0.42, t)) * pow(1.0 - t, 0.62), uClump)'};
     transformed += S * position.x * wide * 0.5;
     vec3 out_ = N - T * dot(N, T) * smoothstep(0.35, 0.8, abs(dot(N, T))) * 0.9; // hair hanging free of a chin faces outwards, not at the ground
-    vNormal = normalize(normalMatrix * normalize(out_ + S * position.x * ${feather ? '0.28' : '0.5'} + eye * (0.25 + 0.5 * (1.0 - length(out_))) - down * 0.25));
+    vNormal = normalize(normalMatrix * normalize(out_ + S * position.x * ${feather ? '0.28' : 'mix(0.5, 0.95, uClump)'} + eye * (0.25 + 0.5 * (1.0 - length(out_))) - down * 0.25));
     vTan = normalize(normalMatrix * T);
   }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -173,16 +174,19 @@ uniform float uNature;
 uniform float uWet;
 uniform float crLight;
 uniform float uWarm;
+uniform float uIris;
 float lkHash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
   q += dot(q, q.yzx + 33.33);
   return fract((q.x + q.y) * q.z);
 }
-${feather ? '' : `float lkTone = 0.5;
+${feather ? '' : `uniform float uClump;
+uniform float uRoot;
+float lkTone = 0.5;
 /** A lock cut into n strands, each ending at its own length and thinning to a point: how solid it is here, its two numbers, and how much of one a pixel covers. */
 vec4 lkStrands(float n, float at, float own, float edge, float point) {
   float x = (vLk.x * 0.5 + 0.5) * n + (sin(at * 5.0 + own) * 0.55 + sin(at * 13.0 + own * 1.7) * 0.16) * at * n / 5.0, i = floor(x), fw = fwidth(x);
-  float h2 = lkHash(vec2(i + 31.0, own + n)), u = at / (mix(0.58, 1.0, h2) * edge);
+  float h2 = lkHash(vec2(i + 31.0, own + n)), u = at / (mix(mix(0.58, 1.0, h2), mix(0.84, 1.0, h2), uClump) * edge);
   // (what a pixel sees of this one and of its neighbour, or a crack too thin to draw would show as a row of dots)
   float w = 0.56 * sqrt(max(0.0, 1.0 - pow(u, point))) * smoothstep(-0.03, 0.05 + 0.10 * h2, at), d = abs(x - i - 0.5), e = max(fw, 0.04);
   return vec4(min(1.0, clamp((w - d) / e + 0.5, 0.0, 1.0) + clamp((w - 1.0 + d) / e + 0.5, 0.0, 1.0)), lkHash(vec2(i + 3.0, own + n)), h2, fw);
@@ -206,7 +210,7 @@ vec4 lkStrands(float n, float at, float own, float edge, float point) {
     diffuseColor.rgb = mix(diffuseColor.rgb, vTip.rgb, smoothstep(0.3, 1.1, lkAt + (h2 - 0.5) * 0.4) * 0.85) * tone;
     ${nature}
     // dark at the roots, where one lock lies under the next
-    diffuseColor.rgb *= mix(0.62, 1.04, smoothstep(0.0, 0.6, lkAt)) * mix(0.5, 1.0, vTip.a);`}
+    diffuseColor.rgb *= mix(uRoot, 1.04, smoothstep(0.0, 0.6, lkAt)) * mix(uRoot * 0.8, 1.0, vTip.a);`}
   }`).replace('#include <normal_fragment_maps>', `
   normal = normalize(vNormal);`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
   reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(1.42, 0.98, 0.62), uWarm);

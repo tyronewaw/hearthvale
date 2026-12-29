@@ -3,12 +3,107 @@ import { QUEST_VERSION } from './defs';
 import { freeTile } from './gather';
 import { remapQuest } from './quests';
 import { isWater } from './terrain';
-import { footprint } from './village';
-import { N, idx, type Held, type State } from './world';
+import { BLANK, footprint } from './village';
+import { DAY, N, idx, type Held, type State, type Vill } from './world';
 import { emptyState } from './worldgen';
 
 /** localStorage key for the 3D game (the prototype used hearthvale-v2, which is left alone). */
 export const SAVE_KEY = 'hearthvale-v3';
+/** A save as it was before a newer version of the game first changed it, and one the game could not read. */
+export const OLD_KEY = 'hearthvale-v3-before', LOST_KEY = 'hearthvale-v3-unread';
+/** The last two good copies of the world, taken as the days go by, and when and where the newest was taken. */
+export const GOOD_KEY = 'hearthvale-v3-good', GOOD_2 = `${GOOD_KEY}-2`, GOOD_AT = `${GOOD_KEY}-at`;
+/** Seconds of the world's own time between two such copies. */
+const GOOD_EVERY = DAY * 2;
+
+/** Where saves are kept: localStorage, or a stand-in for the tests. */
+export type Shelf = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** Put a save on another shelf untouched. Never over one already there: that is the older of the two. False if there is no room. */
+function shelve(at: Shelf, key: string, raw: string): boolean {
+  try {
+    for (let i = 1; i < 6; i++) {
+      const k = i > 1 ? `${key}-${i}` : key, was = at.getItem(k);
+      if (was === raw) return true;
+      if (was !== null) continue;
+      at.setItem(k, raw);
+      return at.getItem(k) === raw;
+    }
+  } catch {
+    /* storage full or blocked */
+  }
+  return false;
+}
+
+/**
+ * The saved world, if there is one. A save from an older version is copied first, because this
+ * version writes over it; one that can't be read is kept too. `safe` is false when there was no room
+ * for that copy: then the game must not save over the original. `runs` says whether a world that
+ * reads well also starts.
+ */
+export function openSave(at: Shelf, runs: (S: State) => boolean = () => true): { S: State | null; was: 'none' | 'ours' | 'older' | 'unreadable'; safe: boolean } {
+  const raw = at.getItem(SAVE_KEY);
+  if (!raw) return { S: null, was: 'none', safe: true };
+  const S = open(raw, runs);
+  if (!S) {
+    if (shelve(at, LOST_KEY, raw)) return { S, was: 'unreadable', safe: true };
+    // the older of the two good copies makes room for it, if the newer one opens
+    if (open(at.getItem(GOOD_KEY), runs)) at.removeItem(GOOD_2);
+    return { S, was: 'unreadable', safe: shelve(at, LOST_KEY, raw) };
+  }
+  if (((JSON.parse(raw) as { fam?: number }).fam ?? 0) >= 2) return { S, was: 'ours', safe: true };
+  return { S, was: 'older', safe: shelve(at, OLD_KEY, raw) };
+}
+
+function open(raw: string | null, runs: (S: State) => boolean): State | null {
+  const S = raw ? deserialize(raw) : null;
+  try {
+    return S && runs(S) ? S : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The newest copy that still opens, for when the world itself doesn't. */
+export function lastGood(at: Shelf, runs: (S: State) => boolean = () => true): State | null {
+  for (const k of [GOOD_KEY, GOOD_2, OLD_KEY]) {
+    const S = open(at.getItem(k), runs);
+    if (S) return S;
+  }
+  return null;
+}
+
+/**
+ * Save the world, and every other day keep a copy as well: the newest two that were seen to open.
+ * The world itself comes first: where there is no room for everything, the copies go.
+ */
+export function keepSave(at: Shelf, S: State): boolean {
+  const raw = serialize(S);
+  let kept = false;
+  for (const spare of ['', GOOD_2, GOOD_KEY]) {
+    try {
+      if (spare) at.removeItem(spare);
+      at.setItem(SAVE_KEY, raw);
+      kept = true;
+      break;
+    } catch {
+      /* full: try again with a copy fewer */
+    }
+  }
+  if (!kept) return false;
+  try {
+    const [seed, t] = (at.getItem(GOOD_AT) ?? '').split(' ').map(Number), same = seed === S.seed && !!at.getItem(GOOD_KEY);
+    if (same && S.t >= t! && S.t < t! + GOOD_EVERY) return true;
+    if (!deserialize(raw)) return true;
+    const was = at.getItem(GOOD_KEY);
+    if (was) at.setItem(GOOD_2, was);
+    at.setItem(GOOD_KEY, raw);
+    at.setItem(GOOD_AT, `${S.seed} ${Math.floor(S.t)}`);
+  } catch {
+    /* no room for a copy this time */
+  }
+  return true;
+}
 
 function b64(a: Uint8Array | Int8Array): string {
   const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
@@ -22,15 +117,25 @@ function unb64(s: string): Uint8Array {
   return u;
 }
 
+/** A person without whatever is still blank about them, and with numbers to two decimals: a thousand of them fit easily. */
+function packV(v: Vill): Record<string, unknown> {
+  const out: Record<string, unknown> = {}, blank = BLANK as Record<string, unknown>;
+  for (const [k, x] of Object.entries(v)) {
+    if (k === 'px' || k === 'py' || (k in blank && blank[k] === x) || ((k === 'tx' || k === 'ty') && v.in)) continue;
+    out[k] = typeof x === 'number' ? Math.round(x * 100) / 100 : x;
+  }
+  return out;
+}
+
 /**
  * Serialise the world. The height and flora maps go in as base64 bytes. Anything in the
  * hand is put down first: a held villager returns to where they were picked up.
  */
 export function serialize(S: State): string {
-  const vills = S.vills.filter((v) => v.type !== 'resident').slice();
+  const vills = S.vills.slice();
   if (S.held?.k === 'v') vills.push({ ...S.held.v });
   // Anyone mid-air is put back where they were picked up.
-  for (const f of S.flying) if (f.k === 'v') vills.push({ ...f.v, type: f.v.job !== null ? 'worker' : 'settler' });
+  for (const f of S.flying) if (f.k === 'v') vills.push({ ...f.v });
   // Food and wood in the hand or the air go back in the store.
   const hand = [S.held, ...S.flying], loose = (k: Held['k']) => hand.reduce((n, o) => n + (o?.k === k && 'n' in o ? o.n : 0), 0);
   const { h, tree, flower, rock, held, flying, ...rest } = S;
@@ -50,7 +155,7 @@ export function serialize(S: State): string {
     ...rest,
     food: S.food + loose('food') + loose('grain') * BALANCE.gather.grainFood,
     wood: S.wood + loose('wood'),
-    vills,
+    vills: vills.map(packV),
     held: null,
     n: N,
     h: b64(h),
@@ -77,10 +182,13 @@ export function deserialize(json: string): State | null {
     S.qv = QUEST_VERSION;
     S.held = null;
     S.flying = [];
-    for (const v of S.vills) {
-      v.px = v.x;
-      v.py = v.y;
+    // (homes used to start at the tepee: the tent for one came later)
+    if ((o.fam ?? 0) < 2) {
+      S.homes = S.homes.map((b) => ({ ...b, lv: b.lv + 1 }));
+      if (S.maxLv >= 0) S.maxLv++;
     }
+    S.fam = o.fam ? 2 : 0; // (older saves only had a number of people in each home: people.ts gives them families)
+    S.vills = S.vills.map((v) => ({ ...(S.fam ? BLANK : {}), ...v, tx: v.tx ?? v.x, ty: v.ty ?? v.y, px: v.x, py: v.y }));
     return S;
   } catch {
     return null;

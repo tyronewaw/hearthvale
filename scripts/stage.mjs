@@ -1,13 +1,13 @@
 // The game in headless Chromium with its clock stepped by hand (window.__step(ms) runs one frame),
 // for screenshots that are exact, repeatable and quick even in software GL.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'vite';
 
 const require = createRequire(import.meta.url);
 
-/** Open the game from source. Returns the page, the errors it logs, and `finish()`, which closes everything and exits 1 on errors. */
-export async function openStage({ width = 1280, height = 800, scale = 1, query = '&seed=42&q=high', port = 4190 + Math.floor(Math.random() * 700) } = {}) {
+/** Open the game from source (with `save`, in the village of that save file). Returns the page, the errors it logs, and `finish()`, which closes everything and exits 1 on errors. */
+export async function openStage({ width = 1280, height = 800, scale = 1, query = '&seed=42&q=high', save = null, port = 4190 + Math.floor(Math.random() * 700) } = {}) {
   const { chromium } = require('playwright');
   mkdirSync('shots', { recursive: true });
   const server = await createServer({ server: { port, strictPort: true, hmr: false }, logLevel: 'error' });
@@ -30,7 +30,8 @@ export async function openStage({ width = 1280, height = 800, scale = 1, query =
       gl.render = draw;
     };
   });
-  await page.goto(`http://localhost:${port}/?nohelp&sandbox&nopet&fresh&nosave${query}`);
+  if (save) await page.addInitScript((s) => localStorage.setItem('hearthvale-v3', s), readFileSync(save, 'utf8'));
+  await page.goto(`http://localhost:${port}/?nohelp&sandbox&nopet${save ? '' : '&fresh'}&nosave${save ? query.replace(/&seed=\d+/, '') : query}`);
   await page.waitForFunction(() => window.__hv?.sim, null, { timeout: 60000, polling: 100 });
   await page.evaluate(() => window.__hv.renderer.ready);
   const finish = async () => {

@@ -2,7 +2,7 @@ import type { Habit } from './pet';
 import type { Held } from './world';
 
 /** Messages from the sim to the outside world (renderer, UI, audio). Drained each frame. */
-export type SparkKind = 'heart' | 'spark' | 'leaf' | 'puff' | 'star' | 'note' | 'zzz' | 'bang' | 'splash';
+export type SparkKind = 'heart' | 'spark' | 'leaf' | 'puff' | 'star' | 'note' | 'zzz' | 'bang' | 'splash' | 'faith';
 
 export type SimEvent =
   | { k: 'terrain'; tiles: number[] }
@@ -16,6 +16,8 @@ export type SimEvent =
   | { k: 'lesson'; habit: Habit; good: boolean }
   /** You gave something: a feast to a family (ours or the Red tribe's), wood to a building site, a basket to the pet. */
   | { k: 'gift'; to: 'home' | 'red' | 'site' | 'pet' }
+  /** Something in someone's life: a birth, a couple, the last walk of the old, a death, an old life begun again, a family arriving, or the village's thanks. */
+  | { k: 'life'; ev: 'born' | 'wed' | 'fading' | 'died' | 'again' | 'arrive' | 'thanks'; id: number; x: number; y: number }
   /** A tool unlocked, a quest finished… anything the toolbar should redraw for. */
   | { k: 'ui' }
   /** Something must fly (the monkey flinging a villager): physics or an arc takes it. */

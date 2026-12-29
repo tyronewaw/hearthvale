@@ -14,10 +14,10 @@ for (let i = 0; i < argv.length; i++) {
 /** zoom, yaw, time of day, day (season = day / 3), and an offset of the focus from the Hearth. */
 const VIEWS = {
   village: [0.22, 0.7, 0.45, 4], close: [0.08, 1.1, 0.42, 4], wide: [0.6, 0.7, 0.4, 4], far: [1, 0.7, 0.45, 4],
-  low: [0, 2.6, 0.36, 4], shore: [0.12, 0.6, 0.42, 4, -1, 11], sea: [0.02, 5.6, 0.66, 4, 1, 13], lagoon: [0.1, 0.4, 0.45, 4, -6, 11], coast: [0.45, 5.2, 0.4, 4, 4, 14],
+  low: [0, 2.6, 0.36, 4], shore: [0.12, 0.6, 0.42, 4, 'beach'], sea: [0.02, 5.6, 0.66, 4, 'beach'], lagoon: [0.1, 3.4, 0.45, 4, 'beach'], coast: [0.45, 5.2, 0.4, 4, 4, 14],
   dawn: [0.2, 4.2, 0.262, 4], dusk: [0.2, 2.2, 0.735, 4], night: [0.22, 0.7, 0.93, 4], autumn: [0.3, 0.3, 0.45, 7], winter: [0.3, 0.3, 0.45, 10],
   field: [0.04, 0.9, 0.45, 4, 8, 0], harvest: [0.04, 0.9, 0.42, 7, 8, 0], stubble: [0.04, 0.9, 0.42, 10, 8, 0], sprout: [0.04, 0.9, 0.42, 1, 8, 0],
-  twigs: [0.05, 0.3, 0.45, 10, 5, 5], spring: [0.2, 0.9, 0.42, 13], woods: [0.06, 5.4, 0.4, 4, -9, 4], peak: [0.3, 1.5, 0.42, 4, 'peak'], red: [0.25, 0.7, 0.45, 4, 'red'], hearth: [-1, 0.9, 0.44, 4],
+  twigs: [0.05, 0.3, 0.45, 10, 5, 5], spring: [0.2, 0.9, 0.42, 13], woods: [0.12, 5.4, 0.4, 4, 'woods'], leaves: [0.02, 5.4, 0.45, 4, 'woods'], peak: [0.3, 1.5, 0.42, 4, 'peak'], red: [0.25, 0.7, 0.45, 4, 'red'], hearth: [-1, 0.9, 0.44, 4],
   // the sky: the sun going down, the moon coming up over the sea, stars over the village
   sunset: [0.05, 1.97, 0.752, 4, 'west'], sundown: [0.05, 1.97, 0.772, 4, 'west'], moonrise: [0.05, 4.0, 0.84, 4, 'east'], stars: [0, 0.7, 0.97, 4], moonhome: [0, 3.5, 0.98, 4], starsea: [0.03, 4.31, 0.02, 5, 'east'], sunup: [0.05, 4.31, 0.262, 4, 'east'],
   afterglow: [0.05, 1.97, 0.79, 4, 'west'], farnight: [1, 1.97, 0.9, 4], fardusk: [1, 1.97, 0.76, 4], fullmoon: [0.05, 4.08, 0.9, 1, 'east'],
@@ -31,7 +31,7 @@ try {
   await page.evaluate((days) => {
     const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start;
     sim.sandbox = true;
-    S.t = 150 * 0.3;
+    window.__hv.setTime(150 * 0.3);
     hv.ff(150 * 3);
     for (const [k, dx, dy] of [['farm', 5, 0], ['lumber', -5, 2], ['shrine', 0, 6]]) {
       outer: for (let r = 0; r < 12; r++) for (let a = 0; a < 16; a++)
@@ -51,7 +51,14 @@ try {
       const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128;
       let [x, y] = S.start;
       if (ox === 'peak') { let b = 0; S.h.forEach((v, i) => { if (v > b) { b = v; x = i % N; y = (i / N) | 0; } }); }
-      else if (ox === 'west' || ox === 'east') {
+      else if (ox === 'woods') { // the thickest leafy wood near home
+        let b = 0;
+        for (let j = -30; j <= 30; j++) for (let i = -30; i <= 30; i++) { let n = -Math.hypot(i, j) * 0.12; for (let k = 0; k < 25; k++) n += S.tree[((S.start[1] + j + (k % 5) - 2 + N) % N) * N + ((S.start[0] + i + ((k / 5) | 0) - 2 + N) % N)] === 1; if (n > b) { b = n; x = (S.start[0] + i + 2 + N) % N; y = (S.start[1] + j + 3 + N) % N; } }
+      } else if (ox === 'beach') { // the nearest shore to home
+        const [hx, hy] = S.start, at = (a, b) => S.h[((b + N) % N) * N + ((a + N) % N)];
+        let best = 1e9;
+        for (let i = -30; i <= 30; i++) for (let j = -30; j <= 30; j++) if (at(hx + i, hy + j) && !at(hx + i + 1, hy + j) && Math.hypot(i, j) < best) { best = Math.hypot(i, j); x = (hx + i + N) % N; y = (hy + j + N) % N; }
+      } else if (ox === 'west' || ox === 'east') {
         // a beach near home with the widest stretch of open sea towards the setting sun, or the rising moon
         const X = ox === 'west' ? -0.92 : 0.92, Z = 0.387, at = (a, b) => S.h[((Math.round(b) + N) % N) * N + ((Math.round(a) + N) % N)];
         const [hx, hy] = S.start;
@@ -79,7 +86,7 @@ try {
         x = h.x; y = h.y;
       } else { x += ox; y += oy; }
       r.fx = x + 0.5; r.fz = y + 0.5; r.zoom = Math.max(0, zoom); r.yaw = yaw; r.apply();
-      S.t = (day - 1) * 150 + tod * 150;
+      window.__hv.setTime((day - 1) * 150 + tod * 150);
       S.rains = []; S.fest = 0; S.rival.fest = 0; hv.setTool('hand');
       if (name === 'rain') { hv.sim().useTool('rain', x, y); hv.setTool('rain'); }
       if (name === 'bloom') hv.sim().useTool('bloom', x, y);

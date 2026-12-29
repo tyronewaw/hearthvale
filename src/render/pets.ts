@@ -2,17 +2,19 @@ import {
   BufferAttribute, CanvasTexture, CatmullRomCurve3, Group, IcosahedronGeometry, Mesh, Quaternion, SRGBColorSpace, Sphere, Sprite, SpriteMaterial,
   TubeGeometry, Vector3, type Bone, type Ray, type Scene,
 } from 'three';
-import { PET_STAGE_SCALE, alignment, petStage, type Pet, type PetKind } from '../sim/pet';
+import { PET_STAGE_SCALE, alignment, petHolds, petStage, type Pet, type PetKind } from '../sim/pet';
 import { isWater } from '../sim/terrain';
 import { wd, wrap, type State } from '../sim/world';
 import { bendDrop } from './bend';
 import { Creature, creatureUniforms } from './creature';
-import { Animator } from './creature-anim';
+import { Animator, playOf } from './creature-anim';
+import type { TreeLook } from './flora';
 import { ropeMaterial } from './leash';
 import { castsShadow } from './materials';
+import { PetProps, type Spill } from './pet-props';
 import { WATER_Y, surfaceY } from './scale';
 
-const UP = new Vector3(0, 1, 0);
+const UP = new Vector3(0, 1, 0), v1 = new Vector3(), v2 = new Vector3(), q4 = new Quaternion(), q5 = new Quaternion();
 
 /** The little paintings in the pet's thought bubble, in a box from −1 to 1. */
 const THOUGHTS: Record<string, (x: CanvasRenderingContext2D) => void> = {
@@ -154,6 +156,8 @@ export class PetView {
   private want = '';
   private have = '';
   private face = 0;
+  private faceV = 0;
+  private way = 0;
   private speed = 0;
   private at = new Vector3();
   private actKey: unknown = null;
@@ -164,7 +168,21 @@ export class PetView {
   /** World position of the pet's middle (for hand picking), how wide it is, and where its head is. */
   centre = { x: 0, y: 0, z: 0, r: 0.4, visible: false };
   readonly headAt = new Vector3();
+  /** The middle of its right hand's grip, and how somebody held in it hangs. */
   readonly handAt = new Vector3();
+  readonly held = new Quaternion();
+  /** How far up somebody it takes hold: round the middle, or by the legs in an old ape's great fist, or there'd be nothing of them to see. */
+  get grasp(): number {
+    return this.have === 'monkey2' ? 0.12 : 0.26;
+  }
+  private handV = new Vector3();
+  private handWas = new Vector3();
+  /** Who is in that hand (a villager's id). */
+  holds: number | null = null;
+  /** What it eats, plants, carries and lays. */
+  readonly props: PetProps;
+  /** Just which tree stands on a tile of the sim's map (none on the test rack). */
+  treeOn: ((x: number, y: number) => TreeLook) | null = null;
   /** The front of its neck, where the leash ties on. */
   readonly neckAt = new Vector3();
 
@@ -173,6 +191,7 @@ export class PetView {
     this.bubble = new Sprite(new SpriteMaterial({ transparent: true, fog: false, depthTest: false }));
     this.bubble.renderOrder = 5;
     this.group.visible = false;
+    this.props = new PetProps(this.group);
     scene.add(this.group, this.bubble);
     this.bubble.frustumCulled = false;
   }
@@ -304,12 +323,40 @@ export class PetView {
     return this.have === kind + stage;
   }
 
+  /** Forget how it was moving, and begin again from standing (the test rack winds back). */
+  restart(): void {
+    this.seen = false;
+    this.speed = this.way = this.faceV = this.actT = 0;
+    this.actKey = null;
+    this.drag.set(0, 0, 0);
+    this.props.clear();
+    if (this.creature) this.anim = new Animator(this.creature, this.have.slice(0, -1) as PetKind, +this.have.slice(-1));
+  }
+
+  /** Move the thought bubble along with a creature shown somewhere other than where it stands (the test rack). */
+  bubbleAt(off: Vector3): void {
+    this.bubble.position.sub(off);
+  }
+
+  /** Crumbs, clods and leaves that fall from what it handles. */
+  set onSpill(f: Spill) {
+    this.props.onSpill = f;
+  }
+
+  dispose(): void {
+    this.want = '';
+    this.creature?.dispose();
+    this.group.removeFromParent();
+    this.bubble.removeFromParent();
+  }
+
   update(S: State, fx: number, fz: number, time: number, alpha: number, camDist = 10, day = 1, eye = this.headAt): void {
     const P: Pet | null = S.pet, dt = Math.min(0.1, Math.max(0, time - this.lastTime));
     this.lastTime = time;
     this.group.visible = this.bubble.visible = this.centre.visible = !!P;
     if (!P) {
       this.seen = false;
+      this.holds = null;
       return;
     }
     const st = petStage(P), sc = PET_STAGE_SCALE[st]!, A = P.act;
@@ -317,18 +364,21 @@ export class PetView {
     const x = P.px + wd(P.px, P.x) * alpha, z = P.py + wd(P.py, P.y) * alpha;
     const wx = fx + wd(fx, x), wz = fz + wd(fz, z), wet = isWater(S, Math.floor(x), Math.floor(z));
     const top = (this.creature?.rig.top ?? 0.95) * sc, y = wet ? WATER_Y - top * 0.42 : surfaceY(S, x, z);
-    const doing = A && A.ph === 'do' ? A.id : null, sleep = doing === 'sleep';
+    const doing = A && A.ph === 'do' ? A.id : null, sleep = doing === 'sleep' && !A!.step;
 
     // it turns as a heavy body does, and its speed is what it really covers
     const jump = !this.seen || Math.hypot(wd(this.at.x, x), wd(this.at.z, z)) > 3;
     const moved = jump ? 0 : Math.hypot(wd(this.at.x, x), wd(this.at.z, z)) / Math.max(dt, 1e-3);
+    const wayTo = moved > 0.05 ? Math.atan2(wd(this.at.x, x), wd(this.at.z, z)) : null;
     this.at.set(x, y, z);
     this.speed = jump || !P.mv ? (jump ? 0 : this.speed * Math.exp(-dt * 12)) : this.speed + (moved - this.speed) * (1 - Math.exp(-dt * 10));
     let to = P.face;
     if (doing === 'dance') to = P.face + Math.sin(this.actT * 0.8) * 0.9;
     let d = to - this.face;
     d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
-    const turn = jump ? d : d * (1 - Math.exp(-dt * (st === 0 ? 9 : st === 1 ? 6.5 : 4.5)));
+    // a heavy body takes a moment to start turning, and to stop
+    const q = (P.mv ? [15, 11, 7.5] : [10, 6.5, 4.2])[st]!, j = this.faceV - q * d, turn = jump ? d : d - (d - j * dt) * Math.exp(-q * dt);
+    this.faceV = jump ? 0 : (this.faceV - q * j * dt) * Math.exp(-q * dt);
     this.face += turn;
     this.seen = true;
     if (A !== this.actKey) {
@@ -340,6 +390,8 @@ export class PetView {
 
     this.group.position.set(wx, y, wz);
     this.group.rotation.y = Math.PI / 2 - this.face;
+    const off = wayTo === null ? 0 : wayTo - this.group.rotation.y;
+    this.way += (off - Math.round(off / (Math.PI * 2)) * Math.PI * 2 - this.way) * (1 - Math.exp(-dt * 20));
     this.group.scale.setScalar(sc);
     this.group.updateMatrixWorld();
     const c = this.creature;
@@ -348,9 +400,10 @@ export class PetView {
       const look = T.hand && T.hand.distanceTo(this.group.position) < 5 * sc + 3 ? this.group.worldToLocal(T.hand.clone()) : null;
       this.anim.calm = this.calm;
       this.anim.update({
-        dt, time, speed: this.speed, scale: sc, act: doing ?? '', t: this.actT, carry: !!P.carry, swim: wet, joy: T.joy, hurt: T.hurt, look: sleep ? null : look,
+        dt, time, speed: this.speed, scale: sc, act: doing ? playOf(P.kind, st, A!) : '', t: this.actT, carry: !!P.carry, swim: wet, joy: T.joy, hurt: T.hurt, look: sleep ? null : look,
         ground: wet ? () => 0 : (lx, lz) => (surfaceY(S, wrap(x + (lx * cs + lz * s) * sc), wrap(z + (-lx * s + lz * cs) * sc)) - y) / sc,
         sleepy: Math.max(0, 1 - P.need.energy / 30), nature: creatureUniforms.uNature.value, turn: turn / Math.max(dt, 1e-3),
+        at: { x: wx, z: wz, yaw: this.group.rotation.y }, way: this.way, ahead: turn - d,
       });
       this.drag.lerp(new Vector3(-Math.sin(turn * 8) * 0.3, 0, -Math.min(0.5, this.speed * 0.16)), 1 - Math.exp(-dt * 5));
       if (this.anim.step) {
@@ -359,10 +412,20 @@ export class PetView {
       }
       const al = alignment(P);
       creatureUniforms.uNature.value += (Math.max(-1, Math.min(1, al / 1.6)) - creatureUniforms.uNature.value) * Math.min(1, dt * 0.5);
-      creatureUniforms.uWet.value += ((wet ? 1 : S.rains.some((r) => Math.hypot(wd(r.x, x), wd(r.y, z)) < 3.5) ? 0.8 : 0) - creatureUniforms.uWet.value) * Math.min(1, dt * (wet ? 3 : 0.4));
+      creatureUniforms.uWet.value += ((wet ? 1 : S.rains.some((r) => Math.hypot(wd(r.x, x), wd(r.y, z)) < 0.7 * (r.r ?? 5)) ? 0.8 : 0) - creatureUniforms.uWet.value) * Math.min(1, dt * (wet ? 3 : 0.4));
       c.dress(sc, day, camDist, this.drag, eye);
       c.bone.head!.getWorldPosition(this.headAt);
-      c.bone.handR!.getWorldPosition(this.handAt);
+      const tile = A?.tile, old = v1.copy(this.handWas);
+      this.props.rootOf = (T) => ({ p: this.group.worldToLocal(new Vector3(fx + wd(fx, T.px), T.y, fz + wd(fz, T.pz))), q: this.group.quaternion.clone().invert().multiply(T.q) });
+      this.props.update(c, {
+        play: doing ? playOf(P.kind, st, A!) : '', t: this.actT, dt, kind: P.kind, stage: st, carry: !!P.carry, scale: sc,
+        ground: wet ? () => 0 : (lx, lz) => (surfaceY(S, wrap(x + (lx * cs + lz * s) * sc), wrap(z + (-lx * s + lz * cs) * sc)) - y) / sc,
+      }, () => (tile && this.treeOn ? this.treeOn(tile[0], tile[1]) : null));
+      this.handWas.copy(this.group.localToWorld(this.props.grip(c, 'R', this.handAt)));
+      // somebody in its fist hangs by the waist, legs trailing after the hand
+      this.handV.lerp(jump || dt <= 0 ? v2.set(0, 0, 0) : v2.copy(this.handAt).sub(old).divideScalar(dt), 1 - Math.exp(-dt * 14));
+      this.held.setFromUnitVectors(UP, v2.copy(this.handV).multiplyScalar(0.14).add(UP).normalize()).multiply(q4.copy(this.group.quaternion).multiply(q5.setFromAxisAngle(UP, Math.PI)));
+      this.holds = petHolds(S);
       c.bone.neck!.localToWorld(this.neckAt.set(0, 0.02, 0.06));
       if (this.noose) this.noose.mesh.visible = this.leashed;
     }
