@@ -16,6 +16,8 @@ export interface ControlsHost {
   tryGrab(clientX: number, clientY: number): boolean;
   /** Does the hand hold things, or several people? They stay in it until they're put down, poured or thrown. */
   loaded(): boolean;
+  /** Pressed with trees or rocks in the hand: another one right under the pointer joins them. */
+  takeMore(clientX: number, clientY: number): boolean;
   /** Is one villager in the hand (and could more join them)? */
   person(): boolean;
   /** Can the hand be laid on the land here: near enough, empty, and with the strength for it? */
@@ -107,6 +109,8 @@ const TWICE = 380;
 const GATHER_AFTER = 190;
 /** A villager is picked up at once and carried off; held still this long first, more of them come up. */
 const CROWD_AFTER = 430;
+/** A hand going faster than this (pixels a millisecond) is swinging: a click throws what it holds, whatever is below. */
+const SWING = 0.9;
 /** Shaking the hand empties it: this many quick turns, each at least this far (pixels), within this long. */
 const SHAKE = { turns: 5, far: 45, within: 800 };
 
@@ -135,6 +139,8 @@ export class Controls {
   private ink: Pt[] = [];
   /** The way the hand is swinging, how far it has come since it turned, and when it last turned back. */
   private sway = { dir: 0, run: 0, turns: [] as number[] };
+  /** How fast the pointer is going, button down or not (pixels a millisecond), and when that was measured. */
+  private swing = { v: 0, t: 0 };
   /** When the hand last took or let go of things, so a quick pick-up and put-down isn't a double click on the land. */
   private handled = 0;
   private keys = new Set<string>();
@@ -321,7 +327,8 @@ export class Controls {
       this.handled = performance.now();
     } else if (e.button === 0 && this.host.tool() === 'hand') {
       if (this.host.loaded()) {
-        this.drag.mode = 'load';
+        // on another of what it holds, that one joins the rest; anywhere else, or as the hand swings, it's putting down, pouring or throwing
+        this.drag.mode = !this.touch && !(this.swing.v > SWING && stamp(e) - this.swing.t < 60) && this.host.takeMore(e.clientX, e.clientY) ? 'gather' : 'load';
         this.drag.moved = true;
         this.handled = performance.now();
       } else if (this.host.overPet(e.clientX, e.clientY)) {
@@ -343,6 +350,11 @@ export class Controls {
       return;
     }
     if (e.pointerType !== 'mouse' && !this.ptrs.has(e.pointerId)) return;
+    if (this.pointer) {
+      const t = stamp(e);
+      this.swing.v += (Math.hypot(e.clientX - this.pointer.x, e.clientY - this.pointer.y) / Math.max(4, t - this.swing.t) - this.swing.v) * 0.45;
+      this.swing.t = t;
+    }
     this.pointer = { x: e.clientX, y: e.clientY };
     this.shift = e.shiftKey;
     // with two buttons down the browser reports letting go of the first only as a move

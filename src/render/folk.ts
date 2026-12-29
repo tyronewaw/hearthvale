@@ -13,7 +13,7 @@ import { shadowOnly } from './casters';
 import { bakeAll, rowWidth, type Baked, type BakedId } from './folk-bake';
 import type { Mover } from './folk-clips';
 import { Rig, type FolkBone, type HandShape } from './folk-rig';
-import { extendShader, worldMat } from './materials';
+import { extendShader, glows, worldMat } from './materials';
 
 export const BODIES = ['man', 'woman', 'elder', 'granny', 'child'] as const;
 export const MAN = 0, WOMAN = 1, ELDER = 2, GRANNY = 3, CHILD = 4;
@@ -152,7 +152,7 @@ function rigged(sh: WebGLProgramParametersWithUniforms, S: Shared, body: number,
 /** Skin, cloth, hair, leather and eyes in one material. */
 function folkMaterial(S: Shared, body: number, lod: Lod, gear = false, paint?: Painted): MeshLambertMaterial {
   const strands = lod !== 'far' && !gear;
-  return extendShader(worldMat(new MeshLambertMaterial({ side: strands ? DoubleSide : FrontSide, alphaToCoverage: strands })), `folk-${gear ? 'gear' : lod}${paint ? '-painted' : ''}`, (sh) => {
+  return extendShader(glows(worldMat(new MeshLambertMaterial({ side: strands ? DoubleSide : FrontSide, alphaToCoverage: strands }))), `folk-${gear ? 'gear' : lod}${paint ? '-painted' : ''}`, (sh) => {
     rigged(sh, S, body, lod, gear, paint);
     Object.assign(sh.uniforms, { uSkin: { value: SKINS }, uHair: { value: HAIRS }, uSash: { value: SASHES } });
     if (paint) Object.assign(sh.uniforms, { uMap: { value: paint.map }, uBump: { value: paint.bump }, uEyes: { value: S.rigs[body]!.eyes.map((e) => new Vector4(...e)) } });

@@ -57,7 +57,7 @@ const POSES: Record<HandPose, Pose> = {
 
 /** Each digit's root, rest direction and bone lengths, as sculpted by scripts/creatures/hand.py. */
 const CHAINS = rig.chains.map((c) => ({ at: new Vector3(...(c.at as [number, number, number])), rest: new Quaternion(...(c.rest as [number, number, number, number])), lens: c.lens }));
-const THUMB = 4;
+const THUMB = 4, ZERO = new Vector3();
 /** Each finger's rest fan angle. */
 const FAN = CHAINS.map((c) => 2 * Math.atan2(c.rest.y, c.rest.w));
 const UP = new Vector3(0, 1, 0), FWD = new Vector3(0, 0, 1), SIDE = new Vector3(1, 0, 0), tv = new Vector3(), tv2 = new Vector3(), tq = new Quaternion(), tq2 = new Quaternion(), tq3 = new Quaternion();
@@ -73,6 +73,8 @@ const CUFF = [0.48, 0.72] as const, FADE = `smoothstep(${CUFF[0]}, ${CUFF[1]}, `
 const BULK = [[0.1, 0, -0.05, 0.1], [-0.1, 0, -0.05, 0.1], [0, 0, -0.3, 0.1], [0, 0, 0.2, 0.12], [0, 0, 0.42, 0.13], [0, 0, 0.58, 0.12]] as const;
 /** Poses with something in the hand, or a blessing above it. */
 const LADEN: ReadonlySet<HandPose> = new Set<HandPose>(['hold', 'pinch', 'club', 'cup', 'tip', 'offer']);
+/** Poses of an empty hand looking for something: the pointer is at its fingertips, so what it points at is never under it. */
+const TIPS: ReadonlySet<HandPose> = new Set<HandPose>(['open', 'reach']);
 /** Poses that touch what is below: main has worked out where they go, roofs and all. */
 const TOUCHING: ReadonlySet<HandPose> = new Set<HandPose>(['write', 'lay', 'knock', 'beat']);
 /**
@@ -80,6 +82,7 @@ const TOUCHING: ReadonlySet<HandPose> = new Set<HandPose>(['write', 'lay', 'knoc
  * Coming towards the eye keeps it under the pointer, but from low down it would fly at your face.
  */
 const upright = (pose: HandPose, y: number): number => {
+  if (TIPS.has(pose)) return 0;
   const lie = Math.min(1, Math.max(0, (0.55 - y) / 0.35));
   return LADEN.has(pose) || TOUCHING.has(pose) ? 1 : lie * lie * (3 - 2 * lie);
 };
@@ -357,7 +360,7 @@ export class Hand {
    * towards the eye, so that it stays over what it points at; a laden one goes straight up, so that what it holds stays put.
    */
   private clearOf(under: Under, dt: number, scale: number, pose: HandPose): void {
-    const way = tv2.copy(under.eye).sub(this.root.position), far = way.length();
+    const way = tv2.copy(under.eye).sub(this.root.position).sub(TIPS.has(pose) ? this.reachOut : ZERO), far = way.length();
     way.divideScalar(far || 1);
     // (turning from the one to the other little by little, or the hand would leap as it is loaded or the view tips)
     this.steep += (upright(pose, way.y) - this.steep) * (1 - Math.exp(-dt * 12));
@@ -440,7 +443,8 @@ export class Hand {
     for (let s = 0; s < 3; s++) C.t[s]! += (P.t[s]! - C.t[s]!) * b;
     for (const key of ['spread', 'swing', 'opp', 'pitch', 'roll', 'yaw'] as const) C[key] += ((key === 'pitch' ? nod : (key === 'yaw' && touch ? POSES.stroke : P)[key]) - C[key]) * b; // (over the creature the arm comes in from the side, clear of its face)
 
-    uClear.value += ((pose === 'write' ? 1.4 * scale : 0) - uClear.value) * b;
+    // (nor should a tree beside what it reaches for come between you and it)
+    uClear.value += ((pose === 'write' ? 1.4 * scale : TIPS.has(pose) && !touch ? scale : 0) - uClear.value) * b;
     if (uClear.value < 0.01) uClear.value = 0;
 
     // no living hand is ever quite still: the fingers breathe, and trail as it moves
@@ -490,6 +494,7 @@ export class Hand {
     else if (pose === 'stroke' || touch) tv.set(0, -0.085, -0.2).applyMatrix4(this.wrist.matrixWorld).sub(this.root.position); // the hollow of the palm
     else if (pose === 'write') this.tip(0, tv).sub(this.root.position); // the fingertip
     else if (pose === 'pinch' || pose === 'club') tv.copy(this.grip).sub(this.root.position).setY(0);
+    else if (TIPS.has(pose)) tv.copy(this.tip(0, tv)).add(this.tip(1, tv2)).multiplyScalar(0.5).sub(this.root.position); // between the first two fingertips
     else tv.set(0, 0, 0);
     this.writing = pose === 'write' ? Math.min(1, this.writing + dt * 7) : 0;
     this.reachOut.lerp(tv, this.writing === 1 ? 1 : rate(pose === 'stroke' || pose === 'write' || pose === 'lay' || pose === 'knock' || pose === 'beat' ? 20 : 10));

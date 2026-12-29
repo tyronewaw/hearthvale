@@ -1,13 +1,13 @@
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, IcosahedronGeometry, LinearFilter,
-  LinearMipmapLinearFilter, Matrix4, MeshDepthMaterial, MeshLambertMaterial, SRGBColorSpace, Vector2, Vector3, type Camera, type InstancedMesh, type Material,
+  LinearMipmapLinearFilter, Matrix4, MeshDepthMaterial, MeshLambertMaterial, SRGBColorSpace, Vector2, Vector3, Vector4, type Camera, type InstancedMesh, type Material, type PerspectiveCamera,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { N } from '../sim/world';
 import { Rng } from '../sim/rng';
 import { bent } from './bend';
 import { groundUniforms } from './ground';
-import { extendShader, tintable, worldMat } from './materials';
+import { extendShader, glows, tintable, worldMat } from './materials';
 import { chiselled, worn } from './rocks';
 import { skyUniforms } from './skycolour';
 import { STONES, surfCoords, surfaced } from './surfaces';
@@ -438,6 +438,18 @@ export function setTreeSwap(from: number, to: number, bloom: number): void {
   bloomEnd.value = bloom;
 }
 
+/** How far a tree (its foot and height, in the world) has thinned out of the camera's way, 0..1: the same sum as in `grove`. */
+const heart = new Vector4();
+export function thinned(cam: PerspectiveCamera, x: number, y: number, z: number, tall: number): number {
+  const clear = clearView.value;
+  if (!clear) return 0;
+  heart.set(x, y + 0.75 * tall, z, 1).applyMatrix4(cam.matrixWorldInverse);
+  const far = -heart.z, P = cam.projectionMatrix.elements, s = (a: number, b: number, v: number) => { const u = Math.min(1, Math.max(0, (v - a) / (b - a))); return u * u * (3 - 2 * u); };
+  if (far <= 0) return 0;
+  const gx = (Math.max(0, Math.abs(heart.x) - 0.5 * tall) * P[0]!) / Math.max(far, 0.3), gy = (Math.max(0, Math.abs(heart.y) - 0.75 * tall) * P[5]!) / Math.max(far, 0.3);
+  return Math.max(s(2.4, 1.3, far), s(0.32, 0.06, Math.hypot(gx * 1.3, gy)) * s(0.78, 0.55, far / clear) * s(24, 18, clear));
+}
+
 /**
  * Trees come and go leaf by leaf, never all at once. As one gets further off, the leaves of its fine model shrink away
  * one after another while those of its light model grow in; and one standing between the camera and what you're looking
@@ -474,7 +486,7 @@ ${cards ? 'attribute vec4 card;' : ''}`).replace('#include <morphtarget_vertex>'
     float top = mix(1.75, -0.13, gone);
 ${cards ? `    bool light = card.w > 1.9;
     float t = light ? card.w - 2.0 : card.w, here = ${part === 'nearshade' ? 'step(w, 0.5)' : part === 'farshade' ? '1.0 - step(w, 0.5)' : 'light ? w : 1.0 - w'};
-    if (t > 1.2) { transformed *= step(0.5001, here); transformed.y = min(transformed.y, top); } // its dark heart, or its trunk: not a leaf
+    if (t > 1.2) { transformed *= step(0.5001, here); if (uv.x < 1.5) transformed.xz *= clamp((top - transformed.y) * 4.0, 0.0, 1.0); transformed.y = min(transformed.y, top); } // its dark heart (which draws in to the trunk), or its trunk: not a leaf
     else transformed = mix(card.xyz, transformed, clamp((here * 1.25 - t) * 4.0, 0.0, 1.0) * clamp((top - card.y) * 5.0 + 1.0 - t * 0.8, 0.0, 1.0));` : '    transformed *= step(w, 0.5);\n    transformed.y = min(transformed.y, top);'}
   }
 #endif`);
@@ -511,7 +523,7 @@ const wither = (sheds: boolean): string => `#ifdef USE_INSTANCING
 /** Cards show the crown's shading from both sides, and light glows through leaves against the sun. */
 function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLambertMaterial {
   const m = snowy(sways(worldMat(new MeshLambertMaterial({ map, vertexColors: true, side: DoubleSide, alphaTest: 0.5, alphaToCoverage: true })), 'leaves', true), 0.85, false, 0.5);
-  return extendShader(held ? m : grove(m, 'leaves'), 'leafy' + sheds, (sh) => {
+  return extendShader(held ? m : glows(grove(m, 'leaves')), 'leafy' + sheds, (sh) => {
     sh.uniforms.uBare = bare.uBare;
     sh.uniforms.uLand = groundUniforms.uLand;
     // a far tree's trunk is part of this mesh: it takes no tint, and an opaque spot of the leaf picture
@@ -620,9 +632,9 @@ export function foliageMaterials(): FoliageMaterials {
   twigMap = sprayTexture('twig');
   return (mats = {
     leaf: leafMaterial(leafT, true), pine: leafMaterial(pineT, false),
-    bark: grove(sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark'), 'wood'),
+    bark: glows(grove(sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark'), 'wood')),
     held: { leaf: leafMaterial(leafT, true, true), pine: leafMaterial(pineT, false, true), bark: sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark') },
-    rock: snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true })))),
+    rock: glows(snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))))),
     flower: extendShader(sways(tintable(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), 'flower'), 'flowerlit', (sh) => {
       // far enough off to be specks, they shrink away
       sh.uniforms.uEye = eyeAt;

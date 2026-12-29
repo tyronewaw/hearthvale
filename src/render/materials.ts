@@ -1,4 +1,4 @@
-import { MeshDepthMaterial, type Material, type Mesh } from 'three';
+import { MeshDepthMaterial, Vector3, type Material, type Mesh } from 'three';
 import type { CSM } from 'three/addons/csm/CSM.js';
 import { bent } from './bend';
 
@@ -31,6 +31,23 @@ export function extendShader<T extends Material>(m: T, key: string, fn: Material
   const prevKey = m.customProgramCacheKey.bind(m);
   m.customProgramCacheKey = () => prevKey() + '|' + key;
   return m;
+}
+
+/** What the hand would take hold of: where it stands (x, z), and how brightly it is lit (0 = nothing). */
+export const aimed = { uAim: { value: new Vector3() } };
+/** Whatever the pointer is on is lit from within, so you always see what the hand will take. For instanced things, told apart by where they stand. */
+export function glows<T extends Material>(m: T): T {
+  return extendShader(m, 'glows', (sh) => {
+    sh.uniforms.uAim = aimed.uAim;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uAim;\nflat varying float vAim;').replace('#include <logdepthbuf_vertex>', `#include <logdepthbuf_vertex>
+  vAim = 0.0;
+#ifdef USE_INSTANCING
+  if (uAim.z > 0.0 && distance((modelMatrix * instanceMatrix[3]).xz, uAim.xy) < 0.03) vAim = uAim.z;
+#endif`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nflat varying float vAim;').replace('#include <opaque_fragment>', `
+  if (vAim > 0.0) outgoingLight = mix(outgoingLight, outgoingLight * vec3(1.45, 1.36, 1.1) + diffuseColor.rgb * vec3(0.6, 0.47, 0.2) + vec3(0.05, 0.034, 0.004), vAim);
+#include <opaque_fragment>`);
+  });
 }
 
 /**

@@ -467,6 +467,41 @@ const sections = {
     const after = await load();
     console.log('gathered', held.n, 'trees; standing before / while held / after:', before.trees, held.trees, after.trees);
     if (after.trees < before.trees - 3) errors.push(`gather: ${before.trees - after.trees} trees were lost`);
+    // aimed with the hand you see: the fingertips are on the pointer, the tree under it lights up and comes away, and more clicks bring more
+    for (const zoom of [0.1, 0.45]) {
+      await pg.evaluate((zoom) => { const hv = window.__hv, r = hv.rig; hv.sim().S.held = null; r.still(); r.zoom = zoom; r.apply(); }, zoom);
+      await pg.mouse.move(60, 400);
+      await frames(pg, 8);
+      let want = 0;
+      for (let i = 0; i < 3; i++) {
+        const t = await pg.evaluate(() => {
+          const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2;
+          let best = null, bd = 1e9;
+          S.tree.forEach((k, i) => {
+            if (!k) return;
+            const L = hv.renderer.treeOn(i % N, (i / N) | 0), X = near(L.px, r.fx), Z = near(L.pz, r.fz), V = r.camera.position.clone().set(X, L.y + L.tall * [0.75, 0.8, 0.15][L.k] - hv.bendDrop(X, Z), Z).project(r.camera), x = ((V.x + 1) / 2) * innerWidth, y = ((1 - V.y) / 2) * innerHeight, d = Math.hypot(x - innerWidth / 2, y - innerHeight * 0.45);
+            if (Math.hypot(X - r.fx, Z - r.fz) < 9 && d < bd) { bd = d; best = { x, y }; }
+          });
+          return best;
+        });
+        await pg.mouse.move(t.x, t.y);
+        await frames(pg, 24);
+        const off = await pg.evaluate(({ x, y }) => {
+          const hv = window.__hv, h = hv.renderer.hand, c = hv.rig.camera, V = c.position.clone(), W = V.clone();
+          h.tip(0, V); h.tip(1, W); V.add(W).multiplyScalar(0.5);
+          V.y -= hv.bendDrop(V.x, V.z);
+          V.project(c);
+          return Math.hypot(((V.x + 1) / 2) * innerWidth - x, ((1 - V.y) / 2) * innerHeight - y);
+        }, t);
+        if (i === 0 && off > 32) errors.push(`gather: at zoom ${zoom} the fingertips are ${off.toFixed(0)} px from the pointer`);
+        if (i < 2) await snap(pg, `aim-${zoom}-${i}`);
+        await pg.mouse.down();
+        await pg.mouse.up();
+        await frames(pg, 6);
+        const h = await load();
+        if (h.k !== 'tree' || h.n < ++want) errors.push(`gather: at zoom ${zoom}, click ${i + 1} on a tree left ${JSON.stringify(h)} in the hand`);
+      }
+    }
     await pg.close();
   },
 
