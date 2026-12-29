@@ -92,13 +92,13 @@ export function keepSave(at: Shelf, S: State): boolean {
   }
   if (!kept) return false;
   try {
-    const [seed, t] = (at.getItem(GOOD_AT) ?? '').split(' ').map(Number), same = seed === S.seed && !!at.getItem(GOOD_KEY);
-    if (same && S.t >= t! && S.t < t! + GOOD_EVERY) return true;
+    const me = S.wid ?? String(S.seed), [whose, when] = (at.getItem(GOOD_AT) ?? '').split(' '), t = Number(when), same = whose === me && !!at.getItem(GOOD_KEY);
+    if (same && S.t >= t && S.t < t + GOOD_EVERY) return true;
     if (!deserialize(raw)) return true;
     const was = at.getItem(GOOD_KEY);
     if (was) at.setItem(GOOD_2, was);
     at.setItem(GOOD_KEY, raw);
-    at.setItem(GOOD_AT, `${S.seed} ${Math.floor(S.t)}`);
+    at.setItem(GOOD_AT, `${me} ${Math.floor(S.t)}`);
   } catch {
     /* no room for a copy this time */
   }
