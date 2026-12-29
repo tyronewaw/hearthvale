@@ -132,7 +132,8 @@ export function wayTo(net: RoadNet, to: number): { next: Int16Array; d: Float32A
       }
       heap[i] = end;
     }
-    if (dist > d[a]!) continue;
+    // (`d` keeps fewer figures than `dist`, so the same way can look a hair longer than itself)
+    if (dist > d[a]! + 1e-4) continue;
     for (const [b, l] of net.link[a]!) {
       const e = dist + l;
       if (e >= d[b]! - 1e-6) continue;
@@ -161,7 +162,12 @@ export function byRoad(net: RoadNet, x: number, y: number, tx: number, ty: numbe
   if (straight < 3 || to < 0 || a < 0 || a === to) return null;
   const way = wayTo(net, to), d = way.d[a]!, off = tdist(x, y, net.x[a]!, net.y[a]!);
   if (d > 1e8 || off + d / ROAD.speed + tdist(net.x[to]!, net.y[to]!, tx, ty) > straight) return null;
-  const on = off < 0.6, n = way.next[a]!, m = on ? (way.next[n]! >= 0 ? way.next[n]! : n) : off < 1.1 ? n : a;
+  // go along the way as far as it still comes nearer: that is the point beside us, and the one after it is where to head. (Never back to one we have passed.)
+  const far = (k: number): number => tdist(x, y, net.x[k]!, net.y[k]!);
+  let p = a;
+  while (way.next[p]! >= 0 && far(way.next[p]!) <= far(p) + 0.1) p = way.next[p]!;
+  const on = roadAt(net, x, y, 0.45) !== null, m = on && way.next[p]! >= 0 ? way.next[p]! : p;
+  if (on && p === to) return null;
   const dx = wd(x, net.x[m]!), dy = wd(y, net.y[m]!), l = Math.hypot(dx, dy) || 1;
   // (keeping to one side, so those coming the other way can pass)
   return { x: wrap(net.x[m]! - (dy / l) * 0.13), y: wrap(net.y[m]! + (dx / l) * 0.13), on };

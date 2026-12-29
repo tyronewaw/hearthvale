@@ -134,6 +134,11 @@ export function nearWater(S: State, x: number, y: number): [number, number] | nu
   return null;
 }
 
+/** How far foresters go from their camp, for trees and to plant. */
+export const FOREST = 5;
+/** The trees round a building at (x, y) that foresters would go to. */
+export const treesFor = (S: State, x: number, y: number, sz: number): number => countTrees(S, Math.floor(x + sz / 2), Math.floor(y + sz / 2), FOREST);
+
 export function countTrees(S: State, x: number, y: number, r: number): number {
   let n = 0;
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (S.tree[idx(x + dx, y + dy)]) n++;
@@ -745,6 +750,15 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
   if (w.carry && !w.goal) w.carry = 0;
 }
 
+/** Somewhere a forester may plant: bare ground off the roads, out of the fields round a home, and with a way left between the trees. */
+function mayPlant(c: Ctx, x: number, y: number): boolean {
+  const S = c.S, t = idx(x, y);
+  if (isWater(S, x, y) || S.tree[t] || S.rock[t] || c.bmap[t] || c.crops.has(t) || c.net.dist[t]! <= ROAD.verge) return false;
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (c.crops.has(idx(x + i, y + j)) || c.bmap[idx(x + i, y + j)]) return false;
+  if (countTrees(S, x, y, 1) > 3) return false;
+  return !S.homes.some((b) => Math.abs(wd(b.x, x)) <= 2 && Math.abs(wd(b.y, y)) <= 2);
+}
+
 function workSpot(c: Ctx, w: Vill, j: Struct): [number, number] {
   const S = c.S, R = c.rng;
   if (w.role === 'farmer') {
@@ -756,21 +770,20 @@ function workSpot(c: Ctx, w: Vill, j: Struct): [number, number] {
     }
   }
   if (w.role === 'fisher') {
-    const d = waterSide(S, j), r = sizeOf(j) / 2 + 0.05;
+    const d = waterSide(S, j), r = sizeOf(j) / 2 - 0.3; // (on the bank: nobody will walk into the sea)
     return [centreX(j) + d[0] * r + (R.next() - 0.5) * 0.3, centreY(j) + d[1] * r + (R.next() - 0.5) * 0.3];
   }
   if (w.role === 'forester') {
-    if (countTrees(S, j.x, j.y, 4) >= 3) {
-      const t = findTile(c, centreX(j), centreY(j), 4, (x, y) => S.tree[idx(x, y)]! > 0);
+    // (a thin wood is let grow back: one planted for each one felled)
+    const trees = treesFor(S, j.x, j.y, sizeOf(j));
+    if (trees >= 12 || (trees >= 3 && R.next() < 0.5)) {
+      const t = findTile(c, centreX(j), centreY(j), FOREST, (x, y) => S.tree[idx(x, y)]! > 0);
       if (t) {
         w.chop = t;
         return [t[0] + 0.5, t[1] + 0.9];
       }
     }
-    const p = findTile(c, centreX(j), centreY(j), 4, (x, y) => {
-      const t = idx(x, y);
-      return !isWater(S, x, y) && !S.tree[t] && !S.rock[t] && !c.bmap[t] && !c.crops.has(t) && !tileFlat(S, x, y);
-    });
+    const p = findTile(c, centreX(j), centreY(j), FOREST, (x, y) => mayPlant(c, x, y));
     if (p) {
       w.plant = p;
       return [p[0] + 0.5, p[1] + 0.9];
@@ -1171,12 +1184,18 @@ function feedSite(c: Ctx, x: number, y: number, wood: number): boolean {
     }
   }
   if (!best) return feedHome(c, x, y, wood);
-  // (the last nudge is left to the next tick, which finishes the building)
-  if (best.got !== undefined) best.got = Math.min(STRUCTS[best.k].wood, best.got + wood);
-  best.prog = Math.min(0.9999, best.prog + wood * BALANCE.woodBuild);
+  // only what it still needs goes in: the rest is carried to the store
+  const used = Math.min(wood, (1 - best.prog) / BALANCE.woodBuild);
+  c.S.wood += wood - used;
+  if (best.got !== undefined) best.got = Math.min(STRUCTS[best.k].wood, best.got + used);
+  best.prog = best.prog + used * BALANCE.woodBuild > 0.999 ? 1 : best.prog + used * BALANCE.woodBuild;
   spark(c, centreX(best), centreY(best), 'puff', 6);
   spark(c, centreX(best), centreY(best), 'spark', 6);
-  toast(c, `The wood goes into the ${STRUCTS[best.k].name}: ${Math.floor(best.prog * 100)}% built`);
+  if (best.prog >= 1) {
+    delete best.got;
+    delete c.S.hinted['w' + best.id];
+    finish(c, best);
+  } else toast(c, `The wood goes into the ${STRUCTS[best.k].name}: ${Math.floor(best.prog * 100)}% built`);
   awe(c, 'site', x, y, 7, BALANCE.awe.site);
   sfx(c, 'settle');
   marvel(c, x, y, 4);
