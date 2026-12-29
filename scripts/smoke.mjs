@@ -462,11 +462,12 @@ const sections = {
     const held = await pg.evaluate(() => window.__hv.tool());
     await frames(pg, 4);
     await pg.mouse.move(640, 400);
-    await frames(pg, 4);
+    // (a hand that has only just stopped still throws, so let it come to rest)
+    await pg.waitForTimeout(200);
     await pg.mouse.down();
     await pg.mouse.up();
     await pg.waitForFunction(() => window.__hv.tool() === 'hand', null, { timeout: 8000 }).catch(() => {});
-    const after = await pg.evaluate(() => ({ tool: window.__hv.tool(), wet: Object.keys(window.__hv.sim().S.wet).length }));
+    const after = await pg.evaluate(() => ({ tool: window.__hv.tool(), wet: Object.keys(window.__hv.sim().S.wet).length, flying: window.__hv.renderer.miracles.flying?.length }));
     console.log('drew', held, after);
     if (held !== 'water') errors.push(`drawing a zigzag gave ${held}, not Water`);
     if (after.tool !== 'hand' || !after.wet) errors.push(`the drawn water did not pour: ${JSON.stringify(after)}`);
