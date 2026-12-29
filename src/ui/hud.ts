@@ -31,7 +31,10 @@ export interface UiHandlers {
   setHands(h: Hands): void;
   togglePause(): boolean;
   cycleSpeed(): number;
-  newWorld(): void;
+  /** The menu: the round button, or from the rescue card the page for a new world. */
+  menu(page?: 'new'): void;
+  /** The rescued world is fine: play on. */
+  rescued(): void;
   /** The welcome screen was dismissed (a new player chooses their pet next). */
   helpClosed(): void;
   toggleSound(): boolean;
@@ -61,9 +64,9 @@ export class Ui {
   constructor(private h: UiHandlers) {
     for (const e of document.querySelectorAll<HTMLElement>('[data-g]')) e.insertAdjacentHTML('afterbegin', glyph(e.dataset.g!));
     $('shapes').innerHTML = (Object.keys(SHAPES) as Drawn[]).filter(inPlay).map((k) => `<div>${shapeSvg(k)}<b>${TOOLS.find((t) => t.id === k)!.name}</b></div>`).join('');
-    face('bMenu', 'menu', 'Menu');
+    face('bMenu', 'menu', 'More');
     face('bHelp', 'help', 'Help');
-    face('bNew', 'globe', 'New world');
+    face('bNew', 'menu', 'Menu (Esc)');
     face('bInstall', 'install', 'Install as an app');
     this.setPaused(false);
     $('bPause').onclick = () => this.setPaused(this.h.togglePause());
@@ -93,17 +96,15 @@ export class Ui {
       this.toggleHelp(false);
       this.h.helpClosed();
     };
-    $('bRescue').onclick = () => $('rescue').classList.remove('show');
+    $('bRescue').onclick = () => {
+      $('rescue').classList.remove('show');
+      this.h.rescued();
+    };
     $('bFresh').onclick = () => {
       $('rescue').classList.remove('show');
-      this.h.newWorld();
+      this.h.menu('new');
     };
-    $('bNew').onclick = () => $('conf').classList.add('show');
-    $('bNo').onclick = () => $('conf').classList.remove('show');
-    $('bYes').onclick = () => {
-      $('conf').classList.remove('show');
-      this.h.newWorld();
-    };
+    $('bNew').onclick = () => this.h.menu();
     $('bMenu').onclick = () => {
       const t = $('top');
       t.classList.toggle('open');
@@ -116,8 +117,9 @@ export class Ui {
     addEventListener('resize', setLayout);
   }
 
-  toggleHelp(show?: boolean): void {
+  toggleHelp(show?: boolean, begin = false): void {
     $('help').classList.toggle('show', show);
+    $('bStart').textContent = begin ? 'Begin' : 'Close';
   }
 
   /** The Voices button only shows once the game has recorded voices. */
