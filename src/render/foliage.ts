@@ -402,37 +402,31 @@ export function setClearView(dist: number, cam: Camera): void {
   eyeProj.value.copy(cam.projectionMatrix);
 }
 
-/** A tree between the camera and what you're looking at sheds its leaves one by one until it's gone, and so does its shadow.
- * Crowns lose whole cards (six vertices each); trunks dissolve. */
-function clears<T extends Material>(m: T, kind: 'leaves' | 'bark', shadow = false): T {
-  return extendShader(m, 'clears' + kind + shadow, (sh) => {
+/** A tree between the camera and what you're looking at draws down into the ground, and so does its shadow. (It shrinks
+ * rather than dissolves, because one caught halfway then still looks like a tree, only a smaller one.) */
+function clears<T extends Material>(m: T, shadow = false): T {
+  return extendShader(m, 'clears' + shadow, (sh) => {
     sh.uniforms.uClear = clearView;
     sh.uniforms.uEyeView = eyeView;
     sh.uniforms.uEyeProj = eyeProj;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vClear;\nuniform float uClear;\nuniform mat4 uEyeView, uEyeProj;').replace('#include <begin_vertex>', `#include <begin_vertex>
-  vClear = 0.0;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uClear;\nuniform mat4 uEyeView, uEyeProj;').replace('#include <begin_vertex>', `#include <begin_vertex>
 #ifdef USE_INSTANCING
   if (uClear > 0.0) {
     vec4 heart = uEyeView * (instanceMatrix * vec4(0.0, 0.75, 0.0, 1.0)), onScreen = uEyeProj * heart;
     float far = -heart.z;
     vec2 at = onScreen.xy / max(onScreen.w, 0.01);
     // a tree behind the camera hides nothing, but its shadow stays only if it's well clear
-    vClear = max(smoothstep(0.83, 0.79, far / uClear) * smoothstep(0.88, 0.84, length(at * vec2(0.85, 0.8))) * step(0.0, far), smoothstep(1.9, 1.7, far) * step(${shadow ? '-0.5' : '-9.0'}, far));
-${kind === 'leaves' ? `    float cardId = float(gl_VertexID / 6);
-    bool heartwood = abs(uv.x - 0.5) + abs(uv.y - 0.5) < 0.001;
-    if (vClear > (heartwood ? 0.05 : 0.02 + 0.97 * fract(sin(cardId * 12.9898) * 43758.5453))) transformed = vec3(0.0, -90.0, 0.0);` : ''}
+    float gone = max(smoothstep(0.83, 0.79, far / uClear) * smoothstep(0.88, 0.84, length(at * vec2(0.85, 0.8))) * step(0.0, far), smoothstep(1.9, 1.7, far) * step(${shadow ? '-0.5' : '-9.0'}, far));
+    transformed *= 1.0 - gone;
   }
 #endif`);
-    if (kind === 'bark') sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vClear;').replace('#include <map_fragment>', `
-  if (vClear > 0.01 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < vClear) discard;
-#include <map_fragment>`);
   });
 }
 
 /** Cards show the crown's shading from both sides, and light glows through leaves against the sun. */
 function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLambertMaterial {
   const m = snowy(sways(worldMat(new MeshLambertMaterial({ map, vertexColors: true, side: DoubleSide, alphaTest: 0.5, alphaToCoverage: true })), 'leaves', true), 0.85, false, 0.5);
-  return extendShader(held ? m : clears(m, 'leaves'), 'leafy' + sheds, (sh) => {
+  return extendShader(held ? m : clears(m), 'leafy' + sheds, (sh) => {
     sh.uniforms.uBare = bare.uBare;
     // a far tree's trunk is part of this mesh: it takes no tint, and an opaque spot of the leaf picture
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWood;')
@@ -456,12 +450,12 @@ function leafMaterial(map: CanvasTexture, sheds: boolean, held = false): MeshLam
 }
 
 function leafDepth(map: CanvasTexture): MeshDepthMaterial {
-  return clears(sways(bent(new MeshDepthMaterial({ map, alphaTest: 0.4, side: DoubleSide })), 'leafdepth', true), 'leaves', true);
+  return clears(sways(bent(new MeshDepthMaterial({ map, alphaTest: 0.4, side: DoubleSide })), 'leafdepth', true), true);
 }
 
 /** A trunk's shadow, which goes when its tree melts out of the way. */
 export function barkDepth(): MeshDepthMaterial {
-  return clears(sways(bent(new MeshDepthMaterial()), 'barkdepth'), 'bark', true);
+  return clears(sways(bent(new MeshDepthMaterial()), 'barkdepth'), true);
 }
 
 export interface TreeParts {
@@ -520,7 +514,7 @@ export function foliageMaterials(): FoliageMaterials {
   twigMap = sprayTexture('twig');
   return (mats = {
     leaf: leafMaterial(leafT, true), pine: leafMaterial(pineT, false),
-    bark: clears(sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark'), 'bark'),
+    bark: clears(sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark')),
     held: { leaf: leafMaterial(leafT, true, true), pine: leafMaterial(pineT, false, true), bark: sways(worldMat(new MeshLambertMaterial({ vertexColors: true })), 'bark') },
     rock: snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true })))),
     flower: extendShader(sways(tintable(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), 'flower'), 'flowerlit', (sh) => {

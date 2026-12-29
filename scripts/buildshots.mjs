@@ -37,7 +37,7 @@ try {
       window.__settle(60); // let a new home finish rising
       // turned so that the front is `yaw` round from the camera
       const B = hv.renderer.buildings, ms = it.home ? (it.home.clay ? B.clayHomes : B.homes)[it.home.lv] : it.struct ? (it.struct.clay ? B.clayStructs : B.structs)[it.struct.k] : null;
-      const e = ms?.find((m) => m.count)?.instanceMatrix.array, a = (e ? Math.atan2(e[8], e[10]) : 0) + yaw;
+      const e = ms?.m.find((m) => m.count)?.instanceMatrix.array, a = (e ? Math.atan2(e[8], e[10]) : 0) + yaw;
       const g = r.fy, apply = r.apply;
       r.apply = r.update = () => { cam.position.set(r.fx + Math.sin(a) * wide * 2.1 * near, g + wide * high * near, r.fz + Math.cos(a) * wide * 2.1 * near); cam.lookAt(r.fx, g + wide * 0.42, r.fz); cam.updateMatrixWorld(); };
       window.__step(16);
