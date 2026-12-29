@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 const require = createRequire(import.meta.url);
 
 /** Open the game from source (with `save`, in the village of that save file). Returns the page, the errors it logs, and `finish()`, which closes everything and exits 1 on errors. */
-export async function openStage({ width = 1280, height = 800, scale = 1, query = '&seed=42&q=high', save = null, port = 4190 + Math.floor(Math.random() * 700) } = {}) {
+export async function openStage({ width = 1280, height = 800, scale = 1, query = '&seed=42&q=high', save = null, init = null, port = 4190 + Math.floor(Math.random() * 700) } = {}) {
   const { chromium } = require('playwright');
   mkdirSync('shots', { recursive: true });
   const server = await createServer({ server: { port, strictPort: true, hmr: false }, logLevel: 'error' });
@@ -17,6 +17,7 @@ export async function openStage({ width = 1280, height = 800, scale = 1, query =
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
   page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !/GPU stall/.test(m.text())) errors.push(m.text().slice(0, 3000)); });
   page.on('pageerror', (e) => errors.push(e.message));
+  if (init) await page.addInitScript(init);
   await page.addInitScript(() => {
     let q = [], now = 1000;
     window.requestAnimationFrame = (f) => q.push(f);

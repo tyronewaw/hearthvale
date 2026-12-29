@@ -635,14 +635,20 @@ function againstSky(cx: number, cy: number): { x: number; y?: number; z: number 
 }
 
 /** Where the hand hovers and how it's posed, from what the player is doing. */
+/** The hand on the creature is of a size to stroke it, but from high up it never shrinks to a speck. */
+const petHand = (sc: number): number => {
+  const usual = handSize(rig.dist);
+  return Math.max(Math.min(usual, 0.5 + sc * 0.27), usual * 0.6);
+};
 function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3; scale?: number; touch?: boolean } {
   if (!controls.pointer) return { target: null, pose: 'open' };
   const hit = controls.hover ?? againstSky(controls.pointer.x, controls.pointer.y);
+  let roof: Vector3 | null = null; // (a home pointed at)
   let h = 1.45, pose: HandPose = 'open';
   const P = sim.S.pet, drawing = controls.drawing;
   if (handAnim.t > 0 && P && !drawing) {
     // stroke along the pet's back, or a quick swat
-    const c = R.pet.centre, sc = PET_STAGE_SCALE[petStage(P)]!, size = Math.min(handSize(rig.dist), 0.5 + sc * 0.27);
+    const c = R.pet.centre, sc = PET_STAGE_SCALE[petStage(P)]!, size = petHand(sc);
     const k = handAnim.k === 'slap' ? Math.max(0, handAnim.t / 0.45) : 0, right = rig.axes().right;
     // the pet's centre is stored with the bend applied; undo it, since the hand is bent in its shader
     const at = petAt(controls.pointer.x, controls.pointer.y, 0.1)?.p ?? new Vector3(c.x, c.y + bendDrop(c.x, c.z) + 0.45 * sc, c.z);
@@ -654,7 +660,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     // over the pet the hand lies along its body, and strokes where you rub
     const on = petAt(controls.pointer.x, controls.pointer.y, 0.05) ?? (controls.touching ? petAt(controls.pointer.x, controls.pointer.y, 0.3 * PET_STAGE_SCALE[petStage(P)]!) : null); // (a rub that slips off its edge stays on it)
     if (on) {
-      const size = Math.min(handSize(rig.dist), 0.5 + PET_STAGE_SCALE[petStage(P)]! * 0.27), n = on.n.clone();
+      const size = petHand(PET_STAGE_SCALE[petStage(P)]!), n = on.n.clone();
       // a hand never flattens itself against a flank like a wall: it reaches over, fingers trailing down the side
       n.y = Math.max(n.y, 0.12) + (on.head ? 2.4 : 0.75);
       n.normalize();
@@ -692,6 +698,11 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     pose = 'hold';
     h = 1.05;
   }
+  if (tool === 'hand' && !drawing && controls.hover) {
+    const p = ndc(controls.pointer.x, controls.pointer.y);
+    roof = R.roof(rig.rayFrom(pn.set(p.x, p.y)).ray, hit);
+    if (roof) h = sim.S.held ? 0.8 : 0.5;
+  }
   // tip a little with the slope below
   const S = sim.S, e = 0.6, ht = (x: number, z: number) => standY(S, wrap(x), wrap(z));
   const normal = new Vector3((ht(hit.x - e, hit.z) - ht(hit.x + e, hit.z)) / (2 * e) * 0.5, 1, (ht(hit.x, hit.z - e) - ht(hit.x, hit.z + e)) / (2 * e) * 0.5).normalize();
@@ -701,6 +712,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   // reaching off towards the horizon it grows a little, so it never shrinks to a speck
   const c = rig.camera.position, scale = handSize(Math.min(Math.max(Math.hypot(c.x - hit.x, c.y - ht(hit.x, hit.z), c.z - hit.z), rig.dist), rig.dist * 1.6 + 6));
   const lift = h * (drawing ? scale : Math.max(0.72, scale / 1.35));
+  if (roof) return { target: roof.setY(roof.y + lift), pose, scale };
   return { target: new Vector3(hit.x, hit.y === undefined ? ht(hit.x, hit.z) + lift : hit.y, hit.z), pose, normal, scale };
 }
 

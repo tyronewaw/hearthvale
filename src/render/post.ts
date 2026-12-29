@@ -65,13 +65,22 @@ void main() {
   gl_FragColor = vec4(w > 0.0 ? s / w : c.r, c.g, 0.0, 1.0);
 }`;
 
+/** Whether a colour is a real one: a number, and not without end. (By its bits, as some cards reason a plain comparison away.) */
+const SOUND = /* glsl */ `
+bool sound(vec3 c) {
+  uvec3 b = floatBitsToUint(c) & 0x7f800000u;
+  return b.x != 0x7f800000u && b.y != 0x7f800000u && b.z != 0x7f800000u;
+}`;
+
 const DOWN = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tIn;
 uniform vec2 uPx;
 uniform float uFirst;
+${SOUND}
 vec3 tap(vec2 o) {
-  vec3 c = min(textureLod(tIn, vUv + o * uPx, 0.0).rgb, vec3(24.0));
+  vec3 c = textureLod(tIn, vUv + o * uPx, 0.0).rgb;
+  c = sound(c) ? min(c, vec3(24.0)) : vec3(0.0); // one broken pixel must never glow
   if (uFirst > 0.5) {
     // only what is brighter than white glows; tiny hot spots are held back so they don't flicker
     float m = max(c.r, max(c.g, c.b));
@@ -107,8 +116,20 @@ uniform vec4 uClouds[${CLOUD_SHADE}];
 uniform vec3 uShade;
 uniform float uAO, uBloom, uShadeAmt, uFogNear, uFogFar, uTime, uNight, uGod;
 uniform vec3 uEye;
+${SOUND}
 void main() {
   vec3 c = textureLod(tScene, vUv, 0.0).rgb;
+  if (!sound(c)) {
+    // a broken pixel is filled in from those round it
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    float n = 0.0;
+    c = vec3(0.0);
+    for (int i = 0; i < 9; i++) {
+      vec3 q = texelFetch(tScene, clamp(at + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0), textureSize(tScene, 0) - 1), 0).rgb;
+      if (sound(q)) { c += q; n += 1.0; }
+    }
+    c /= max(n, 1.0);
+  }
   float z = textureLod(tDepth, vUv, 0.0).r;
   if (z < 0.99999) {
     vec4 w = uInvViewProj * vec4(vec3(vUv, z) * 2.0 - 1.0, 1.0);
@@ -131,6 +152,7 @@ void main() {
       c *= mix(vec3(0.20, 0.19, 0.27), vec3(1.0), ao);
     }
   }
+  c *= 1.0 + 0.4 * uNight; // the eye opens wider in the dark
   c += textureLod(tBloom, vUv, 0.0).rgb * uBloom;
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
@@ -140,7 +162,9 @@ void main() {
   float l = dot(g, vec3(0.299, 0.587, 0.114));
   g *= mix(1.0, l * (3.0 - 2.0 * l), 0.2);
   // moonlight: colours fade towards blue in the dark, but not round fires and lamps
-  g = mix(g, vec3(0.62, 0.82, 1.28) * l, uNight * 0.68 * smoothstep(0.10, -0.02, g.r - g.b));
+  // (firelight on grass is amber, not lime: by night green has little of its own to give)
+  g.g = mix(g.g, min(g.g, max(g.r, g.b) * 0.8), uNight * 0.85);
+  g = mix(g, vec3(0.62, 0.82, 1.28) * l, uNight * 0.68 * max(smoothstep(0.10, -0.02, g.r - g.b), 0.9 * smoothstep(0.22, 0.06, l)));
   g += mix(vec3(-0.010, -0.002, 0.016), vec3(0.014, 0.004, -0.012), smoothstep(0.1, 0.8, l));
   // a kind god's world is a touch warmer and richer; a mischievous one's is moodier
   float gl = dot(g, vec3(0.299, 0.587, 0.114));

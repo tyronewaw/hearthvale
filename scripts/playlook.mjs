@@ -1,20 +1,25 @@
 // Plays the game with a real mouse while the clock is stepped by hand, and photographs what the hand does:
 // stroking and slapping the pet, the leash, pulling up a tree, carrying, armfuls from the store, blessings held, poured and thrown.
-// Usage: npm run playlook -- [scene …] [--scale 1] [--pet monkey] [--stage 1] [--size 1280x800] [--ui]
+// Usage: npm run playlook -- [scene …] [--scale 1] [--pet monkey] [--stage 1] [--size 1280x800] [--ui] [--strict: also count broken pixels, see strict.mjs]
 import { writeFileSync } from 'node:fs';
 import { openStage } from './stage.mjs';
+import { strict } from './strict.mjs';
 
 const argv = process.argv.slice(2), opts = {}, names = [];
 for (let i = 0; i < argv.length; i++) {
-  if (argv[i] === '--ui' || argv[i] === '--debug') opts[argv[i].slice(2)] = true;
+  if (argv[i] === '--ui' || argv[i] === '--strict' || argv[i] === '--debug') opts[argv[i].slice(2)] = true;
   else if (argv[i].startsWith('--')) opts[argv[i].slice(2)] = argv[++i];
   else names.push(argv[i]);
 }
 const [w, h] = (opts.size ?? '1280x800').split('x').map(Number);
-const { page, finish } = await openStage({ width: w, height: h, scale: Number(opts.scale) || 1, query: `&seed=${opts.seed ?? 42}&q=${opts.q ?? 'high'}` });
+const { page, errors, finish } = await openStage({ init: opts.strict ? strict : null, width: w, height: h, scale: Number(opts.scale) || 1, query: `&seed=${opts.seed ?? 42}&q=${opts.q ?? 'high'}` });
 const settle = (n, ms = 33) => page.evaluate(([n, ms]) => window.__settle(n, ms), [n, ms]);
 const shot = async (name) => {
   const url = await page.evaluate(() => { window.__step(33); return document.getElementById('cv').toDataURL('image/jpeg', 0.92); });
+  if (opts.strict) {
+    const c = await page.evaluate(() => window.__count());
+    if (c.bad) errors.push(`${name}: ${c.bad} broken pixels at ${JSON.stringify(c.at)}`);
+  }
   if (opts.ui) await page.screenshot({ path: `shots/play-${name}.jpg`, type: 'jpeg', quality: 90 });
   else writeFileSync(`shots/play-${name}.jpg`, Buffer.from(url.split(',')[1], 'base64'));
   console.log(name, opts.debug ? await page.evaluate(() => { const hv = window.__hv, S = hv.sim().S, P = S.pet, r = hv.rig, f = (v) => +v.toFixed(1), pv = hv.renderer.pet; return JSON.stringify({ P: [P.x, P.y].map(f), act: P.act, px: [P.px, P.py].map(f), focus: [r.fx, r.fz].map(f), zoom: f(r.zoom), cam: r.camera.position.toArray().map(f), pet: [pv.centre.x, pv.centre.y, pv.centre.z].map(f), head: pv.headAt.toArray().map(f), start: S.start }); }) : '');
@@ -56,6 +61,44 @@ const petAt = (act = null) => page.evaluate((act) => {
 const petOn = () => page.evaluate(() => { const c = window.__hv.renderer.pet.headAt, v = c.clone(); v.y -= window.__hv.bendDrop(v.x, v.z); v.project(window.__hv.rig.camera); return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight }; });
 
 const SCENES = {
+  // the hand over grass, a hillside, a home, trees and the creature, idle and gripping, near and far: a contact sheet, and how far any of it is under the ground
+  async hand() {
+    const P = await petAt(), spots = await page.evaluate(() => {
+      const hv = window.__hv, S = hv.sim().S, [sx, sy] = S.start, H = S.homes.filter((h) => !h.tribe).sort((a, b) => b.lvl - a.lvl)[0];
+      let hill = [sx, sy], best = 0;
+      for (let y = -16; y <= 16; y++) for (let x = -16; x <= 16; x++) { const g = (i, j) => hv.groundAt(sx + x + i, sy + y + j), k = g(0, 0) - g(0, 1.5); if (k > best && g(0, 1.5) > 0.6) { best = k; hill = [sx + x, sy + y]; } }
+      return { grass: [sx + 2.5, sy + 4], hill, home: [H.x + 0.5, H.y + 0.5] };
+    });
+    spots.creature = [P.x, P.z];
+    const cells = [], zooms = (opts.zooms ?? '0.04,0.2,0.45').split(',').map(Number);
+    for (const [name, [x, z]] of Object.entries(spots).filter(([n]) => !opts.spot || opts.spot.split(',').includes(n))) for (const zoom of zooms) {
+      await page.mouse.up();
+      await look(x, z, zoom, 0);
+      const p = name === 'creature' ? (await petAt(), await settle(1), await petOn()) : await at(x, z, name === 'home' ? 0.6 : 0);
+      await move({ x: p.x + 30, y: p.y + 20 }); await settle(3);
+      await move(p); await settle(14);
+      for (const grip of [false, true]) {
+        if (grip) { if (name === 'creature') break; await page.mouse.down(); for (let i = 1; i < 8; i++) { await move({ x: p.x + i * 3, y: p.y + i }); await settle(1); } await settle(10); }
+        cells.push(await page.evaluate(([label]) => {
+          window.__step(33);
+          const hv = window.__hv, H = hv.renderer.hand, m = H.wrist.matrixWorld;
+          let deep = -9;
+          for (const [px, py, pz] of [[0, -0.1, -0.35], [0.1, -0.1, 0.0], [-0.1, -0.1, 0.0], [0, -0.1, 0.3], [0, -0.1, 0.6], [0, -0.1, 0.9]]) { const q = H.grip.clone().set(px, py, pz).applyMatrix4(m); deep = Math.max(deep, (hv.groundAt(q.x, q.z) - q.y) / H.root.scale.x); }
+          return { label: `${label}  under by ${deep.toFixed(2)} ${H.raise?.toFixed(2)} s${H.root.scale.x.toFixed(2)}`, url: document.getElementById('cv').toDataURL('image/jpeg', 0.9) };
+        }, [`${name} ${zoom}${grip ? ' grip' : ''}`]));
+      }
+      await page.mouse.up();
+      await page.keyboard.press('Escape'); await settle(30);
+    }
+    const cols = Number(opts.cols ?? 6), cw = opts.cols ? w : 480, ch = Math.round((cw * h) / w);
+    const url = await page.evaluate(async ({ cells, cw, ch, cols }) => {
+      const c = document.createElement('canvas'), o = c.getContext('2d'); c.width = cw * cols; c.height = ch * Math.ceil(cells.length / cols); o.font = '15px sans-serif';
+      for (let i = 0; i < cells.length; i++) { const im = new Image(); im.src = cells[i].url; await im.decode(); const x = (i % cols) * cw, y = Math.floor(i / cols) * ch; o.drawImage(im, x, y, cw, ch); o.fillStyle = '#fff'; o.fillText(cells[i].label, x + 8, y + 18); }
+      return c.toDataURL('image/jpeg', 0.9);
+    }, { cells, cw, ch, cols });
+    writeFileSync(`shots/play-hand${opts.tag ?? ''}.jpg`, Buffer.from(url.split(',')[1], 'base64'));
+    console.log(cells.map((c) => c.label).join('\n'));
+  },
   async stroke() {
     const P = await petAt('dance');
     await look(P.x, P.z, 0.03, 0.5);

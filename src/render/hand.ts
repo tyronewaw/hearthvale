@@ -23,25 +23,25 @@ interface Pose {
   /** The thumb swung out (−) or in along the hand (+), and turned to face the fingers. */
   swing: number;
   opp: number;
-  /** The whole hand: nodding, tilting over, and turning. */
+  /** The whole hand: nodding (below 0 the wrist is higher than the fingers, which keeps the arm off the ground), tilting over, and turning. */
   pitch: number;
   roll: number;
   yaw: number;
 }
 
 const POSES: Record<HandPose, Pose> = {
-  open: { f: [[0.16, 0.26, 0.16], [0.22, 0.32, 0.2], [0.3, 0.38, 0.24], [0.38, 0.4, 0.26]], t: [0.12, 0.12, 0.2], spread: 1.15, swing: 0, opp: 0.1, pitch: 0.3, roll: -0.12, yaw: 0.16 },
-  reach: { f: [[0.34, 0.52, 0.36], [0.42, 0.6, 0.4], [0.5, 0.62, 0.42], [0.56, 0.62, 0.42]], t: [0.3, 0.3, 0.35], spread: 1.7, swing: 0.05, opp: 0.55, pitch: 0.6, roll: -0.08, yaw: 0.12 },
-  point: { f: [[0.02, 0.1, 0.06], [1.28, 1.62, 0.9], [1.36, 1.66, 0.95], [1.4, 1.62, 0.95]], t: [0.5, 0.65, 0.75], spread: 0.6, swing: 0.32, opp: 0.75, pitch: 0.62, roll: 0.1, yaw: 0.12 },
+  open: { f: [[0.16, 0.26, 0.16], [0.22, 0.32, 0.2], [0.3, 0.38, 0.24], [0.38, 0.4, 0.26]], t: [0.12, 0.12, 0.2], spread: 1.15, swing: 0, opp: 0.1, pitch: -0.12, roll: -0.12, yaw: 0.16 },
+  reach: { f: [[0.34, 0.52, 0.36], [0.42, 0.6, 0.4], [0.5, 0.62, 0.42], [0.56, 0.62, 0.42]], t: [0.3, 0.3, 0.35], spread: 1.7, swing: 0.05, opp: 0.55, pitch: -0.2, roll: -0.08, yaw: 0.12 },
+  point: { f: [[0.02, 0.1, 0.06], [1.28, 1.62, 0.9], [1.36, 1.66, 0.95], [1.4, 1.62, 0.95]], t: [0.5, 0.65, 0.75], spread: 0.6, swing: 0.32, opp: 0.75, pitch: -0.3, roll: 0.1, yaw: 0.3 },
   // the first finger set down on the land to draw
   write: { f: [[0.3, 0.4, 0.22], [1.3, 1.62, 0.9], [1.38, 1.66, 0.95], [1.42, 1.62, 0.95]], t: [0.5, 0.65, 0.75], spread: 0.6, swing: 0.32, opp: 0.8, pitch: -0.2, roll: -0.1, yaw: 0.62 },
-  grip: { f: [[1.36, 1.66, 0.92], [1.42, 1.7, 0.95], [1.44, 1.7, 0.95], [1.42, 1.62, 0.95]], t: [0.62, 0.72, 0.85], spread: 0.2, swing: 0.32, opp: 0.85, pitch: 0.42, roll: 0, yaw: 0.1 },
-  hold: { f: [[0.72, 0.98, 0.52], [0.84, 1.04, 0.56], [0.92, 1.04, 0.56], [0.98, 0.98, 0.56]], t: [0.45, 0.4, 0.5], spread: 0.85, swing: 0.12, opp: 0.85, pitch: 0.38, roll: -0.06, yaw: 0.1 },
+  grip: { f: [[1.36, 1.66, 0.92], [1.42, 1.7, 0.95], [1.44, 1.7, 0.95], [1.42, 1.62, 0.95]], t: [0.62, 0.72, 0.85], spread: 0.2, swing: 0.32, opp: 0.85, pitch: -0.28, roll: 0, yaw: 0.2 },
+  hold: { f: [[0.72, 0.98, 0.52], [0.84, 1.04, 0.56], [0.92, 1.04, 0.56], [0.98, 0.98, 0.56]], t: [0.45, 0.4, 0.5], spread: 0.85, swing: 0.12, opp: 0.85, pitch: -0.1, roll: -0.06, yaw: 0.1 },
   // thumb and two fingers meet; what they hold hangs in plain sight below the tips
-  pinch: { f: [[0.92, 0.72, 0.34], [1.0, 0.78, 0.36], [0.72, 0.66, 0.4], [0.58, 0.6, 0.4]], t: [0.5, 0.42, 0.3], spread: 0.55, swing: 0.3, opp: 0.95, pitch: 0.12, roll: -0.25, yaw: 0.5 },
+  pinch: { f: [[0.92, 0.72, 0.34], [1.0, 0.78, 0.36], [0.72, 0.66, 0.4], [0.58, 0.6, 0.4]], t: [0.5, 0.42, 0.3], spread: 0.55, swing: 0.3, opp: 0.95, pitch: -0.1, roll: -0.25, yaw: 0.5 },
   // a fist round a trunk, thumb side up, like someone holding a torch
   club: { f: [[1.0, 1.25, 0.7], [1.06, 1.3, 0.72], [1.1, 1.3, 0.72], [1.12, 1.24, 0.7]], t: [0.55, 0.55, 0.6], spread: 0.35, swing: 0.25, opp: 0.8, pitch: -0.35, roll: -1.15, yaw: 0.35 },
-  stroke: { f: [[0.2, 0.24, 0.14], [0.26, 0.28, 0.16], [0.32, 0.32, 0.18], [0.4, 0.36, 0.2]], t: [0.2, 0.15, 0.2], spread: 0.95, swing: -0.02, opp: 0.2, pitch: 0.16, roll: -0.1, yaw: 0.95 },
+  stroke: { f: [[0.2, 0.24, 0.14], [0.26, 0.28, 0.16], [0.32, 0.32, 0.18], [0.4, 0.36, 0.2]], t: [0.2, 0.15, 0.2], spread: 0.95, swing: -0.02, opp: 0.2, pitch: -0.1, roll: -0.1, yaw: 0.95 },
   cup: { f: [[0.36, 0.5, 0.34], [0.3, 0.46, 0.32], [0.34, 0.48, 0.34], [0.46, 0.54, 0.38]], t: [0.1, 0.25, 0.3], spread: 1.7, swing: -0.05, opp: 0.25, pitch: -0.12, roll: 2.85, yaw: -0.1 },
   // the cupped palm turned over to let what is in it slide out
   tip: { f: [[0.3, 0.42, 0.28], [0.26, 0.4, 0.26], [0.3, 0.42, 0.28], [0.4, 0.46, 0.32]], t: [0.1, 0.2, 0.25], spread: 1.3, swing: -0.05, opp: 0.2, pitch: 0.35, roll: 2.0, yaw: -0.1 },
@@ -53,10 +53,22 @@ const CHAINS = rig.chains.map((c) => ({ at: new Vector3(...(c.at as [number, num
 const THUMB = 4;
 /** Each finger's rest fan angle. */
 const FAN = CHAINS.map((c) => 2 * Math.atan2(c.rest.y, c.rest.w));
-const UP = new Vector3(0, 1, 0), FWD = new Vector3(0, 0, 1), SIDE = new Vector3(1, 0, 0), tv = new Vector3(), tq = new Quaternion(), tq2 = new Quaternion(), tq3 = new Quaternion();
+const UP = new Vector3(0, 1, 0), FWD = new Vector3(0, 0, 1), SIDE = new Vector3(1, 0, 0), tv = new Vector3(), tv2 = new Vector3(), tq = new Quaternion(), tq2 = new Quaternion(), tq3 = new Quaternion();
+
+/** What the hand has to keep clear of: where the eye is, and how high the land, a roof or the creature reaches at a point of the world. */
+export interface Under {
+  eye: Vector3;
+  top(x: number, z: number): number;
+}
+/** Round lumps of the hand and arm (in the wrist's space): x, y, z, radius. */
+const BULK = [[0.1, 0, -0.05, 0.1], [-0.1, 0, -0.05, 0.1], [0, 0, -0.3, 0.1], [0, 0, 0.2, 0.12], [0, 0, 0.45, 0.13], [0, 0, 0.7, 0.13], [0, 0, 0.88, 0.12]] as const;
+/** Poses with something in the hand, or a blessing above it. */
+const LADEN: ReadonlySet<HandPose> = new Set<HandPose>(['hold', 'pinch', 'club', 'cup', 'tip']);
 
 /** What kind of god the hand belongs to, −1 (mischievous: ruddy, dark-nailed) to 1 (kind: pale gold and glowing). */
 export const uGod = { value: 0 };
+/** How brightly the arm's far end shines, and how much of its own light the hand has: more of one, less of the other, by night. */
+const uArm = { value: 1.1 }, uGlow = { value: 0 };
 /** A blessing in the hand lights the sun painted on it, 0..1. */
 const uPower = { value: 0 };
 
@@ -84,7 +96,7 @@ function clear<T extends Material>(m: T): T {
 function skinMaterial(map: Texture, end: boolean): MeshStandardMaterial {
   // The last, fading stretch is drawn on its own without depth, or the soft shading would darken the sky behind it.
   return extendShader(worldMat(new MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.55, depthWrite: !end })), end ? 'godhand-end' : 'godhand', (sh) => {
-    Object.assign(sh.uniforms, { uTime: groundUniforms.uTime, uGod, uPower, uRelief: { value: map } });
+    Object.assign(sh.uniforms, { uTime: groundUniforms.uTime, uGod, uPower, uArm, uGlow, uRelief: { value: map } });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', VERT)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRest = position;\n  vUp = normal.y;\n  vShade = made.x;')
       // the hand's own x and z, as posed, so the relief leans the right way on a bent finger
@@ -92,7 +104,7 @@ function skinMaterial(map: Texture, end: boolean): MeshStandardMaterial {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vRest, vAxisX, vAxisZ;
 varying float vUp, vShade;
-uniform float uTime, uGod, uPower;
+uniform float uTime, uGod, uPower, uArm, uGlow;
 uniform sampler2D uRelief;
 float gInk, gCrease;
 vec3 gRelief;
@@ -129,7 +141,7 @@ float sunInk(vec2 s) {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.115, 0.40), gInk * (0.9 - 0.35 * gCrease));
     // the arm breaks up into rising streaks of light
     float wisp = 0.5 + 0.28 * sin(p.x * 34.0 + p.z * 9.0 - uTime * 2.2) + 0.22 * sin(p.x * 61.0 + p.y * 40.0 + uTime * 3.1);
-    diffuseColor.a = pow(1.0 - smoothstep(0.62, 1.24, p.z + (wisp - 0.5) * 0.07), 1.5);
+    diffuseColor.a = pow(1.0 - smoothstep(0.46, 1.0, p.z + (wisp - 0.5) * 0.07), 1.5);
     if (${end ? 'diffuseColor.a < 0.004 || diffuseColor.a >= 0.2' : 'diffuseColor.a < 0.2'}) discard;
   }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.52 + gCrease * 0.25 - gInk * 0.08;')
@@ -137,7 +149,7 @@ float sunInk(vec2 s) {
   normal = normalize(normal - (normalize(vAxisX) * gRelief.x + normalize(vAxisZ) * gRelief.y) * 1.0);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   float rim = max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition))));
-  totalEmissiveRadiance += vec3(1.0, 0.72, 0.32) * pow(smoothstep(0.55, 1.2, vRest.z), 1.2) * 1.1;
+  totalEmissiveRadiance += vec3(1.0, 0.72, 0.32) * pow(smoothstep(0.42, 1.0, vRest.z), 1.2) * uArm;
   totalEmissiveRadiance += vec3(1.0, 0.78, 0.42) * max(uGod, 0.0) * pow(rim, 2.2) * 0.55;
   totalEmissiveRadiance += vec3(0.25, 0.55, 1.0) * gInk * uPower * (1.1 + 0.35 * sin(uTime * 3.0 - length(vRest.xz - vec2(0.004, 0.022)) * 40.0));
   {
@@ -146,6 +158,7 @@ float sunInk(vec2 s) {
     float crack = smoothstep(0.10, 0.0, abs(sin(k.x) * sin(k.z) + 0.25 * sin(k.y * 2.0)));
     totalEmissiveRadiance += vec3(1.0, 0.22, 0.04) * crack * max(-uGod - 0.35, 0.0) * (0.9 + 0.3 * sin(uTime * 2.0));
   }
+  totalEmissiveRadiance += diffuseColor.rgb * uGlow; // a god's hand is never lost in the dark
   // light through flesh at the edges
   totalEmissiveRadiance += diffuseColor.rgb * vec3(0.62, 0.17, 0.09) * pow(rim, 2.4) * 0.55;`);
   });
@@ -156,8 +169,8 @@ function innerMaterial(): MeshBasicMaterial {
   return extendShader(worldMat(new MeshBasicMaterial({ color: 0xffffff, transparent: true, side: BackSide, fog: false, depthWrite: false })), 'godhand-inner', (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vAlong;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vAlong = position.z;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAlong;').replace('#include <color_fragment>', `#include <color_fragment>
-  diffuseColor.rgb = mix(vec3(0.62, 0.30, 0.16), vec3(1.0, 0.74, 0.42), smoothstep(0.3, 0.95, vAlong));
-  diffuseColor.a = pow(1.0 - smoothstep(0.62, 1.24, vAlong), 1.5);`);
+  diffuseColor.rgb = mix(vec3(0.62, 0.30, 0.16), vec3(1.0, 0.74, 0.42), smoothstep(0.2, 0.8, vAlong));
+  diffuseColor.a = pow(1.0 - smoothstep(0.46, 1.0, vAlong), 1.5);`);
   });
 }
 
@@ -211,6 +224,9 @@ export class Hand {
   /** Inside the curled fingers, where a rope is held. */
   readonly fist = new Vector3();
   private lean = new Quaternion();
+  /** How far it has been brought up, out of the way of what lies under it. */
+  private raise = 0;
+  private hoist = 0;
   /** How long the finger has been down, 0..1. */
   private writing = 0;
 
@@ -259,7 +275,7 @@ export class Hand {
     skin.setAttribute('color', skin.getAttribute('color') as BufferAttribute);
     // after the water, as the arm fades away: its far end first, seen from inside and out
     const end = skin.clone(), at = skin.getAttribute('position'), ix = Array.from(skin.getIndex()!.array), far: number[] = [];
-    for (let i = 0; i < ix.length; i += 3) if (Math.max(at.getZ(ix[i]!), at.getZ(ix[i + 1]!), at.getZ(ix[i + 2]!)) > 0.55) far.push(ix[i]!, ix[i + 1]!, ix[i + 2]!);
+    for (let i = 0; i < ix.length; i += 3) if (Math.max(at.getZ(ix[i]!), at.getZ(ix[i + 1]!), at.getZ(ix[i + 2]!)) > 0.42) far.push(ix[i]!, ix[i + 1]!, ix[i + 2]!);
     end.setIndex(far);
     add(end, clear(innerMaterial())).renderOrder = 2.8;
     add(end, clear(skinMaterial(map, true))).renderOrder = 2.9;
@@ -276,6 +292,50 @@ export class Hand {
     return out.set(0, -0.022, -CHAINS[f]!.lens[2]! * 0.82).applyMatrix4(this.joints[f]![2]!.whole.matrixWorld);
   }
 
+  /**
+   * Bring the whole hand up until no part of it, forearm included, is inside the land, a roof or the creature. An empty hand comes
+   * towards the eye, so that it stays over what it points at; a laden one goes straight up, so that what it holds stays put.
+   */
+  private clearOf(under: Under, dt: number, scale: number, pose: HandPose): void {
+    const way = tv2.copy(under.eye).sub(this.root.position), far = way.length();
+    way.divideScalar(far || 1);
+    if (way.y < 0.35 || LADEN.has(pose)) way.set(0, 1, 0);
+    /** How deep the worst of it would be, were the hand moved that far towards the eye and then that far up. */
+    const deep = (on: number, up: number): number => {
+      let d = -1e9;
+      const feel = (r: number) => {
+        tv.addScaledVector(way, on);
+        d = Math.max(d, under.top(tv.x, tv.z) + r * scale - tv.y - up);
+      };
+      for (const [x, y, z, r] of BULK) {
+        tv.set(x, y, z).applyMatrix4(this.wrist.matrixWorld);
+        feel(r);
+      }
+      for (let f = 0; f < 5; f++) {
+        this.tip(f, tv);
+        feel(0.03);
+      }
+      return d;
+    };
+    // (the land may rise on the way, so it feels again from where it has got to)
+    let on = 0;
+    for (let i = 0; i < 4; i++) on = Math.max(0, Math.min(far * 0.4, on + deep(on, 0) / way.y));
+    const up = Math.max(0, deep(on, 0));
+    // (up at once, or it would be seen to sink; down again gently)
+    const ease = (now: number, want: number) => now + (want - now) * (1 - Math.exp(-dt * (want > now ? 30 : 7)));
+    this.raise = ease(this.raise, on);
+    this.hoist = ease(this.hoist, up);
+    this.root.position.addScaledVector(way, this.raise);
+    this.root.position.y += this.hoist;
+    this.root.updateMatrixWorld(true);
+  }
+
+  /** How deep the night is, 0..1. */
+  set night(v: number) {
+    uArm.value = 1.1 - 0.95 * v;
+    uGlow.value = 0.22 * v;
+  }
+
   /** A blessing held in the hand lights its painted sun. */
   set power(v: number) {
     uPower.value += (v - uPower.value) * 0.15;
@@ -285,7 +345,7 @@ export class Hand {
    * Move toward `target` (world position, already placed near the camera focus) facing
    * along `yaw`, blending into `pose`. `scale` keeps it a steady size on screen; with `touch`, `target` is where the palm goes.
    */
-  update(dt: number, time: number, target: Vector3 | null, yaw: number, pose: HandPose, scale = 1.35, normal: Vector3 | null = null, touch = false): void {
+  update(dt: number, time: number, target: Vector3 | null, yaw: number, pose: HandPose, scale = 1.35, normal: Vector3 | null = null, touch = false, under: Under | null = null): void {
     this.root.scale.setScalar(scale);
     this.root.visible = !!target;
     if (!target) {
@@ -302,11 +362,15 @@ export class Hand {
     this.pos.lerp(target, k);
     this.vel.lerp(prev.sub(this.pos).multiplyScalar(-1 / Math.max(dt, 1e-3)), 1 - Math.exp(-dt * 8));
 
+    // from low down you would look straight up its sleeve, so the arm hangs lower the lower the eye is
+    let nod = POSES[pose].pitch;
+    if (under && !touch && !LADEN.has(pose) && pose !== 'write' && pose !== 'slap') nod = Math.max(nod, 0.6 - Math.asin(Math.max(-0.2, Math.min(1, (under.eye.y - target.y) / Math.max(0.1, under.eye.distanceTo(target))))));
+
     // blend joint angles toward the pose; the outer fingers follow a moment after the index
     const P = POSES[pose], C = this.cur, rate = (r: number) => 1 - Math.exp(-dt * r), b = rate(14);
     for (let f = 0; f < 4; f++) for (let s = 0; s < 3; s++) C.f[f]![s]! += (P.f[f]![s]! - C.f[f]![s]!) * rate(17 - f * 2.2);
     for (let s = 0; s < 3; s++) C.t[s]! += (P.t[s]! - C.t[s]!) * b;
-    for (const key of ['spread', 'swing', 'opp', 'pitch', 'roll', 'yaw'] as const) C[key] += (P[key] - C[key]) * b;
+    for (const key of ['spread', 'swing', 'opp', 'pitch', 'roll', 'yaw'] as const) C[key] += ((key === 'pitch' ? nod : P[key]) - C[key]) * b;
 
     uClear.value += ((pose === 'write' ? 1.4 * scale : 0) - uClear.value) * b;
     if (uClear.value < 0.01) uClear.value = 0;
@@ -346,6 +410,7 @@ export class Hand {
     this.wrist.rotation.set(C.pitch + Math.max(-0.4, Math.min(0.4, fwdV * 0.03)) + Math.sin(time * 1.1) * 0.015 * idle, C.yaw, C.roll - Math.max(-0.5, Math.min(0.5, sideV * 0.04)) + wob, 'YXZ');
     this.wrist.position.x = wob * 0.6;
     this.root.updateMatrixWorld(true);
+    if (under && pose !== 'write') this.clearOf(under, dt, scale, pose);
     if (pose === 'pinch') {
       // between the tips of the thumb and the first finger
       this.tip(0, this.grip);

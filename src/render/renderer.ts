@@ -1,18 +1,20 @@
 import {
   Box3, Color, ConeGeometry, CylinderGeometry, Frustum, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, PointLight,
-  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, NoToneMapping, Quaternion, Scene, Vector3, WebGLRenderer, type Fog,
+  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, NoToneMapping, Quaternion, Scene, type Ray, Vector3, WebGLRenderer, type Fog,
 } from 'three';
 import type { FlyerPose } from '../physics/physics';
-import { Hand, type HandPose } from './hand';
+import { Hand, type HandPose, type Under } from './hand';
+import { HOMES, STRUCT_MODELS } from './housemodels';
 import type { StructKind, ToolId } from '../sim/defs';
 import type { SimEvent } from '../sim/events';
 import { petPulls } from '../sim/pet';
 import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
 import { hash2 } from '../sim/rng';
+import { centreX, centreY, sizeOf } from '../sim/village';
 import { CHUNK, CHUNKS, N, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
-import { Buildings } from './buildings';
+import { Buildings, scaleFor } from './buildings';
 import type { CameraRig } from './camera-rig';
 import { Clouds } from './clouds';
 import { turnLeaves } from './particles';
@@ -223,6 +225,38 @@ export class GameRenderer {
     if (q.tier !== 'low') this.scene.add((this.lamp = new PointLight('#ffd9a0', 0, 7, 1.5)));
   }
 
+  /** What the hand must not sink into: the land, the roofs near it, and (unless it means to touch it) the creature. */
+  private under(at: Vector3, touching: boolean, wide = 0): Under {
+    const S = this.S, near: [number, number, number, number][] = [], reach = Math.max(wide, 3 + handSize(this.rig.dist) * 1.6);
+    const add = (x: number, y: number, r: number, h: number, base = standY(S, wrap(x), wrap(y))) => {
+      const dx = wd(at.x, x), dz = wd(at.z, y);
+      if (Math.hypot(dx, dz) < reach + r) near.push([at.x + dx, at.z + dz, r, base + h]);
+    };
+    for (const h of S.homes) add(h.x + 0.5, h.y + 0.5, HOMES[h.lv]!.r, HOMES[h.lv]!.h);
+    for (const s of S.structs) { const m = STRUCT_MODELS[s.k], k = scaleFor(sizeOf(s)); add(centreX(s), centreY(s), m.r * k, m.h * k * Math.min(1, s.prog)); }
+    if (!touching) for (const t of this.pet.trunk()) add(t.at.x, t.at.z, t.r, t.at.y + t.r, 0);
+    return {
+      eye: this.rig.camera.position,
+      top: (x, z) => {
+        let y = standY(S, wrap(x), wrap(z));
+        // (a roof falls away towards its eaves)
+        for (const [cx, cz, r, h] of near) { const d = Math.hypot(x - cx, z - cz) / r; if (d < 1) y = Math.max(y, y + (h - y) * (1 - 0.45 * d * d)); }
+        return y;
+      },
+    };
+  }
+
+  /** Where the pointer's ray first meets a roof on its way to the land at `to`, or null: the hand goes over a home it points at, not behind it. */
+  roof(ray: Ray, to: { x: number; z: number }): Vector3 | null {
+    const far = Math.hypot(to.x - ray.origin.x, to.z - ray.origin.z) / Math.max(0.05, Math.hypot(ray.direction.x, ray.direction.z)), from = Math.max(0, far - 14), at = v3.set(to.x, 0, to.z), { top } = this.under(at, true, 14);
+    for (let i = 0, n = Math.ceil((far - from) / 0.15); i < n; i++) {
+      const p = ray.at(from + i * 0.15, new Vector3()), y = top(p.x, p.z);
+      p.y += bendDrop(p.x, p.z);
+      if (p.y < y && y > standY(this.S, wrap(p.x), wrap(p.z)) + 0.05) return p.setY(y);
+    }
+    return null;
+  }
+
   /** The hand has just taken a tree or rock out of the ground here: show the tug, and the hole it leaves. */
   uproot(x: number, z: number, tree: boolean): void {
     this.pull = { x, y: surfaceY(this.S, x, z), z, t: 0, tree };
@@ -348,7 +382,8 @@ export class GameRenderer {
 
     // The god hand, and what it holds hanging from its grip.
     // The hand keeps a steady size on screen (like a cursor), whatever the zoom.
-    this.hand.update(view.dt, time, view.handTarget, this.rig.yaw, view.handPose, view.handScale ?? handSize(this.rig.dist), view.handNormal, view.handTouch);
+    this.hand.night = this.sky.night;
+    this.hand.update(view.dt, time, view.handTarget, this.rig.yaw, view.handPose, view.handScale ?? handSize(this.rig.dist), view.handNormal, view.handTouch, view.handTarget ? this.under(view.handTarget, !!view.handTouch) : null);
     const extra: Figure[] = [];
     const nt = [0, 0, 0];
     let nr = 0;
@@ -474,7 +509,9 @@ export class GameRenderer {
       this.lamp.color.copy(on ? L.color : LAMP);
       this.lamp.intensity = view.handTarget ? (on ? L.power * (1.2 + this.sky.night * 3) * size * 0.5 : this.sky.night * 0.9 * size * 0.5) : 0;
       this.lamp.distance = 5 + size * 1.6;
-      this.lamp.position.copy(on ? this.hand.palm : this.hand.grip);
+      if (on) this.lamp.position.copy(this.hand.palm);
+      // its own glow comes from over the back of the hand, so that it shows the hand as well as what lies under it
+      else this.lamp.position.copy(this.rig.camera.position).sub(this.hand.root.position).setLength(size * 0.9).add(this.hand.root.position).setY(this.hand.root.position.y + size * 0.9);
       this.lamp.position.y -= bendDrop(this.lamp.position.x, this.lamp.position.z);
     }
     this.rocks.count = nr;
