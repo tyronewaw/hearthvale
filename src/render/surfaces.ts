@@ -1,5 +1,6 @@
 import { Color, DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, MeshDepthMaterial, RGBAFormat, RepeatWrapping, UnsignedByteType, Vector3, type BufferAttribute, type Material } from 'three';
 import sheetUrl from '../assets/surfaces.webp?url';
+import { N as WORLD } from '../sim/world';
 import { bent } from './bend';
 import { markUniforms } from './border';
 import { groundUniforms } from './ground';
@@ -175,10 +176,10 @@ vHouse = 0.0;
 vSoul = vec2(0.0);
 #ifdef USE_INSTANCING
   // how its people feel about you, and whether it is about to come down (see the jagged ring in border.ts)
-  { vec2 at = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz, off = mod(at - uCursor.xy + 64.0, 128.0) - 64.0;
-    vSoul = vec2(textureLod(uLand, at / 128.0, 0.0).r * 2.55 - 1.28, uCursor.w > 2.5 && dot(off, off) < 0.16 ? 1.0 : 0.0); }
+  { vec2 at = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz, off = mod(at - uCursor.xy + ${WORLD / 2}.0, ${WORLD}.0) - ${WORLD / 2}.0;
+    vSoul = vec2(textureLod(uLand, at / ${WORLD}.0, 0.0).r * 2.55 - 1.28, uCursor.w > 2.5 && dot(off, off) < 0.16 ? 1.0 : 0.0); }
   // (each house's own number, the same whichever side of the wrap it is drawn on)
-  vHouse = fract(sin(dot(floor(mod(instanceMatrix[3].xz, 128.0) * 4.0 + 0.5), vec2(12.9898, 78.233))) * 43758.5453);
+  vHouse = fract(sin(dot(floor(mod(instanceMatrix[3].xz, ${WORLD}.0) * 4.0 + 0.5), vec2(12.9898, 78.233))) * 43758.5453);
 #endif
 ${tribe ? 'vCut = -9.0;' : ''}
 #ifdef USE_INSTANCING_COLOR

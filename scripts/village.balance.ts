@@ -2,7 +2,7 @@
  * Balance probe: a scripted, reasonably diligent player on a fresh planet. Every few
  * seconds it flattens land around homes (when reshaping is in play), feeds trees to the Hearth, builds farms and
  * lumber camps, and staffs them. Prints one row per in-game day.
- *   npm run balance            (DAYS=40 SEED=42 to change; STYLE=kind|wicked|mixed|cruel also acts like that sort of god every 15 s, and STYLE=idle never does; HANDS=you|both|them says who builds: with `them` the robot leaves the village alone, with `you` it puts the homes down too; FLAT=0 never levels land; SAVE=file writes the village as a save, for `npm run perf -- --save file`; LOAD=file carries on from one)
+ *   npm run balance            (DAYS=40 SEED=42 to change; STYLE=kind|wicked|mixed|cruel also acts like that sort of god every 15 s, and STYLE=idle never does; HANDS=you|both|them says who builds: with `them` the robot leaves the village alone, with `you` it puts the homes down too; FLAT=0 never levels land; SAVE=file writes the village as a save, for `npm run perf -- --save file`; LOAD=file carries on from one; SIZE=128 is a planet as they were before they grew)
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';
@@ -18,12 +18,14 @@ import { ADULT, ELDER, years } from '../src/sim/people';
 import { deserialize, serialize } from '../src/sim/save';
 import { whyNot } from '../src/sim/building';
 import { hearth, startle, tribePop, workersAt } from '../src/sim/village';
-import { DAY, TICK, idx, tdist, wrap, type Hands } from '../src/sim/world';
+import { BIG, DAY, TICK, idx, tdist, wrap, setSize, type Hands } from '../src/sim/world';
 
 const DAYS = Number(process.env.DAYS ?? 30), SEED = Number(process.env.SEED ?? 42), STYLE = process.env.STYLE ?? '', WHO = (process.env.HANDS ?? 'both') as Hands, FLAT = process.env.FLAT !== '0';
 
 it(`balance: ${DAYS} days, seed ${SEED}`, () => {
-  const sim = process.env.LOAD ? new Sim(deserialize(readFileSync(process.env.LOAD, 'utf8'))!) : Sim.newWorld(SEED), S = sim.S, R = sim.rng;
+  const kept = process.env.LOAD ? readFileSync(process.env.LOAD, 'utf8') : null;
+  setSize(kept ? JSON.parse(kept).n : Number(process.env.SIZE ?? BIG));
+  const sim = kept ? new Sim(deserialize(kept)!) : Sim.newWorld(SEED), S = sim.S, R = sim.rng;
   sim.setHands(WHO);
   const rows: string[] = ['day   pop homes  sett maxLv   food   wood  power    cap belief  bel%  pray  farms  work   red joined  kid% old%  couples nurs shrn love% dread% nature  mood  want   homes by size   road hearth lumber sites'];
   let next = 0, prayed = 0, act = 5, turn = 0;
@@ -144,7 +146,7 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
   const cap = S.homes.filter((b) => b.tribe === 0).reduce((n, b) => n + BMAX[b.lv]!, 0);
   rows.push(`home capacity ${cap}, best pop ${S.best}`);
   mkdirSync('shots', { recursive: true });
-  writeFileSync(process.env.OUT ?? 'shots/balance.txt', rows.join('\n') + '\n');
+  writeFileSync(process.env.OUT ?? process.env.OUT ?? 'shots/balance.txt', rows.join('\n') + '\n');
   if (process.env.SAVE) writeFileSync(process.env.SAVE, serialize(sim.S));
   console.log(rows.join('\n'));
 });

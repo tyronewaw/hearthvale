@@ -34,7 +34,7 @@ try {
       if (it.road) {
         // a piece of paving cut from the ground itself, seen from above, with soft edges
         S.homes = []; S.structs = []; S.tree.fill(0); S.rock.fill(0); S.flower.fill(0); S.bush?.fill(0); S.h.fill(2); S.t = 4.42 * 150;
-        const all = []; for (let i = 0; i < 128 * 128; i++) all.push(i);
+        const all = []; for (let i = 0; i < window.__hv.N ** 2; i++) all.push(i);
         sim.emit({ k: 'terrain', tiles: all }); sim.emit({ k: 'flora', tiles: all });
         const L = []; for (let i = 0; i <= 40; i++) L.push([sx - 5 + i * 0.25, sy + 0.5 + Math.sin(i / 6.2) * 0.75]);
         for (const t of [...sim.bmap.keys()]) sim.bmap[t] = null; console.log('road', sim.road(L));

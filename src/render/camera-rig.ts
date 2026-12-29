@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from 'three';
-import { clamp, wd, wrap } from '../sim/world';
+import { N, SMALL, clamp, wd, wrap } from '../sim/world';
 import { bend, syncBendUniforms } from './bend';
 
 /**
@@ -11,6 +11,9 @@ import { bend, syncBendUniforms } from './bend';
 /** Debug: ?nobend renders the world flat. */
 const NO_BEND = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nobend');
 
+/** How many times as far round as a small planet this one is. */
+const ROUND = () => N / SMALL;
+
 export class CameraRig {
   readonly camera: PerspectiveCamera;
   fx: number;
@@ -18,8 +21,9 @@ export class CameraRig {
   /** Smoothed ground height under the focus. */
   fy = 1;
   yaw = 0.7;
-  /** 0 = closest, 1 = furthest. */
+  /** 0 = closest, 1 = the whole of a small planet in view; a big one needs you to go further up, to `top`. */
   zoom = 0.42;
+  readonly top = ROUND() ** (1 / 1.45);
 
   /** Extra tilt the player has added: up towards the horizon (−) or down (+). */
   tilt = 0;
@@ -46,17 +50,21 @@ export class CameraRig {
     this.apply();
   }
 
+  /** How far up you are, 0..1. */
+  get height(): number {
+    return this.zoom / this.top;
+  }
   get dist(): number {
     return 5.2 + 69.8 * Math.pow(this.zoom, 1.45);
   }
   get pitch(): number {
-    return clamp(0.32 + 0.83 * Math.pow(this.zoom, 0.8) + this.tilt, 0.12, 1.45);
+    return clamp(0.32 + 0.83 * Math.pow(Math.min(1, this.zoom), 0.8) + this.tilt, 0.12, 1.45);
   }
 
   /** Zoom smoothly by a wheel step, holding what's under the pointer (NDC) in place. */
   zoomBy(step: number, at: Vector2 | null): void {
     this.flight = null;
-    this.goal = { zoom: clamp((this.goal?.zoom ?? this.zoom) + step, 0, 1), at: at?.clone() ?? null };
+    this.goal = { zoom: clamp((this.goal?.zoom ?? this.zoom) + step, 0, this.top), at: at?.clone() ?? null };
   }
 
   /** Let go of the land with some speed: it glides on and settles. */
@@ -77,7 +85,7 @@ export class CameraRig {
     const dx = wd(this.fx, x), dz = wd(this.fz, z), d = Math.hypot(dx, dz);
     this.goal = null;
     this.vel.x = this.vel.z = 0;
-    this.flight = { x0: this.fx, z0: this.fz, dx, dz, zoom0: this.zoom, zoom1: clamp(zoom, 0, 1), hop: Math.min(0.3, d * 0.006), t: 0, len: 0.55 + Math.min(1.3, d * 0.03) };
+    this.flight = { x0: this.fx, z0: this.fz, dx, dz, zoom0: this.zoom, zoom1: clamp(zoom, 0, this.top), hop: Math.min(0.3, d * 0.006), t: 0, len: 0.55 + Math.min(1.3, d * 0.03) };
   }
 
   /** A thump felt through the ground, 0..1. */
@@ -120,9 +128,10 @@ export class CameraRig {
   apply(): void {
     this.fx = wrap(this.fx);
     this.fz = wrap(this.fz);
-    this.zoom = clamp(this.zoom, 0, 1);
+    this.zoom = clamp(this.zoom, 0, this.top);
     bend.focus.set(this.fx, this.fz);
-    bend.k = NO_BEND ? 0 : 0.0032 + 0.0075 * this.zoom * this.zoom;
+    // (the bigger the planet, the gentler its curve)
+    bend.k = NO_BEND ? 0 : (0.0032 + 0.0075 * this.height ** 2) / ROUND();
     syncBendUniforms();
     const d = this.dist, p = this.pitch, c = this.camera;
     c.position.set(

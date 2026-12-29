@@ -3,6 +3,7 @@ import { GROUND_GLSL, groundUniforms } from './ground';
 import { MARKS_GLSL, markUniforms } from './border';
 import { extendShader, worldMat } from './materials';
 import { WATER_Y } from './scale';
+import { N, SMALL } from '../sim/world';
 import { SKY_GLSL, skyUniforms } from './skycolour';
 
 /**
@@ -14,7 +15,7 @@ export class Water {
   readonly mesh: Mesh;
 
   constructor() {
-    const g = new PlaneGeometry(240, 240, 120, 120);
+    const wide = N * 1.875, parts = N > SMALL ? wide / 3 : wide / 2, g = new PlaneGeometry(wide, wide, parts, parts);
     g.rotateX(-Math.PI / 2);
     const m = worldMat(new MeshLambertMaterial({ transparent: true, depthWrite: false }));
     extendShader(m, 'water', (sh) => {
@@ -42,7 +43,7 @@ float swell(vec2 p) {
         .replace('#include <color_fragment>', /* glsl */ `
   // the land is drawn once round the planet, so past its last tile, right at the rim, there is only open sea (or you'd see holes)
   vec2 wFrom = abs(vW - uBendFocus);
-  float wPast = step(56.0, max(wFrom.x, wFrom.y));
+  float wPast = step(${N / 2 - 8}.0, max(wFrom.x, wFrom.y));
   float wDepth = max(${WATER_Y.toFixed(3)} - gHeight(vW).r, wPast);
   float wShore = max(gShore(vW), wPast * 9.0);
   float wDist = length(vViewPosition);

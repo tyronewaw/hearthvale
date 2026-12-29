@@ -9,7 +9,7 @@ for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) o[argv[i].sl
 const { page, finish } = await openStage({ width: 800, height: 500, query: `&seed=42&q=${o.q ?? 'high'}` });
 try {
   const res = await page.evaluate(async (o) => {
-    const hv = window.__hv, sim = hv.sim(), S = sim.S, r = hv.rig, N = 128;
+    const hv = window.__hv, sim = hv.sim(), S = sim.S, r = hv.rig, N = hv.N;
     hv.setTime(150 * 3.42);
     sim.tick = () => {};
     for (const e of document.querySelectorAll('body > *:not(canvas)')) e.style.visibility = 'hidden';

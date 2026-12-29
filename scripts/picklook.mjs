@@ -8,12 +8,13 @@ const shot = async (name) => { const u = await page.evaluate(() => { window.__st
 await page.evaluate(() => { const hv = window.__hv, S = hv.sim().S; hv.setTime(45); hv.ff(150 * 2); S.wood = 160; S.food = 200; hv.ff(90); hv.setTime(Math.floor(S.t / 150) * 150 + 0.42 * 150); hv.sim().drain(); });
 await settle(10);
 for (let i = 0; i < 100 && !(await page.evaluate(() => window.__hv.physicsReady())); i++) await new Promise((r) => setTimeout(r, 100));
+const N = await page.evaluate(() => window.__hv.N);
 const zooms = (o.zoom ?? '0.06,0.15,0.3,0.5').split(',').map(Number);
 const tag = o.tag ?? 'now';
 for (const zoom of zooms) {
   // trees on screen, seen from a spot by the nearest wood
   const list = await page.evaluate((zoom) => {
-    const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128, wd = (a, b) => ((((b - a) % N) + N * 1.5) % N) - N / 2;
+    const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = window.__hv.N, wd = (a, b) => ((((b - a) % N) + N * 1.5) % N) - N / 2;
     let best = null, bs = -1;
     for (let j = -12; j <= 12; j++) for (let i = -12; i <= 12; i++) {
       const x = S.start[0] + i, z = S.start[1] + j; let n = 0;
@@ -41,9 +42,9 @@ for (const zoom of zooms) {
   });
   const click = async (t) => {
     await page.mouse.down(); await settle(2, 16); await page.mouse.up(); await settle(1, 16);
-    const got = await page.evaluate(() => { const hv = window.__hv, S = hv.sim().S, h = S.held; if (!h) return null; const at = h.at ?? h.from ?? null, o = { k: h.k, at, keys: Object.keys(h).join() }; S.held = null; S.tree.set(window.__trees); S.rock.set(window.__rocks); hv.renderer.onEvent({ k: 'flora', tiles: [...Array(16384).keys()].filter((i) => S.tree[i] || S.rock[i]) }); return o; });
+    const got = await page.evaluate(() => { const hv = window.__hv, S = hv.sim().S, h = S.held; if (!h) return null; const at = h.at ?? h.from ?? null, o = { k: h.k, at, keys: Object.keys(h).join() }; S.held = null; S.tree.set(window.__trees); S.rock.set(window.__rocks); hv.renderer.onEvent({ k: 'flora', tiles: [...Array(hv.N ** 2).keys()].filter((i) => S.tree[i] || S.rock[i]) }); return o; });
     await settle(3, 16);
-    return got && (got.at === null || got.at === t.z * 128 + t.x) ? 1 : got ? 0.001 : 0;
+    return got && (got.at === null || got.at === t.z * N + t.x) ? 1 : got ? 0.001 : 0;
   };
   await page.evaluate(() => { const S = window.__hv.sim().S; window.__trees = S.tree.slice(); window.__rocks = S.rock.slice(); });
   const off = { tip: [], palm: [] }, ok = { pointer: 0, tip: 0, palm: 0 };

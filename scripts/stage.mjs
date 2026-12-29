@@ -35,6 +35,8 @@ export async function openStage({ width = 1280, height = 800, scale = 1, query =
   await page.goto(`http://localhost:${port}/?nohelp&sandbox&nopet${save ? '' : '&fresh'}&nosave${save ? query.replace(/&seed=\d+/, '') : query}`);
   await page.waitForFunction(() => window.__hv?.sim, null, { timeout: 60000, polling: 100 });
   await page.evaluate(() => window.__hv.renderer.ready);
+  // (nothing is drawn until every shader has been built, and that takes a few frames)
+  await page.waitForFunction(() => { window.__step(1); return window.__hv.renderer.draw; }, null, { timeout: 60000, polling: 100 });
   const finish = async () => {
     await browser.close();
     await server.close();
