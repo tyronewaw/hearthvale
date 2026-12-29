@@ -125,9 +125,12 @@ vec3 ringLight(vec2 p) {
   for (int i = 0; i < 4; i++) {
     if (i >= uRings) break;
     vec2 d = mod(p - uRingAt[i].xy + ${N / 2}.0, ${N}.0) - ${N / 2}.0;
-    float r = length(d) - uRingAt[i].z, w = max(uRingAt[i].w, 0.01);
-    // a sharp front with a long, soft wake behind it
-    c += uRingCol[i] * (r > 0.0 ? smoothstep(w * 0.22, 0.0, r) : pow(max(0.0, 1.0 + r / (w * 2.2)), 3.0));
+    // (a clean ring is marked by a width below nothing; any other has a torn front that runs further here than there)
+    float rag = step(0.0, uRingAt[i].w), w = max(abs(uRingAt[i].w), 0.01);
+    vec4 n = textureLod(uNoise, p * ${8 / N}, 0.0), m = textureLod(uNoise, p * ${32 / N}, 0.0);
+    float tear = (n.r - 0.5) * 1.5 + (m.g - 0.5) * 0.7, r = length(d) - uRingAt[i].z * (1.0 + rag * 0.62 * tear);
+    // a front with a long, soft wake behind it
+    c += uRingCol[i] * (r > 0.0 ? smoothstep(w * mix(0.22, 0.75, rag), 0.0, r) : pow(max(0.0, 1.0 + r / (w * 2.2)), 3.0)) * mix(1.0, smoothstep(0.30, 0.66, m.r * 0.55 + n.g * 0.45), rag);
   }
   return c;
 }
@@ -137,8 +140,8 @@ vec3 wonderLight(vec2 p, vec3 albedo, vec4 w, vec4 nMid, vec4 nFine) {
   vec3 pale = mix(albedo, vec3(dot(albedo, vec3(0.3, 0.6, 0.1))) * 1.25, 0.82);
   vec3 c = ringLight(p) * (0.2 + 2.2 * pale);
   c += (pale * 4.0 + 0.02) * vec3(1.0, 0.27, 0.04) * w.b * w.b * 0.85;
-  float vein = pow(max(0.0, 1.0 - abs(nMid.r + nFine.g * 0.35 - 0.67 + 0.1 * sin(uTime * 1.3 + p.x)) * 7.0), 3.0);
-  c += (pale * 1.5 + 0.06) * vec3(1.0, 0.76, 0.36) * w.a * (0.55 + 1.6 * vein);
+  float vein = pow(max(0.0, 1.0 - abs(nMid.r + nFine.g * 0.15 - 0.57 + 0.1 * sin(uTime * 1.3 + p.x)) * 5.0), 2.0);
+  c += (pale * 1.5 + 0.06) * vec3(1.0, 0.76, 0.36) * w.a * (0.75 + 0.7 * vein);
   return c;
 }
 `;

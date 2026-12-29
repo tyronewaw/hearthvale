@@ -173,7 +173,7 @@ float sunInk(vec2 s) {
     float wisp = 0.5 + 0.28 * sin(p.x * 34.0 + p.z * 9.0 - uTime * 2.2) + 0.22 * sin(p.x * 61.0 + p.y * 40.0 + uTime * 3.1);
     diffuseColor.a = pow(1.0 - smoothstep(0.46, 1.0, p.z + (wisp - 0.5) * 0.07), 1.5);
     diffuseColor.a *= mix(0.42, 1.0, smoothstep(0.0, 0.6, uGrip));
-    if (${end ? 'diffuseColor.a < 0.004 || diffuseColor.a >= 0.2' : 'diffuseColor.a < 0.2'}) discard;
+    if (${end ? 'diffuseColor.a < 0.004 || diffuseColor.a >= 0.92' : 'diffuseColor.a < 0.92'}) discard;
   }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.52 + gCrease * 0.25 - gInk * 0.08;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -324,7 +324,7 @@ export class Hand {
     const inner = skin.clone();
     inner.setIndex(ix.filter((_, i) => Math.max(at.getZ(ix[i - (i % 3)]!), at.getZ(ix[i - (i % 3) + 1]!), at.getZ(ix[i - (i % 3) + 2]!)) > 0.12));
     add(inner, clear(innerMaterial())).renderOrder = 2.8;
-    add(end, clear(skinMaterial(map, true))).renderOrder = 2.9;
+    add(end, clear(skinMaterial(map, true))).renderOrder = 7.5; // (after fire and smoke, or they would show where it fades and stop where it doesn't)
     add(skin, clear(skinMaterial(map, false))).renderOrder = 3;
     add(dress, clear(dressMaterial())).receiveShadow = true;
     // a light copy that only casts the shadow

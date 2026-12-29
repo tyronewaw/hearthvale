@@ -539,9 +539,10 @@ export function burst(c: PetCtx, id: MiracleId, x: number, y: number, vx: number
     scatter(c, x, y, M.meteor.ring);
   } else {
     // fireworks: whoever sees them comes running, and the Reds can see them too
+    strike(c, 'cheer', x, y, 2);
     for (let i = 0; i < 9; i++) {
       const a = i * 2.4, r = i ? 0.6 + c.rng.next() * 2 : 0;
-      S.strikes.push({ k: 'fest', x: wrap(x + Math.cos(a) * r), y: wrap(y + Math.sin(a) * r), at: S.t + 0.9 + i * 0.5, since: S.t + i * 0.5, fx: x, fy: y });
+      S.strikes.push({ k: 'fest', x: wrap(x + Math.cos(a) * r), y: wrap(y + Math.sin(a) * r), at: S.t + 0.5 + i * 0.42, since: S.t + i * 0.42 - 0.2, fx: x, fy: y });
     }
     festival(c, BALANCE.festSeconds * 0.4);
     awe(c, 'fireworks', x, y, 18, BALANCE.awe.fest, 1);

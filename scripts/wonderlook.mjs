@@ -45,6 +45,7 @@ await page.evaluate((ui) => { if (!ui) for (const e of document.querySelectorAll
 await look(place[0], place[1], Number(opts.zoom ?? 0.2), Number(opts.yaw ?? 0.6));
 for (let i = 0; i < 200 && !(await page.evaluate(() => window.__hv.physicsReady())); i++) await new Promise((r) => setTimeout(r, 100));
 
+await page.evaluate(() => { window.__land = window.__hv.sim().S.land.slice(); });
 const film = [];
 const frame = async (label) => {
   const got = await page.evaluate((ms) => { window.__step(ms); return [document.getElementById('cv').toDataURL('image/jpeg', 0.92), window.__count?.()]; }, ms);
@@ -98,7 +99,7 @@ for (const id of names.length ? names : ALL)
     }
     await sheet(`${id}-${how}`);
     // let it all die down before the next
-    await page.evaluate(() => { document.getElementById('t-hand').click(); const S = window.__hv.sim().S; S.zones.length = S.strikes.length = 0; S.burnt = {}; S.wet = {}; });
+    await page.evaluate(() => { document.getElementById('t-hand').click(); const S = window.__hv.sim().S; S.zones.length = S.strikes.length = 0; S.burnt = {}; S.wet = {}; if (window.__land) { S.land.set(window.__land); window.__hv.sim().emit?.({ k: 'land' }); } window.__hv.renderer.wonders.clear(); });
     await settle(20, 60);
   }
 await finish();

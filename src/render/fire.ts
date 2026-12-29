@@ -1,4 +1,4 @@
-import { Color, MeshBasicMaterial, PlaneGeometry, type BufferGeometry } from 'three';
+import { AddEquation, Color, CustomBlending, MeshBasicMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, type BufferGeometry } from 'three';
 import { bent } from './bend';
 import { groundUniforms } from './ground';
 import { extendShader } from './materials';
@@ -44,7 +44,7 @@ export function blazeGeo(): BufferGeometry {
 }
 
 export function blazeMaterial(): MeshBasicMaterial {
-  return extendShader(bent(new MeshBasicMaterial({ color: new Color('#ffffff'), transparent: true, depthWrite: false, fog: false })), 'blaze', (sh) => {
+  return extendShader(bent(new MeshBasicMaterial({ color: new Color('#ffffff'), transparent: true, depthWrite: false, fog: false, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor })), 'blaze', (sh) => {
     sh.uniforms.uNoise = groundUniforms.uNoise;
     sh.uniforms.uTime = groundUniforms.uTime;
     sh.vertexShader = sh.vertexShader
@@ -60,16 +60,19 @@ export function blazeMaterial(): MeshBasicMaterial {
       .replace('#include <color_fragment>', `
   float h = clamp(vF.y, 0.0, 1.0), t = uTime * (0.9 + 0.2 * vSeed) + vSeed * 40.0;
   // the air shoves it about, more the higher it climbs
-  float sway = (texture2D(uNoise, vec2(vSeed, t * 0.06)).r - 0.5) * 1.1 * h * h;
-  float x = vF.x + sway + (texture2D(uNoise, vec2(vF.x * 0.05 + vSeed * 3.0, h * 0.10 - t * 0.17)).g - 0.5) * 0.9 * h;
+  float sway = (texture2D(uNoise, vec2(vSeed, t * 0.06)).r - 0.5) * 1.2 * h * h;
+  float x = vF.x + sway + (texture2D(uNoise, vec2(vF.x * 0.05 + vSeed * 3.0, h * 0.10 - t * 0.17)).g - 0.5) * 1.0 * h;
   float big = texture2D(uNoise, vec2(x * 0.115 + vSeed * 7.0, h * 0.055 - t * 0.105)).g, small = texture2D(uNoise, vec2(x * 0.21 - vSeed * 5.0, h * 0.13 - t * 0.27)).b;
-  float round = 1.0 - x * x * 1.25;
-  float d = round * 1.05 - h * 1.28 + (big - 0.5) * 2.1 * (0.25 + h) + (small - 0.5) * 0.9 * (0.15 + h);
-  float f = smoothstep(0.02, 0.20, d) * smoothstep(0.0, 0.07, vF.y - 0.20 * vF.x * vF.x) * smoothstep(1.0, 0.86, h) * smoothstep(1.0, 0.8, abs(vF.x));
-  // deep red at the ragged edge, orange within, yellow only low in the heart
-  vec3 fire = mix(vec3(0.40, 0.022, 0.003), vec3(0.88, 0.125, 0.008), smoothstep(0.03, 0.34, d));
-  fire = mix(fire, vec3(1.02, 0.36, 0.030), smoothstep(0.34, 0.80, d));
-  fire = mix(fire, vec3(1.25, 0.78, 0.17), smoothstep(0.62, 1.15, d));
-  diffuseColor = vec4(fire, f * 0.94);`);
+  float d = (1.0 - x * x * 1.35) * 1.05 - h * 1.28 + (big - 0.5) * 2.2 * (0.25 + h) + (small - 0.5) * 1.1 * (0.2 + h);
+  // it has no foot: down among the grass it thins to nothing, a different height at every point
+  float root = smoothstep(0.02, 0.40, h + (small - 0.5) * 0.55 + (big - 0.5) * 0.35 - 0.10 * x * x);
+  float f = smoothstep(0.02, 0.42, d) * root * smoothstep(1.0, 0.84, h) * smoothstep(1.0, 0.72, abs(vF.x));
+  // hot in its heart and low down, cooling to red as it thins; no dark edge, so flames side by side run together
+  float heat = d * (1.0 - 0.45 * h) + (small - 0.5) * 0.35;
+  vec3 fire = mix(vec3(0.62, 0.062, 0.004), vec3(0.84, 0.205, 0.012), smoothstep(0.05, 0.42, heat));
+  fire = mix(fire, vec3(0.98, 0.47, 0.055), smoothstep(0.42, 0.80, heat));
+  fire = mix(fire, vec3(1.10, 0.80, 0.26), smoothstep(0.74, 1.10, heat));
+  // (it hides less than it shines, so where two overlap it is brighter)
+  diffuseColor = vec4(fire * f, f * 0.80);`);
   });
 }

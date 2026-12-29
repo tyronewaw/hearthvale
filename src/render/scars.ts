@@ -21,7 +21,7 @@ export class Scars {
   private due = 0;
   private born = new Float32Array(N * N).fill(-1e6);
   private bTex = new DataTexture(this.born, N, N, RedFormat, FloatType);
-  private rings: { x: number; z: number; to: number; t: number; d: number; wide: number; col: Rgb }[] = [];
+  private rings: { x: number; z: number; to: number; t: number; d: number; wide: number; col: Rgb; clean: boolean }[] = [];
   private burntWas = 0;
 
   constructor() {
@@ -67,10 +67,10 @@ export class Scars {
     }
   }
 
-  /** A ring of light running out over the ground to radius `to`, in `d` seconds. */
-  ring(x: number, z: number, to: number, d: number, col: Rgb, wide = 0.5): void {
+  /** Light running out over the ground to about radius `to`, in `d` seconds: with a torn front, or (`clean`) as a perfect ring. */
+  ring(x: number, z: number, to: number, d: number, col: Rgb, wide = 0.5, clean = false): void {
     if (this.rings.length >= 4) this.rings.shift();
-    this.rings.push({ x, z, to, t: 0, d, wide, col });
+    this.rings.push({ x, z, to, t: 0, d, wide, col, clean });
   }
 
   /** Trees that have just sprung up on these tiles grow from nothing, those nearest (x, z) first. */
@@ -84,7 +84,7 @@ export class Scars {
     this.rings = this.rings.filter((r) => (r.t += dt) < r.d);
     for (let i = 0; i < 4; i++) {
       const r = this.rings[i], q = r ? r.t / r.d : 0, out = 1 - (1 - q) * (1 - q);
-      u.uRingAt.value[i]!.set(r?.x ?? 0, r?.z ?? 0, r ? r.to * out : 0, r ? r.wide * (0.5 + q) : 0);
+      u.uRingAt.value[i]!.set(r?.x ?? 0, r?.z ?? 0, r ? r.to * out : 0, r ? r.wide * (0.5 + q) * (r.clean ? -1 : 1) : 0);
       const k = r ? (1 - q) ** 1.4 : 0;
       const [cr, cg, cb] = r?.col ?? [0, 0, 0];
       u.uRingCol.value[i]!.set(cr * k, cg * k, cb * k);

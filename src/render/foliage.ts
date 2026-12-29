@@ -481,10 +481,10 @@ ${cards ? `    bool light = card.w > 1.9;
     if (t > 1.2) { transformed *= step(0.5001, here); transformed.y = min(transformed.y, top); } // its dark heart, or its trunk: not a leaf
     else transformed = mix(card.xyz, transformed, clamp((here * 1.25 - t) * 4.0, 0.0, 1.0) * clamp((top - card.y) * 5.0 + 1.0 - t * 0.8, 0.0, 1.0));` : '    transformed *= step(w, 0.5);\n    transformed.y = min(transformed.y, top);'}
     // one that a miracle has just called up springs out of the ground, a little too far, and settles
-    float age = (uNowT - texelFetch(uBorn, ivec2(mod(instanceMatrix[3].xz, ${N}.0)), 0).r) / 1.5;
+    float age = (uNowT - texelFetch(uBorn, ivec2(mod(instanceMatrix[3].xz, ${N}.0)), 0).r) / 2.4;
     if (age < 1.0) {
-      float q = max(age, 0.0), s = 1.0 - q, up = 1.0 - s * s * s * cos(q * 7.0);
-      transformed *= vec3(mix(0.35, 1.0, q) * min(up, 1.1), up, mix(0.35, 1.0, q) * min(up, 1.1)) * step(0.0, age);
+      float q = max(age, 0.0), s = 1.0 - q, up = 1.0 - s * s * s * cos(q * 6.0), out_ = smoothstep(0.12, 0.85, q); // (the stem first, then the crown opens)
+      transformed *= vec3(mix(0.30, 1.0, out_), up, mix(0.30, 1.0, out_)) * step(0.0, age);
     }
   }
 #endif`);

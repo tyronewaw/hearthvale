@@ -15,55 +15,50 @@ import { groundUniforms } from './ground';
 import { castsShadow, extendShader, worldMat } from './materials';
 import type { Quality } from './quality';
 import { Ribbons, jagged } from './ribbons';
-import { chiselled, worn } from './rocks';
+import { chiselled, pitted, worn } from './rocks';
 import { WATER_Y } from './scale';
 import { Scar, Scars } from './scars';
 import { CELL } from './sprites';
 
 const C = (c: string, k = 1): Color => new Color(c).multiplyScalar(k);
 const FIRE0 = C('#ff9226', 1.12), FIRE1 = C('#b01a04', 0.7), EMBER = C('#ff8a2c', 5), EMBER1 = C('#c02a06', 1.5), SMOKE0 = C('#4a4340'), SMOKE1 = C('#8d8783'), STEAM = C('#eef3f8'), GLOW = C('#ff5414', 2.4);
-const DROP = C('#dff2ff'), DROP1 = C('#a9d3ef'), MIST = C('#e6f1f8'), HOLY0 = C('#fff3c8', 2.6), HOLY1 = C('#ffc070', 1.4), BOLT = C('#a9b6ff', 2.2), DIRT = C('#5a4230'), DUST = C('#b9a488');
+const DROP = C('#dff2ff'), DROP1 = C('#a9d3ef'), MIST = C('#e6f1f8'), HOLY0 = C('#fff3c8', 2.6), HOLY1 = C('#ffc070', 1.4), BOLT = C('#a9b6ff', 2.2), DIRT = C('#5a4230'), DUST = C('#a8947a'), DUST1 = C('#6b5644'), SMOKE = C('#1f1b1a');
 const PETALS = ['#ffd3e2', '#fff3cf', '#f7a8c4', '#ffffff'].map((c) => C(c)), GREENS = ['#8fce4c', '#c4e36a', '#5fa63a'].map((c) => C(c));
 const PAPER = ['#ff4a6a', '#ffc22e', '#3f9cf0', '#74d653', '#c778ff', '#fff4dc'].map((c) => C(c));
 const SPARKLERS = ['#ff5a78', '#ffc83c', '#5ab8ff', '#8cf06a', '#d88cff', '#ffffff'].map((c) => C(c, 4.5));
 
-const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0), col = new Color();
+const m4 = new Matrix4(), q4 = new Quaternion(), qs = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0), col = new Color();
 const R = Math.random, TAU = Math.PI * 2, between = (a: number, b: number): number => a + R() * (b - a), clamp = (x: number): number => Math.max(0, Math.min(1, x));
 
-/** What falls from the hand while it pours: a tapering curtain of water, or a shaft of light. */
+/** Water falling from the hand: one clear, twisting body of it that narrows as it speeds up, and only comes apart near the ground. */
 class Stream {
   readonly mesh: Mesh;
-  private u = { uR: { value: new Vector2(0.1, 0.4) }, uKind: { value: 0 }, uK: { value: 0 }, uHue: { value: new Color() }, uTall: { value: 1 }, uLean: { value: new Vector2() } };
+  private u = { uR: { value: new Vector2(0.1, 0.4) }, uK: { value: 0 }, uTall: { value: 1 }, uLean: { value: new Vector2() }, uLit: { value: 1 } };
 
-  constructor(scene: Scene, n: number) {
-    const g = new CylinderGeometry(1, 1, 1, 28, 10, true).translate(0, 0.5, 0);
-    const m = extendShader(bent(new MeshBasicMaterial({ transparent: true, depthWrite: false, side: DoubleSide, fog: false })), 'stream' + n, (sh) => {
+  constructor(scene: Scene) {
+    const g = new CylinderGeometry(1, 1, 1, 28, 22, true).translate(0, 0.5, 0);
+    const m = extendShader(bent(new MeshBasicMaterial({ transparent: true, depthWrite: false, side: DoubleSide, fog: false })), 'stream', (sh) => {
       Object.assign(sh.uniforms, this.u, { uNoise: groundUniforms.uNoise, uTime: groundUniforms.uTime });
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uR, uLean;\nvarying vec2 vS;\nvarying float vSide;')
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uR, uLean;\nuniform float uTime, uTall;\nvarying vec2 vS;\nvarying float vSide;\nvarying vec3 vFacing;')
         .replace('#include <begin_vertex>', `
-  float down = 1.0 - position.y, wide = mix(uR.x, uR.y, down * down * 0.55 + down * 0.45);
+  float down = 1.0 - position.y, len = down * uTall, turn = atan(position.z, position.x);
+  // it swells and pinches as it falls, and winds round itself
+  float wide = mix(uR.x, uR.y, 1.0 - exp(-len * 2.4)) * (1.0 + 0.22 * sin(len * 7.0 - uTime * 19.0) * sin(turn * 2.0 + len * 5.0 - uTime * 9.0) + 0.12 * sin(turn * 3.0 - len * 9.0 + uTime * 23.0)) * (1.0 + 0.9 * smoothstep(0.86, 1.0, down));
   vec3 transformed = vec3(position.x * wide, position.y, position.z * wide);
-  transformed.xz += uLean * (1.0 - pow(down, 1.35));
+  transformed.xz += uLean * (1.0 - pow(down, 1.35)) + vec2(sin(len * 3.1 - uTime * 8.0), cos(len * 2.7 - uTime * 7.0)) * 0.022 * smoothstep(0.1, 0.6, down);
   vS = vec2(uv.x, down);`)
         .replace('#include <logdepthbuf_vertex>', `#include <logdepthbuf_vertex>
-  vSide = abs(dot(normalize((viewMatrix * vec4(normal.x, 0.0, normal.z, 0.0)).xyz), normalize(-mvPosition.xyz)));`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vS;\nvarying float vSide;\nuniform sampler2D uNoise;\nuniform float uTime, uKind, uK, uTall;\nuniform vec3 uHue;')
+  vFacing = normalize((viewMatrix * vec4(normal.x, 0.0, normal.z, 0.0)).xyz);
+  vSide = abs(dot(vFacing, normalize(-mvPosition.xyz)));`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vS;\nvarying float vSide;\nvarying vec3 vFacing;\nuniform sampler2D uNoise;\nuniform float uTime, uK, uTall, uLit;')
         .replace('#include <color_fragment>', `#include <color_fragment>
-  float len = vS.y * uTall, soft = smoothstep(0.0, 0.45, vSide), ends = smoothstep(0.0, 0.05, vS.y);
-  if (uKind < 0.5) {
-    // water: long ropes of it that tear into drops on the way down
-    float drop = len * 0.16 - uTime * 0.62 + vS.y * vS.y * 0.12;
-    float n = texture2D(uNoise, vec2(vS.x * 1.0, drop)).g * 0.6 + texture2D(uNoise, vec2(vS.x * 2.0 + 0.3, drop * 2.0)).b * 0.4;
-    float rope = smoothstep(mix(0.34, 0.50, vS.y), mix(0.46, 0.62, vS.y), n), bright = smoothstep(0.55, 0.72, n);
-    diffuseColor.rgb = mix(vec3(0.36, 0.62, 0.80), vec3(0.95, 0.99, 1.0), bright) * uHue;
-    diffuseColor.a = uK * ends * rope * (0.35 + 0.65 * bright) * mix(0.55, 1.0, soft) * (1.0 - 0.35 * smoothstep(0.8, 1.0, vS.y));
-  } else {
-    // light: rays that come and go
-    float n = texture2D(uNoise, vec2(vS.x * 2.0 + uTime * 0.02, uTime * 0.05)).g, m = texture2D(uNoise, vec2(vS.x * 1.0 - uTime * 0.013, len * 0.06 - uTime * 0.18)).r;
-    float ray = smoothstep(0.35, 0.72, n) * 0.7 + 0.3 * smoothstep(0.3, 0.7, m);
-    diffuseColor.rgb = uHue * (1.0 + 0.8 * ray);
-    diffuseColor.a = uK * ends * soft * soft * (0.10 + 0.42 * ray) * (1.0 - smoothstep(0.35, 1.0, vS.y) * 0.8);
-  }`);
+  float len = vS.y * uTall, fall = len * 0.13 - uTime * 0.55;
+  float n = texture2D(uNoise, vec2(vS.x * 1.0, fall)).g, m = texture2D(uNoise, vec2(vS.x * 3.0 + 0.3, fall * 1.7)).b;
+  // folds in it catch the light in long threads; its edges are bright, as glass is
+  float fold = smoothstep(0.50, 0.70, n * 0.55 + m * 0.45), edge = pow(1.0 - vSide, 1.6), gleam = smoothstep(0.80, 0.97, dot(normalize(vFacing + vec3(0.0, 0.0, (n - 0.5) * 1.4)), normalize(vec3(-0.45, 0.0, 0.9))));
+  float torn = smoothstep(0.62, 1.0, vS.y), hole = mix(1.0, smoothstep(0.40, 0.56, n * 0.6 + m * 0.4), torn);
+  diffuseColor.rgb = (mix(vec3(0.10, 0.36, 0.55), vec3(0.42, 0.72, 0.88), edge * 0.7 + 0.25 * n) + vec3(0.62, 0.70, 0.74) * (fold * 0.55 + gleam * 0.75)) * uLit;
+  diffuseColor.a = uK * smoothstep(0.0, 0.03, vS.y) * hole * clamp(0.46 + 0.34 * edge + 0.45 * fold + 0.5 * gleam + 0.2 * torn, 0.0, 0.96) * (1.0 - 0.6 * smoothstep(0.94, 1.0, vS.y));`);
     });
     this.mesh = new Mesh(g, m);
     this.mesh.frustumCulled = false;
@@ -72,20 +67,28 @@ class Stream {
     scene.add(this.mesh);
   }
 
-  /** From `top` down to the ground at y0, `r0` wide in the hand and `r1` where it lands. */
-  show(x: number, top: number, z: number, y0: number, r0: number, r1: number, kind: number, hue: Color, k: number, lx = 0, lz = 0): void {
+  /** From `top` down to the ground at y0, `r0` wide in the hand and `r1` where it lands. `lit` is how light it is. */
+  show(x: number, top: number, z: number, y0: number, r0: number, r1: number, k: number, lx: number, lz: number, lit: number): void {
     this.u.uLean.value.set(lx, lz);
     const tall = Math.max(0.05, top - y0);
     this.u.uR.value.set(r0, r1);
-    this.u.uKind.value = kind;
-    this.u.uHue.value.copy(hue);
     this.u.uK.value = k;
     this.u.uTall.value = tall;
+    this.u.uLit.value = lit;
     this.mesh.visible = k > 0.01;
     this.mesh.position.set(x, y0, z);
     this.mesh.scale.set(1, tall, 1);
   }
 }
+
+/** One soft shaft of light: from where to where, and what it does by itself (so that no two keep time). */
+interface Shaft {
+  a: number;
+  d: number;
+  seed: number;
+  wide: number;
+}
+const SHAFTS: Shaft[] = Array.from({ length: 13 }, (_, i) => ({ a: i * 2.39996, d: Math.sqrt((i + 0.5) / 13), seed: (i * 0.618) % 1, wide: 0.6 + ((i * 7) % 5) / 6 }));
 
 /** Dark stone split by glowing cracks. How hot each one is comes with it (its instance colour's red). */
 function stoneMaterial(): MeshLambertMaterial {
@@ -94,12 +97,14 @@ function stoneMaterial(): MeshLambertMaterial {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRock;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRock = position;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRock;\nuniform sampler2D uNoise;\nuniform float uTime;')
       .replace('#include <color_fragment>', `
-  float heat = max(vColor.r, 0.0);
+  float heat = max(vColor.r, 0.0), lead = clamp(vColor.g, 0.0, 1.0) * smoothstep(-0.35, 0.95, normalize(vRock).y);
   float n = texture2D(uNoise, vRock.xy * 0.13 + vRock.z * 0.07).r, n2 = texture2D(uNoise, vRock.zy * 0.17 + 0.4 - vRock.x * 0.09).g, fine = texture2D(uNoise, vRock.xz * 0.9 + vRock.y).b;
-  float crack = smoothstep(0.055, 0.0, min(abs(n - 0.5), abs(n2 - 0.52)) - 0.006);
+  float crack = smoothstep(0.045, 0.0, min(abs(n - 0.5), abs(n2 - 0.52)) - 0.004) * smoothstep(0.30, 0.62, fine);
   diffuseColor.rgb = vec3(0.060, 0.048, 0.044) * (0.6 + 0.9 * fine);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  totalEmissiveRadiance += heat * (mix(vec3(0.8, 0.07, 0.005), vec3(1.5, 0.52, 0.05), crack * heat) * crack * 1.2 + vec3(0.42, 0.045, 0.004) * heat * (0.35 + fine * 0.6));`);
+  totalEmissiveRadiance += heat * (mix(vec3(0.8, 0.07, 0.005), vec3(1.5, 0.52, 0.05), crack * heat) * crack * 1.2 + vec3(0.42, 0.045, 0.004) * heat * heat * (0.15 + fine * 0.5));
+  // the face that meets the air first is burning white
+  totalEmissiveRadiance += mix(vec3(1.1, 0.16, 0.01), vec3(1.9, 1.15, 0.42), lead * (0.6 + fine * 0.6)) * lead * lead * 0.95;`);
   });
 }
 
@@ -112,10 +117,27 @@ interface Arc {
   t: number;
   life: number;
   depth: number;
-  /** Side branches. */
+  /** Side branches, and how high it leaps on the way (0: straight there). */
   twigs: number;
+  high: number;
   shape: Vector3[][];
   next: number;
+}
+/** A clod of earth thrown up by a stone: it tumbles, bounces, lies about for a while and crumbles. */
+interface Clod {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  size: Vector3;
+  q: Quaternion;
+  axis: Vector3;
+  spin: number;
+  t: number;
+  life: number;
+  hue: Color;
 }
 interface Hot {
   x: number;
@@ -148,7 +170,10 @@ export class Wonders {
   private stones: InstancedMesh;
   private ribbons: Ribbons;
   private domes: Dome[];
-  private streams: Stream[];
+  private stream: Stream;
+  private clods: InstancedMesh;
+  private flung: Clod[] = [];
+  private day = 1;
   private arcs: Arc[] = [];
   private hot: Hot[] = [];
   private lasting: Lasting[] = [];
@@ -163,16 +188,23 @@ export class Wonders {
   /** How hard the ground just shook, and where; the game takes it. */
   /** How far off the eye is. */
   private away = 13;
+  /** Which way it looks over the ground. */
+  private view = new Vector2(0, -1);
+  /** How long until what has just struck has had its moment (the aiming ring keeps out of its way). */
+  busy = 0;
   quake: { x: number; z: number; k: number }[] = [];
 
   constructor(scene: Scene, q: Quality, private ground: (x: number, z: number) => number) {
     this.bits = new Bits(scene, q.tier === 'low' ? 700 : 2200);
-    this.flames = new InstancedMesh(blazeGeo(), blazeMaterial(), 64 * 4);
+    this.flames = new InstancedMesh(blazeGeo(), blazeMaterial(), 64 * 7);
     this.flames.renderOrder = 5;
-    this.stones = new InstancedMesh(worn(chiselled(41, 5).scale(1, 0.86, 0.93)), stoneMaterial(), 24);
+    this.stones = new InstancedMesh(worn(pitted(5, 9)), stoneMaterial(), 24);
+    this.clods = new InstancedMesh(worn(chiselled(17, 2)), worldMat(new MeshLambertMaterial({ color: '#ffffff' })), 160);
+    this.clods.setColorAt(0, col.setRGB(1, 1, 1));
+    castsShadow(this.clods);
     this.stones.setColorAt(0, col.setRGB(1, 1, 1));
     castsShadow(this.stones);
-    for (const m of [this.flames, this.stones]) {
+    for (const m of [this.flames, this.stones, this.clods]) {
       m.frustumCulled = false;
       m.count = 0;
       m.visible = false;
@@ -180,13 +212,13 @@ export class Wonders {
     }
     this.ribbons = new Ribbons(scene, 9000);
     this.domes = [0, 1].map((i) => new Dome(scene, i));
-    this.streams = [0, 1, 2].map((i) => new Stream(scene, i));
+    this.stream = new Stream(scene);
   }
 
   clear(): void {
     this.scars.clear();
     this.bits.clear();
-    this.arcs.length = this.hot.length = this.lasting.length = 0;
+    this.arcs.length = this.hot.length = this.lasting.length = this.flung.length = 0;
     this.was.clear();
     this.flash = 0;
   }
@@ -226,17 +258,22 @@ export class Wonders {
     Object.assign(L, { x, y, z, k, fade, reach });
     L.color.copy(c);
   }
-  private arc(from: Vector3, to: Vector3, wide: number, wild: number, life: number, depth: number, twigs: number, wait = 0): void {
-    this.arcs.push({ from, to, wide, wild, life, depth, twigs, t: -wait, shape: [], next: 0 });
+  private arc(from: Vector3, to: Vector3, wide: number, wild: number, life: number, depth: number, twigs: number, wait = 0, high = 0): void {
+    this.arcs.push({ from, to, wide, wild, life, depth, twigs, high, t: -wait, shape: [], next: 0 });
   }
 
   // ------------------------------------------------------------ what the sim says has happened
 
   event(e: Hit, S: State): void {
+    this.busy = 1.3;
     const { x, y: z, r } = e, y = this.ground(x, z), sea = y <= WATER_Y + 0.02, at = new Vector3(x, y, z);
     if (e.what === 'splash') {
-      this.scars.ring(x, z, r, 0.9, [0.5, 0.85, 1.1], 0.35);
-      this.scars.dab(Scar.wet, x, z, r + 0.4, 1, 0.75);
+      this.scars.dab(Scar.wet, x, z, r + 0.4, 1, 0.6);
+      // a sheet of foam sliding outwards, further one way than another
+      for (let i = 0; i < 54; i++) {
+        const a = R() * TAU, v = between(1.6, 3.4) * (1 + 0.45 * Math.sin(a * 3 + x)), s = between(0.10, 0.22);
+        this.bits.add({ cell: CELL.steam, x: x + Math.cos(a) * 0.4, y: y + 0.06, z: z + Math.sin(a) * 0.4, vx: Math.cos(a) * v, vz: Math.sin(a) * v, life: between(0.7, 1.4), s0: s, s1: s * 2.2, drag: 2, c0: DROP, alpha: 0.6, lit: true, spin: a, turn: between(-1, 1) });
+      }
       this.scars.wash(Scar.soot, x, z, r, 1);
       // a crown of water standing up out of the middle, and rain falling back all round
       for (let i = 0; i < 130; i++) {
@@ -247,13 +284,18 @@ export class Wonders {
       for (let i = 0; i < 12; i++) this.bits.add({ cell: CELL.steam, x: x + between(-0.5, 0.5), y: y + 0.3, z: z + between(-0.5, 0.5), vy: between(0.6, 2.2), life: between(1, 1.8), s0: 0.3, s1: 0.9, drag: 1.4, c0: MIST, alpha: 0.5, lit: true, spin: R() * TAU });
       this.lasting.push({ k: 'rain', x, y, z, r, t: 0, life: 2.6, owed: 0 });
     } else if (e.what === 'heal') {
-      this.scars.ring(x, z, r, 1.5, [1.5, 1.1, 0.55], 0.9);
-      this.scars.ring(x, z, r * 0.8, 2.2, [0.9, 0.65, 0.35], 0.6);
-      this.scars.dab(Scar.holy, x, z, r * 1.05, 1, 0.45);
-      this.light(x, y + 1.5, z, C('#ffd28a', 1.6), 7, 1.1, r * 2);
+      this.scars.ring(x, z, r, 1.9, [0.9, 0.66, 0.36], 1.5);
+      this.scars.dab(Scar.holy, x, z, r * 1.05, 0.7, 0.35);
+      this.light(x, y + 1.5, z, C('#ffd28a', 1.6), 3.2, 1.1, r * 2);
+      // and on everyone it reaches, a little light of their own
+      for (const v of S.vills) {
+        if (v.in || tdist(v.x, v.y, x, z) > r) continue;
+        const gy = this.ground(v.x, v.y);
+        for (let i = 0; i < 12; i++) this.bits.add({ cell: i % 3 ? CELL.glint : CELL.star, x: v.x + between(-0.16, 0.16), y: gy + between(0.05, 0.4), z: v.y + between(-0.16, 0.16), vy: between(0.35, 0.95), life: between(0.9, 1.7), wait: 0.35 + R() * 1.1, s0: between(0.05, 0.09), s1: 0.015, curl: 0.5, c0: HOLY0, c1: HOLY1, turn: 1 });
+      }
       this.lasting.push({ k: 'beam', x, y, z, r, t: 0, life: 2.6, owed: 0 });
     } else if (e.what === 'gust') {
-      this.scars.ring(x, z, r, 0.7, [0.55, 0.56, 0.8], 0.9);
+      this.scars.ring(x, z, r, 0.7, [0.55, 0.56, 0.8], 0.9, true);
       this.roll(x, z, r, 46, DUST, 0.22, CELL.steam, 0.8, 1);
       for (let i = 0; i < 60; i++) {
         const a = R() * TAU, v = between(6, 11);
@@ -261,7 +303,7 @@ export class Wonders {
       }
       this.quake.push({ x, z, k: 0.35 });
     } else if (e.what === 'blaze') {
-      this.scars.ring(x, z, r * 1.7, 0.5, [2.2, 0.75, 0.14], 0.5);
+      this.scars.ring(x, z, r * 1.5, 0.6, [1.3, 0.40, 0.07], 0.9);
       this.scars.dab(Scar.soot, x, z, r * 0.9, 1, 0.35);
       this.light(x, y + 0.7, z, GLOW, 7, 2.6, 9);
       for (let i = 0; i < 34; i++) {
@@ -272,7 +314,8 @@ export class Wonders {
       for (let i = 0; i < 7; i++) this.smoke(x + between(-0.4, 0.4), y + 0.4, z + between(-0.4, 0.4), 0.22, between(0.9, 1.7), 2.2, 1, 0.12 + R() * 0.25);
       this.quake.push({ x, z, k: 0.18 });
     } else if (e.what === 'bolt') {
-      const top = new Vector3(x + between(-2.2, 2.2), y + 13, z + between(-2.2, 2.2));
+      // (from beyond the place and to one side, so it never comes down through the hand)
+      const side = (R() < 0.5 ? -1 : 1) * between(1.2, 3), top = new Vector3(x + this.view.x * 3.5 - this.view.y * side, y + 13, z + this.view.y * 3.5 + this.view.x * side);
       this.arc(top, at, 0.10, 0.17, 0.42, 6, 4);
       this.struck(x, y, z, 1, !!S.tree[idx(Math.floor(x), Math.floor(z))]);
       this.flash = 1;
@@ -280,19 +323,22 @@ export class Wonders {
     } else if (e.what === 'link' || e.what === 'crackle') {
       if (e.what === 'link' && e.fx !== undefined) {
         const from = new Vector3(x + wd(x, e.fx), this.ground(e.fx, e.fy!) + 0.45, z + wd(z, e.fy!));
-        for (let i = 0; i < 2; i++) this.arc(from, at.clone().setY(y + 0.4), 0.055, 0.32, 0.5, 5, 2);
+        // it leaps: up over whatever lies between, and down on the next
+        const far = from.distanceTo(at);
+        for (let i = 0; i < 3; i++) this.arc(from, at.clone().setY(y + 0.4), i ? 0.022 : 0.045, i ? 0.24 : 0.15, i ? 0.42 : 0.6, 5, i ? 1 : 3, i * 0.05, between(0.7, 1.3) + far * between(0.25, 0.5));
       }
       for (let i = 0; i < (e.what === 'link' ? 3 : 9); i++) {
         const a = R() * TAU, d = between(0.7, e.what === 'link' ? 1.3 : 2.4), X = x + Math.cos(a) * d, Z = z + Math.sin(a) * d;
-        this.arc(at.clone().setY(y + 0.3), new Vector3(X, this.ground(X, Z) + 0.03, Z), 0.026, 0.42, between(0.15, 0.4), 4, 0, R() * 0.12);
+        this.arc(at.clone().setY(y + 0.35), new Vector3(X, this.ground(X, Z) + 0.03, Z), 0.028, 0.3, between(0.18, 0.45), 4, 0, R() * 0.16, d * between(0.3, 0.9));
       }
       this.struck(x, y, z, 0.6, e.what === 'link');
       this.flash = Math.max(this.flash, 0.4);
     } else if (e.what === 'meteor') this.impact(x, y, z, r, sea);
     else if (e.what === 'wood') {
-      this.scars.ring(x, z, r, 1.7, [0.55, 1.0, 0.28], 1.1);
-      this.scars.wash(Scar.soot, x, z, r, 1);
-      this.scars.dab(Scar.holy, x, z, r * 0.9, 0.55, 0.4);
+      this.scars.ring(x, z, r, 2.2, [0.42, 0.62, 0.22], 1.8);
+      this.scars.wash(Scar.soot, x, z, r + 1, 1);
+      this.scars.wash(Scar.glow, x, z, r + 1, 1);
+      this.scars.dab(Scar.holy, x, z, r * 0.9, 0.4, 0.4);
       this.light(x, y + 1, z, C('#c8ff8a', 1.5), 5, 1.2, r * 1.8);
       this.lasting.push({ k: 'green', x, y, z, r, t: 0, life: 2.4, owed: 0 });
       for (let i = 0; i < 70; i++) {
@@ -304,7 +350,7 @@ export class Wonders {
       // a festival is begun: paper and petals go up over the crowd and come down slowly
       this.scars.ring(x, z, r * 0.75, 1.1, [1.3, 0.75, 0.5], 0.6);
       this.light(x, y + 1.8, z, C('#ffb0c8', 1.4), 6, 1.4, r * 2);
-      for (let i = 0; i < 240; i++) {
+      for (let i = 0; i < 60 * r; i++) {
         const a = R() * TAU, v = between(0.3, 4), c = SPARKLERS[i % SPARKLERS.length]!, spark = i % 5 === 0;
         this.bits.add({ cell: spark ? CELL.star : i % 2 ? CELL.petal : CELL.leaf, x, y: y + 0.9, z, vx: Math.cos(a) * v, vy: between(3.5, 9), vz: Math.sin(a) * v, life: spark ? between(0.6, 1.2) : between(2.2, 4.4), wait: R() * 0.7, s0: spark ? 0.07 : between(0.075, 0.13), s1: spark ? 0.01 : 0.08, g: spark ? 4 : 2.1, drag: spark ? 0.8 : 1.9, c0: spark ? c : PAPER[i % PAPER.length]!, spin: a, turn: between(-9, 9), curl: 2.6, floor: 0 });
       }
@@ -325,10 +371,22 @@ export class Wonders {
   /** Where lightning comes to earth. */
   private struck(x: number, y: number, z: number, k: number, wood: boolean): void {
     this.scars.dab(Scar.soot, x, z, 0.55 + 0.35 * k, 1, 0.3);
-    this.scars.dab(Scar.glow, x, z, 2.2 * k + 0.6, 0.9, 0.1);
-    this.scars.ring(x, z, 2.4 * k + 0.6, 0.35, [1.1, 1.2, 2.2], 0.3);
-    this.light(x, y + 1.6, z, BOLT, 26 * k, 9, 16);
-    this.bits.add({ cell: CELL.star, x, y: y + 0.25, z, life: 0.16, s0: 0.95 * k, s1: 0.4, c0: C('#c4ceff', 3) });
+    this.scars.dab(Scar.glow, x, z, 1.1 * k + 0.4, 0.8, 0.1);
+    // it runs out through the ground in forks, and scorches them there
+    const f0 = R() * TAU;
+    for (let i = 0; i < 5; i++) {
+      let a = f0 + (i / 5) * TAU, px = x, pz = z;
+      for (let j = 0; j < 4; j++) {
+        a += between(-0.7, 0.7);
+        px += Math.cos(a) * 0.34 * k;
+        pz += Math.sin(a) * 0.34 * k;
+        this.scars.dab(Scar.soot, px, pz, 0.62 - j * 0.05, 0.62 - j * 0.09, 0);
+      }
+    }
+    // (by day the light it throws is nothing beside the sun's)
+    const dim = 0.35 + 0.65 * (1 - this.day);
+    this.light(x, y + 1.6, z, BOLT, 26 * k * dim, 9, 16);
+    this.bits.add({ cell: CELL.star, x, y: y + 0.45, z, life: 0.14, s0: 0.8 * k * (0.6 + 0.4 * dim), s1: 0.3, c0: C('#c4ceff', 3) });
     this.sparks(x, y + (wood ? 0.5 : 0.1), z, Math.round(38 * k), 6, C('#dfe6ff', 6), C('#ff9a3c', 2.5));
     for (let i = 0; i < 6 * k; i++) this.smoke(x + between(-0.2, 0.2), y + 0.2, z + between(-0.2, 0.2), 0.13, between(0.6, 1.3), 1.8, 1, 0.1 + R() * 0.3);
     if (wood) {
@@ -339,9 +397,13 @@ export class Wonders {
 
   private impact(x: number, y: number, z: number, r: number, sea: boolean): void {
     this.quake.push({ x, z, k: 1 });
-    this.light(x, y + 1.4, z, C('#ff6a24', 1.6), 14, 2.6, 18);
-    this.scars.ring(x, z, r * 2.6, 0.75, sea ? [0.7, 0.9, 1.1] : [2.3, 0.75, 0.16], 0.8);
-    this.bits.add({ cell: CELL.star, x, y: y + 0.5, z, life: 0.24, s0: 3, s1: 1.4, c0: C('#ffc070', 2.6), c1: C('#ff5a10', 1.2) });
+    this.light(x, y + 1.4, z, C('#ff6a24', 1.6), 14 * (0.45 + 0.55 * (1 - this.day)), 2.6, 18);
+    // which way it was going when it struck: that is the way the earth is thrown
+    let wx = 0, wz = 0;
+    for (const s of this.was.keys()) if (s.k === 'meteor' && tdist(s.x, s.y, x, z) < 0.1) [wx, wz] = [wd(s.fx, s.x), wd(s.fy, s.y)];
+    const wl = Math.hypot(wx, wz) || 1, way = Math.atan2(wz / wl, wx / wl), down = (): number => way + (R() + R() + R() - 1.5) * 1.5;
+    this.scars.ring(x, z, r * 2.2, 0.6, sea ? [0.7, 0.9, 1.1] : [1.2, 0.40, 0.09], 1.5);
+    this.bits.add({ cell: CELL.star, x, y: y + 0.6, z, life: 0.12, s0: 1.5, s1: 2.1, c0: C('#ffd9a0', 1.8), c1: C('#ff8a30', 0.7), alpha: 0.8 });
     if (sea) {
       for (let i = 0; i < 120; i++) {
         const a = R() * TAU, v = between(0.3, 3.2);
@@ -352,21 +414,34 @@ export class Wonders {
     }
     this.scars.dab(Scar.soot, x, z, r * 1.05, 1, 0.55);
     this.scars.dab(Scar.glow, x, z, r * 1.6, 1, 0.3);
-    // earth goes up in a fountain, clods and all, then fire, then a tall column of smoke
-    for (let i = 0; i < 60; i++) {
-      const a = R() * TAU, v = between(0.8, 4.6);
-      this.bits.add({ cell: CELL.drop, x: x + Math.cos(a) * 0.4, y: y + 0.1, z: z + Math.sin(a) * 0.4, vx: Math.cos(a) * v, vy: between(2.5, 8), vz: Math.sin(a) * v, life: between(1, 2.2), s0: between(0.04, 0.12), s1: 0.05, g: 11, c0: DIRT, c1: C('#3a2a1e'), lit: true, floor: 0.2 });
+    // earth goes up in a sheet, clods and all, most of it onwards; then fire, then a tall column of smoke
+    for (let i = 0; i < 64; i++) {
+      const a = i % 4 ? down() : R() * TAU, v = between(1.2, 5.2), size = between(0.03, 0.10) * (i % 11 ? 1 : 1.8);
+      this.clod(x + Math.cos(a) * 0.45, y + 0.1, z + Math.sin(a) * 0.45, Math.cos(a) * v, between(2.6, 7.6), Math.sin(a) * v, size, between(9, 16));
+    }
+    // and it is banked up round the hole
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * TAU + between(-0.12, 0.12), d = r * between(0.42, 0.56), X = x + Math.cos(a) * d, Z = z + Math.sin(a) * d;
+      this.clod(X, this.ground(X, Z) + 0.02, Z, 0, 0, 0, between(0.10, 0.2) * (1.15 + 0.5 * Math.cos(a - way)), between(17, 22));
+    }
+    for (let i = 0; i < 90; i++) {
+      const a = i % 3 ? down() : R() * TAU, v = between(0.8, 4.4);
+      this.bits.add({ cell: CELL.streak, x: x + Math.cos(a) * 0.4, y: y + 0.1, z: z + Math.sin(a) * 0.4, vx: Math.cos(a) * v, vy: between(2.5, 8.5), vz: Math.sin(a) * v, life: between(0.8, 1.7), s0: between(0.02, 0.05), s1: 0.02, g: 11, c0: DIRT, c1: C('#3a2a1e'), lit: true, long: 3, floor: 0 });
     }
     for (let i = 0; i < 46; i++) {
       const a = R() * TAU, v = between(0.4, 3.4);
       this.lick(x + Math.cos(a) * 0.3, y + 0.2, z + Math.sin(a) * 0.3, between(0.25, 0.62), Math.cos(a) * v, between(1, 5), Math.sin(a) * v, 0.8);
     }
     this.sparks(x, y, z, 44, 8.5, EMBER, EMBER1, 8);
-    this.roll(x, z, r * 1.8, 44, DUST, 0.38, CELL.puff, 0.55, 1.7);
+    // a wall of dust, thick downwind and thin behind
+    for (let i = 0; i < 64; i++) {
+      const a = i % 3 ? down() : R() * TAU, v = between(0.7, 5.2) * (0.75 + 0.45 * Math.cos(a - way)), s = between(0.16, 0.5), low = R();
+      this.bits.add({ cell: CELL.puff, x: x + Math.cos(a) * between(0.2, 0.9), y: y + 0.1 + s * 0.4, z: z + Math.sin(a) * between(0.2, 0.9), vx: Math.cos(a) * v, vy: low < 0.6 ? between(0.05, 0.5) : between(0.8, 2.6), vz: Math.sin(a) * v, life: between(1.1, 2.8), wait: R() * 0.12, s0: s, s1: s * between(2, 3.6), drag: 1.7, c0: R() < 0.45 ? DUST1 : DUST, c1: DUST, alpha: between(0.28, 0.6), lit: true, spin: R() * TAU, turn: between(-0.9, 0.9) });
+    }
     for (let i = 0; i < 22; i++) this.smoke(x + between(-0.6, 0.6), y + 0.3 + i * 0.1, z + between(-0.6, 0.6), between(0.35, 0.6), between(1.2, 3.4), 3.6, 1, 0.1 + i * 0.03);
     this.lasting.push({ k: 'smoke', x, y, z, r: 0.7, t: 0, life: 9, owed: 0 });
     if (this.hot.length > 14) this.hot.shift();
-    this.hot.push({ x, y: y + 0.06, z, size: between(0.42, 0.55), q: new Quaternion().setFromAxisAngle(v3.set(R() - 0.5, R() - 0.5, R() - 0.5).normalize(), R() * 6), t: 0, life: 24 });
+    this.hot.push({ x, y: y - 0.12, z, size: between(0.46, 0.58), q: new Quaternion().setFromAxisAngle(v3.set(R() - 0.5, R() - 0.5, R() - 0.5).normalize(), R() * 6), t: 0, life: 24 });
   }
 
   /** How high up a firework bursts over a place. */
@@ -377,7 +452,7 @@ export class Wonders {
     const h = y + this.rise(x, z), kind = hash2(Math.floor(z * 9), Math.floor(x * 9)) % 3, c = SPARKLERS[hash2(Math.floor(x * 9), 3) % SPARKLERS.length]!, d = SPARKLERS[hash2(Math.floor(z * 9), 5) % SPARKLERS.length]!;
     // (yellow light on green grass comes out lime, so what falls on the land is cooler than the spark)
     this.light(x, h, z, c.clone().lerp(C('#b8a0ff', 3), 0.6), 3.2, 2.4, 13);
-    this.bits.add({ cell: CELL.star, x, y: h, z, life: 0.16, s0: 0.9, s1: 0.5, c0: C('#ffffff', 2.5), c1: c });
+    this.bits.add({ cell: CELL.star, x, y: h, z, life: 0.1, s0: 0.5, s1: 0.3, c0: C('#ffffff', 2), c1: c });
     // (from far off the sparks are drawn larger, or they would be too fine to see)
     const far = Math.max(1, Math.min(3, this.away / 13)), n = 170, tilt = q4.setFromAxisAngle(v3.set(R() - 0.5, 0, R() - 0.5).normalize(), 0.7).clone();
     for (let i = 0; i < n; i++) {
@@ -399,6 +474,9 @@ export class Wonders {
     const now = S.t + alpha * TICK, eye = v3.setFromMatrixPosition(cam.matrixWorld).clone(), X = (x: number) => fx + wd(fx, x), Z = (z: number) => fz + wd(fz, z);
     this.away = Math.hypot(eye.x - fx, eye.y, eye.z - fz);
     const far = tdist(wrap(eye.x), wrap(eye.z), wrap(fx), wrap(fz)), sees = (x: number, z: number) => tdist(x, z, fx, fz) < 26 + far;
+    this.view.set(fx - eye.x, fz - eye.z).normalize();
+    this.day = day;
+    this.busy = Math.max(0, this.busy - dt);
     const L = this.lamp;
     L.power = 0;
     const shine = (x: number, y: number, z: number, c: Color, k: number, reach: number) => {
@@ -416,6 +494,7 @@ export class Wonders {
     const beat = this.owed > 0.09;
     if (beat) this.owed = 0;
     let fires = 0, cx = 0, cz = 0;
+    const big = Math.max(1, Math.min(1.45, (this.away / 13) ** 0.6));
     for (const z of S.zones) {
       if (z.k === 'wet') {
         if (beat) this.scars.dab(Scar.wet, z.x, z.y, z.r + 0.3, Math.min(1, z.t / 6), 0.6);
@@ -433,12 +512,14 @@ export class Wonders {
       cx += wd(fx, z.x);
       cz += wd(fz, z.y);
       lit.push(z);
-      for (let i = 0; i < 3; i++) {
-        const a = ((h >>> (i * 4)) % 16) / 16 * TAU, d = i ? 0.3 : 0, s = e * (i ? 0.85 : 1.15) * (0.8 + ((h >>> (i * 3)) % 8) / 16);
-        F.setMatrixAt(n++, m4.compose(s3.set(X(z.x) + Math.cos(a) * d, y - 0.05, Z(z.y) + Math.sin(a) * d), q4.identity(), v3.set(s * 1.15, s * 1.3, s * 1.15)));
+      for (let i = 0; i < 7; i++) {
+        // one tall tongue, two that lean on it, and small ones licking at the grass all round (all larger from far off, or a fire is lost among the roofs)
+        const f = ((h >>> (i * 3)) % 16) / 16, a = (i * 2.39996 + f * 2), d = i ? (i < 3 ? 0.26 : 0.34 + f * 0.26) : 0, s = e * big * (i ? (i < 3 ? 0.72 + f * 0.4 : 0.30 + f * 0.26) : 1.0 + f * 0.5);
+        const px = z.x + Math.cos(a) * d, pz = z.y + Math.sin(a) * d;
+        F.setMatrixAt(n++, m4.compose(s3.set(X(px), (i ? this.ground(px, pz) : y) - 0.05 * s, Z(pz)), q4.identity(), v3.set(s * (i < 3 ? 1.05 : 1.5), s * (i < 3 ? 1.55 : 1.15), s)));
       }
       if (R() < dt * 5 * e) this.lick(z.x + between(-0.25, 0.25), y + between(0.3, 0.6), z.y + between(-0.25, 0.25), 0.16, 0, 1.3, 0, 0.5);
-      if (R() < dt * 2.2 * e) this.smoke(z.x + between(-0.2, 0.2), y + 0.8, z.y + between(-0.2, 0.2), 0.16, between(0.7, 1.2), 2.6);
+      if (R() < dt * 3.4 * e) this.bits.add({ cell: CELL.puff, x: z.x + between(-0.25, 0.25), y: y + between(0.8, 1.2) * big, z: z.y + between(-0.25, 0.25), vx: between(0.05, 0.35), vy: between(0.9, 1.6), vz: between(-0.05, 0.25), life: between(2.2, 3.6), s0: 0.2 * big, s1: between(0.6, 0.95) * big, drag: 0.35, c0: SMOKE, c1: SMOKE1, alpha: 0.5, lit: true, spin: R() * TAU, turn: between(-0.5, 0.5) });
       if (R() < dt * 3 * e) this.ember(z.x, y + 0.4, z.y, 1.6, 1);
     }
     F.count = n;
@@ -463,9 +544,9 @@ export class Wonders {
     // what is on its way down
     this.ribbons.begin();
     let ns = 0;
-    const stone = (x: number, y: number, z: number, s: number, q: Quaternion, heat: number) => {
+    const stone = (x: number, y: number, z: number, s: number, q: Quaternion, heat: number, lead = 0) => {
       if (ns >= 24) return;
-      this.stones.setColorAt(ns, col.setRGB(heat, 0, 0));
+      this.stones.setColorAt(ns, col.setRGB(heat, lead, 0));
       this.stones.setMatrixAt(ns++, m4.compose(s3.set(X(x), y, Z(z)), q, v3.setScalar(s)));
     };
     const live = new Set<Strike>();
@@ -473,23 +554,28 @@ export class Wonders {
       const u = (now - s.since) / (s.at - s.since);
       if (u < 0) continue;
       live.add(s);
+      this.busy = Math.max(this.busy, 0.4);
       const w = Math.min(1, u), x = wrap(s.fx + wd(s.fx, s.x) * w), z = wrap(s.fy + wd(s.fy, s.y) * w), y0 = this.ground(s.x, s.y);
       if (s.k === 'meteor') {
-        const y = y0 + 0.2 + (1 - w) * 12.5, p = new Vector3(x, y, z), was = this.was.get(s), size = 0.4 + (hash2(Math.floor(s.x * 5), 9) % 10) / 70;
-        stone(x, y, z, size, q4.setFromAxisAngle(s3.set(0.4, 0.8, 0.45).normalize(), time * 5 + s.x), 1);
+        const y = y0 + 0.2 + (1 - w) * 12.5, p = new Vector3(x, y, z), was = this.was.get(s), size = 0.44 + (hash2(Math.floor(s.x * 5), 9) % 10) / 60;
+        // nose first, spinning as it comes
+        const nose = s3.set(wd(s.fx, s.x), -12.5, wd(s.fy, s.y)).normalize().clone();
+        stone(x, y, z, size, q4.setFromUnitVectors(up, nose).multiply(qs.setFromAxisAngle(up, time * 6 + s.x)), 1, 1);
+        this.bits.add({ cell: CELL.star, x: x + nose.x * size * 0.6, y: y + nose.y * size * 0.6, z: z + nose.z * size * 0.6, life: 0.05, s0: size * 2.3, s1: size * 2.3, c0: C('#ff9a3c', 1), alpha: 0.5 });
         // a tail of fire, white at the head and red where it dies
         const tail: Vector3[] = [], bx = wd(s.x, s.fx) / 9, bz = wd(s.y, s.fy) / 9, by = 12.5 / 9;
         for (let i = 0; i < 9; i++) {
-          const d = i * 0.52, j = Math.sin(time * 24 + i * 1.7 + s.x) * 0.02 * i;
+          const d = i * 0.46 - 0.25, j = (Math.sin(time * 24 + i * 1.7 + s.x) + Math.sin(time * 37 + i * 2.9)) * 0.022 * i;
           tail.push(new Vector3(X(x) + bx * d + j, y + by * d, Z(z) + bz * d + j));
         }
-        this.ribbons.add(tail, (t) => size * (1.5 * (1 - t) + 0.15), col.set('#f0480a'), (t) => 1.25 * (1 - t) ** 1.3, eye, 0, 1);
+        this.ribbons.add(tail, (t) => size * (1.25 * (1 - t) ** 0.7 * (0.8 + 0.3 * Math.sin(t * 17 - time * 40)) + 0.05), col.set('#f0480a'), (t) => 1.1 * (1 - t) ** 1.5 * Math.min(1, t * 6 + 0.3), eye, 0, 0.9);
         this.ribbons.add(tail.slice(0, 5), (t) => size * (0.75 - 0.6 * t), col.set('#ffa630'), (t) => 1.6 * (1 - t) ** 1.2, eye, 0, 0.8);
         const from = was ?? p, len = Math.hypot(wd(from.x, x), y - from.y, wd(from.z, z)), steps = Math.min(24, Math.ceil(len / 0.28));
         for (let i = 0; i < steps; i++) {
           const k = i / steps, px = from.x + wd(from.x, x) * k, py = from.y + (y - from.y) * k, pz = from.z + wd(from.z, z) * k;
-          this.lick(px + between(-0.12, 0.12), py + 0.2, pz + between(-0.12, 0.12), between(0.2, 0.38), 0, 0.5, 0, 0.45);
-          if (i % 2) this.smoke(px, py + 0.3, pz, 0.2, 0.3, 1.8, 1, 0.12);
+          this.lick(px + between(-0.24, 0.24), py + between(0, 0.4), pz + between(-0.24, 0.24), between(0.2, 0.52), between(-0.5, 0.5), 0.9, between(-0.5, 0.5), 0.5);
+          if (i % 2) this.smoke(px + between(-0.15, 0.15), py + 0.4, pz + between(-0.15, 0.15), between(0.2, 0.34), 0.3, 2.4, 1, 0.14);
+          if (R() < 0.12) this.ember(px, py, pz, 1.6, 1);
         }
         this.was.set(s, p);
         shine(x, y + 0.5, z, GLOW, 5 + 7 * w, 9 + 6 * w);
@@ -527,9 +613,10 @@ export class Wonders {
     this.stones.visible = ns > 0;
     this.stones.instanceMatrix.needsUpdate = this.stones.instanceColor!.needsUpdate = true;
 
+    this.earth(dt, X, Z);
     this.lightning(dt, X, Z, eye);
-    this.linger(dt, X, Z);
-    this.pouring(S, dt, fx, fz, pour, palm, scale);
+    this.linger(dt, X, Z, time, eye);
+    this.pouring(dt, time, eye, fx, fz, pour, palm, scale);
     this.ribbons.end();
 
     const B = this.burstLamp;
@@ -551,7 +638,12 @@ export class Wonders {
         from.z += oz;
         to.x += ox;
         to.z += oz;
-        const main = jagged(from, to, a.wild, a.depth, R);
+        let main: Vector3[];
+        if (a.high) {
+          // over the top in three bounds, never quite the same way
+          const w = [0.3, 0.68].map((u, i) => new Vector3().lerpVectors(from, to, u + between(-0.08, 0.08)).add(v3.set(between(-0.3, 0.3), a.high * (i ? 0.85 : 1) * between(0.75, 1.15), between(-0.3, 0.3))));
+          main = [from, w[0]!, w[1]!, to].flatMap((p, i, all) => (i ? jagged(all[i - 1]!, p, a.wild, a.depth - 2, R).slice(1) : [p]));
+        } else main = jagged(from, to, a.wild, a.depth, R);
         a.shape = [main];
         for (let i = 0; i < a.twigs; i++) {
           const k = Math.floor(between(0.15, 0.8) * main.length), p = main[k]!, L = from.distanceTo(to) * between(0.14, 0.32), an = R() * TAU;
@@ -559,22 +651,21 @@ export class Wonders {
         }
       }
       const u = a.t / a.life, k = (1 - u) * (R() < 0.18 ? 0.35 : 1) * (u < 0.2 ? 1.5 : 1);
-      a.shape.forEach((p, i) => this.ribbons.add(p, (t) => a.wide * (i ? 0.45 * (1 - t * 0.8) : 1), BOLT, (t) => k * (i ? 0.7 * (1 - t) : 1), eye));
+      const k1 = a.high ? k * 0.38 : k; // (several leap at once: any brighter and they run together)
+      a.shape.forEach((p, i) => this.ribbons.add(p, (t) => a.wide * (i ? 0.5 * (1 - t) ** 0.8 : a.high ? 0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, t + 0.12)) : 1.1 - 0.5 * t), BOLT, (t) => k1 * (i ? 0.7 * (1 - t) : 1), eye));
     }
   }
 
-  private linger(dt: number, X: (x: number) => number, Z: (z: number) => number): void {
+  private linger(dt: number, X: (x: number) => number, Z: (z: number) => number, time: number, eye: Vector3): void {
     this.lasting = this.lasting.filter((l) => (l.t += dt) < l.life);
-    this.streams[1]!.mesh.visible = this.streams[2]!.mesh.visible = false;
     for (const l of this.lasting) {
       const u = l.t / l.life;
       if (l.k === 'smoke') {
         for (l.owed += dt * 5 * (1 - u); l.owed > 1; l.owed--) this.smoke(l.x + between(-l.r, l.r) * 0.6, l.y + 0.3, l.z + between(-l.r, l.r) * 0.6, 0.12 + l.r * 0.32, between(0.8, 1.4), 3);
       } else if (l.k === 'beam') {
         const k = Math.min(1, l.t * 5) * (1 - u) ** 1.2;
-        this.streams[1]!.show(X(l.x), l.y + 13, Z(l.z), l.y, l.r * 0.42, l.r * 0.62, 1, C('#ffd98c', 1.5), k * 0.42);
-        this.streams[2]!.show(X(l.x), l.y + 13, Z(l.z), l.y, l.r * 0.12, l.r * 0.2, 1, C('#ffeebc', 1.7), k * 0.5);
-        this.scars.dab(Scar.holy, l.x, l.z, l.r, 0.9 * k, 0.5);
+        this.shafts(new Vector3(X(l.x) + 1.6, l.y + 9, Z(l.z) - 1.2), l.r * 0.95, new Vector3(X(l.x), l.y, Z(l.z)), l.r * 0.72, 13, 0.34, C('#ffd48a'), k * (0.55 + 0.3 * (1 - this.day)), time, eye, 0.3, l.t * 2.2);
+        this.scars.dab(Scar.holy, l.x, l.z, l.r, 0.55 * k, 0.3);
         for (l.owed += dt * 80 * (1 - u); l.owed > 1; l.owed--) {
           const a = R() * TAU, d = l.r * Math.sqrt(R());
           this.bits.add({ cell: R() < 0.6 ? CELL.glint : CELL.star, x: l.x + Math.cos(a) * d, y: this.ground(l.x + Math.cos(a) * d, l.z + Math.sin(a) * d) + 0.05, z: l.z + Math.sin(a) * d, vy: between(0.5, 1.8), life: between(0.9, 2), s0: between(0.05, 0.12), s1: 0.02, drag: 0.3, curl: 0.8, c0: HOLY0, c1: HOLY1, turn: between(-2, 2) });
@@ -595,8 +686,58 @@ export class Wonders {
     }
   }
 
+  /**
+   * Soft shafts of light from round `from` (drawn coordinates, spread `r0`) down to round `to` (`r1`), each swaying and coming and going by itself.
+   * `foot` is how much of each is spent fading before it lands, `rise` how many of them have begun (they start one after another).
+   */
+  private shafts(from: Vector3, r0: number, to: Vector3, r1: number, n: number, wide: number, hue: Color, k: number, time: number, eye: Vector3, foot: number, rise: number): void {
+    if (k <= 0.01) return;
+    for (const h of SHAFTS.slice(0, n)) {
+      const begun = clamp(rise * 1.6 - h.seed * 2), on = k * begun * (0.30 + 0.70 * (0.5 + 0.5 * Math.sin(time * (0.8 + h.seed * 1.3) + h.seed * 40)));
+      const a = h.a + time * 0.06 + 0.25 * Math.sin(time * 0.5 + h.seed * 20), d = h.d, end = 0.86 + 0.14 * Math.sin(h.seed * 50);
+      const p0 = new Vector3(from.x + Math.cos(a) * d * r0, from.y, from.z + Math.sin(a) * d * r0), p1 = new Vector3(to.x + Math.cos(a) * d * r1, to.y - 0.05, to.z + Math.sin(a) * d * r1), pts: Vector3[] = [];
+      for (let i = 0; i < 12; i++) pts.push(new Vector3().lerpVectors(p0, p1, (i / 11) * end));
+      this.ribbons.add(pts, (u) => wide * h.wide * (0.45 + 0.75 * u), hue, (u) => on * Math.min(1, u * 5) * clamp((1 - u) / foot) ** 1.2 * 1.6, eye, 0, 0);
+    }
+  }
+
+  private clod(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number): void {
+    if (this.flung.length >= 160) this.flung.shift();
+    const c = R();
+    this.flung.push({ x, y, z, vx, vy, vz, size: new Vector3(size * between(0.8, 1.3), size * between(0.6, 1), size * between(0.8, 1.3)), q: new Quaternion().setFromAxisAngle(v3.set(R() - 0.5, R() - 0.5, R() - 0.5).normalize(), R() * 6), axis: new Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize(), spin: between(4, 13), t: 0, life, hue: new Color(0.115 + 0.07 * c, 0.078 + 0.052 * c, 0.052 + 0.036 * c) });
+  }
+  /** Clods in the air, bouncing, lying about, and crumbling away. */
+  private earth(dt: number, X: (x: number) => number, Z: (z: number) => number): void {
+    const M = this.clods;
+    this.flung = this.flung.filter((c) => (c.t += dt) < c.life);
+    this.flung.forEach((c, i) => {
+      const g = this.ground(c.x, c.z) + c.size.y * 0.25;
+      if (c.spin > 0 && (c.vx || c.vy || c.vz)) {
+        c.vy -= 11 * dt;
+        c.x = wrap(c.x + c.vx * dt);
+        c.y += c.vy * dt;
+        c.z = wrap(c.z + c.vz * dt);
+        c.q.premultiply(qs.setFromAxisAngle(c.axis, c.spin * dt));
+        if (c.y < g && c.vy < 0) {
+          c.y = g;
+          c.vy *= -0.28;
+          c.vx *= 0.45;
+          c.vz *= 0.45;
+          c.spin *= 0.4;
+          if (c.vy < 0.5) c.vx = c.vy = c.vz = 0;
+        }
+      }
+      const left = clamp((c.life - c.t) / 2);
+      M.setColorAt(i, c.hue);
+      M.setMatrixAt(i, m4.compose(s3.set(X(c.x), c.y - (1 - left) * c.size.y, Z(c.z)), c.q, v3.copy(c.size).multiplyScalar(0.4 + 0.6 * left)));
+    });
+    M.count = this.flung.length;
+    M.visible = M.count > 0;
+    M.instanceMatrix.needsUpdate = M.instanceColor!.needsUpdate = true;
+  }
+
   /** What runs out of the hand. */
-  private pouring(S: State, dt: number, fx: number, fz: number, pour: Pour | null, palm: Vector3 | null, scale: number): void {
+  private pouring(dt: number, time: number, eye: Vector3, fx: number, fz: number, pour: Pour | null, palm: Vector3 | null, scale: number): void {
     const P = this.poured;
     if (pour && palm) {
       if (P.id !== pour.id) P.k = 0;
@@ -605,30 +746,33 @@ export class Wonders {
       P.z = pour.y;
     }
     P.k = clamp(P.k + dt * (pour && palm ? 4 : -5));
-    this.streams[0]!.mesh.visible = false;
+    this.stream.mesh.visible = false;
     if (!palm || P.k <= 0 || !P.id) return void (P.k <= 0 && (P.id = null));
     const id = P.id, x = P.x, z = P.z, y = this.ground(x, z), px = wrap(palm.x), pz = wrap(palm.z), top = palm.y, dx = fx + wd(fx, x), dz = fz + wd(fz, z), on = !!pour, r = 0.1 * scale;
     // (it falls from the hand to the place meant, so the shaft leans a little: draw it over the place, from the hand's height)
     const many = (rate: number, f: () => void) => { for (P.owed += rate * dt; P.owed > 1; P.owed--) f(); };
     const slip = (u: number): [number, number] => [px + wd(px, x) * u, pz + wd(pz, z) * u];
     if (id === 'water') {
-      this.streams[0]!.show(dx, top, dz, y, r * 0.8, 0.42 + r, 0, C('#ffffff'), P.k * 0.95, wd(x, px), wd(z, pz));
-      if (on) many(110, () => {
-        const a = R() * TAU, d = between(0, r * 0.9), [sx, sz] = slip(0.6), fall = R() < 0.55;
+      this.stream.show(dx, top, dz, y, r * 1.05, r * 0.62 + 0.03, P.k, wd(x, px), wd(z, pz), 0.24 + 0.76 * this.day);
+      if (on) many(190, () => {
+        const a = R() * TAU, d = between(0, r * 0.9), [sx, sz] = slip(0.6), fall = R() < 0.3;
         if (fall) this.bits.add({ cell: CELL.streak, x: sx + Math.cos(a) * d, y: top - 0.1, z: sz + Math.sin(a) * d, vx: Math.cos(a) * between(0, 0.5), vy: -between(1, 2.4), vz: Math.sin(a) * between(0, 0.5), life: 1.2, s0: between(0.02, 0.04), s1: 0.03, g: 9, c0: DROP, c1: DROP1, alpha: 0.85, lit: true, long: 5, floor: 0 });
         else {
-          const v = between(0.8, 2.4);
-          this.bits.add({ cell: CELL.drop, x: x + Math.cos(a) * 0.3, y: y + 0.05, z: z + Math.sin(a) * 0.3, vx: Math.cos(a) * v, vy: between(0.8, 2.6), vz: Math.sin(a) * v, life: 0.8, s0: between(0.02, 0.045), s1: 0.015, g: 8, c0: DROP, alpha: 0.9, lit: true, floor: 0 });
-          if (R() < 0.2) this.bits.add({ cell: CELL.steam, x: x + Math.cos(a) * 0.4, y: y + 0.1, z: z + Math.sin(a) * 0.4, vx: Math.cos(a) * 0.7, vy: 0.3, vz: Math.sin(a) * 0.7, life: 1.1, s0: 0.18, s1: 0.6, drag: 1, c0: MIST, alpha: 0.5, lit: true, spin: a });
+          // it strikes the ground and leaps up again all round, in a crown
+          const v = between(0.7, 1.9) * (0.8 + r);
+          this.bits.add({ cell: CELL.streak, x: x + Math.cos(a) * (r * 0.6 + 0.05), y: y + 0.04, z: z + Math.sin(a) * (r * 0.6 + 0.05), vx: Math.cos(a) * v, vy: between(1.2, 3.3) * (0.8 + r), vz: Math.sin(a) * v, life: 0.9, s0: between(0.022, 0.045) * (0.7 + r), s1: 0.015, g: 8.5, c0: DROP, c1: DROP1, alpha: 0.9, lit: true, long: 2.6, floor: 0 });
+          if (R() < 0.12) this.bits.add({ cell: CELL.steam, x: x + Math.cos(a) * 0.1, y: y + 0.03, z: z + Math.sin(a) * 0.1, vx: Math.cos(a) * 1.5, vy: 0.02, vz: Math.sin(a) * 1.5, life: 0.8, s0: 0.1, s1: 0.34, drag: 2.2, c0: DROP, alpha: 0.6, lit: true, spin: a });
+          if (R() < 0.14) this.bits.add({ cell: CELL.steam, x: x + Math.cos(a) * 0.4, y: y + 0.1, z: z + Math.sin(a) * 0.4, vx: Math.cos(a) * 0.7, vy: 0.3, vz: Math.sin(a) * 0.7, life: 1.1, s0: 0.18, s1: 0.6, drag: 1, c0: MIST, alpha: 0.5, lit: true, spin: a });
         }
       });
     } else if (id === 'heal' || id === 'verdant') {
-      const green = id === 'verdant', c0 = green ? C('#d9ff8c', 1.6) : HOLY0, R0 = green ? 1.1 : 1.6;
-      this.streams[0]!.show(dx, top, dz, y, r, R0, 1, c0, P.k * 0.55, wd(x, px), wd(z, pz));
-      this.scars.dab(Scar.holy, x, z, R0 * 1.4, (green ? 0.5 : 0.95) * P.k, 0.35);
-      if (on) many(70, () => {
-        const u = R(), a = R() * TAU, d = (r + (R0 - r) * u) * Math.sqrt(R()), [sx, sz] = slip(u), leaf = green && R() < 0.6, Y = top + (y - top) * u + 0.1;
-        this.bits.add({ cell: leaf ? (R() < 0.3 ? CELL.petal : CELL.leaf) : CELL.glint, x: sx + Math.cos(a) * d, y: Y, z: sz + Math.sin(a) * d, vx: Math.cos(a) * 0.4, vy: -between(0.4, 1.2), vz: Math.sin(a) * 0.4, life: between(0.7, 1.5), s0: leaf ? 0.055 : between(0.05, 0.11), s1: leaf ? 0.05 : 0.02, curl: 2, c0: leaf ? (R() < 0.3 ? PETALS[Math.floor(R() * 4)]! : GREENS[Math.floor(R() * 3)]!) : c0, c1: leaf ? undefined : green ? C('#8fe04a', 1.2) : HOLY1, lit: leaf, turn: between(-4, 4), spin: a, floor: 0 });
+      const green = id === 'verdant', c0 = green ? C('#f2f0a0', 1.5) : HOLY0, R0 = green ? 1.0 : 1.6, night = 1 - this.day;
+      // healing falls in shafts that wander and fade by turns; growth has hardly any light of its own, it tumbles out in leaves
+      this.shafts(new Vector3(fx + wd(fx, px), top, fz + wd(fz, pz)), r * 0.7, new Vector3(dx, y, dz), R0 * 0.9, green ? 5 : 11, (green ? 0.10 : 0.15) + r * 0.3, green ? C('#d8e07a') : C('#ffd890'), P.k * (green ? 0.30 + 0.2 * night : 0.42 + 0.4 * night), time, eye, 0.35, 9);
+      this.scars.dab(Scar.holy, x, z, R0 * 1.4, (green ? 0.35 : 0.85) * P.k, 0.35);
+      if (on) many(green ? 260 : 80, () => {
+        const u = R() ** 1.3 * 0.85, a = green ? time * 7 + u * 9 + between(-1, 1) : R() * TAU, d = (r * 0.6 + (R0 - r) * u * u) * Math.sqrt(R()), [sx, sz] = slip(u), leaf = green && R() < 0.72, Y = top + (y - top) * u + 0.1;
+        this.bits.add({ cell: leaf ? (R() < 0.3 ? CELL.petal : CELL.leaf) : CELL.glint, x: sx + Math.cos(a) * d, y: Y, z: sz + Math.sin(a) * d, vx: Math.cos(a) * (leaf ? 0.8 : 0.4), vy: -between(0.4, leaf ? 2.4 : 1.2), vz: Math.sin(a) * (leaf ? 0.8 : 0.4), life: between(0.7, 1.5), s0: leaf ? between(0.06, 0.12) : between(0.05, 0.11), s1: leaf ? 0.07 : 0.02, curl: 2, c0: leaf ? (R() < 0.3 ? PETALS[Math.floor(R() * 4)]! : GREENS[Math.floor(R() * 3)]!) : c0, c1: leaf ? undefined : green ? C('#8fe04a', 1.2) : HOLY1, lit: leaf, turn: between(-4, 4), spin: a, floor: 0 });
       });
     } else if (id === 'fire') {
       // a jet: tight and white at the hand, rolling and red where it meets the ground
@@ -655,6 +799,5 @@ export class Wonders {
     } else if (id === 'meteor') {
       if (on) many(40, () => { const a = R() * TAU; this.lick(px + Math.cos(a) * r, top, pz + Math.sin(a) * r, r * 0.7, 0, 1.6, 0, 0.5); });
     }
-    void S;
   }
 }
