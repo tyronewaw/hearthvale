@@ -3,7 +3,7 @@ import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
 import { Vector2, Vector3 } from 'three';
-import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, type StructKind, type ToolId } from './sim/defs';
+import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, type ToolId } from './sim/defs';
 import { graveAt } from './render/graves';
 import { epitaph } from './ui/epitaph';
 import { BALANCE, RULES } from './sim/balance';
@@ -19,8 +19,9 @@ import { feeling, reach } from './sim/belief';
 import { ADULT, ELDER, TODDLER, familyOf, nameOf, years } from './sim/people';
 import { armfulMax, gatherEvery, gatherRadius, harvest, isLoad, loadSize, reapable } from './sim/gather';
 import { beliefRate, rivalMood } from './sim/rival';
-import { brought, facing, lacking, outlook, planRoad, roadBit, whyNot } from './sim/building';
-import { NEW_SIZE, centreX, centreY, fields, inInfluence, rivalHearth, sizeOf, startle, storeSpots, workersAt } from './sim/village';
+import type { Plan } from './render/buildings';
+import { brought, facing, lacking, outlook, planRoad, plots, roadBit, whyNot } from './sim/building';
+import { NEW_SIZE, centreX, centreY, fields, inInfluence, landFor, rivalHearth, sizeOf, startle, storeSpots, workersAt } from './sim/village';
 import { isWater } from './sim/terrain';
 import { DAY, TICK, idx, season, tdist, wd, wrap } from './sim/world';
 import { bendDrop } from './render/bend';
@@ -876,14 +877,15 @@ function roadPlan(): { p: [number, number][]; bad: boolean[]; why: string } | nu
   if (planned?.key !== key) planned = { key, line: planRoad(sim, L, site.straight) };
   return planned.line;
 }
-function buildGhost(): { kind: StructKind | 'home'; tile: [number, number]; turn: number; ok: boolean } | null {
+function buildGhost(): Plan | null {
   const h = controls.hover;
   if (tool !== 'build' || !h || bsel === 'road' || bsel === 'clear' || controls.dragging || controls.drawing) return null;
   const C = site.copy;
   if (C && Math.hypot(wd(wrap(C.from[0]), wrap(h.x)), wd(wrap(C.from[1]), wrap(h.z))) <= 1.1) return null;
   if (!C && !site.at && copyable(h)) return null;
   const tile = site.at ?? anchor(h);
-  return { kind: bsel, tile, turn: wayFor(...tile), ok: !whyNot(sim, bsel, wrap(tile[0]), wrap(tile[1])) };
+  const x = wrap(tile[0]), y = wrap(tile[1]), ok = !whyNot(sim, bsel, x, y);
+  return { kind: bsel, tile, turn: wayFor(...tile), ok, ...(ok && bsel === 'home' && { later: landFor(sim, x, y) }), ...(ok && bsel === 'farm' && { fields: plots(sim, x, y) }) };
 }
 /** Our building that a click would take down. */
 function toClear(): Home | Struct | null {

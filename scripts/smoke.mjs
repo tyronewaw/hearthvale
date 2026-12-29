@@ -141,7 +141,8 @@ const sections = {
       const [x0, y0] = S.start, x = x0 + 9, y = y0, h = 2, T = [];
       for (let j = -6; j <= 6; j++) for (let i = -6; i <= 7; i++) { const t = I(x + i, y + j); S.h[t] = h; S.tree[t] = S.rock[t] = 0; T.push(t); }
       m.emit({ k: 'terrain', tiles: T }); m.emit({ k: 'flora', tiles: T });
-      S.wood = 60; hv.setTime(150 * 0.42);
+      S.wood = 60; m.setHands('you'); // (so nobody pitches a tent in the middle of the test)
+      hv.setTime(150 * 0.42);
       r.fx = x; r.fz = y; r.zoom = r.zoomTo = 0.25; r.yaw = r.yawTo = 0; r.apply();
       return [x, y];
     });
@@ -154,6 +155,19 @@ const sections = {
     const click = async () => { await desk.mouse.down(); await desk.mouse.up(); await frames(desk, 2); };
     const S = (f) => desk.evaluate(f);
     await desk.keyboard.press('4');
+    await desk.click('#s-road');
+    // a ring that comes round to where it began (it mustn't rub itself out), then taken up again
+    const round = (i) => go(cx + Math.cos((i / 26) * Math.PI * 2) * 2.5, cy + Math.sin((i / 26) * Math.PI * 2) * 2.5);
+    await round(0);
+    await click();
+    for (let i = 1; i <= 26; i++) await round(i);
+    await click();
+    const ring = await S(() => { const r = window.__hv.sim().S.roads.at(-1)?.p ?? []; return [r.length, Math.hypot(r[0] - r.at(-2), r[1] - r.at(-1))]; });
+    if (!(ring[0] > 44 && ring[1] < 0.1)) errors.push(`building: a round road didn't close (${ring})`);
+    await desk.click('#s-clear');
+    await round(13);
+    await click();
+    if (await S(() => window.__hv.sim().S.roads.length)) errors.push('building: the round road was not taken up');
     await desk.click('#s-road');
     await go(cx - 3.5, cy);
     await click();

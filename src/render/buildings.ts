@@ -119,6 +119,25 @@ function place(S: State, x: number, y: number, fx: number, fz: number, yaw: numb
 }
 
 /**
+ * A building about to be put down: what, on which tile, which way its door is turned, and whether it can stand there.
+ * `later`: how big a home here could become; `fields`: the tiles a farm here would sow.
+ */
+export interface Plan { kind: StructKind | 'home'; tile: [number, number]; turn: number; ok: boolean; later?: number; fields?: [number, number][] }
+
+/** Rows of a field, as light on the ground. */
+function rowsTexture(): CanvasTexture {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!;
+  c.width = c.height = 64;
+  for (let i = 0; i < 5; i++) for (let y = 3; y < 61; y++) {
+    g.fillStyle = `rgba(255,214,120,${0.55 + 0.35 * Math.sin(y * 0.9 + i * 2.1)})`;
+    g.fillRect(8 + i * 11 + Math.sin(y * 0.35 + i) * 1.2, y, 4.5, 1);
+  }
+  const t = new CanvasTexture(c);
+  t.anisotropy = 4;
+  return t;
+}
+
+/**
  * Every building in the village, drawn as instanced, vertex-coloured models (a dozen draw
  * calls for any size of village), with night glows, fires, crops, smoke and the build ghost.
  */
@@ -148,6 +167,9 @@ export class Buildings {
   private ghostDepth: Mesh;
   private ghostWay: Mesh;
   private planCol = { value: new Vector4(1, 1, 1, 1) };
+  private ghostLater: Mesh;
+  private laterCol = { value: new Vector4(1, 1, 1, 1) };
+  private ghostRows: InstancedMesh;
   private ghostKind: StructKind | 'home' | null = null;
   private fireLight = new PointLight('#ff8f4a', 0, 7, 1.6);
   private emberT = 0;
@@ -181,22 +203,30 @@ export class Buildings {
     this.totem = im(scene, TOTEM.geo[0], tmat, 1, true);
     this.totem.setColorAt(0, BLUE_C);
     // a plan of light: its own colours show through, and its edges glow. A pass in depth alone goes first, or its insides would show.
-    this.ghostMat = extendShader(worldMat(new MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false })), 'plan', (sh) => {
-      sh.uniforms.uPlan = this.planCol;
+    const light = (col: { value: Vector4 }, faint: number) => extendShader(worldMat(new MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false })), 'plan' + faint, (sh) => {
+      sh.uniforms.uPlan = col;
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uPlan;').replace('#include <opaque_fragment>', `
   { vec3 N = normalize(vNormal), V = normalize(vViewPosition); float edge = pow(1.0 - abs(dot(N, V)), 2.2);
-    outgoingLight = mix(outgoingLight, uPlan.rgb * (0.35 + 0.65 * dot(outgoingLight, vec3(0.3, 0.6, 0.1))), 0.5) + uPlan.rgb * (0.08 + edge * 0.75) * uPlan.w;
-    diffuseColor.a = 0.74 + 0.26 * edge; }
+    outgoingLight = mix(outgoingLight, uPlan.rgb * (0.35 + 0.65 * dot(outgoingLight, vec3(0.3, 0.6, 0.1))), ${faint ? '0.9' : '0.42'}) + uPlan.rgb * (0.05 + edge * 0.8) * uPlan.w;
+    diffuseColor.a = ${faint ? '0.05 + 0.5 * edge' : '0.86 + 0.14 * edge'}; }
   #include <opaque_fragment>`);
     });
+    this.ghostMat = light(this.planCol, 0);
     this.ghost = new Mesh(STRUCT_MODELS.farm.geo[1], this.ghostMat);
+    // round a home's tent, faint, stands the biggest house it could be one day
+    this.ghostLater = new Mesh(this.ghost.geometry, light(this.laterCol, 1));
+    this.ghostLater.renderOrder = 7;
+    this.ghostRows = new InstancedMesh(pg, bent(new MeshBasicMaterial({ map: rowsTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 })), 12);
+    this.ghostRows.renderOrder = 4;
+    this.ghostRows.frustumCulled = this.ghostLater.frustumCulled = this.ghostLater.matrixAutoUpdate = false;
+    scene.add(this.ghostRows);
     this.ghost.renderOrder = 6;
     this.ghostDepth = new Mesh(this.ghost.geometry, bent(new MeshBasicMaterial({ colorWrite: false })));
     this.ghostDepth.renderOrder = 5;
     // which way its door will face
     this.ghostWay = new Mesh(new BufferGeometry(), bent(new MeshBasicMaterial({ color: '#ffe9b0', transparent: true, opacity: 0.9, depthWrite: false, side: DoubleSide })));
     this.ghostWay.geometry.setAttribute('position', new Float32BufferAttribute([-0.2, 0, 0, 0, 0, 0.2, 0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.2, 0.2, 0, 0], 3));
-    for (const m of [this.ghostDepth, this.ghostWay]) {
+    for (const m of [this.ghostDepth, this.ghostWay, this.ghostLater]) {
       m.frustumCulled = m.matrixAutoUpdate = false;
       this.ghost.add(m);
     }
@@ -205,18 +235,28 @@ export class Buildings {
     scene.add(this.ghost, this.fireLight);
   }
 
-  /** Show a translucent preview of a building (or hide it with null). A home shows as the hut it will soon be. */
-  setGhost(g: { kind: StructKind | 'home'; tile: [number, number]; turn: number; ok: boolean } | null, S: State, fx: number, fz: number, time: number): void {
+  /** Show a translucent preview of a building (or hide it with null). A home shows as the tent it starts as, and round it the house it could be. */
+  setGhost(g: Plan | null, S: State, fx: number, fz: number, time: number): void {
     this.ghost.visible = !!g;
+    this.ghostRows.visible = !!g?.fields?.length;
     if (!g) return;
     const { kind, tile, ok } = g;
     if (kind !== this.ghostKind) {
-      this.ghostDepth.geometry = this.ghost.geometry = (kind === 'home' ? HOMES[2]! : STRUCT_MODELS[kind]).geo[1];
+      this.ghostDepth.geometry = this.ghost.geometry = (kind === 'home' ? HOMES[0]! : STRUCT_MODELS[kind]).geo[0];
       this.ghostKind = kind;
     }
     place(S, tile[0], tile[1], fx, fz, g.turn, this.ghost.matrix, kind === 'home' ? 1 : NEW_SIZE);
-    tmpC.set(ok ? '#cfe4a0' : '#ff5a3c');
-    this.planCol.value.set(tmpC.r, tmpC.g, tmpC.b, 0.85 + 0.15 * Math.sin(time * 4));
+    tmpC.set(ok ? '#bfe6ff' : '#ff4a30');
+    const beat = 0.85 + 0.15 * Math.sin(time * 4), later = g.later ?? 0;
+    this.planCol.value.set(tmpC.r, tmpC.g, tmpC.b, beat);
+    this.ghostLater.visible = ok && later > 1;
+    if (this.ghostLater.visible) {
+      this.ghostLater.geometry = HOMES[later]!.geo[1];
+      this.laterCol.value.set(tmpC.r, tmpC.g, tmpC.b, 0.7 * beat);
+    }
+    (g.fields ?? []).forEach(([x, y], i) => this.ghostRows.setMatrixAt(i, place(S, x, y, fx, fz, 0, m4, 1, 0.94).setPosition(v3.setFromMatrixPosition(m4).setY(m4.elements[13]! + 0.03))));
+    this.ghostRows.count = g.fields?.length ?? 0;
+    this.ghostRows.instanceMatrix.needsUpdate = true;
     this.ghostWay.visible = ok;
     this.ghostWay.matrix.makeTranslation(0, 0.05, kind === 'home' ? 0.82 + 0.05 * Math.sin(time * 4) : 0.92 + 0.04 * Math.sin(time * 4));
     this.ghost.matrixAutoUpdate = false;

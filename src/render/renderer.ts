@@ -4,7 +4,7 @@ import {
 } from 'three';
 import type { FlyerPose } from '../physics/physics';
 import { Hand, type HandPose } from './hand';
-import type { StructKind, ToolId } from '../sim/defs';
+import type { ToolId } from '../sim/defs';
 import type { SimEvent } from '../sim/events';
 import { petPulls } from '../sim/pet';
 import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
@@ -12,7 +12,7 @@ import { hash2 } from '../sim/rng';
 import { CHUNK, CHUNKS, N, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
-import { Buildings } from './buildings';
+import { Buildings, type Plan } from './buildings';
 import type { CameraRig } from './camera-rig';
 import { Clouds } from './clouds';
 import { turnLeaves } from './particles';
@@ -68,8 +68,8 @@ export interface ViewState {
   crops: Set<number>;
   /** The circle the hand is gathering from, while it is. */
   whirl?: { x: number; z: number; r: number } | null;
-  /** A building about to be put down: what, where, which way it faces, and whether it can stand there. */
-  ghost: { kind: StructKind | 'home'; tile: [number, number]; turn: number; ok: boolean } | null;
+  /** A building about to be put down. */
+  ghost: Plan | null;
   /** A road about to be laid (or taken up), as points on the ground. */
   plan: { p: readonly [number, number][]; bad: readonly boolean[] } | null;
   /** The blessing area under the cursor. */
@@ -400,6 +400,7 @@ export class GameRenderer {
       put(this.rocks, nr++, x, y, z, q, (0.7 + size * 0.25) * sc);
     };
     this.goods.begin(S, fx, fz);
+    this.goods.sites(S, fx, fz, this.rig.dist);
     this.graves.update(S, fx, fz, this.rig.dist);
     const h = S.held, load = isLoad(h) ? h : null, heap = load && (loadSize(load) > (load.k === 'food' || load.k === 'wood' ? 20 : load.k === 'grain' ? 0 : 1) || !!view.whirl) ? load : null;
     if (h && view.handTarget) {

@@ -148,8 +148,8 @@ b{font-weight:700}
 #sub .who button{padding:4px 12px 5px;border-radius:12px;font-weight:700;font-size:14px;line-height:1.1;text-align:left;white-space:nowrap;box-shadow:inset 0 0 0 1px rgba(243,232,208,.24)}
 #sub .who button:hover{background:rgba(243,232,208,.12)}
 #sub .who button[aria-checked=true]{background:var(--ochre);box-shadow:none;color:#22180a}
-#sub,#bar{transition:opacity .2s}
-#dock.aside #sub,#dock.aside #bar{opacity:.16;pointer-events:none!important}
+#sub,#bar{transition:opacity .22s,transform .28s cubic-bezier(.4,0,.2,1)}
+#dock.aside #sub,#dock.aside #bar{opacity:0;transform:translateY(calc(100% + 60px));pointer-events:none!important}
 #dock.aside #sub *,#dock.aside #bar *{pointer-events:none!important}
 .bcard{width:86px;padding:3px 3px 5px;border-radius:7px;display:flex;flex-direction:column;align-items:center;font-size:14px;line-height:1.1;flex:none}
 .bcard img{width:58px;height:58px;object-fit:contain;filter:drop-shadow(0 3px 3px rgba(8,12,28,.5))}

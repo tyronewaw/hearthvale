@@ -185,7 +185,7 @@ export function placeHome(c: Ctx, x: number, y: number, turn?: number, set = fal
 }
 
 /** How far past the edge of your land your people will go to build. */
-const REACH = 2;
+const REACH = 4;
 /** Is this spot on your land, or just past its edge? */
 export function withinReach(S: State, x: number, y: number): boolean {
   for (const [cx, cy, r] of influenceSources(S, 0)) if (tdist(cx, cy, x, y) <= r + REACH) return true;
@@ -252,6 +252,17 @@ export function whyNot(c: Ctx, k: StructKind | 'home', x: number, y: number): st
   return k === 'fish' ? 'A fishing hut stands right beside water' : 'No room for it here';
 }
 
+/** The tiles round a farm starting at (x, y) that could be sown. */
+export function plots(c: Ctx, x: number, y: number, sz = NEW_SIZE): [number, number][] {
+  const S = c.S, h = S.h[idx(x, y)], out: [number, number][] = [];
+  for (let j = -1; j <= sz; j++) for (let i = -1; i <= sz; i++) {
+    if (i >= 0 && j >= 0 && i < sz && j < sz) continue;
+    const t = idx(x + i, y + j);
+    if (!c.bmap[t] && !S.tree[t] && !S.rock[t] && c.net.dist[t]! > ROAD.half + 0.3 && [[0, 0], [1, 0], [0, 1], [1, 1]].every(([a, b]) => S.h[idx(x + i + a!, y + j + b!)] === h)) out.push([x + i, y + j]);
+  }
+  return out;
+}
+
 /** What a place would mean for a building, in a few words. */
 export function outlook(c: Ctx, k: StructKind | 'home', x: number, y: number): string[] {
   const S = c.S, sz = k === 'home' ? 1 : NEW_SIZE, cx = x + sz / 2, cy = y + sz / 2, out: string[] = [], road = roadAt(c.net, cx, cy, sz / 2 + FRONT - 0.3);
@@ -264,13 +275,7 @@ export function outlook(c: Ctx, k: StructKind | 'home', x: number, y: number): s
   } else {
     const near = (r: number, f: (b: Home) => number) => S.homes.reduce((n, b) => n + (b.tribe === 0 && tdist(b.x + 0.5, b.y + 0.5, cx, cy) <= r ? f(b) : 0), 0);
     if (k === 'farm') {
-      let n = 0;
-      for (let j = -1; j <= sz; j++) for (let i = -1; i <= sz; i++) {
-        if (i >= 0 && j >= 0 && i < sz && j < sz) continue;
-        const t = idx(x + i, y + j), h = S.h[idx(x, y)];
-        if (!c.bmap[t] && !S.tree[t] && c.net.dist[t]! > ROAD.half + 0.3 && [[0, 0], [1, 0], [0, 1], [1, 1]].every(([a, b]) => S.h[idx(x + i + a!, y + j + b!)] === h)) n++;
-      }
-      out.push(`${n} of 12 fields round it`);
+      out.push(`${plots(c, x, y).length} of 12 fields round it`);
     } else if (k === 'lumber') out.push(`${countTrees(S, Math.floor(cx), Math.floor(cy), 7)} trees to work on`);
     else if (k === 'nursery') out.push(`${near(BALANCE.nurseryR, () => 1)} homes close enough to use it`);
     else if (k === 'shrine') out.push(`${near(BALANCE.visitRange, (b) => b.pop)} people near enough to pray here`);

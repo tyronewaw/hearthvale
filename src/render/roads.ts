@@ -10,12 +10,12 @@ const RES = 8, W = N * RES, REACH = 1;
 /** Paving goes down this many tiles a second. */
 const PACE = 7;
 
-export const roadUniforms = { uRoad: { value: null as Texture | null }, uLay: { value: 1 } };
+export const roadUniforms = { uRoad: { value: null as Texture | null }, uLay: { value: 1 }, uFray: { value: 0 } };
 
 /** GLSL: how far the nearest road is (1 when there is none), and how late in the laying of the newest one. */
 export const ROAD_GLSL = /* glsl */ `
 uniform sampler2D uRoad;
-uniform float uLay;
+uniform float uLay, uFray;
 vec2 gRoad(vec2 p) { vec2 t = textureLod(uRoad, (p + ${(0.5 / RES).toFixed(4)}) / GN, 0.0).rg; return vec2(1.0 - t.r, t.g); }
 `;
 
@@ -29,6 +29,7 @@ vec2 flagHash(vec2 c) {
   q += dot(q, q.yzx + 33.33);
   return fract((q.xx + q.yz) * q.zy);
 }
+float flagSize(vec2 h) { float s = fract(h.x * 7.3 + h.y * 3.1); return 0.42 * s * s; }
 // rgb: its colour, a: how much of the ground it covers; lean: which way the surface tips; glow: light from the gaps
 vec4 paving(vec2 p, float px, float soul, vec4 nMid, vec4 nFine, vec3 earth, out vec2 lean, out vec3 glow) {
   lean = vec2(0.0);
@@ -37,24 +38,28 @@ vec4 paving(vec2 p, float px, float soul, vec4 nMid, vec4 nFine, vec3 earth, out
   if (here.x > 0.7) return vec4(0.0);
   float love = clamp(soul * 1.4, 0.0, 1.0), dread = clamp(-soul * 1.4, 0.0, 1.0);
   vec2 q = p * 5.0 + (nFine.rg - 0.5) * 0.22, c = floor(q), f = q - c, near = vec2(0.0), to = vec2(0.0), own = vec2(0.0);
-  float best = 9.0, edge = 9.0;
+  float best = 9.0, edge = 9.0, mine = 0.0;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    // (some stones are bigger than others: they push their neighbours' edges back)
     vec2 g = vec2(i, j), h = flagHash(c + g), r = g + 0.14 + 0.72 * h - f;
-    float d = dot(r, r);
-    if (d < best) { best = d; near = g; to = r; own = h; }
+    float w = flagSize(h), d = dot(r, r) - w;
+    if (d < best) { best = d; near = g; to = r; own = h; mine = w; }
   }
   vec2 way = vec2(0.0);
   for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
-    vec2 g = near + vec2(i, j), r = g + 0.14 + 0.72 * flagHash(c + g) - f, d = r - to;
-    if (dot(d, d) < 1e-4) continue;
-    float e = dot(0.5 * (to + r), normalize(d));
+    vec2 g = near + vec2(i, j), h = flagHash(c + g), r = g + 0.14 + 0.72 * h - f, d = r - to;
+    float l = length(d);
+    if (l < 1e-2) continue;
+    float e = (dot(r, r) - flagSize(h) - dot(to, to) + mine) / (2.0 * l);
     if (e < edge) { edge = e; way = normalize(d); }
   }
   // is this stone on the road, and laid yet?
   vec2 mid = gRoad((q + to) / 5.0), rnd = fract(own * vec2(17.3, 23.7) + own.yx * 5.1);
-  float laid = step(mid.x, ${ROAD.half.toFixed(2)} + (rnd.x - 0.5) * 0.07) * step(mid.y, uLay) * step(0.025, rnd.y);
+  // (where feet turn off the road, a few stones have strayed out along the path; the end of one being laid is ragged)
+  float stray = smoothstep(0.35, 0.8, gWear((q + to) / 5.0).r) * 0.22 * step(0.45, rnd.y);
+  float laid = step(mid.x, ${ROAD.half.toFixed(2)} + (rnd.x - 0.5) * 0.09 + stray) * step(mid.y + (rnd.y - 0.5) * uFray, uLay) * step(0.02, rnd.y);
   float fine = clamp(1.0 - px * 5.0 / 0.55, 0.0, 1.0); // from far off the gaps melt into the stone
-  float gap = 0.055 + 0.05 * rnd.x + 0.05 * dread, top = smoothstep(gap, gap + 0.07 + px * 5.0, edge);
+  float gap = 0.06 + 0.085 * rnd.x * rnd.x + 0.05 * dread + 0.05 * smoothstep(0.55, 0.7, nMid.b), top = smoothstep(gap, gap + 0.07 + px * 5.0, edge);
   vec3 stone = mix(vec3(0.225, 0.200, 0.168), vec3(0.420, 0.380, 0.315), rnd.x * 0.75 + rnd.y * 0.25);
   stone = mix(stone, mix(vec3(0.46, 0.42, 0.33), vec3(0.72, 0.67, 0.55), rnd.x), love * 0.8);
   stone = mix(stone, mix(vec3(0.120, 0.108, 0.108), vec3(0.250, 0.226, 0.220), rnd.x), min(1.0, dread * 1.5) * 0.94);
@@ -63,16 +68,16 @@ vec4 paving(vec2 p, float px, float soul, vec4 nMid, vec4 nFine, vec3 earth, out
   stone = mix(stone, vec3(0.20, 0.21, 0.10), smoothstep(0.58, 0.74, nFine.g) * smoothstep(0.10, 0.28, here.x) * 0.4 * (1.0 - dread));
   // a hairline crack across some of them, more where they are feared
   float split = abs(dot(to, vec2(cos(rnd.x * 6.3), sin(rnd.x * 6.3))) + (nFine.r - 0.5) * 0.16 + rnd.y * 0.2 - 0.1);
-  stone *= 1.0 - 0.55 * step(rnd.y, 0.16 + 0.4 * dread) * smoothstep(0.022, 0.006, split) * fine;
+  stone *= 1.0 - 0.55 * step(rnd.y, 0.06 + 0.45 * dread) * smoothstep(0.034, 0.010, split) * fine;
   // what lies between and beside them: trodden earth, then moss, then embers
   float gapFlora = smoothstep(0.40, 0.62, nMid.r * 0.5 + nFine.g * 0.5 + love * 0.28);
-  vec3 bed = earth * (0.60 + 0.5 * nFine.b);
+  vec3 bed = earth * (0.60 + 0.5 * nFine.b) * mix(1.0, 0.62, laid);
   bed = mix(bed, mix(vec3(0.085, 0.120, 0.030), vec3(0.150, 0.230, 0.050), nFine.b), gapFlora * (0.35 + 0.6 * love) * (1.0 - dread));
   bed = mix(bed, vec3(0.020, 0.016, 0.016), dread * 0.8);
-  float shoulder = here.x + (nFine.g - 0.5) * 0.26 + (nMid.g - 0.5) * 0.16, dug = step(here.y, uLay + 0.03);
+  float shoulder = here.x + (nFine.g - 0.5) * 0.26 + (nMid.g - 0.5) * 0.16, dug = 1.0 - smoothstep(0.0, uFray * 0.9 + 0.001, here.y - uLay + (nFine.r - 0.5) * uFray);
   float alpha = max(laid * mix(0.85, 1.0, top), smoothstep(0.47, 0.36, shoulder) * 0.92 * dug);
   // in winter it is swept: wet, dark stone, with the snow left lying in the gaps
-  stone *= mix(vec3(1.0), vec3(0.62, 0.64, 0.68), uCover);
+  stone *= mix(vec3(1.0), vec3(0.50, 0.51, 0.55), uCover);
   bed = mix(bed, uPal[7] * 0.8, uCover * (0.45 + 0.5 * smoothstep(0.35, 0.6, nFine.g)) * (1.0 - 0.4 * dread));
   vec3 col = mix(bed, stone, laid * mix(0.82, top, fine));
   // small white and yellow flowers in the gaps
@@ -81,7 +86,9 @@ vec4 paving(vec2 p, float px, float soul, vec4 nMid, vec4 nFine, vec3 earth, out
   col = mix(col, seed.y > 0.4 ? vec3(0.95, 0.93, 0.86) : vec3(0.95, 0.78, 0.25), tiny * 0.85);
   // the stones are rounded over at the rim, and none lies quite level
   lean = laid * (way * (1.0 - smoothstep(gap * 0.6, gap + 0.15, edge)) * 0.55 + (own - 0.5) * 0.16) * fine;
-  float hot = laid * (1.0 - top) * smoothstep(0.30, 0.8, dread) * smoothstep(0.38, 0.62, nMid.b * 0.5 + nMid.r * 0.5) * (0.65 + 0.35 * sin(uTime * 1.1 + own.x * 9.0 + nMid.g * 12.0));
+  // the glow comes and goes along the gaps: whole stretches of them are dead and black
+  float vein = smoothstep(0.50, 0.68, nMid.b * 0.55 + nFine.b * 0.25 + 0.2 * fract(own.x * 5.7 + own.y * 2.3));
+  float hot = vein * laid * (1.0 - top) * smoothstep(0.30, 0.8, dread) * smoothstep(0.38, 0.62, nMid.b * 0.5 + nMid.r * 0.5) * (0.65 + 0.35 * sin(uTime * 1.1 + own.x * 9.0 + nMid.g * 12.0));
   glow = mix(vec3(0.55, 0.05, 0.006), vec3(1.3, 0.34, 0.04), smoothstep(gap, 0.0, edge)) * hot * fine;
   return vec4(col, alpha);
 }
@@ -135,6 +142,7 @@ export class RoadMap {
     this.done = this.fresh ? 0 : 1;
     this.clacked = 0;
     roadUniforms.uLay.value = this.done;
+    roadUniforms.uFray.value = this.fresh ? Math.min(0.5, 1.1 / this.fresh.long) : 0;
     this.tex.needsUpdate = true;
   }
 

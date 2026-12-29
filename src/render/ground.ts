@@ -117,7 +117,9 @@ vec2 gWear(vec2 p) { return textureLod(uWear, (p + ${(0.5 / SUB).toFixed(4)}) / 
 ${ROAD_GLSL}
 // Returns the colour; mask.x is how much grass can grow here, mask.y how rocky it is, mask.z how deep the snow lies.
 vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMid, vec4 nFine, out vec3 mask) {
-  float shore = gShore(p), road = gRoad(p).x, verge = smoothstep(0.34, 0.56, road + (nFine.g - 0.5) * 0.12);
+  // (the turf goes just ahead of the paving as a road is laid)
+  vec2 way = gRoad(p);
+  float shore = gShore(p), road = mix(way.x, 1.0, smoothstep(0.0, uFray + 0.001, way.y - uLay - uFray * 0.6 + (nFine.g - 0.5) * uFray)), verge = smoothstep(0.34, 0.56, road + (nFine.g - 0.5) * 0.12);
   vec2 wear = gWear(p);
   vec3 grass = mix(uPal[0], uPal[1], smoothstep(0.28, 0.78, nBig.r * 0.7 + nMid.g * 0.3));
   grass = mix(grass, uPal[2], flatness * (0.35 + 0.35 * nBig.g));
@@ -413,7 +415,8 @@ export class GroundMaps {
         const r = tribe === 0 && net.bits.size ? roadAt(net, wrap(n.x), wrap(n.z), n.r + 2.4) : null;
         if (r) {
           const far = Math.max(0.01, r.d - 0.3), dx = wd(n.x, r.x) / r.d, dz = wd(n.z, r.y) / r.d;
-          for (let s = 0; s <= far; s += 0.2) stamp(n.x + dx * s, n.z + dz * s, 0.06, 0.34, 0, 0.92);
+          // (it spreads where it meets the paving)
+          for (let s = 0; s <= far; s += 0.2) stamp(n.x + dx * s, n.z + dz * s, 0.06 + 0.16 * Math.max(0, 1 - (far - s) / 0.7), 0.34 + 0.2 * Math.max(0, 1 - (far - s) / 0.7), 0, 0.92);
           if (n !== on[0]) on.push(n);
         } else if (n !== nodes[0]) left.push(n);
       }
