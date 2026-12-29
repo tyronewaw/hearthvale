@@ -10,7 +10,8 @@ export interface ControlsHost {
   tool(): ToolId;
   setTool(id: ToolId): void;
   /** Apply the tool at the pointed ground (terrain tools use the vertex, building the tile). */
-  act(id: ToolId, hit: GroundHit): void;
+  /** Use a tool here. `again`: the button is being held, so this is a repeat and not a fresh click. */
+  act(id: ToolId, hit: GroundHit, again?: boolean): void;
   /** Try to pick something up with the hand at a screen point. True if something was grabbed. */
   tryGrab(clientX: number, clientY: number): boolean;
   /** Does the hand hold things rather than a person? They stay in it until they're put down, poured or thrown. */
@@ -474,7 +475,7 @@ export class Controls {
       d.last = now;
       d.rep = true;
       this.updateHover();
-      if (this.hover) this.host.act(d.btn === 2 ? 'lower' : tool, this.hover);
+      if (this.hover) this.host.act(d.btn === 2 ? 'lower' : tool, this.hover, true);
     }
   }
 }

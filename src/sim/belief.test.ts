@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
-import { WANTS, askFor, awe, believers, gainPower, might, powerCap, reach, stepBelief, wants } from './belief';
+import { WANTS, askFor, awe, believers, feeling, gainPower, might, powerCap, reach, stepBelief, wants } from './belief';
 import { Sim } from './sim';
 import { land, mkV, newHome, placeStruct } from './village';
 import { bornAgo } from './people';
@@ -62,11 +62,52 @@ describe('belief', () => {
     expect(v.bel).toBeGreaterThan(15);
   });
 
-  it('is impressed by kindness and by mischief, but mischief costs you their mood', () => {
-    const sim = village(3), S = sim.S, v = mkV(sim, 'settler', 0, 0, { bel: 40 });
+  it('throwing somebody costs you their belief, and that of whoever sees it; putting them down gently does not', () => {
+    const sim = village(3), S = sim.S, v = mkV(sim, 'settler', 0, 0, { bel: 40 }), saw = S.vills[0]!;
     land(sim, { k: 'v', v }, 60, 64, true);
-    expect(v.bel).toBeGreaterThan(40);
+    expect(v.bel).toBe(40 - BALANCE.harm.thrown);
+    expect(saw.bel).toBe(50 - BALANCE.harm.thrownSee);
+    expect(v.lean).toBeLessThan(0);
     expect(S.scare).toBeGreaterThan(0);
+    const w = mkV(sim, 'settler', 0, 0, { bel: 40 });
+    land(sim, { k: 'v', v: w }, 60, 64, false);
+    expect(w.bel).toBeGreaterThan(40);
+    expect(w.lean).toBe(0);
+  });
+
+  it('nobody gives thanks for being left alone after a fright', () => {
+    const sim = village(3), S = sim.S;
+    S.asked.mercy = 1;
+    S.wants.mercy = 0.2;
+    S.scare = 0;
+    stepBelief(sim, 1);
+    expect(S.asked.mercy).toBeUndefined();
+    expect(sim.drain().some((e) => e.k === 'life' && e.ev === 'thanks')).toBe(false);
+  });
+
+  it('comes from love or from dread, as you act; chores say nothing either way', () => {
+    const sim = village(1), v = sim.S.vills[0]!;
+    expect(feeling(v)).toBe(0);
+    awe(sim, 'site', 60, 66, 5, 6);
+    expect(v.lean).toBe(0);
+    for (let i = 0; i < 6; i++) awe(sim, 'gift' + i, 60, 66, 5, 14, 1);
+    expect(feeling(v)).toBeGreaterThan(0.3);
+    for (let i = 0; i < 12; i++) awe(sim, 'boulder' + i, 60, 66, 5, 20, -1);
+    expect(feeling(v)).toBeLessThan(-0.3);
+    v.bel = BALANCE.doubt; // somebody who hardly believes feels nothing much
+    expect(Math.abs(feeling(v))).toBe(0);
+  });
+
+  it('is kept up by many different deeds rather than by one again and again', () => {
+    const one = village(1), many = village(1);
+    awe(one, 'bloom', 60, 66, 5, 1);
+    for (const k of ['bloom', 'rain', 'gift', 'site', 'hand', 'trick', 'petplay']) awe(many, k, 60, 66, 5, 1);
+    for (const s of [one, many]) s.S.vills[0]!.bel = 90;
+    for (let i = 0; i < 1200; i++) for (const s of [one, many]) {
+      for (const k of Object.keys(s.S.deeds)) s.S.deeds[k] = s.S.t;
+      stepBelief(s, 1);
+    }
+    expect(many.S.vills[0]!.bel - one.S.vills[0]!.bel).toBeCloseTo(BALANCE.variety.most - BALANCE.variety.each);
   });
 });
 

@@ -6,7 +6,8 @@
 import { BALANCE, RULES } from './balance';
 import { BMAX, BN, BTH, LODGE, STRUCTS, ROLE_NAME, UNIQUE, type StructKind } from './defs';
 import type { SimEvent, SparkKind } from './events';
-import { awe, gainPower } from './belief';
+import { awe, feeling, gainPower, harm } from './belief';
+import { mark } from './land';
 import { canGrow, faceHome, homeAtWork, workOn, workside } from './homes';
 import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, passAway, reborn, restingPlace, reunion, years } from './people';
 import { freeTile } from './gather';
@@ -29,6 +30,8 @@ export interface Ctx {
   who: Map<number, Vill>;
   /** Those whose life ended this tick; they are taken out of the world after everyone has moved. */
   gone: Vill[];
+  /** Where the hand is over the ground, if it is. */
+  handGround?: [number, number] | null;
   emit(e: SimEvent): void;
 }
 
@@ -178,7 +181,7 @@ function elbowRoom(c: Ctx, x: number, y: number): boolean {
 export const BLANK = {
   type: 'resident' as VillType, role: 'settler' as Vill['role'], job: null, home: null, think: 0, blocked: 0, tribe: 0 as Tribe, c: 0, sk: 0, face: 0, st: '' as Vill['st'], t: 0, dizzy: 0,
   wave: 0, mv: false, spot: null, spotT: 0, carry: 0, goal: null, chop: null, plant: null,
-  ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, end: 0, more: 0, lives: 0, grief: 0, kids: 0, bel: BALANCE.belStart as number, in: false, rush: 0,
+  ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, end: 0, more: 0, lives: 0, grief: 0, kids: 0, bel: BALANCE.belStart as number, lean: 0, hail: 0, in: false, rush: 0,
 };
 
 /** Someone new: a grown-up unless told otherwise. */
@@ -639,6 +642,7 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
       w.st = '';
     }
   }
+  if (fest <= 0) drawn(c, w, b);
   if (moveTo(c, w, dt, w.rush ? 1.7 : w.spot && fest > 0 ? 1.2 : kid ? 1.15 : old ? 0.55 : 0.7, false)) {
     w.mv = false;
     if (w.goal && !w.spot) {
@@ -873,6 +877,34 @@ export function finish(c: Ctx, s: Struct): void {
 }
 
 /** One villager step. */
+/** Someone with nothing pressing to do stops as their god's hand comes near, and turns to it. True while they do. */
+function greet(c: Ctx, v: Vill, dt: number): boolean {
+  const B = BALANCE.hail, at = c.handGround;
+  if (v.hail < 0) v.hail = Math.min(0, v.hail + dt);
+  if (v.hail > 0) {
+    if ((v.hail -= dt) <= 0) v.hail = -B.every;
+    v.mv = false;
+    if (at) v.face = Math.atan2(wd(v.y, at[1]), wd(v.x, at[0]));
+    return true;
+  }
+  if (!at || v.hail < 0 || v.tribe !== 0 || v.type === 'worker' || v.st === 'pray' || v.st === 'work' || v.grief > 0 || v.rush || v.carry || v.love > 0 || c.S.fest > 0 || Math.abs(feeling(v)) < 0.12 || tdist(v.x, v.y, at[0], at[1]) > B.near) return false;
+  v.hail = B.seconds;
+  return true;
+}
+
+/** Those who love you gather round your hand as it rests near their home, and those who fear you keep well back from it. */
+function drawn(c: Ctx, w: Vill, b: Home): boolean {
+  const at = c.handGround, f = at ? feeling(w) : 0;
+  if (Math.abs(f) < 0.25 || w.tribe !== 0 || w.spot || w.goal || tdist(b.x + 0.5, b.y + 0.5, at![0], at![1]) > 7) return false;
+  const d = tdist(w.x, w.y, at![0], at![1]), r = f > 0 ? 0.95 + (hash2(w.id, 51) % 100) / 70 : 3.3 + (hash2(w.id, 51) % 100) / 80;
+  if (f > 0 ? d < r : d > r) return false;
+  const a = d < 0.05 ? w.id : Math.atan2(wd(at![1], w.y), wd(at![0], w.x));
+  w.tx = wrap(at![0] + Math.cos(a) * r);
+  w.ty = wrap(at![1] + Math.sin(a) * r);
+  if (w.st === 'sit') w.st = '';
+  return true;
+}
+
 export function stepV(c: Ctx, v: Vill, dt: number, night: number): void {
   v.px = v.x;
   v.py = v.y;
@@ -907,6 +939,7 @@ export function stepV(c: Ctx, v: Vill, dt: number, night: number): void {
     moveTo(c, v, dt, 0.5, true);
     return;
   }
+  if (greet(c, v, dt)) return;
   if (v.type === 'settler') stepSettler(c, v, dt, cx, cy);
   else if (v.type === 'resident') stepRes(c, v, dt, night);
   else stepWorker(c, v, dt, night);
@@ -1067,8 +1100,9 @@ export function startle(c: Ctx, x: number, y: number, r: number): void {
   }
   if (n) {
     nudgeNature(c.S, -BALANCE.natureCheeky * 0.4);
-    c.S.scare = Math.min(1, c.S.scare + BALANCE.scareThrow * 0.4);
-    awe(c, 'fright', x, y, r + 5, BALANCE.awe.fright);
+    c.S.scare = Math.min(1, c.S.scare + BALANCE.scareBoulder);
+    mark(c, x, y, 2.2, -1);
+    awe(c, 'fright', x, y, r + 5, BALANCE.awe.fright, -1);
     voice(c, 'splash', x, y, 0);
   }
 }
@@ -1145,8 +1179,8 @@ function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number):
   const S = c.S, b = c.bmap[idx(Math.floor(x), Math.floor(y))], share = Math.min(1, n / BALANCE.scoop), kind = BALANCE.natureKind * share;
   sfx(c, 'land');
   if (k === 'wood' && feedSite(c, x, y, n)) {
-    c.emit({ k: 'gift', to: 'site' });
-    return nudgeNature(S, kind);
+    // (a chore well done: it says nothing about what kind of god you are)
+    return c.emit({ k: 'gift', to: 'site' });
   }
   if (k === 'food') {
     let home: Home | null = b?.kind === 'home' ? b : null, bd = 1.3;
@@ -1161,7 +1195,8 @@ function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number):
       const red = home.tribe === 1;
       if (red) impress(c, home.x + 0.5, home.y + 0.5, 0.3, n * BALANCE.foodBelief);
       else home.grow = Math.min(3, home.grow + n * BALANCE.foodGrow);
-      awe(c, 'gift', x, y, 7, BALANCE.awe.gift, share);
+      awe(c, 'gift', x, y, 7, BALANCE.awe.gift, 1, share);
+      if (!red) mark(c, x, y, 2, 1, BALANCE.land.mark * share);
       spark(c, home.x + 0.5, home.y + 0.5, 'heart', Math.min(7, 2 + Math.floor(n / 4)));
       toast(c, red ? 'The Red family is touched by your gift' : home.nest ? 'A feast! There will be a baby before long' : 'A feast! The whole house is singing your praises');
       c.emit({ k: 'gift', to: red ? 'red' : 'home' });
@@ -1185,6 +1220,7 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
   y = wrap(y);
   const tx = Math.floor(x), ty = Math.floor(y), t = idx(tx, ty);
   if (obj.k === 'food' || obj.k === 'wood') return landGoods(c, obj.k, obj.n, x, y);
+  if (obj.k !== 'v' && thrown && !quiet) S.stat.hurled++;
   // trees and rocks stand where they fall, or on the nearest free ground if something is there already
   const spot = obj.k === 'v' || isWater(S, tx, ty) ? null : freeTile(x, y, (o, X, Y) => !isWater(S, X, Y) && !c.bmap[o] && !S.tree[o] && !S.rock[o] && !c.crops.has(o));
   if (obj.k === 'tree') {
@@ -1244,10 +1280,12 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
     }
   }
   if (!quiet && v.tribe === 0) {
-    // being picked up by a god is something to tell the grandchildren
-    if (thrown) S.scare = Math.min(1, S.scare + BALANCE.scareThrow);
-    v.bel = Math.min(100, v.bel + BALANCE.awe.hand * (1 - v.bel / 100));
-    awe(c, thrown ? 'throw' : 'hand', x, y, 5, thrown ? BALANCE.awe.throw : BALANCE.awe.hand * 0.5);
+    if (thrown) harm(c, [v], BALANCE.harm.thrown, x, y, BALANCE.harm.thrownR, BALANCE.harm.thrownSee);
+    else {
+      // being picked up by a god is something to tell the grandchildren
+      v.bel = Math.min(100, v.bel + BALANCE.awe.hand * (1 - v.bel / 100));
+      awe(c, 'hand', x, y, 5, BALANCE.awe.hand * 0.5);
+    }
   }
   const s = v.tribe === 0 ? nearStruct(S, x, y, 1.3, 0) : null;
   if (s && STRUCTS[s.k].cap > 0 && isChild(S, v)) toast(c, `${nameOf(v)} is too young for a trade, and would rather play`);

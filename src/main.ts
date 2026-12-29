@@ -262,8 +262,8 @@ const controls = new Controls(canvas, rig, {
   state: () => sim.S,
   tool: () => tool,
   setTool: pickTool,
-  act: (id, hit) => {
-    const ok = id === 'build' ? sim.build(bsel, ...buildAnchor(hit)) : sim.useTool(id, hit.vx, hit.vz);
+  act: (id, hit, again) => {
+    const ok = id === 'build' ? sim.build(bsel, ...buildAnchor(hit)) : sim.useTool(id, hit.vx, hit.vz, false, !again);
     if (ok) controls.updateHover();
   },
   tryGrab: (cx, cy) => {

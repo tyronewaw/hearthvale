@@ -1,11 +1,12 @@
 import { BALANCE } from './balance';
 import { BMAX, STRUCTS, TOOL, TOOLS, type StructKind, type ToolId } from './defs';
 import type { SimEvent } from './events';
-import { awe, dailyPower, gainPower, givePower, might, prayerPower, reach, stepBelief } from './belief';
+import { awe, dailyPower, harm, gainPower, givePower, might, prayerPower, reach, stepBelief } from './belief';
 import { bloom, festival, rain } from './blessings';
 import { spreadTrees } from './flora';
+import { mark, stepLand } from './land';
 import { stepHomes } from './homes';
-import { bornAgo, fixPeople, stepPeople } from './people';
+import { ADULT, bornAgo, fixPeople, nameOf, stepPeople, years } from './people';
 import { allFrom, gatherNext, grabGrain, isLoad, takeFrom, type Taken } from './gather';
 import { QUESTS } from './quests';
 import {
@@ -13,10 +14,10 @@ import {
 } from './pet';
 import { Rng } from './rng';
 import { festivalImpress, fixTribes, spawnRival, stepRival } from './rival';
-import { bump, level, rise } from './terrain';
+import { bump, level, rise, tileFlat } from './terrain';
 import {
   blueHomes, builtPen, calcCrops, centreX, centreY, sizeOf, voice, destroyHome, grabFlora, grabVillager, impress, land, marvel, nudgeNature, scoop, mkV, placeStruct, popCount, rebuildMap, recheck,
-  roleCount, spark, stepV, goOut, validSite, youngOf, finish, type Ctx,
+  roleCount, spark, stepV, structOk, goOut, validSite, youngOf, finish, type Ctx,
 } from './village';
 import { generateWorld } from './worldgen';
 import {
@@ -153,6 +154,7 @@ export class Sim implements Ctx, PetCtx {
       stepPeople(this, 1);
       stepHomes(this, 1, night);
       stepBelief(this, 1);
+      stepLand(this, 1);
     }
 
     // Homes with a couple and room to spare grow: every so often one has a baby on the way (people.ts).
@@ -244,8 +246,35 @@ export class Sim implements Ctx, PetCtx {
     return !!def && (this.sandbox || this.S.best >= def.need) && this.pay(def.cost);
   }
 
-  /** Apply a terrain or placement tool at vertex (vx, vy). Returns true if it did something. `paid`: a thrown blessing, already paid for. */
-  useTool(id: ToolId, vx: number, vy: number, paid = false): boolean {
+  /** The land a tool would leave behind (vertex heights), or null if it would do nothing. */
+  private carve(id: ToolId, vx: number, vy: number, touched: Set<number>): boolean {
+    const S = this.S;
+    if (id === 'raise') return bump(S, vx, vy, 1, touched);
+    if (id === 'lower') return bump(S, vx, vy, -1, touched);
+    if (id === 'flat') level(S, vx, vy, touched);
+    else if (id === 'isle') rise(S, vx, vy, touched);
+    else return false;
+    return true;
+  }
+
+  /** Whose homes, and which buildings, a land tool would bring down here. Changes nothing. */
+  wouldWreck(id: ToolId, vx: number, vy: number): (Home | Struct)[] {
+    const S = this.S, was = S.h;
+    S.h = was.slice();
+    const lost = this.carve(id, vx, vy, new Set()) ? this.fallen() : [];
+    S.h = was;
+    return lost;
+  }
+  private fallen(): (Home | Struct)[] {
+    const S = this.S;
+    return [...S.homes.filter((b) => !tileFlat(S, b.x, b.y)), ...S.structs.filter((s) => !structOk(S, s))];
+  }
+
+  /**
+   * Apply a terrain or placement tool at vertex (vx, vy). Returns true if it did something.
+   * `paid`: a miracle hurled from the hand, already paid for. `sure`: false for the repeats of a held button, which never bring down a home.
+   */
+  useTool(id: ToolId, vx: number, vy: number, paid = false, sure = true): boolean {
     const def = TOOL[id], S = this.S;
     if (!def || id === 'hand' || id === 'build') return false;
     if (S.best < def.need && !this.sandbox) {
@@ -273,32 +302,46 @@ export class Sim implements Ctx, PetCtx {
         const H = this.S.structs.find((s) => s.k === 'hearth' && s.tribe === 0);
         if (H) voice(this, 'festival', centreX(H), centreY(H));
       }
+      // hurled at them, or a storm from a god they have reason to fear: that is no kindness
+      const dread = id !== 'fest' && (paid || (id === 'rain' && S.nature < BALANCE.stormBelow));
       if (id === 'fest') awe(this, id, S.start[0], S.start[1], 1e9, B_AWE.fest);
-      else awe(this, id, vx, vy, r + 7, B_AWE.bless);
+      else {
+        awe(this, dread ? id + '!' : id, vx, vy, r + 7, B_AWE.bless, dread ? -1 : 1);
+        mark(this, vx, vy, r, dread ? -1 : 1);
+      }
       marvel(this, vx, vy, r + 5);
       // blessings near the Red tribe impress them
       if (id === 'fest') festivalImpress(this);
       else impress(this, vx, vy, r + 4, B_IMPRESS);
-      nudgeNature(S, B_KIND);
+      nudgeNature(S, dread ? -BALANCE.natureHurl : B_KIND);
       this.emit({ k: 'sfx', id: 'magic' });
       // the pet watches and learns
       if (S.pet) watchLearn(this, id, id === 'fest' ? S.pet.x : vx, id === 'fest' ? S.pet.y : vy);
       return true;
     }
     const touched = new Set<number>();
-    let ok = true;
-    if (id === 'raise') ok = bump(S, vx, vy, 1, touched);
-    else if (id === 'lower') ok = bump(S, vx, vy, -1, touched);
-    else if (id === 'flat') level(S, vx, vy, touched);
-    else if (id === 'isle') rise(S, vx, vy, touched);
-    if (!ok) return false;
+    if (!sure && this.wouldWreck(id, vx, vy).length) return false;
+    if (!this.carve(id, vx, vy, touched)) return false;
     this.pay(cost);
+    const lost = this.fallen().filter((b): b is Home => b.kind === 'home' && b.tribe === 0).map((b) => ({ b, folk: S.vills.filter((v) => v.home === b.id) }));
     this.reshape(touched);
+    for (const { b, folk } of lost) {
+      const x = b.x + 0.5, y = b.y + 0.5, H = BALANCE.harm;
+      harm(this, folk, H.wreck, x, y, H.wreckR, H.wreckSee);
+      mark(this, x, y, 3, -1);
+      spark(this, x, y, 'puff', 10);
+      this.emit({ k: 'wreck', x, y });
+    }
+    if (lost.length) {
+      nudgeNature(S, -BALANCE.natureWreck);
+      const n = lost.reduce((m, l) => m + l.folk.length, 0), who = lost[0]!.folk.find((v) => years(S, v) >= ADULT);
+      if (n) this.emit({ k: 'toast', msg: `${who && lost.length === 1 ? `${nameOf(who)}'s home is gone.` : 'Their homes are gone.'} ${n} ${n > 1 ? 'people have' : 'person has'} nowhere to sleep` });
+    }
     this.emit({ k: 'sfx', id: id === 'raise' ? 'up' : id === 'lower' ? 'down' : 'magic' });
     // the pet watches Level and Rise too, and so do the Red tribe
     if (id === 'flat' || id === 'isle') {
       if (S.pet) watchLearn(this, id, vx, vy);
-      awe(this, id, vx, vy, def.r + 7, B_AWE.bless);
+      awe(this, paid ? id + '!' : id, vx, vy, def.r + 7, B_AWE.bless, paid ? -1 : 1);
       impress(this, vx, vy, def.r + 4, B_IMPRESS);
     }
     return true;

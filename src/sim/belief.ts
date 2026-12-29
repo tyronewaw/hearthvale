@@ -48,19 +48,43 @@ export function reach(S: State, id: ToolId): number {
   return id === 'bloom' || id === 'rain' ? r * might(S) : r;
 }
 
-/** Something wonderful (or alarming) happened at (x, y): everyone of ours within r believes more. Returns how many saw it.
+/** Someone makes up their mind a little more: towards love (1) or dread (−1), by how much the deed struck them. */
+const sway = (v: Vill, to: number, strength: number): void => void (v.lean += (to - v.lean) * (strength / (strength + B.leanSwing)));
+
+/** Something wonderful (or alarming) happened at (x, y): everyone of ours within r believes more, for love (`lean` 1) or
+ *  for dread (−1); a chore well done (0) says nothing either way. Returns how many saw it.
  *  `share` is how much of a whole wonder it was, so a gift poured out bit by bit counts as one. */
-export function awe(c: Ctx, what: string, x: number, y: number, r: number, amount: number, share = 1): number {
+export function awe(c: Ctx, what: string, x: number, y: number, r: number, amount: number, lean: -1 | 0 | 1 = 0, share = 1): number {
   const S = c.S, stale = S.stale[what] ?? 0, k = (amount * share) / (1 + stale * B.staleness);
   let n = 0;
   for (const v of S.vills) {
     if (v.tribe !== 0 || tdist(v.x, v.y, x, y) > r) continue;
-    v.bel = Math.min(100, v.bel + k * (1 - v.bel / 100) * (v.in ? 0.5 : 1));
+    const g = k * (v.in ? 0.5 : 1);
+    v.bel = Math.min(100, v.bel + g * (1 - v.bel / 100));
+    if (lean) sway(v, lean, g);
     if (!v.in && n++ < 6 && k > 4) spark(c, v.x, v.y, 'faith', 1);
   }
-  if (n) S.stale[what] = stale + share;
+  if (n || what === 'fest') {
+    S.stale[what] = stale + share;
+    S.deeds[what] = S.t;
+  }
   return n;
 }
+
+/** You have done somebody harm: they and those who saw it believe in you less, and fear you more. */
+export function harm(c: Ctx, who: Vill[], loss: number, x: number, y: number, r: number, seen: number): void {
+  const S = c.S;
+  S.scare = Math.min(1, S.scare + B.scareThrow);
+  for (const v of S.vills.concat(who.filter((o) => !S.vills.includes(o)))) {
+    const n = who.includes(v) ? loss : v.tribe === 0 && !v.in && tdist(v.x, v.y, x, y) <= r ? seen : 0;
+    if (!n) continue;
+    v.bel = Math.max(0, v.bel - n);
+    sway(v, -1, n);
+  }
+}
+
+/** How a person feels about you, −1 (dread) to 1 (love). Somebody who hardly believes in you feels nothing much. */
+export const feeling = (v: Vill): number => clamp((v.bel - B.doubt) / (100 - B.doubt), 0, 1) * Math.sign(v.lean) * Math.sqrt(Math.abs(v.lean));
 
 export const WANTS: Record<WantId, { name: string; ask: string; thanks: string }> = {
   food: { name: 'Food', ask: 'The store is running low. Build a Farm or a Fishing hut and give it workers', thanks: 'there is food for everyone' },
@@ -119,6 +143,7 @@ export function stepBelief(c: Ctx, dt: number): void {
     if (v > 0.6) S.asked[id] = 1;
     else if (v < 0.25 && S.asked[id]) {
       delete S.asked[id];
+      if (id === 'mercy') continue; // nobody thanks you for stopping
       for (const o of ours) o.bel = Math.min(100, o.bel + B.thanks * (1 - o.bel / 100));
       c.emit({ k: 'toast', msg: `Your people give thanks: ${WANTS[id].thanks}` });
       c.emit({ k: 'life', ev: 'thanks', id: 0, x: S.start[0], y: S.start[1] });
@@ -127,14 +152,17 @@ export function stepBelief(c: Ctx, dt: number): void {
   const [a, b, d] = wants(S);
   S.mood = clamp(1 - (a!.v * 0.5 + b!.v * 0.3 + d!.v * 0.2), 0, 1);
   const shrines = S.structs.filter((s) => s.k === 'shrine' && s.tribe === 0 && s.prog >= 1);
-  let praying = 0;
+  let praying = 0, sides = 0;
+  for (const [k, t] of Object.entries(S.deeds)) if (S.t - t > B.variety.seconds) delete S.deeds[k];
+  else sides++;
+  const varied = Math.min(B.variety.most, sides * B.variety.each);
   for (const v of ours) {
     const near = shrines.some((s) => tdist(centreX(s), centreY(s), v.x, v.y) < 10);
-    const rest = 20 + S.mood * 30 + (near ? 10 : 0), pray = v.st === 'pray' && !v.mv;
+    const rest = 20 + S.mood * 30 + (near ? 10 : 0) + varied, pray = v.st === 'pray' && !v.mv;
     if (pray) {
       praying += v.role === 'priest' ? 0 : 1;
       v.bel = Math.min(100, v.bel + dt * B.prayBelief * (1 - v.bel / 100));
-    } else if (years(S, v) >= TODDLER || v.bel > rest) v.bel += clamp(rest - v.bel, -B.belFade * dt, B.belFade * dt);
+    } else if (years(S, v) >= TODDLER || v.bel > rest) v.bel += clamp(rest - v.bel, -B.belFade * dt * (1 + Math.max(0, -v.lean) * (B.dreadFade - 1)), B.belFade * dt);
   }
   S.praying = praying;
   S.belief = believers(S);
