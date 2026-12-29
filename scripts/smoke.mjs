@@ -493,16 +493,15 @@ const sections = {
     const at = await pg.evaluate(() => {
       const hv = window.__hv, S = hv.sim().S, N = 128, has = (x, y) => S.tree[((y + N) % N) * N + ((x + N) % N)] > 0;
       Object.defineProperty(S, 'belief', { get: () => 160, set() {}, configurable: true, enumerable: true });
-      let best = [0, 0], bs = -1e9;
+      let best = [0, 0], bs = -1;
       for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
         const d = Math.hypot(x - S.start[0], y - S.start[1]);
         if (d > 30 || !has(x, y)) continue;
-        // (inland, on fairly level ground and away from buildings and homes: one dropped on a hill can roll to the sea, a tree that falls in the sea becomes wood, and one that falls by a home goes into it)
-        let dry = true, steep = 0;
-        const here = hv.groundAt(x + 0.5, y + 0.5);
-        for (let j = -6; j <= 6 && dry; j++) for (let i = -6; i <= 6 && dry; i++) { const h = hv.groundAt(((x + i + N) % N) + 0.5, ((y + j + N) % N) + 0.5); dry = h > 0.4; steep = Math.max(steep, Math.abs(h - here)); }
-        if (!dry || S.structs.some((s) => Math.hypot(s.x - x, s.y - y) < 9) || S.homes.some((s) => Math.hypot(s.x - x, s.y - y) < 7)) continue;
-        let n = -d * 0.05 - steep * 6;
+        // (inland and away from buildings: a tree that falls in the sea or on a building becomes wood)
+        let dry = true;
+        for (let j = -6; j <= 6 && dry; j++) for (let i = -6; i <= 6 && dry; i++) dry = hv.groundAt(((x + i + N) % N) + 0.5, ((y + j + N) % N) + 0.5) > 0.4;
+        if (!dry || S.structs.some((s) => Math.hypot(s.x - x, s.y - y) < 9)) continue;
+        let n = -d * 0.05;
         for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (has(x + i, y + j)) n++;
         if (n > bs) { bs = n; best = [x, y]; }
       }
@@ -533,17 +532,7 @@ const sections = {
     const held = await load();
     if (held.k !== 'tree' || held.n < 4) errors.push(`gather: holding the button took ${JSON.stringify(held)}`);
     if (held.trees > before.trees - 4 || held.trees < before.trees - held.n - 3) errors.push(`gather: ${before.trees} trees became ${held.trees} with ${held.n} in the hand`);
-    // a quick move, then holding still, pours some out; letting go keeps the rest
-    await pg.mouse.down();
-    await pg.mouse.move(p.x + 60, p.y);
-    await pg.waitForFunction((n) => 1 + (window.__hv.sim().S.held?.more?.length ?? -1) < n, held.n, { timeout: 15000, polling: 16 }).catch(() => errors.push('gather: holding still poured nothing'));
-    const pouring = await load();
-    await pg.mouse.up();
-    await frames(pg, 3);
-    const kept = await load();
-    console.log('poured', held.n, 'down to', pouring.n, 'and kept', kept.n);
-    if (pouring.n > 2 && !kept.n) errors.push(`gather: letting go after pouring dropped all ${pouring.n} left`);
-    // one click on open ground puts them all down, and they grow again where they land (on another tree, it would have joined the rest)
+    // over open ground (on another tree, it would join the rest) a quick move, then holding still, pours some out; letting go keeps what's left
     const open_ = await pg.evaluate(() => {
       const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2, trees = [];
       S.tree.forEach((k, i) => {
@@ -559,6 +548,20 @@ const sections = {
       }
       return best;
     });
+    await pg.mouse.move(open_[0] - 50, open_[1], { steps: 4 });
+    await pg.waitForTimeout(150);
+    await pg.mouse.move(open_[0] - 40, open_[1]);
+    await pg.waitForTimeout(150);
+    await pg.mouse.down();
+    await pg.mouse.move(...open_);
+    await pg.waitForFunction((n) => 1 + (window.__hv.sim().S.held?.more?.length ?? -1) < n, held.n, { timeout: 15000, polling: 16 }).catch(() => errors.push('gather: holding still poured nothing'));
+    const pouring = await load();
+    await pg.mouse.up();
+    await frames(pg, 3);
+    const kept = await load();
+    console.log('poured', held.n, 'down to', pouring.n, 'and kept', kept.n);
+    if (pouring.n > 2 && !kept.n) errors.push(`gather: letting go after pouring dropped all ${pouring.n} left`);
+    // one click on open ground puts them all down, and they grow again where they land 
     await pg.mouse.move(...open_, { steps: 6 });
     await pg.waitForTimeout(400);
     await frames(pg, 6);

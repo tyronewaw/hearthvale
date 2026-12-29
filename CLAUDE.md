@@ -371,7 +371,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     of the pointer: people, piles, trees, rocks, wheat. What is under the pointer always beats what is beside it (`better`, `pickThing`), and over a building only what is truly under it counts.
     `meets` must keep its distance from going below nothing: dead on the middle of a thing the sum came out as "not a number", and the click missed.
   - What it would take lights up: `glows()` in `materials.ts` compares each instance's place with `uAim` (wheat by the `patch`, the store's goods by the `heap`). A new kind of thing that can be picked up needs it on its material.
-  - With a tree or rock in the hand, a click on another adds it (`takeMore`); a click on anything else puts down, and one while the pointer is faster than `SWING` throws.
+  - With a tree or rock in the hand, a click on another adds it (`takeMore`); a click on anything else puts down, and one while the pointer is faster than `SWING` throws. (So in a wood, putting down or pouring needs open ground under the pointer.)
   - Trees thinned out of the camera's way can't be picked (`thinned`, the same sum as the shader's `grove`: change both). Their boughs draw in to the trunk (`DRAWN`), so what is left is a stump, not a bare star.
   - `node scripts/picklook.mjs [--zoom 0.06,0.15]` measures how far the drawn hand is from the pointer, and how often aiming with it takes the right thing. Smoke section `gather` checks it too.
 - **The hand** picks what is *drawn* under the pointer: the pointer's ray against whole people, trees and rocks (`meets`, `tilesUnder` in `picking.ts`, `pickThing` in main), or passing near them. A building under the pointer beats a near miss, and hides what's behind it.
