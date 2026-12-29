@@ -1,6 +1,7 @@
 import { Color, DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, MeshDepthMaterial, RGBAFormat, RepeatWrapping, UnsignedByteType, Vector3, type BufferAttribute, type Material } from 'three';
 import sheetUrl from '../assets/surfaces.webp?url';
 import { bent } from './bend';
+import { markUniforms } from './border';
 import { groundUniforms } from './ground';
 import { extendShader } from './materials';
 
@@ -154,6 +155,8 @@ export function surfaced<T extends Material>(m: T, tribe = false): T {
     sh.uniforms.uTimeC = groundUniforms.uTime;
     sh.uniforms.uSurf = uSurf;
     sh.uniforms.uLit = uLit;
+    sh.uniforms.uLand = groundUniforms.uLand;
+    sh.uniforms.uCursor = markUniforms.uCursor;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
 attribute vec3 surf;
 ${tribe ? 'attribute float tint;' : ''}
@@ -161,12 +164,19 @@ uniform float uTimeC;
 varying vec2 vSurfUv;
 varying float vFold;
 flat varying float vSurfK, vHouse;
+flat varying vec2 vSoul;
+uniform sampler2D uLand;
+uniform vec4 uCursor;
 varying vec3 vTribe;
 ${tribe ? CUT_VERTEX : ''}`)
       .replace('#include <color_vertex>', /* glsl */ `#include <color_vertex>
 vTribe = vec3(0.10, 0.045, 0.02);
 vHouse = 0.0;
+vSoul = vec2(0.0);
 #ifdef USE_INSTANCING
+  // how its people feel about you, and whether it is about to come down (see the jagged ring in border.ts)
+  { vec2 at = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz, off = mod(at - uCursor.xy + 64.0, 128.0) - 64.0;
+    vSoul = vec2(textureLod(uLand, at / 128.0, 0.0).r * 2.55 - 1.28, uCursor.w > 2.5 && dot(off, off) < 0.16 ? 1.0 : 0.0); }
   // (each house's own number, the same whichever side of the wrap it is drawn on)
   vHouse = fract(sin(dot(floor(mod(instanceMatrix[3].xz, 128.0) * 4.0 + 0.5), vec2(12.9898, 78.233))) * 43758.5453);
 #endif
@@ -209,6 +219,7 @@ uniform float uLit, uTimeC;
 varying vec2 vSurfUv;
 varying float vFold;
 flat varying float vSurfK, vHouse;
+flat varying vec2 vSoul;
 varying vec3 vTribe;
 ${tribe ? 'varying float vCut;' : ''}
 vec2 surfSlope = vec2(0.0);
@@ -266,6 +277,10 @@ ${tribe ? '  if (vCut > -1.0 && vCut > texture(uSurf, vec3(vSurfUv * 0.5, 0.0)).
     }
 ${tribe ? `    // the working edge: straw and timber freshly cut, and pale all through
     if (vCut > -1.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.45, 0.22), 0.75 * smoothstep(-0.11, -0.02, vCut));` : ''}
+    // under a feared god everything is sooty and faded, worst down by the ground; what is about to fall is lit red
+    float soot = clamp(-vSoul.x * 1.25 - 0.1, 0.0, 1.0);
+    diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.32, 0.5, 0.18)) * vec3(0.66, 0.60, 0.57), soot * (k == 5 || k == 6 ? 0.62 : 0.42));
+    if (vSoul.y > 0.5) { float beat = 0.5 + 0.2 * sin(uTimeC * 6.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.10, 0.05), beat); surfGlow += vec3(0.30, 0.03, 0.01) * beat; }
   }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += surfGlow;')
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>

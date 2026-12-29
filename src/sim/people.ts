@@ -8,6 +8,7 @@
  * Everyone is a real person (a Vill) all the time, indoors (`in`) or out. `Home.pop` is only
  * the number of people who live there.
  */
+import { feeling } from './belief';
 import { BALANCE, RULES } from './balance';
 import { BMAX } from './defs';
 import { canGrow } from './homes';
@@ -180,7 +181,7 @@ export function match(c: Ctx, v: Vill): Vill | null {
 // ---------------------------------------------------------------- the round of life
 
 function birth(c: Ctx, ma: Vill, b: Home): void {
-  const S = c.S, pa = ma.mate, kid = mkV(c, 'resident', b.x + 0.5, b.y + 0.5, { ma: ma.id, pa, born: S.t, tribe: b.tribe, home: b.id, in: true, bel: ma.bel * 0.9 });
+  const S = c.S, pa = ma.mate, kid = mkV(c, 'resident', b.x + 0.5, b.y + 0.5, { ma: ma.id, pa, born: S.t, tribe: b.tribe, home: b.id, in: true, bel: ma.bel * 0.9, lean: ma.lean });
   kid.sk = c.rng.next() < 0.5 ? ma.sk : (c.who.get(pa)?.sk ?? ma.sk);
   b.pop++;
   ma.kids++;
@@ -255,12 +256,13 @@ function mourn(c: Ctx, v: Vill): void {
 /** A long life ends. The trade goes to someone younger, and a grave stays in the burial ground. */
 export function passAway(c: Ctx, v: Vill): void {
   const S = c.S, name = nameOf(v), age = Math.floor(years(S, v)), at = v.st === 'pray' && v.spot ? v.spot : (restingPlace(c, v) ?? [v.x, v.y]);
+  const was = v.role;
   passOn(c, v);
   const mate = c.who.get(v.mate), kids = familyOf(S, v).kids.length;
   if (mate) mate.mate = 0;
   moveOut(c, v);
   c.gone.push(v);
-  S.graves.push({ id: v.id, x: at[0], y: at[1], t: S.t, sex: v.sex, age, kids, tribe: v.tribe });
+  S.graves.push({ id: v.id, x: at[0], y: at[1], t: S.t, sex: v.sex, age, kids, tribe: v.tribe, ...(was !== 'settler' && { job: was }), soul: Math.round(feeling(v) * 100) / 100 });
   while (S.graves.length > B.mostGraves) S.graves.shift();
   if (v.tribe !== 0) return;
   S.stat.died++;
@@ -453,8 +455,8 @@ export function stepPeople(c: Ctx, dt: number): void {
 
   // word gets about
   if (dt > 0 && (S.newIn -= dt) <= 0) {
-    const all = S.vills.filter((v) => v.tribe === 0), fame = all.reduce((n, v) => n + v.bel, 0) / Math.max(1, all.length) / 100;
-    S.newIn = B.newcomersEvery * clamp(1.5 - fame, 0.6, 1.5) * (0.8 + R.next() * 0.4);
+    const all = S.vills.filter((v) => v.tribe === 0), fame = all.reduce((n, v) => n + v.bel * (0.5 + v.lean / 2), 0) / Math.max(1, all.length) / 100; // (nobody sails across the sea to live in fear)
+    S.newIn = B.newcomersEvery * clamp(1.5 - 1.6 * fame, 0.4, 1.5) * (0.8 + R.next() * 0.4);
     newcomers(c);
   }
 }

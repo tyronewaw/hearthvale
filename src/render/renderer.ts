@@ -76,6 +76,8 @@ export interface ViewState {
   ghost: { kind: StructKind; tile: [number, number]; ok: boolean } | null;
   /** The blessing area under the cursor. */
   bless: { at: { vx: number; vz: number }; r: number; square: boolean; ok: boolean } | null;
+  /** A home or building the hand is about to bring down. */
+  warn: { x: number; z: number; r: number } | null;
 }
 
 const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(1, 1, 1);
@@ -335,7 +337,15 @@ export class GameRenderer {
       this.flora.markDirty();
       this.border.shaken = true;
     } else if (e.k === 'flora') this.flora.markDirty();
-    else if (e.k === 'spark') this.particles.emit(e.kind, e.x, standY(this.S, e.x, e.y) + (e.kind === 'splash' ? 0.05 : 0.55), e.y, e.n);
+    else if (e.k === 'land') {
+      this.maps.stirred();
+      this.flora.stirred();
+    }
+    else if (e.k === 'wreck') {
+      const y = standY(this.S, e.x, e.y);
+      for (let i = 0; i < 5; i++) this.particles.emit('puff', e.x + Math.cos(i * 1.26) * 0.4, y + 0.15 + (i % 2) * 0.3, e.y + Math.sin(i * 1.26) * 0.4, 7);
+      this.particles.emit('chaff', e.x, y + 0.7, e.y, 22);
+    } else if (e.k === 'spark') this.particles.emit(e.kind, e.x, standY(this.S, e.x, e.y) + (e.kind === 'splash' ? 0.05 : 0.55), e.y, e.n);
   }
 
   resize(w: number, h: number): void {
@@ -562,13 +572,18 @@ export class GameRenderer {
     this.border.strong = view.tool === 'build' || !!view.bless || !!view.astray;
     this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6), fx, fz, this.vis, this.rig.dist);
     const G = view.whirl;
-    this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G);
+    this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G, view.warn);
     // festival music: notes rise from people dancing in the streets
     const redFest = !!S.rival && S.rival.fest > 0;
     if ((S.fest > 0 || redFest) && S.vills.length && Math.random() < view.dt * 6) {
       const pool = S.fest > 0 ? S.vills : S.vills.filter((o) => o.tribe === 1);
       const v = pool[Math.floor(Math.random() * pool.length)];
       if (v) this.particles.emit('note', v.x, standY(S, v.x, v.y) + 0.7, v.y, 1);
+    }
+    // sparks drift up out of ground that has cracked under a feared god
+    if (this.rig.dist < 34 && Math.random() < view.dt * 9) {
+      const r = 3 + this.rig.dist * 0.5, x = wrap(fx + (Math.random() - 0.5) * 2 * r), z = wrap(fz + (Math.random() - 0.5) * 2 * r);
+      if (S.land[idx(Math.floor(x), Math.floor(z))]! < -62) this.particles.emit('ember', x, standY(S, x, z) + 0.04, z, 1);
     }
     this.particles.update(view.dt, fx, fz, 1 - this.sky.night);
 
@@ -584,7 +599,7 @@ export class GameRenderer {
       const hh = S.h[idx(hover.vx, hover.vz)]!;
       this.marker.position.set(x, Math.max(yOf(hh), WATER_Y) + 0.75 + Math.sin(time * 5) * 0.08, z);
       this.marker.rotation.y = time * 1.5;
-      this.markerMat.color.set(tool === 'lower' ? '#7fc0f0' : tool === 'totem' ? '#e0533f' : '#ffd35a');
+      this.markerMat.color.set(view.warn ? '#ff4a30' : tool === 'lower' ? '#7fc0f0' : tool === 'totem' ? '#e0533f' : '#ffd35a');
     }
     // like eyes, the picture opens up a little when the light is low
     this.gl.toneMappingExposure = this.exposure * (1 + 0.35 * this.sky.low * (1 - this.sky.night));

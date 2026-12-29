@@ -175,6 +175,10 @@ export interface Vill {
   kids: number;
   /** How much they believe in you (0..100). */
   bel: number;
+  /** And why: 1 for love, −1 for dread, 0 while they haven't made up their mind. */
+  lean: number;
+  /** Greeting the hand: seconds left of it, or (below zero) until they would do it again. */
+  hail: number;
   /** Indoors, out of sight. */
   in: boolean;
   /** Running to someone they love. */
@@ -209,6 +213,8 @@ export interface Stats {
   strokes: number;
   drops: number;
   throws: number;
+  /** Trees and rocks thrown. */
+  hurled: number;
   woodIn: number;
   taught: number;
   /** Children born, couples made, lives that ended, old lives begun again, and people Long Life has reached. */
@@ -229,6 +235,10 @@ export interface Grave {
   age: number;
   kids: number;
   tribe: Tribe;
+  /** Their trade, if they had one (older graves don't say). */
+  job?: RoleId;
+  /** What they felt for you at the end: -1 dread to 1 love (older graves don't say). */
+  soul?: number;
 }
 
 /** Persistent world state. Plain data only, so it serialises cleanly. */
@@ -296,6 +306,10 @@ export interface State {
   /** How frightened they are of you (fades), and how used to each wonder. */
   scare: number;
   stale: Record<string, number>;
+  /** When each kind of deed was last seen: a god of many sides is believed in more. */
+  deeds: Record<string, number>;
+  /** How the land itself feels about you, tile by tile: −100 (dread) to 100 (love). See sim/land.ts. */
+  land: Int8Array;
   /** Seconds until the next family comes to live here. */
   newIn: number;
   /** Graves, oldest first, and each tribe's burial ground (chosen when it is first needed). */

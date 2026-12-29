@@ -5,6 +5,7 @@ import type { RoleId } from '../sim/defs';
 import { isWater } from '../sim/terrain';
 import { alignment } from '../sim/pet';
 import { BALANCE } from '../sim/balance';
+import { feeling } from '../sim/belief';
 import { ADULT, ELDER as OLD, related, years } from '../sim/people';
 import { centreX, centreY, hearth, rivalHearth } from '../sim/village';
 import { season, wd, type Home, type State, type Struct, type Vill } from '../sim/world';
@@ -232,6 +233,9 @@ export class Villagers {
       return { clip: kid && b < 0.4 ? 'cheer' : b < 0.22 ? 'awe' : b < 0.4 ? 'clap' : b < 0.58 ? 'warm' : b < 0.72 ? 'talk' : b < 0.86 ? 'listen' : 'idle', yaw };
     }
     if (v.wave > 0) return { clip: 'wave', look: sight };
+    const soul = v.tribe === 0 ? feeling(v) : 0;
+    // their god's hand passes: the loving wave and cheer or go down on their knees, the fearful bow to the ground or shrink from it
+    if (v.hail > 0) return { clip: soul > 0 ? (v.arms ? 'rock' : soul > 0.55 && r(27) < 0.4 ? 'kneel' : r(28) < 0.5 ? 'wave' : 'cheer') : v.arms ? 'cradle' : soul < -0.3 && r(27) < 0.65 ? 'bow' : 'cower', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined, look: soul > 0 ? sight : undefined };
     if (v.st === 'work') {
       if (v.chop) return { clip: 'chop', yaw: towards(x, z, v.chop[0] + 0.5, v.chop[1] + 0.5) };
       if (v.role === 'forester') return { clip: 'till', yaw: v.plant ? towards(x, z, v.plant[0] + 0.5, v.plant[1] + 0.5) : undefined };
@@ -259,11 +263,13 @@ export class Villagers {
     // the hand of their god, close enough to touch
     if (hand) {
       const bold = r(6);
-      if (gd < (god!.miracle ? 5 : 2.6) * (0.7 + 0.6 * bold)) {
+      if (gd < (god!.miracle ? 5 : soul < -0.25 ? 6 : soul > 0.25 ? 4 : 2.6) * (0.7 + 0.6 * bold)) {
         const yaw = towards(x, z, god!.x, god!.z), look = hand;
         if (god!.miracle) return { clip: bold < 0.45 && !v.arms ? 'bow' : 'awe', yaw, look };
-        if (S.nature < -0.35) return { clip: bold < 0.7 ? 'cower' : 'awe', yaw, look };
-        return { clip: v.arms ? 'rock' : bold < 0.3 ? 'wave' : bold < 0.5 && S.nature > 0.3 ? 'cheer' : 'awe', yaw, look };
+        if (soul < -0.15) return { clip: v.arms ? 'cradle' : bold < 0.45 ? 'cower' : bold < 0.8 && soul < -0.3 ? 'bow' : 'awe', yaw, look: bold > 0.8 ? look : undefined };
+        // (their turns come round, so a crowd isn't all doing one thing)
+        const turn = soul > 0.25 ? r(29, 5) : bold;
+        return { clip: v.arms ? 'rock' : turn < 0.3 ? 'wave' : turn < 0.55 && soul > 0.25 ? 'cheer' : turn < 0.68 && soul > 0.25 ? 'clap' : 'awe', yaw, look };
       }
     }
     // in each other's arms: a couple newly in love, and a family together again

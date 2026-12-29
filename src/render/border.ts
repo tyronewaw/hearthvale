@@ -18,7 +18,7 @@ export const markUniforms = {
   uMarkDay: { value: 1 },
   /** How strongly the line itself shows: faint while you look around, clear while you build or bless. */
   uMarkUp: { value: 0.62 },
-  /** The blessing cursor: x, z, radius, and 1 for a ring, 2 for a square, 0 for none. */
+  /** The blessing cursor: x, z, radius, and 1 for a ring, 2 for a square, 3 for the jagged warning round a home about to fall, 0 for none. */
   uCursor: { value: new Vector4() },
   uCursorCol: { value: new Color() },
 };
@@ -33,7 +33,7 @@ uniform vec3 uCursorCol;
 float cursorMark(vec2 p, float soft) {
   if (uCursor.w < 0.5) return 0.0;
   vec2 d = mod(p - uCursor.xy + ${N / 2}.0, ${N}.0) - ${N / 2}.0;
-  float r = uCursor.w > 1.5 ? max(abs(d.x), abs(d.y)) : length(d), e = max(CURSOR_BLUR(r), 0.01) + soft;
+  float r = uCursor.w > 2.5 ? length(d) * (1.0 + 0.24 * abs(fract(atan(d.y, d.x) * 14.0 / 6.28318) - 0.5)) : uCursor.w > 1.5 ? max(abs(d.x), abs(d.y)) : length(d), e = max(CURSOR_BLUR(r), 0.01) + soft;
   float rim = smoothstep(0.045 + e, 0.03, abs(r - uCursor.z)), inside = smoothstep(uCursor.z + e, uCursor.z - e, r);
   // light wells up just inside the edge, and motes of it travel round
   float halo = inside * pow(smoothstep(uCursor.z * 0.45, uCursor.z, r), 3.0) * (0.24 + 0.05 * sin(uTime * 3.0));
@@ -44,6 +44,7 @@ float cursorMark(vec2 p, float soft) {
     rim = smoothstep(0.16 + e, 0.0, abs(r - uCursor.z + 0.1 + off)) * (0.22 + 0.78 * smoothstep(-0.45, 0.5, wisp));
     return max(rim * 0.85, halo * 0.55);
   }
+  if (uCursor.w > 2.5) return max(smoothstep(0.075 + e, 0.045, abs(r - uCursor.z)), halo * 0.9 + inside * 0.16) * (0.82 + 0.18 * sin(uTime * 6.0));
   return max(rim * 0.9 * turn, halo);
 }`;
 
@@ -161,9 +162,14 @@ export class Border {
     b.set(show[0] ? 0.8 + Math.sin(time * 1.8) * 0.1 : 0, show[1] ? 0.8 + Math.sin(time * 1.8 + 1) * 0.1 : 0);
   }
 
-  /** Show the area a blessing will touch: a ring of radius r, or Level's 4×4 square. */
-  cursor(at: { vx: number; vz: number } | null, r: number, square: boolean, ok: boolean, wisps = false): void {
+  /** Show the area a blessing will touch: a ring of radius r, or Level's 4×4 square. `warn`: a jagged red ring instead, round what is about to be lost. */
+  cursor(at: { vx: number; vz: number } | null, r: number, square: boolean, ok: boolean, wisps = false, warn?: { x: number; z: number; r: number } | null): void {
     const c = markUniforms.uCursor.value;
+    if (warn) {
+      c.set(warn.x, warn.z, warn.r, 3);
+      markUniforms.uCursorCol.value.set('#ff4a30');
+      return;
+    }
     if (!at || (!square && r <= 0)) {
       c.w = 0;
       return;

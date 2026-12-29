@@ -151,7 +151,7 @@ function bowl(c: Ctx, v: Vill, m: NonNullable<HandOnLand['move']>): void {
     // one fright for the whole sweep, however many go over
     S.scare = Math.min(1, S.scare + P.fright);
     nudgeNature(S, -BALANCE.natureCheeky * 0.5);
-    awe(c, 'fright', v.x, v.y, m.r + 5, BALANCE.awe.fright);
+    awe(c, 'fright', v.x, v.y, m.r + 5, BALANCE.awe.fright * 0.5, -1);
     for (const o of S.vills) if (o !== v && moves(S, o) && o.st !== 'work' && tdist(o.x, o.y, v.x, v.y) < m.r + 2.5) o.call = { x: o.x, y: o.y, t: 1.4 + (o.id % 5) * 0.2, why: 'fear' };
     c.emit({ k: 'hand', ev: 'tumble', x: v.x, y: v.y });
   }

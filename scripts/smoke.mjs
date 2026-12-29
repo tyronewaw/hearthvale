@@ -457,11 +457,12 @@ const sections = {
     const ok = (name, good, got) => { seen.push(name); if (!good) errors.push(`buttons: ${name}: ${JSON.stringify(got)}`); };
     const G = [at.x + 0.5, at.y + 0.5];
     const SPOTS = { ground: [at.x + 0.5, at.y + 3.5, 0], villager: [at.x + 0.5, at.y + 0.5, 0.25], tree: [at.x - 1.5, at.y + 0.5, 0.5], rock: [at.x + 3.5, at.y + 0.5, 0.1] };
+    SPOTS.back = [at.x - 1, at.y - 3, 0];
     const aim = async (s) => { const p = await px(...s); await pg.mouse.move(p.x - 6, p.y); await pg.mouse.move(p.x, p.y); await frames(pg, 3); return p; };
     const click = (button = 'left') => pg.mouse.down({ button }).then(() => pg.mouse.up({ button }));
 
     // right button: moves the land wherever it is pressed, and a click changes nothing at all
-    for (const [name, s] of Object.entries(SPOTS)) {
+    for (const [name, s] of Object.entries(SPOTS).slice(0, 4)) {
       await stage(...G);
       const p = await aim(s), a = await look();
       await click('right');
@@ -609,6 +610,8 @@ const sections = {
     for (const [name, s] of [['home', at.home], ['hearth', at.hearth]]) {
       if (!s) continue;
       await stage(...s);
+      // (somebody has to be in to come to the door)
+      if (name === 'home') await pg.evaluate(([x, y]) => { const S = window.__hv.sim().S, h = S.homes.find((b) => b.x === x - 0.5 && b.y === y - 0.5); for (const v of S.vills) if (v.home === h.id) { v.in = true; v.spot = v.goal = null; } }, s);
       await aim([...s, 0.25]);
       await click();
       const did = await pg.waitForFunction(() => window.__hv.sim().S.vills.some((v) => v.call), null, { timeout: 15000, polling: 50 }).then(() => true, () => false);
@@ -649,7 +652,7 @@ const sections = {
       await stage(...G);
       await pg.evaluate(() => { const S = window.__hv.sim().S; S.pet = null; S.fest = 0; });
       await pg.keyboard.press(String(i + 2));
-      p = await aim(SPOTS.ground);
+      p = await aim(SPOTS.back); // (clear of the build menu)
       a = await look();
       await click('right');
       await pg.waitForTimeout(420);

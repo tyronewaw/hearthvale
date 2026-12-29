@@ -128,10 +128,24 @@ export class Flora {
   setState(S: State): void {
     this.S = S;
     this.dirty = true;
+    this.felt = 0;
+    this.stirred();
   }
 
   markDirty(): void {
     this.dirty = true;
+  }
+
+  /** Which tiles bloom for love, and which have lost their flowers to dread, last time we laid them out. */
+  private blooms = new Int8Array(N * N);
+  private felt = 0;
+  /** The land feels differently somewhere: now and then, see whether that shows in the flowers. */
+  stirred(): void {
+    if (this.felt++ % 5) return;
+    for (let t = 0; t < N * N; t++) {
+      const l = this.S.land[t]!, b = l < -25 ? -1 : l > 22 && hash2(t, 61) % 100 < (l - 12) * 1.1 ? 1 : 0;
+      if (b !== this.blooms[t]) [this.blooms[t], this.dirty] = [b, true];
+    }
   }
 
   setSeason(se: number): void {
@@ -230,7 +244,7 @@ export class Flora {
     const half = CHUNK / 2;
     for (let y = 0; y < N; y++)
       for (let x = 0; x < N; x++) {
-        const t = idx(x, y), tree = S.tree[t]!, flower = S.flower[t]!, rock = S.rock[t]!;
+        const t = idx(x, y), tree = S.tree[t]!, bloom = this.blooms[t]!, flower = bloom < 0 ? 0 : S.flower[t]! || (bloom && !tree && !S.rock[t] ? 1 + (hash2(t, 62) % 4) : 0), rock = S.rock[t]!;
         if (!tree && !flower && !rock) continue;
         if (!vis[((y / CHUNK) | 0) * CHUNKS + ((x / CHUNK) | 0)]) continue;
         // place with the tile's chunk, exactly as the terrain does
@@ -257,8 +271,8 @@ export class Flora {
           const n = 7 + ((h >>> 5) % 6), cx = x + 0.35 + ((h >>> 8) % 31) / 100, cz = y + 0.35 + ((h >>> 13) % 31) / 100;
           for (let j = 0; j < n && nf < this.flowers.instanceMatrix.count; j++) {
             const hj = hash2(x * 7 + j, y * 13 + j * 3), a = ((hj % 628) / 100), r = 0.42 * Math.sqrt(((hj >>> 10) % 100) / 100);
-            const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, gy = surfaceY(S, px, pz), sc = 0.46 + ((hj >>> 17) % 50) / 160;
-            if (this.maps.sandy(px, pz, gy)) continue;
+            const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r, gy = surfaceY(S, px, pz), sc = (0.46 + ((hj >>> 17) % 50) / 160) * (bloom ? 0.92 : 1);
+            if (this.maps.sandy(px, pz, gy) || (bloom && this.maps.kept(px, pz))) continue;
             q4.setFromAxisAngle(v3.set(Math.cos(a), 6, Math.sin(a)).normalize(), a * 3);
             m4.compose(v3.set(ox + px, gy - 0.01, oz + pz), q4, s3.setScalar(sc));
             this.flowers.setMatrixAt(nf, m4);
