@@ -1,5 +1,5 @@
 import {
-  CanvasTexture, Color, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type Camera, type Scene,
+  CanvasTexture, Color, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type PerspectiveCamera, type Ray, type Scene,
 } from 'three';
 import type { RoleId } from '../sim/defs';
 import { isWater } from '../sim/terrain';
@@ -16,6 +16,7 @@ import type { BakedId } from './folk-bake';
 import { clipLen, GAITS, strideAt, type ClipId } from './folk-clips';
 import { Living, type Stand } from './folk-live';
 import { WATER_Y, surfaceY } from './scale';
+import { better, meets, type Meet } from '../input/picking';
 import type { Quality } from './quality';
 
 /** Hand-dyed cloth: the tribe's own shades, and the same dye faded by sun and washing. */
@@ -33,7 +34,9 @@ export interface Figure {
   z: number;
   /** Explicit height (held/flying); otherwise stands on the ground. */
   y?: number;
-  pose?: 'held' | 'fly';
+  pose?: 'held' | 'fly' | 'palm';
+  /** Drawn at this share of their own size (an armful of people in the palm). */
+  s?: number;
   /** Body rotation while flying (physics); the figure tumbles about its middle. */
   q?: { x: number; y: number; z: number; w: number };
 }
@@ -148,6 +151,8 @@ export class Villagers {
   drawn: { v: Vill; p: Vector3 }[] = [];
   /** Settles once the models are in. */
   readonly ready: Promise<void>;
+  /** The face of their god, as far as they know. */
+  private cam = new Vector3();
   /** For looking at one movement at a time (scripts/playlook.mjs). */
   force: ((v: Vill) => ClipId | undefined) | null = null;
   /** The same for bodies and looks (scripts/folklook.mjs). */
@@ -204,6 +209,13 @@ export class Villagers {
   /** What a villager is doing, which way they face while doing it (undefined = as the game has them) and what they look at. */
   private doing(S: State, f: Seen, time: number, wet: boolean, god: Presence | null, near: Seen[], body: number): Doing {
     const v = f.v, x = f.x, z = f.z, tool = v.role !== 'settler', kid = body === CHILD, r = (k: number, every = 0) => pick01(v.id, every ? k * 31 + Math.floor(time / every + pick01(v.id, k)) : k);
+    if (f.pose === 'palm') {
+      // up in the palm of the god's hand, looking at the face behind it
+      const b = r(31, 7), yaw = towards(x, z, this.cam.x, this.cam.z) + (r(32) - 0.5) * 1.1, look = eye.copy(this.cam);
+      if (S.nature < -0.35) return { clip: b < 0.75 ? 'cower' : 'awe', yaw, look };
+      if (kid) return { clip: b < 0.4 ? 'wave' : b < 0.75 ? 'laugh' : 'cheer', yaw, look };
+      return { clip: r(33) < 0.42 ? 'sit' : b < 0.24 ? 'wave' : b < 0.42 ? 'laugh' : b < 0.62 ? 'awe' : b < 0.8 ? 'idle' : 'hips', yaw, look };
+    }
     if (f.pose) return { clip: f.pose === 'fly' ? 'fly' : 'held' };
     if (wet) return { clip: 'swim' };
     const hand = god && god.near > 0 ? eye.set(god.x, god.y, god.z) : null, gd = hand ? Math.hypot(wd(god!.x, x), wd(god!.z, z)) : 99, P = S.pet, pd = P ? Math.hypot(wd(P.x, x), wd(P.y, z)) : 99;
@@ -211,6 +223,16 @@ export class Villagers {
     const sight = hand && gd < 5 ? hand : P && pd < 5 ? eye.set(P.x, 1.1 + P.stage * 0.5 + surfaceY(S, x, z), P.y) : undefined;
     if (v.mv) return { clip: v.arms ? 'cradle' : v.carry ? 'haul' : tool && v.type === 'worker' ? (v.role === 'priest' || v.role === 'fisher' ? 'staff' : 'tote') : kid && v.rush === 0 && r(20) < 0.3 ? 'skip' : 'walk', look: sight ?? this.passing(f, near) };
     if (v.dizzy > 0.4) return { clip: 'dazed' };
+    if (v.call?.why === 'fear') return { clip: 'cower', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined };
+    // moved along by the great hand: they turn round to see what it was
+    if (v.herd && !v.arms) return { clip: S.nature < -0.35 ? 'cower' : r(34, 3) < 0.45 ? 'laugh' : r(34, 3) < 0.7 ? 'hips' : 'awe', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined, look: hand ?? undefined };
+    if (v.call && !v.arms) {
+      const b = r(35, 6);
+      // the family at its door looks up at whoever knocked; round the fire they wait to hear why they were called
+      if (v.call.why === 'door') return { clip: S.nature < -0.35 ? (b < 0.7 ? 'cower' : 'awe') : b < 0.35 ? 'wave' : b < 0.6 ? 'awe' : b < 0.8 ? 'hips' : 'idle', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined, look: hand ?? undefined };
+      const H = hearth(S), yaw = H ? towards(x, z, centreX(H), centreY(H)) : undefined;
+      return { clip: kid && b < 0.4 ? 'cheer' : b < 0.22 ? 'awe' : b < 0.4 ? 'clap' : b < 0.58 ? 'warm' : b < 0.72 ? 'talk' : b < 0.86 ? 'listen' : 'idle', yaw };
+    }
     if (v.wave > 0) return { clip: 'wave', look: sight };
     const soul = v.tribe === 0 ? feeling(v) : 0;
     // their god's hand passes: the loving wave and cheer or go down on their knees, the fearful bow to the ground or shrink from it
@@ -310,6 +332,7 @@ export class Villagers {
   update(S: State, fx: number, fz: number, time: number, alpha: number, radius: number, extra: Figure[], cam: Vector3, god: Presence | null = null, speed = 1): void {
     const figs: Seen[] = [], r2 = radius * radius, dt = Math.min(0.1, Math.max(0, time - this.then));
     this.then = time;
+    this.cam.copy(cam);
     this.homes.clear();
     for (const b of S.homes) this.homes.set(b.id, b);
     const out = new Set(extra.map((f) => f.v));
@@ -345,7 +368,7 @@ export class Villagers {
       const at = f.y ?? surfaceY(S, f.x, f.z), seen = sight.sees(f.wx, at + 0.3, f.wz, 0.9), slices = f.d < SHADED ? sight.shades(f.wx, at + 0.3, f.wz, 0.9) : 0;
       if (!seen && !slices && !this.cast) continue; // out of sight, out of mind
       const v = f.v, wet = f.y === undefined && isWater(S, Math.floor(f.x), Math.floor(f.z));
-      const ground = surfaceY(S, f.x, f.z), as = this.cast?.(v), own = this.bodyOf(S, v), body = as?.body ?? own.body, size = SIZE * (as?.body === undefined ? own.tall : 1);
+      const ground = surfaceY(S, f.x, f.z), as = this.cast?.(v), own = this.bodyOf(S, v), body = as?.body ?? own.body, size = SIZE * (as?.body === undefined ? own.tall : 1) * (f.s ?? 1);
       near.length = 0;
       if (f.d < CROWDED) for (const i of BESIDE) for (const j of BESIDE) for (const o of tiles.get(tile(f.wx + i, f.wz + j)) ?? NOBODY) near.push(o);
       const set = this.force?.(v), now: Doing = set ? { clip: set } : this.doing(S, f, time, wet, god, near, body), clip = now.clip;
@@ -423,7 +446,7 @@ export class Villagers {
       }
       // a soft shadow where they touch the ground
       if (wet) L.makeScale(0, 0, 0);
-      else L.compose(v3.set(wx, ground + 0.02, wz), qa.identity(), s3.setScalar(f.pose ? 0.7 : clip === 'sit' || clip === 'warm' || clip === 'bow' || clip === 'kneel' ? 1.25 : 1));
+      else L.compose(v3.set(wx, ground + 0.02, wz), qa.identity(), s3.setScalar(f.pose ? 0.7 * (f.s ?? 1) : clip === 'sit' || clip === 'warm' || clip === 'bow' || clip === 'kneel' ? 1.25 : 1));
       this.blobs.setMatrixAt(n++, L);
     }
     this.folk?.flush();
@@ -434,16 +457,11 @@ export class Villagers {
   }
 
   /** Nearest drawn villager to a screen point, within `px` pixels. */
-  pick(camera: Camera, ndcX: number, ndcY: number, w: number, h: number, px = 18): Vill | null {
-    let best: Vill | null = null, bd = px;
-    for (const d of this.drawn) {
-      v3.copy(d.p).project(camera);
-      if (v3.z > 1) continue;
-      const dist = Math.hypot(((v3.x - ndcX) * w) / 2, ((v3.y - ndcY) * h) / 2);
-      if (dist < bd) {
-        bd = dist;
-        best = d.v;
-      }
+  pick(camera: PerspectiveCamera, ray: Ray, high: number, slack = 18): { v: Vill; at: Meet } | null {
+    let best: { v: Vill; at: Meet } | null = null;
+    for (const { v, p } of this.drawn) {
+      const at = meets(ray, camera, high, p.x, p.y - 0.2, p.y + 0.22, p.z, 0.1, slack);
+      if (at && (!best || better(at, best.at))) best = { v, at };
     }
     return best;
   }

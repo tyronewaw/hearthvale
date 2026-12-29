@@ -164,27 +164,81 @@ export class Audio {
     this.note(f * 2.01, ac.currentTime, 0.25, 'sine', 0.012);
   }
 
-  private gale: { g: GainNode; f: BiquadFilterNode } | null = null;
-  /** The wind that draws things into the hand, 0..1: a rush of air whose pitch rises and wavers. */
-  wind(k: number): void {
-    if (k < 0.01 && !this.gale) return;
+  /** Knuckles on wood, on a wall, on the earth, and the Hearth's great slow drum. `n` counts the beats. */
+  knock(what: string, n: number, vol: number): void {
     const ac = this.ready();
     if (!ac) return;
-    if (!this.gale) {
+    const t = ac.currentTime;
+    if (what === 'hearth') {
+      this.slide(92 - n * 4, 41, t, 0.75, 'sine', 0.5 * vol);
+      this.slide(184, 70, t, 0.22, 'triangle', 0.12 * vol);
+      this.noise(t, 0.09, 190, 0.5 * vol);
+      this.noise(t + 0.03, 0.7, 700, 0.05 * vol); // the fire answers
+    } else if (what === 'ground') {
+      this.slide(120, 52, t, 0.2, 'sine', 0.32 * vol);
+      this.noise(t, 0.08, 240, 0.28 * vol);
+    } else {
+      // a hollow door: two close notes and the click of bone
+      this.slide(265 + n * 18, 205, t, 0.11, 'triangle', 0.3 * vol);
+      this.slide(430 + n * 24, 380, t, 0.06, 'sine', 0.16 * vol);
+      this.noise(t, 0.03, 1700, 0.3 * vol);
+      this.noise(t + 0.015, 0.16, 3400, 0.03 * vol); // straw shivers
+    }
+  }
+
+  private grass: { g: GainNode; f: BiquadFilterNode } | null = null;
+  /** The palm going over the land, 0..1 with its speed: a hush of grass that opens into a rush of air. */
+  brush(k: number): void {
+    this.grass = this.hiss(this.grass, k, 0.16 * k, 900 + 1500 * k, 0.7);
+  }
+
+  private hum: { g: GainNode } | null = null;
+  /** The hand's hold wearing thin, 0..1: a high glassy note, as when a wet finger goes round a cup. */
+  thin(k: number): void {
+    const ac = this.ready();
+    if (!ac || (k < 0.02 && !this.hum)) return;
+    if (!this.hum) {
+      const g = ac.createGain();
+      g.gain.value = 0;
+      for (const [f, a] of [[1046, 1], [1049.5, 0.8], [2093, 0.25]] as const) {
+        const o = ac.createOscillator(), v = ac.createGain();
+        o.frequency.value = f;
+        v.gain.value = a;
+        o.connect(v).connect(g);
+        o.start();
+      }
+      g.connect(this.master!);
+      this.hum = { g };
+    }
+    this.hum.g.gain.setTargetAtTime(k < 0.02 ? 0 : 0.014 * k * k, ac.currentTime, 0.15);
+  }
+
+  /** A looped rush of filtered noise, made on first use. */
+  private hiss(it: { g: GainNode; f: BiquadFilterNode } | null, k: number, vol: number, freq: number, q: number): { g: GainNode; f: BiquadFilterNode } | null {
+    const ac = this.ready();
+    if (!ac || (k < 0.01 && !it)) return it;
+    if (!it) {
       const n = ac.sampleRate * 2, buf = ac.createBuffer(1, n, ac.sampleRate), ch = buf.getChannelData(0), src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
       for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
       src.buffer = buf;
       src.loop = true;
       f.type = 'bandpass';
-      f.Q.value = 1.4;
+      f.Q.value = q;
       g.gain.value = 0;
       src.connect(f).connect(g).connect(this.master!);
       src.start();
-      this.gale = { g, f };
+      it = { g, f };
     }
-    const t = ac.currentTime;
-    this.gale.g.gain.setTargetAtTime(k < 0.01 ? 0 : 0.11 * k, t, 0.08);
-    this.gale.f.frequency.setTargetAtTime(330 + 420 * k + 110 * Math.sin(t * 3.1) + 60 * Math.sin(t * 7.3), t, 0.12);
+    it.g.gain.setTargetAtTime(k < 0.01 ? 0 : vol, ac.currentTime, 0.07);
+    it.f.frequency.setTargetAtTime(freq, ac.currentTime, 0.1);
+    return it;
+  }
+
+  private gale: { g: GainNode; f: BiquadFilterNode } | null = null;
+  /** The wind that draws things into the hand, 0..1: a rush of air whose pitch rises and wavers. */
+  wind(k: number): void {
+    const t = this.ac?.currentTime ?? 0;
+    this.gale = this.hiss(this.gale, k, 0.11 * k, 330 + 420 * k + 110 * Math.sin(t * 3.1) + 60 * Math.sin(t * 7.3), 1.4);
   }
 
   /** One more thing arrives in the hand: each kind has its own sound, and the notes climb as the armful grows. */
@@ -195,7 +249,8 @@ export class Audio {
     if (kind === 'rock') {
       this.slide(210 + (step % 4) * 25, 120, t, 0.09, 'sine', 0.14);
       this.noise(t, 0.05, 1300 + (step % 3) * 300, 0.1);
-    } else this.noise(t, kind === 'tree' ? 0.16 : 0.09, kind === 'tree' ? 2300 : kind === 'grain' ? 4200 : 800, 0.07);
+    } else if (kind === 'v') this.slide(320 + (step % 4) * 40, 470 + (step % 4) * 40, t, 0.08, 'sine', 0.05);
+    else this.noise(t, kind === 'tree' ? 0.16 : 0.09, kind === 'tree' ? 2300 : kind === 'grain' ? 4200 : 800, 0.07);
     this.note(f, t, 0.35, 'sine', 0.03);
   }
 

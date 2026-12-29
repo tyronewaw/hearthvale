@@ -11,7 +11,7 @@ import { BALANCE } from './balance';
 import { BMAX, TOOL, type ToolId } from './defs';
 import { ADULT, TODDLER, years } from './people';
 import { centreX, centreY, spark, type Ctx } from './village';
-import { clamp, tdist, type State, type Vill, type WantId } from './world';
+import { aloft, clamp, tdist, type State, type Vill, type WantId } from './world';
 
 const B = BALANCE;
 
@@ -22,7 +22,7 @@ export function believers(S: State): number {
     if (v.tribe === 0) n += (v.bel / 100) * (years(S, v) < ADULT ? 0.5 : 1);
   };
   for (const v of S.vills) add(v);
-  for (const o of [S.held, ...S.flying]) if (o?.k === 'v') add(o.v);
+  for (const v of aloft(S)) add(v);
   return n;
 }
 
@@ -72,9 +72,9 @@ export function awe(c: Ctx, what: string, x: number, y: number, r: number, amoun
 }
 
 /** You have done somebody harm: they and those who saw it believe in you less, and fear you more. */
-export function harm(c: Ctx, who: Vill[], loss: number, x: number, y: number, r: number, seen: number): void {
+export function harm(c: Ctx, who: Vill[], loss: number, x: number, y: number, r: number, seen: number, scare: number = B.scareThrow): void {
   const S = c.S;
-  S.scare = Math.min(1, S.scare + B.scareThrow);
+  S.scare = Math.min(1, S.scare + scare);
   for (const v of S.vills.concat(who.filter((o) => !S.vills.includes(o)))) {
     const n = who.includes(v) ? loss : v.tribe === 0 && !v.in && tdist(v.x, v.y, x, y) <= r ? seen : 0;
     if (!n) continue;
@@ -89,7 +89,7 @@ export const feeling = (v: Vill): number => clamp((v.bel - B.doubt) / (100 - B.d
 export const WANTS: Record<WantId, { name: string; ask: string; thanks: string }> = {
   food: { name: 'Food', ask: 'The store is running low. Build a Farm or a Fishing hut and give it workers', thanks: 'there is food for everyone' },
   wood: { name: 'Wood', ask: 'Drop trees on the Hearth, or give a Lumber camp foresters', thanks: 'the wood pile is full' },
-  homes: { name: 'Homes', ask: 'Families have nowhere to live. Put homes up for them from the Build menu, or find them flat, open land', thanks: 'everyone has a roof' },
+  homes: { name: 'Homes', ask: 'Families have nowhere to live. Put homes up for them from the Build menu, or clear the trees and rocks from flat land near them', thanks: 'everyone has a roof' },
   children: { name: 'Children', ask: 'Couples need room at home. Put a couple down side by side, or build a Nursery near their homes', thanks: 'the houses are full of children' },
   play: { name: 'A place to play', ask: 'The children have nowhere to play. Build a Nursery', thanks: 'the children have somewhere to play' },
   pray: { name: 'Worship', ask: 'They want somewhere to pray. Build a Shrine', thanks: 'they have somewhere to pray' },

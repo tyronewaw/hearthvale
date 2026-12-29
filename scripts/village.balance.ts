@@ -1,11 +1,12 @@
 /**
  * Balance probe: a scripted, reasonably diligent player on a fresh planet. Every few
- * seconds it flattens land around homes, feeds trees to the Hearth, builds farms and
+ * seconds it flattens land around homes (when reshaping is in play), feeds trees to the Hearth, builds farms and
  * lumber camps, and staffs them. Prints one row per in-game day.
- *   npm run balance            (DAYS=40 SEED=42 to change; STYLE=kind|wicked|mixed|cruel also acts like that sort of god every 15 s, and STYLE=idle never does; HANDS=you|both|them says who builds: with `them` the robot leaves the village alone, with `you` it puts the homes down too; FLAT=0 never levels land; SAVE=file writes the village as a save, for `npm run perf -- --save file`)
+ *   npm run balance            (DAYS=40 SEED=42 to change; STYLE=kind|wicked|mixed|cruel also acts like that sort of god every 15 s, and STYLE=idle never does; HANDS=you|both|them says who builds: with `them` the robot leaves the village alone, with `you` it puts the homes down too; FLAT=0 never levels land; SAVE=file writes the village as a save, for `npm run perf -- --save file`; LOAD=file carries on from one)
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';
+import { RULES } from '../src/sim/balance';
 import { feeling } from '../src/sim/belief';
 import { BMAX, STRUCTS } from '../src/sim/defs';
 import { validPlot } from '../src/sim/building';
@@ -13,7 +14,7 @@ import { Sim } from '../src/sim/sim';
 import { bump } from '../src/sim/terrain';
 import { powerCap, wants } from '../src/sim/belief';
 import { ADULT, ELDER, years } from '../src/sim/people';
-import { serialize } from '../src/sim/save';
+import { deserialize, serialize } from '../src/sim/save';
 import { whyNot } from '../src/sim/building';
 import { hearth, startle, tribePop, workersAt } from '../src/sim/village';
 import { DAY, TICK, idx, tdist, wrap, type Hands } from '../src/sim/world';
@@ -21,7 +22,7 @@ import { DAY, TICK, idx, tdist, wrap, type Hands } from '../src/sim/world';
 const DAYS = Number(process.env.DAYS ?? 30), SEED = Number(process.env.SEED ?? 42), STYLE = process.env.STYLE ?? '', WHO = (process.env.HANDS ?? 'both') as Hands, FLAT = process.env.FLAT !== '0';
 
 it(`balance: ${DAYS} days, seed ${SEED}`, () => {
-  const sim = Sim.newWorld(SEED), S = sim.S, R = sim.rng;
+  const sim = process.env.LOAD ? new Sim(deserialize(readFileSync(process.env.LOAD, 'utf8'))!) : Sim.newWorld(SEED), S = sim.S, R = sim.rng;
   sim.setHands(WHO);
   const rows: string[] = ['day   pop homes  sett maxLv   food   wood  power    cap belief  bel%  pray  farms  work   red joined  kid% old%  couples nurs shrn love% dread% nature  mood  want   homes by size   road hearth lumber sites'];
   let next = 0, prayed = 0, act = 5, turn = 0;
@@ -77,7 +78,7 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
     }
     if (t >= next && WHO !== 'them') {
       next = t + 4;
-      if (FLAT) flattenAround();
+      if (FLAT && RULES.shaping) flattenAround();
       const H = hearth(S);
       if (H && WHO === 'you') {
         // a home wherever there's room by the others, while anyone lacks one

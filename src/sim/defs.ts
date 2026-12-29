@@ -1,4 +1,5 @@
 /** Game definitions ported from the prototype (names, sizes, costs, roles). */
+import { RULES } from './balance';
 
 /** Home sizes, from a tent for one (0) to the great lodge (6). A home starts as the first and works its way up (homes.ts). */
 export const BN = ['Tiny tent', 'Tepee', 'Small hut', 'Medium hut', 'Large house', 'Longhouse', 'Great lodge'] as const;
@@ -52,8 +53,9 @@ export interface ToolDef {
 }
 
 /** The toolbar, in key order 1–0 (blessings unlock with population, as in the prototype). */
-export const TOOLS: readonly ToolDef[] = [
-  { id: 'hand', name: 'Hand', cost: 0, need: 0, r: 0, desc: 'Grab villagers, trees and rocks; hold the button to gather an armful of trees, rocks, wheat or stores. Drop villagers on buildings to give them jobs. Drag empty land to look around.' },
+/** Every tool there is, in or out of play. */
+const EVERY: readonly ToolDef[] = [
+  { id: 'hand', name: 'Hand', cost: 0, need: 0, r: 0, desc: 'Click to pick up villagers, trees and rocks; hold to gather an armful. Put villagers on buildings to give them jobs. Press on open ground to lay your hand down.' },
   { id: 'raise', name: 'Raise', cost: 1, need: 0, r: 0, desc: 'Lift the earth a step. Right-click anywhere to lower instead.' },
   { id: 'lower', name: 'Lower', cost: 1, need: 0, r: 0, desc: 'Sink the earth a step. Lower it to the sea to make a lake.' },
   { id: 'build', name: 'Build', cost: 0, need: 0, r: 0, desc: '' },
@@ -64,4 +66,10 @@ export const TOOLS: readonly ToolDef[] = [
   { id: 'isle', name: 'Rise', cost: 40, need: 180, r: 2.2, desc: 'Lift a broad round patch, even straight out of the sea.' },
   { id: 'fest', name: 'Festival', cost: 80, need: 280, r: 0, desc: 'Bunting and lanterns everywhere. Every home grows twice as fast for 40 seconds.' },
 ];
-export const TOOL: Partial<Record<ToolId, ToolDef>> = Object.fromEntries(TOOLS.map((t) => [t.id, t]));
+export const TOOL: Partial<Record<ToolId, ToolDef>> = Object.fromEntries(EVERY.map((t) => [t.id, t]));
+/** The tools and blessings that change the shape of the land. */
+const SHAPING: readonly string[] = ['raise', 'lower', 'flat', 'isle'];
+/** Is this tool, blessing or trick in play? */
+export const inPlay = (id: string): boolean => RULES.shaping || !SHAPING.includes(id);
+/** The tools the player has, in the order of their keys (1 to 0). */
+export const TOOLS: readonly ToolDef[] = EVERY.filter((t) => inPlay(t.id));

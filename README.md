@@ -1,6 +1,6 @@
 # Hearthvale
 
-A cosy 3D god game for the browser. Shape a little wrap-around planet, guide your tribe with a god hand, and raise a creature that learns from how you treat it. It's made for PC (mouse and keyboard) and runs in any modern desktop browser.
+A cosy 3D god game for the browser. Watch over a little wrap-around planet, guide your tribe with a god hand, and raise a creature that learns from how you treat it. It's made for PC (mouse and keyboard) and runs in any modern desktop browser.
 
 **Play:** https://tyronewaw.github.io/hearthvale/ (deployed from `main`)  
 **Original 2D prototype:** https://tyronewaw.github.io/hearthvale/legacy/
@@ -28,20 +28,26 @@ It is being rebuilt in phases, and each phase ends playable.
 18. ✅ A Black & White / Populous feel: smooth painted hills, warmer light and a glowing sky, and new villagers, huts, god hand, trees and pets made in Blender
 
 ## Controls (so far)
-- **Hand** (`1`): grab villagers, trees and rocks. Let go gently to drop, or flick and let go to throw: they arc, bounce, splash and get up a little dizzy. Drop villagers on a building to give them that job, and trees on the Hearth for wood. Drag empty land to look around.
-  - **Gather:** hold the button on a tree, rock, ripe wheat or the stores, and the wind draws in all of its kind around your hand. The bigger your people have grown, the wider the circle. The armful stays in your hand: click to put it down, hold to pour, flick to throw, shake to let go.
-- **Raise / Lower** (`2` / `3`): click to lift land, right-click to sink it, and hold to repeat. Homes grow with the flat land around them.
-- **Build** (`4`): Hearth, Farm, Lumber camp, Fishing hut, Shrine, Pet pen (they cost wood).
-- **Totem** (`5`): wanderers head there to look for land.
-- **Your pet** (sheep, monkey or chicken): click it with the Hand to stroke, right-click to scold, straight after something it did, to teach it. Drop trees on it as snacks. Leash it: Free, Follow, Stay or Send.
-- **Blessings** (`6`–`0`): Bloom, Level, Rain, Rise and Festival unlock as your tribe grows and cost faith.
+The mouse works as it does in Black & White 2: the left button is your hand, the right button moves you over the land, the middle button turns.
+
+- **Moving about:** right-drag or `WASD` moves the land, a double right-click flies there, middle-drag or `Q`/`E` turns and tilts, the wheel zooms. A single right-click does nothing.
+- **Hand** (`1`): click a villager, tree or rock to pick it up, and click again to put it down. Click while your hand is swinging, or press, pull and let go, to throw: they arc, bounce, splash and get up a little dizzy. Put villagers on a building to give them that job, and trees on the Hearth for wood.
+  - **Gather:** hold the button on a tree, rock, ripe wheat or the stores, and the wind draws in all of its kind around your hand. The more your people believe in you, the wider the circle. The armful stays in your hand: click to put it down, hold to pour, click as it swings to throw, shake or `Esc` to let go.
+  - **People by the handful:** hold still on a villager and others nearby are drawn up into your palm. Click puts them down, hold lets them step off one by one.
+  - **Hand down:** press on open ground and the hand lies on the land. Sweep slowly to herd people along, fling to bowl them over. Click a home to knock, or the Hearth to call everyone. `Shift` lays it down over anything.
+  - **Reach:** far past your border the hand loses its strength, and at last its hold.
+- **Build** (`2`): Hearth, Farm, Lumber camp, Fishing hut, Shrine, Pet pen (they cost wood).
+- **Totem** (`3`): wanderers head there to look for land. Homes grow with the flat, open land around them.
+- **Miracles** (`4`–`6`): Bloom, Rain and Festival unlock as your tribe grows and cost prayer power. Or hold `G` and draw one on the land.
+- **Your creature** (sheep, monkey or chicken): rub it to stroke it, swipe hard across it to slap it, straight after something it did, to teach it. Drop trees on it as snacks. Leash it: Free, Follow, Stay or Send.
+- Reshaping the land (raise, lower, level, rise) is switched off for now: new worlds have wide plains instead. It is one switch in the code (`RULES.shaping`).
 - **The Red tribe** lives on a far shore (click *Red tribe* in the top-left panel to look). Nobody fights. Win them over:
   - build big homes and Shrines near them, hold festivals, bless their land, and let a kind pet play nearby;
   - each of their homes' flags turns from red to blue as it warms to you;
   - pick up their wanderers inside your land, or put them down there, and they join you;
   - when they hold a festival, kindness counts double;
   - glowing lines on the ground show your land (blue) and theirs (red); press `B` to show or hide them.
-- Wheel to zoom, `Q`/`E` or right-drag to turn, `WASD` to pan, `Space` to pause. The world saves itself in your browser, and a world from the 2D prototype carries over.
+- `Space` pauses, and `Esc` opens the menu: your worlds, a new one, settings, how to play. The world saves itself in your browser, and a world from the 2D prototype carries over.
 
 ## Install
 In Chrome or Edge, use the **Install** button in the game's top bar (or the install icon in the address bar). Hearthvale then opens in its own window and works offline. It saves in your browser, so your world is waiting next time.

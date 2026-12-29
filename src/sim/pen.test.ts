@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { BALANCE } from './balance';
+import { afterEach, describe, expect, it } from 'vitest';
+import { BALANCE, RULES } from './balance';
 import { QUEST_VERSION } from './defs';
 import { finishAct, petLevel, petRise, startAct } from './pet';
 import { QUESTS, remapQuest } from './quests';
@@ -82,7 +82,27 @@ describe('the pet pen', () => {
 });
 
 describe('new tricks', () => {
+  afterEach(() => void (RULES.shaping = false));
+
+  it('with reshaping out of play, the pet neither learns nor uses a trick that moves the land', () => {
+    const sim = penSim(20, 20), P = sim.S.pet!;
+    sim.sandbox = true;
+    sim.S.best = 999;
+    for (let i = 0; i < 3; i++) sim.useTool('flat', 22, 22);
+    expect(P.tricks).toEqual([]);
+    P.tricks = ['flat', 'isle'];
+    P.xp = 200;
+    const was = sim.S.h.slice();
+    for (let i = 0; i < 600; i++) {
+      P.trickCD = 0;
+      P.act = null;
+      sim.tick();
+    }
+    expect(sim.S.h).toEqual(was);
+  });
+
   it('watching Level, Rise or two buildings nearby teaches Level, Rise and Build', () => {
+    RULES.shaping = true;
     const sim = penSim(20, 20), P = sim.S.pet!;
     sim.sandbox = true;
     sim.S.best = 999;

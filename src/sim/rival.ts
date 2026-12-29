@@ -12,7 +12,7 @@ import {
   convertHome, convertVill, findTile, inInfluence, newHome, placeStruct, recheck, rivalHearth, spark, tribePop, type Ctx,
 } from './village';
 import { waterDist } from './worldgen';
-import { N, clamp, idx, tdist, wrap, type Home, type Rival, type State, type Struct, type Vill } from './world';
+import { N, aloft, clamp, idx, tdist, wrap, type Home, type Rival, type State, type Struct, type Vill } from './world';
 import { centreX, centreY, mkV, validSite, voice } from './village';
 
 /** Saves from before the Red tribe: everything already in the world is ours. What stands in their name, they built. */
@@ -182,7 +182,7 @@ export function stepRival(c: PetCtx, dt: number): void {
   }
 
   const left = S.homes.some((b) => b.tribe === 1) || S.vills.some((v) => v.tribe === 1) ||
-    (S.held?.k === 'v' && S.held.v.tribe === 1) || S.flying.some((f) => f.k === 'v' && f.v.tribe === 1);
+    aloft(S).some((v) => v.tribe === 1);
   if (!left) {
     Rv.united = true;
     for (const s of S.structs) s.tribe = 0;

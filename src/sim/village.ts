@@ -13,10 +13,11 @@ import { mark } from './land';
 import { canGrow, faceHome, homeAtWork, workOn, workside } from './homes';
 import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, passAway, reborn, restingPlace, reunion, years } from './people';
 import { freeTile } from './gather';
+import { stepCall, stepHerd, underPalm, type HandOnLand } from './palm';
 import { hash2, type Rng } from './rng';
 import { isWater, tileFlat } from './terrain';
 import {
-  D8, N, idx, season, tdist, wd, wrap,
+  D8, N, aloft, idx, season, tdist, wd, wrap,
   type Held, type Home, type State, type Struct, type Tribe, type Vill, type VillType,
 } from './world';
 
@@ -34,7 +35,8 @@ export interface Ctx {
   who: Map<number, Vill>;
   /** Those whose life ended this tick; they are taken out of the world after everyone has moved. */
   gone: Vill[];
-  /** Where the hand is over the ground, if it is. */
+  /** The hand laid on the land (sim/palm.ts), and where it points, if it is over the ground. */
+  hand: HandOnLand;
   handGround?: [number, number] | null;
   emit(e: SimEvent): void;
 }
@@ -943,6 +945,7 @@ export function stepV(c: Ctx, v: Vill, dt: number, night: number): void {
     return;
   }
   if (v.wave > 0) v.wave -= dt;
+  if (c.hand.move && underPalm(c, v, dt)) return;
   if (v.dizzy > 0) {
     v.dizzy -= dt;
     v.mv = false;
@@ -957,13 +960,15 @@ export function stepV(c: Ctx, v: Vill, dt: number, night: number): void {
     moveTo(c, v, dt, 0.5, true);
     return;
   }
+  if (v.herd) return stepHerd(c, v, dt);
+  if (v.call) return stepCall(c, v, dt);
   if (v.help) {
     const s = structById(c.S, v.help);
     if (s && s.prog < 1 && (night < 0.4 || v.load) && raise(c, v, s, dt, BALANCE.build.helper, (o) => finish(c, o), (sp) => moveTo(c, v, dt, sp, false))) return;
     letGo(c.S, v);
     v.st = '';
   }
-  if (greet(c, v, dt)) return;
+  if (!c.hand.palm && greet(c, v, dt)) return; // (nobody stops to bow to a hand that is sweeping them along)
   if (v.type === 'settler') stepSettler(c, v, dt, cx, cy);
   else if (v.type === 'resident') stepRes(c, v, dt, night);
   else stepWorker(c, v, dt, night);
@@ -1014,8 +1019,7 @@ export function youngOf(S: State, t: Tribe): number {
 export function tribePop(S: State, t: Tribe): number {
   let p = 0;
   for (const v of S.vills) if (v.tribe === t) p++;
-  if (S.held?.k === 'v' && S.held.v.tribe === t) p++;
-  for (const f of S.flying) if (f.k === 'v' && f.v.tribe === t) p++;
+  for (const v of aloft(S)) if (v.tribe === t) p++;
   return p;
 }
 
@@ -1064,23 +1068,30 @@ export function nearStruct(S: State, x: number, y: number, r: number, tribe?: Tr
   return best;
 }
 
+/** Off the ground, and whatever they were doing forgotten. */
+export function lift(S: State, v: Vill): void {
+  letGo(S, v);
+  S.vills.splice(S.vills.indexOf(v), 1);
+  v.goal = v.spot = null;
+  v.st = '';
+  v.in = false;
+  v.dizzy = 0;
+  delete v.herd;
+  delete v.call;
+  // (a lift in the hand is a comfort to the very old, but it doesn't add to their days)
+  if (!v.end) v.grief = 0;
+}
+
 /** Pick up a villager. Their home stays their home. */
 export function grabVillager(c: Ctx, v: Vill): boolean {
-  const S = c.S, i = S.vills.indexOf(v);
-  if (i < 0 || S.held) return false;
+  const S = c.S;
+  if (!S.vills.includes(v) || S.held) return false;
   if (v.tribe === 1 && !inInfluence(S, v.x, v.y)) {
     toast(c, 'Red villagers can only be picked up inside your land. Build homes closer to them');
     sfx(c, 'no');
     return false;
   }
-  S.vills.splice(i, 1);
-  letGo(S, v);
-  v.goal = v.spot = null;
-  v.st = '';
-  v.in = false;
-  v.dizzy = 0;
-  // (a lift in the hand is a comfort to the very old, but it doesn't add to their days)
-  if (!v.end) v.grief = 0;
+  lift(S, v);
   S.held = { k: 'v', v };
   sfx(c, 'grab');
   voice(c, v.tribe === 1 ? 'red_pickup' : 'pickup', v.x, v.y, v.id);
@@ -1277,7 +1288,8 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
     return;
   }
   if (obj.k !== 'v') return;
-  const v = obj.v;
+  // (`some`: one of an armful. What they all did together is said once, and counts as one wonder)
+  const v = obj.v, some = (obj.lot ?? 1) > 1, share = 1 / (obj.lot ?? 1), say = (msg: string) => void (some || toast(c, msg));
   v.x = v.px = v.tx = x;
   v.y = v.py = v.ty = y;
   v.in = false;
@@ -1286,10 +1298,18 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
   v.st = '';
   v.dizzy = thrown ? 2.2 : 0.4;
   v.think = 0;
+  if (obj.roll) {
+    // only bowled over: up again in a moment, and back to what they were doing
+    v.dizzy = 1.2 + (v.id % 4) * 0.13;
+    spark(c, x, y, isWater(S, tx, ty) ? 'splash' : 'star', 1);
+    voice(c, isWater(S, tx, ty) ? 'splash' : 'land', x, y, v.id);
+    S.vills.push(v);
+    return;
+  }
   if (thrown) {
     if (!quiet) {
       S.stat.throws++;
-      nudgeNature(S, -BALANCE.natureCheeky);
+      nudgeNature(S, -BALANCE.natureCheeky * share);
     }
     spark(c, x, y, 'star', 1);
   } else if (!quiet) S.stat.drops++;
@@ -1307,16 +1327,17 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
     }
   }
   if (!quiet && v.tribe === 0) {
-    if (thrown) harm(c, [v], BALANCE.harm.thrown, x, y, BALANCE.harm.thrownR, BALANCE.harm.thrownSee);
+    // (a handful thrown together is one deed, shared out among them)
+    if (thrown) harm(c, [v], BALANCE.harm.thrown, x, y, BALANCE.harm.thrownR, BALANCE.harm.thrownSee * share, some ? Math.min(0.4, BALANCE.scareThrow + 0.03 * obj.lot!) * share : undefined);
     else {
       // being picked up by a god is something to tell the grandchildren
-      v.bel = Math.min(100, v.bel + BALANCE.awe.hand * (1 - v.bel / 100));
-      awe(c, 'hand', x, y, 5, BALANCE.awe.hand * 0.5);
+      v.bel = Math.min(100, v.bel + (some ? BALANCE.awe.hand / (1 + (S.stale.hand ?? 0) * BALANCE.staleness) : BALANCE.awe.hand) * (1 - v.bel / 100));
+      awe(c, 'hand', x, y, 5, BALANCE.awe.hand * 0.5, 0, share);
     }
   }
   const s = v.tribe === 0 ? nearStruct(S, x, y, 1.3, 0) : null;
-  if (s && STRUCTS[s.k].cap > 0 && isChild(S, v)) toast(c, `${nameOf(v)} is too young for a trade, and would rather play`);
-  else if (s?.k === 'nursery' && s.prog >= 1 && !isChild(S, v)) {
+  if (s && STRUCTS[s.k].cap > 0 && isChild(S, v)) say(`${nameOf(v)} is too young for a trade, and would rather play`);
+  else if (s?.k === 'nursery' && !some && s.prog >= 1 && !isChild(S, v)) {
     const mate = familyOf(S, v).mate;
     if (mate && years(S, v) < 60) {
       v.keen = mate.keen = S.t + BALANCE.keenSeconds;
@@ -1332,11 +1353,11 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
       v.role = def.role;
       v.job = s.id;
       v.dizzy = Math.min(v.dizzy, 0.5);
-      toast(c, `${nameOf(v)} is now a ${ROLE_NAME[def.role]}`);
+      say(`${nameOf(v)} is now a ${ROLE_NAME[def.role]}`);
       sfx(c, 'settle');
       voice(c, 'job', x, y, v.id);
       spark(c, x, y, 'spark', 4);
-    } else toast(c, `${def.name} is full (${def.cap} workers)`);
+    } else say(`${def.name} is full (${def.cap} workers)`);
   } else {
     const b = c.bmap[t];
     if (b && b.kind === 'home' && b.tribe === v.tribe && !thrown && (b.id === v.home || b.pop + 1 <= BMAX[b.lv]!)) {
@@ -1357,11 +1378,11 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
         moveOut(c, mate);
         if (inside) stepOut(mate, own);
       }
-      toast(c, `${nameOf(v)} will look for a home here`);
+      say(`${nameOf(v)} will look for a home here`);
     }
   }
   S.vills.push(v);
-  if (!thrown && !quiet && !isWater(S, tx, ty) && v.type !== 'worker') {
+  if (!thrown && !quiet && !some && !isWater(S, tx, ty) && v.type !== 'worker') {
     match(c, v);
     reunion(c, v);
   }
@@ -1427,8 +1448,7 @@ export function convertHome(c: Ctx, b: Home): void {
   if (b.tribe === 0) return;
   b.tribe = 0;
   b.bel = 0;
-  const held = S.held?.k === 'v' ? [S.held.v] : [], flying = S.flying.flatMap((f) => (f.k === 'v' ? [f.v] : []));
-  for (const v of [...S.vills, ...held, ...flying]) if (v.home === b.id) {
+  for (const v of [...S.vills, ...aloft(S)]) if (v.home === b.id) {
     v.tribe = 0;
     v.bel = Math.max(v.bel, 60); // you have just won them over
   }

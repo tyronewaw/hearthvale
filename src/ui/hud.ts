@@ -1,5 +1,5 @@
 import { BALANCE } from '../sim/balance';
-import { STRUCTS, STRUCT_KINDS, TOOLS, type StructKind, type ToolId } from '../sim/defs';
+import { STRUCTS, STRUCT_KINDS, TOOLS, inPlay, type StructKind, type ToolId } from '../sim/defs';
 import { DAY, HANDS, SEASONS, season, tod, type Hands, type State } from '../sim/world';
 import { SHAPES, isDrawn, shapeSvg, type Drawn } from '../input/gesture';
 import { glyph, picture } from './icons';
@@ -63,7 +63,7 @@ export class Ui {
 
   constructor(private h: UiHandlers) {
     for (const e of document.querySelectorAll<HTMLElement>('[data-g]')) e.insertAdjacentHTML('afterbegin', glyph(e.dataset.g!));
-    $('shapes').innerHTML = (Object.keys(SHAPES) as Drawn[]).map((k) => `<div>${shapeSvg(k)}<b>${TOOLS.find((t) => t.id === k)!.name}</b></div>`).join('');
+    $('shapes').innerHTML = (Object.keys(SHAPES) as Drawn[]).filter(inPlay).map((k) => `<div>${shapeSvg(k)}<b>${TOOLS.find((t) => t.id === k)!.name}</b></div>`).join('');
     face('bMenu', 'menu', 'More');
     face('bHelp', 'help', 'Help');
     face('bNew', 'menu', 'Menu (Esc)');

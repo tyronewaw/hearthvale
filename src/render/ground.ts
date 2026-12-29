@@ -93,6 +93,8 @@ export const groundUniforms = {
   uHeight: { value: null as Texture | null },
   uShoreD: { value: null as Texture | null },
   uWear: { value: null as Texture | null },
+  /** Which way the grass has been laid by the hand (see nap.ts). */
+  uNap: { value: null as Texture | null },
   uLand: { value: null as Texture | null },
   uTime: { value: 0 },
   uPal: { value: KEYS.map(() => new Vector3()) },
@@ -106,7 +108,7 @@ export const GROUND_GLSL = /* glsl */ `
 #define PETAL 0.0
 #define PETAL_FAR 0.0
 #endif
-uniform sampler2D uNoise, uHeight, uShoreD, uWear, uLand;
+uniform sampler2D uNoise, uHeight, uShoreD, uWear, uNap, uLand;
 uniform vec3 uPal[9];
 uniform float uCover, uTime;
 const float GN = ${N}.0;
@@ -116,6 +118,7 @@ float gShore(vec2 p) { return textureLod(uShoreD, (p + 0.25) / GN, 0.0).r; }
 float gLand(vec2 p) { return textureLod(uLand, p / GN, 0.0).r * 2.55 - 1.28; }
 vec2 gWear(vec2 p) { return textureLod(uWear, (p + ${(0.5 / SUB).toFixed(4)}) / GN, 0.0).rg; }
 ${ROAD_GLSL}
+vec2 gNap(vec2 p) { vec2 n = textureLod(uNap, p / GN, 0.0).rg * 2.0 - 1.004; return n * step(0.0225, dot(n, n) * 9.0); }
 // Returns the colour; mask.x is how much grass can grow here, mask.y how rocky it is, mask.z how deep the snow lies.
 vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMid, vec4 nFine, out vec3 mask) {
   // (the turf goes just ahead of the paving as a road is laid)
@@ -198,6 +201,10 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   // pebbles and broken shell along the tide line
   float tide = smoothstep(0.045, 0.0, abs(y - 0.33 - (nBig.r - 0.5) * 0.12)) * smoothstep(0.45, 0.6, nMid.b);
   c = mix(c, mix(vec3(0.2, 0.19, 0.18), vec3(0.62, 0.58, 0.52), step(0.5, nFine.r)), tide * smoothstep(0.66, 0.74, nFine.g) * 0.75);
+  // grass pressed flat shows its pale side one way and its shadow the other
+  vec2 nap = gNap(p);
+  float laid = min(1.0, length(nap)) * (1.0 - beach) * (1.0 - rocky) * (1.0 - worn) * verge;
+  c *= 1.0 + laid * (0.27 + 0.2 * dot(nap, vec2(-0.6, -0.8)) + 0.25 * (nFine.g - 0.5)) - 0.75 * laid * (1.0 - laid);
   mask = vec3((1.0 - beach) * (1.0 - rocky) * (1.0 - snow * 0.92) * (1.0 - smoothstep(0.26, 0.5, tread)) * (1.0 - wear.g) * (1.0 - 0.72 * dread) * verge, rocky, snow);
   return c;
 }

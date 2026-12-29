@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#1c2a4a">
-<meta name="description" content="Hearthvale: a cosy 3D god game. Shape a little planet, guide your tribe with your hand and raise a god pet.">
+<meta name="description" content="Hearthvale: a cosy 3D god game. Watch over a little planet, guide your tribe with your hand and raise a creature of your own.">
 <title>Hearthvale</title>
 <link rel="icon" type="image/png" href="/icons/favicon-32.png">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -75,44 +75,51 @@
 
 <div id="help" class="modal"><div class="card cloth wide">
  <h2>Welcome to Hearthvale</h2>
- <p class="lead">You are the gentle spirit of a little round world and its blue tribe. Shape the land, guide your people with your hand, and watch the village grow.</p>
+ <p class="lead">You are the gentle spirit of a little round world and its blue tribe. Guide your people with your hand, raise a creature, and watch the village grow.</p>
  <div class="steps">
-  <div><i class="stone" data-g="raise"></i><b>Flatten some land</b><span>Click to raise, right-click to lower, hold to keep going. The more flat, open land round a home, the bigger it grows.</span></div>
-  <div><i class="stone" data-g="hand"></i><b>Put people to work</b><span>Pick a villager up and drop them on a building to give them that job. Hold the button on trees, rocks, ripe wheat or the stores to sweep up an armful, then pour it on a building site, a family or your pet.</span></div>
-  <div><i class="stone" data-g="bloom"></i><b>Be believed in</b><span>Every villager who believes in you gives you prayer power, and that pays for miracles. Hold one in your hand, then pour it out or throw it. Rub your pet when it does something you like, and it will do it more.</span></div>
+  <div><i class="stone" data-g="totem"></i><b>Give them room</b><span>The more flat, open land round a home, the bigger it grows. Set the Totem out on the plain to show people where to settle, and clear away trees and rocks that stand in the way.</span></div>
+  <div><i class="stone" data-g="hand"></i><b>Put people to work</b><span>Click a villager to pick them up, then click a building to give them that job. Hold still on one to scoop up a handful. Hold the button on trees, rocks, ripe wheat or the stores to sweep up an armful, then pour it on a building site, a family or your creature.</span></div>
+  <div><i class="stone" data-g="bloom"></i><b>Be believed in</b><span>Every villager who believes in you gives you prayer power, and that pays for miracles. Hold one in your hand, then pour it out or throw it. Rub your creature when it does something you like, and it will do it more.</span></div>
  </div>
  <dl class="keys">
-  <div><dt><kbd>1</kbd> to <kbd>0</kbd></dt><dd>pick a tool</dd></div>
-  <div><dt>Drag the land, or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>look around</dd></div>
-  <div><dt>Scroll</dt><dd>zoom, right down to your pet's nose</dd></div>
-  <div><dt>Right-drag, or <kbd>Q</kbd><kbd>E</kbd></dt><dd>turn</dd></div>
-  <div><dt>Hold on trees, rocks, wheat or the stores</dt><dd>gather an armful</dd></div>
-  <div><dt>With a full hand</dt><dd>click to put down, hold to pour, flick to throw, right-drag to move the land</dd></div>
-  <div><dt>Middle-drag, or hold <kbd>G</kbd></dt><dd>draw a blessing</dd></div>
-  <div><dt><kbd>Space</kbd> or <kbd>Esc</kbd></dt><dd>pause, or open the menu</dd></div>
+  <div><dt>Left click</dt><dd>pick up, put down, knock, stroke</dd></div>
+  <div><dt>Hold left</dt><dd>gather an armful, or lay your hand on the land</dd></div>
+  <div><dt>Click as your hand swings</dt><dd>throw what's in it</dd></div>
+  <div><dt>Right-drag, or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>move over the land</dd></div>
+  <div><dt>Double right-click</dt><dd>fly there</dd></div>
+  <div><dt>Middle-drag, or <kbd>Q</kbd><kbd>E</kbd></dt><dd>turn and tilt</dd></div>
+  <div><dt>Scroll</dt><dd>zoom, right down to your creature's nose</dd></div>
+  <div><dt>Hold <kbd>G</kbd> and move</dt><dd>draw a miracle</dd></div>
+  <div><dt><kbd>1</kbd> to <kbd>6</kbd></dt><dd>pick a tool</dd></div>
+  <div><dt><kbd>Esc</kbd></dt><dd>back to your hand, then the menu</dd></div>
+  <div><dt><kbd>Space</kbd></dt><dd>pause</dd></div>
   <div><dt><kbd>B</kbd></dt><dd>show or hide borders</dd></div>
  </dl>
- <details><summary>Draw your blessings</summary>
-  <p>Hold the middle mouse button, or <kbd>G</kbd>, and draw one of these on the land in a single stroke. Start at the dot, or at the other end. The line changes colour when the land knows the word; let go, and the blessing is in your hand to pour or throw.</p>
+ <details><summary>Draw your miracles</summary>
+  <p>Hold <kbd>G</kbd> and move the mouse to draw one of these on the land in a single stroke. Start at the dot, or at the other end. The line changes colour when the land knows the word; let go, and the miracle is in your hand to pour or throw.</p>
   <div id="shapes"></div></details>
  <details><summary>Gather by the armful</summary>
-  <p>Click a tree, rock or patch of wheat to pick it up. Hold the button and the wind draws in everything of its kind around your hand; sweep about to reach more. The more people you have had, the wider the circle and the bigger the armful.</p>
-  <p>What you gather stays in your hand. Click to put it all down, hold to pour it out, or press and flick to throw the lot. Right-click lets one go. Shake your hand, or press <kbd>Esc</kbd>, to empty it. Wheat is ripe in summer and autumn, and grows back in about a day.</p></details>
+  <p>Click a tree, rock or patch of wheat to pick it up. Hold the button and the wind draws in everything of its kind around your hand; sweep about to reach more. The more your people believe in you, the wider the circle and the bigger the armful.</p>
+  <p>What you gather stays in your hand. Click to put it all down, hold to pour it out, or click as your hand swings to throw the lot. Shake your hand, or press <kbd>Esc</kbd>, to empty it. Wheat is ripe in summer and autumn, and grows back in about a day.</p></details>
+ <details><summary>Your hand among the people</summary>
+  <p>Hold the button still on a villager and others nearby are drawn up into your palm. Click to put them all down, hold to let them step off one by one, or click as your hand swings to throw them. Put a handful down by a workplace and they fill its free places.</p>
+  <p>Press on open ground and your hand lies flat on the land. Sweep it slowly and people hurry along ahead of it; fling it and they go head over heels, none the worse. Click a home to knock and bring the family out, or click the Hearth to call the whole village together. Hold <kbd>Shift</kbd> to lay your hand down over anything at all.</p>
+  <p>Your hand is strongest on your own land. Carry something far past the border and the sun painted on it runs down; when it is gone, you lose your hold.</p></details>
  <details><summary>Buildings and roads</summary>
   <p>Take Build and choose something. A plan of it goes where your hand goes: click to place it, or press and pull to turn its door. Red means it can't stand there, and it says why. Your people then carry the timber over and build it, a load at a time. Drop them wood, or make some of them builders at the Hearth, and it goes faster. Hold one of your buildings and pull away to put up another like it.</p>
   <p>For a road, click where it starts, lead your hand along and click where it ends. People walk half as fast again on it, doors turn to face it, and homes beside one grow bigger. Take down gives back half of a workplace's wood.</p>
   <p>Who builds is up to you, and you can change your mind at any time. <b>You</b>: every home and workplace waits for your hand. <b>Both</b>: you place workplaces and roads, and families find spots of their own. <b>They do</b>: your people choose it all, streets included.</p></details>
- <details><summary>Blessings and the Totem</summary>
+ <details><summary>Miracles and the Totem</summary>
   <p>Place the Totem to show wanderers where to look for land.</p>
-  <p>Bloom, Level, Rain, Rise and Festival unlock as your tribe grows and cost prayer power. Your pet learns a blessing after watching you cast it twice.</p></details>
+  <p>Bloom, Rain and Festival unlock as your tribe grows and cost prayer power. Your creature learns a miracle after watching you cast it twice.</p></details>
  <details><summary>Families and belief</summary>
-  <p>Your people have names, ages and families. Couples with room at home have children, who grow up and leave to found homes of their own. Put a grown-up down beside another and you make a match; put a couple side by side and they hope for a baby. A Nursery brings more children to the homes near it. The very old walk to the burial ground and say goodbye, and a grave stays to remember them.</p>
+  <p>Your people have names, ages and families. Couples with room at home have children, who grow up and leave to found homes of their own. Put a grown-up down beside another and you make a match; put a couple side by side and they hope for a baby. A Nursery brings more children to the homes near it. The very old walk to the burial ground, and a stone there remembers them.</p>
   <p>Each of them believes in you a little or a lot. Miracles, gifts and prayer raise it, though the same wonder over and over impresses them less, and it fades if you do nothing. All their belief together decides how fast prayer power gathers, how much you can hold, and how far your miracles reach. The flags under the villagers show what they are asking for: answer, and they thank you.</p></details>
- <details><summary>Your pet</summary>
-  <p>It has its own needs and habits. Hold the left button on it with the Hand and rub to stroke it; right-click to slap it. Do either straight after it acts, and it learns to do that more or less. Feed it food from the stores, or a whole tree. Tell it to roam Free, Follow your hand on its leash, Stay, or Send it somewhere.</p>
-  <p>You both have a nature. Kind deeds make your hand pale and golden and your pet bright; slaps and mischief turn them dark. Two small voices will tell you what they think.</p></details>
+ <details><summary>Your creature</summary>
+  <p>It has its own needs and habits. Hold the left button on it and rub to stroke it; swipe hard across it to slap it. Do either straight after it acts, and it learns to do that more or less. Feed it food from the stores, or a whole tree. Tell it to roam Free, Follow your hand on its leash, Stay, or Send it somewhere.</p>
+  <p>You both have a nature. Kind deeds make your hand pale and golden and your creature bright; slaps and mischief turn them dark. Two small voices will tell you what they think.</p></details>
  <details><summary>The Red tribe</summary>
-  <p>They live on a far shore, and nobody fights. Win them over with big homes and Shrines near them, festivals, blessings on their land and a kind pet. Their flags turn blue as they warm to you. When they hold a festival of their own, kindness counts double. Carry their wanderers into your land and they join you.</p></details>
+  <p>They live on a far shore, and nobody fights. Win them over with big homes and Shrines near them, festivals, blessings on their land and a kind creature. Their flags turn blue as they warm to you. When they hold a festival of their own, kindness counts double. Carry their wanderers into your land and they join you.</p></details>
  <div class="acts"><button class="btn go" id="bStart">Begin</button><small>Your world saves itself in this browser. The <a href="./legacy/">original 2D prototype</a> is still here to play.</small></div>
 </div></div>
 
