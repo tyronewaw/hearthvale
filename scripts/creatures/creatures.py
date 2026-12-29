@@ -17,16 +17,17 @@ from scipy.spatial import cKDTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hair  # noqa: E402
 from ape import monkey  # noqa: E402
-from bird import chicken, join  # noqa: E402
+from cock import cock  # noqa: E402
+from chick import chick  # noqa: E402
 from hen import hen  # noqa: E402
 from ram import sheep  # noqa: E402
-from sculpt import Paint, pack  # noqa: E402
+from sculpt import Paint, join, pack  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 OUT = os.path.join(ROOT, "src", "assets", "creatures")
 
 
-KINDS = {"sheep": sheep, "monkey": monkey, "chicken": lambda stage: hen(stage) if stage == 1 else chicken(stage)}
+KINDS = {"sheep": sheep, "monkey": monkey, "chicken": lambda stage: (chick, lambda: hen(1), cock)[stage]()}
 
 
 def relief(p, n, laid, r=0.042):

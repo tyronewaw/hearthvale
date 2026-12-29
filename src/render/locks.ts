@@ -91,7 +91,7 @@ const FEATHER = /* glsl */ `
       if (a < 0.5) discard;
     #endif
     diffuseColor.a = a;
-    float rim = av / max(shape, 0.05), edge = max(smoothstep(mix(0.50, 0.10, slim), mix(0.82, 0.42, slim), rim), smoothstep(mix(0.70, 0.62, slim), mix(0.90, 0.95, slim), lkAt)) * smoothstep(0.1, 0.4, lkAt);
+    float rim = av / max(shape, 0.05), edge = max(smoothstep(mix(mix(0.50, 0.80, uTrim), 0.10, slim), mix(mix(0.82, 0.93, uTrim), 0.42, slim), rim), smoothstep(mix(mix(0.70, 0.86, uTrim), 0.62, slim), mix(mix(0.90, 0.94, uTrim), 0.95, slim), lkAt)) * smoothstep(0.1, 0.4, lkAt);
     diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, 0.72, slim * smoothstep(0.1, 0.5, lkAt)), vTip.rgb, edge * 0.92);
     float barb = 0.5 + 0.5 * sin(fine * 6.2832);
     diffuseColor.rgb *= mix(1.0, 0.86 + 0.26 * barb, fb * smoothstep(0.04, 0.14, av)) * (0.9 + 0.2 * lkHash(vec2(own, 5.0)));
@@ -175,6 +175,7 @@ uniform float uWet;
 uniform float crLight;
 uniform float uWarm;
 uniform float uIris;
+uniform float uTrim;
 float lkHash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
   q += dot(q, q.yzx + 33.33);

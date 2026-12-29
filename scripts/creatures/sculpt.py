@@ -645,3 +645,13 @@ def pack(skin, coat, locks=None) -> bytes:
         out.append(k["bi"].astype(np.uint8).tobytes())
         out.append(u8(k["bw"]).tobytes())
     return b"".join(out)
+
+
+def join(*ms):
+    """Several pieces of mesh as one."""
+    at, out = 0, {k: [] for k in ms[0]}
+    for m in ms:
+        for k in out:
+            out[k].append(m[k] + at if k == "f" else m[k])
+        at += len(m["p"])
+    return {k: np.concatenate(v) for k, v in out.items()}
