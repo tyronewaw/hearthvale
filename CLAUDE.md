@@ -50,6 +50,8 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
 - `npm run sparks` looks for broken pixels: all nine creatures and six views (about 3 minutes; name some to be quicker, `--q low`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
+- `npm run hitches -- [--save village.json]` flies round a village and names the frames that ran long and what they were busy with (stutter);
+  `npm run pops -- [--zoom 0.25] [--yaw 0.7] [--turn 0.004] [--film x]` glides over a wood and flags any frame that changes far more than its neighbours (popping).
 - `npm run uiart` renders the menus' pictures (buildings, every pet stage) from the game's own models into `src/assets/ui/*.webp`, then the app icons.
   Run it after changing a building or pet. `npm run uishots` photographs every panel and dialog.
 - `node scripts/icons.mjs` regenerates `public/icons/*.png` from `scripts/hut.webp` (made by `uiart`).
@@ -122,6 +124,7 @@ src/render/   three.js only, and it reads sim state
   turf.ts     the ground up close: painted blades and grit, drawn on a canvas at start; the terrain lays it twice at two sizes so it never tiles
   grass.ts    grass round the camera: tufts on a planet-fixed grid, placed and bent entirely in the vertex shader
   skycolour.ts the sky's colour as GLSL, shared by the dome, the sea's reflections and the haze on things past the planet's edge
+  spread.ts   work done a little each frame (`Spread`)
   sky.ts      day/night: sun/moon key light, hemisphere fill, sky and fog colours, stars, shadows
   post.ts     full-screen passes: soft contact shading (AO), bloom, cloud shadows, night colour (none on low)
   water.ts    stylised sea: shore-distance texture (BFS from land, RepeatWrapping) → shallows, foam, sparkle
@@ -261,7 +264,13 @@ legacy/       the 2D prototype (design reference; do not edit)
   clings to a face. Software GL hides it, so nothing here shows it: the user's first recording did. The cause was vertex colours, which dip below nothing at a triangle's edge under multisampling
   (`color_fragment` in `bend.ts` now stops them at 0). Write `pow(max(x, 0.0), …)`; `scripts/strict.mjs` makes such sums come out infinite and counts them, and `post.ts` drops any that slip through (`sound()`).
 - **Shadows.** The high tier uses three's CSM (three cascades, fade on, `maxFar` follows zoom). Medium and low use one directional shadow map centred on the focus and snapped to its texel grid. The terrain receives shadows but doesn't cast them: casting would add 64 draw calls per shadow pass, and the facets already show relief. r187 removed `PCFSoftShadowMap`, so use `PCFShadowMap`.
-- **Instanced flora layout.** Instances use their chunk's nearest image (the same rule as the terrain). They are only re-laid out when that layout changes (the focus crosses a line at 8 + 16k), the flora changes, or the season turns.
+- **Nothing pops, nothing stutters** (the user: "there are microstutters, and trees pop in and out strangely").
+  - `render/flora.ts` keeps one `Patch` a chunk, re-grown only when something on it changes (`markDirty(tiles)`; a new season's colours go round two chunks a frame),
+    and `Rows` uploads only the part of an instance buffer in use. Instances use their chunk's nearest image, as the terrain does.
+  - A tree changes model leaf by leaf by true distance from the eye (`grove()` in `foliage.ts`, the `card` attribute), so near and far lists overlap by a band and both must look alike: match a new near model with a far one as full.
+  - A tree makes way for the camera only if it really covers the middle of the picture, and goes from the top down.
+  - Slow work (shore distance, worn paths, borders) is a generator given a little time each frame (`spread.ts`). `stage.mjs` stops the clock, so there it all runs at once.
+  - `GameRenderer.warm()` draws everything once behind the loading screen, hidden things included, so no shader is built in mid-game. A new material must exist by then; a new creature goes through `prepare`.
 - **Hashes are unsigned.** `hash2` returns a uint32, so always shift it with `>>>`, never `>>`. A signed shift makes negative indices into palette arrays.
 - **Day/night timing** follows the prototype: night before 0.2 and after 0.81 (`nightF`). The sun rises at 0.245 and sets at 0.765, and its light fades to zero at the horizon, so the swap to the moon is invisible.
 - **What you see in the sky** (phase 24, `sky.ts` and `SKY_GLSL`). The key light and the bodies you see are separate: light never comes from below 17° (`LIGHT_LOW`),
@@ -316,6 +325,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     the crown of its head rather than over its face.
   - It keeps a steady size on screen (scale ≈ 0.11 × camera distance), like a cursor, and the OS cursor is hidden over the world.
   - **It never sinks into anything** (`clearOf` in `hand.ts`, `under`/`roof` in `renderer.ts`): it feels the land, the roofs and the creature below it, forearm included, and comes up towards the eye, so it stays over what it points at.
+    `hover()` sets its resting height: towards the eye for an empty hand, straight up for a laden one or from low down.
     A laden hand goes straight up instead. Pointing at a home puts it above that roof. On the creature its arm comes in from the side, clear of the face. Judge it over land with `playlook hand` (positive "under by" is buried), never only in mid-air with `handlook`.
   - **Things you do with it** (phase 20, as in Black & White 2): pull up trees and rocks (a tug, then roots and clods), scoop food and wood from the
     store's piles, hold a blessing as a ball of light and pour it (hold the button) or throw it, rub the pet to stroke it, right-click to slap.
@@ -338,7 +348,6 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Snow on trees and rocks belongs to the ground beneath them, or a tree thrown over a green valley would turn white in the air.
   - **A thrown blessing is paid for as it leaves the hand** (`sim.payFor`, then `useTool(…, paid)` where it lands), and at most three are in the air.
   - **Camera:** drags with momentum, zooms to the pointer, and comes right down to the pet's nose.
-  - A tree between the camera and what it looks at dissolves.
 - **A god with a nature** (phase 20). `S.nature` runs −1 (mischievous) to 1 (kind). Gifts, blessings and strokes raise it; throws, slaps and scaring
   people lower it (`nudgeNature`, `BALANCE.nature*`). It changes the hand (gold and glowing, or dark with ember cracks), the colour
   of the light (`post.ts`) and how villagers greet the hand (cheering, or cowering). The pet's own habits colour its coat. A kind god impresses the Red tribe more; a mischievous one is built for faster. The two voices comment on it, one at a time.
@@ -440,10 +449,11 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Settings:** the top bar's Voices button appears once clips exist, saved as `hearthvale-voices`. Workbox precaches `*.ogg` for offline play.
 - **Gravity is 14 u/s²** (1 unit ≈ a villager's height × 2): snappy arcs, not floaty.
 - **Culling.** `GameRenderer.cull()` tests each of the 64 chunks against the camera frustum using its *bent* bounds: the drop is lowest at the far corner and highest at the near one, plus 2.2 headroom for trees and huts. The terrain hides culled chunks, and the flora only lays out instances in visible chunks. Instanced meshes stay `frustumCulled = false` because their bounds are unbent.
-- **Tree LOD.** Trees beyond `quality.trees` units (26 / 20 / 11) from the camera use a lighter crown with a plain cheap trunk; it also stands in for the near crowns in the shadow pass. The flora re-lays out when the visible chunk set or the camera's 4-unit LOD cell changes.
+- **Tree LOD.** Trees beyond about `quality.trees` units (26 / 20 / 11) from the camera use a lighter crown with a plain cheap trunk, which also throws the near trees' shadows. `near` (not `visible`) chunks hold flora: it has a margin for tall trees and for shadows thrown from off screen.
 - **Budgets (`npm run perf`, 1280×800, village of about 80; it fails when over).** For the world alone; the god hand may add 8 calls / 50k and an armful
   of 24 trees 16 / 80k more. (Until phase 23 the probe never drew the hand, because the loading screen caught the mouse: older figures leave it out.) High 250 calls / 1.95M triangles, medium 180 / 1.2M,
   low 145 / 1.1M (raised in phase 19: grass, leaf-card trees and a finer terrain mesh; the game is PC-only and the user's GPU is an RX 7900 XTX).
+  - live fixes (29 Dec, overlapping tree models): high 1.21–1.78M (172–221 calls); medium 0.76–1.04M (136–146); low 0.65–0.77M (95–129).
   - phase 22: high 1.05M–1.50M (174–201 calls) of 250 / 1.95M; medium 0.68–0.88M (131–139) of 180 / 1.2M; low 0.57–0.77M (84–129) of 145 / 1.1M. Trees take their light shape by true distance from the camera, height included.
     A village of 1,939 people (`--save`): high 3.2–4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.
   - phase 21 (pets with loose hair): high 1.54M–2.11M (222–228 calls); medium 0.90–1.13M (140–154); low 0.82–0.99M (111–124).

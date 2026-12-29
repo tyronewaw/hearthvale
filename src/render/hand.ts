@@ -64,6 +64,20 @@ export interface Under {
 const BULK = [[0.1, 0, -0.05, 0.1], [-0.1, 0, -0.05, 0.1], [0, 0, -0.3, 0.1], [0, 0, 0.2, 0.12], [0, 0, 0.45, 0.13], [0, 0, 0.7, 0.13], [0, 0, 0.88, 0.12]] as const;
 /** Poses with something in the hand, or a blessing above it. */
 const LADEN: ReadonlySet<HandPose> = new Set<HandPose>(['hold', 'pinch', 'club', 'cup', 'tip']);
+/**
+ * How far it comes straight up rather than towards the eye (0..1), when the eye is seen `y` up from it (the height of a direction).
+ * Coming towards the eye keeps it under the pointer, but from low down it would fly at your face.
+ */
+const upright = (pose: HandPose, y: number): number => {
+  const lie = Math.min(1, Math.max(0, (0.55 - y) / 0.35));
+  return LADEN.has(pose) || pose === 'write' ? 1 : lie * lie * (3 - 2 * lie);
+};
+/** Where the hand hovers, that high over a point of the ground. */
+export function hover(at: Vector3, eye: Vector3, pose: HandPose, lift: number): Vector3 {
+  const way = eye.clone().sub(at).normalize();
+  way.lerp(UP, upright(pose, way.y)).normalize();
+  return at.clone().addScaledVector(way, lift / Math.max(way.y, 0.5));
+}
 
 /** What kind of god the hand belongs to, −1 (mischievous: ruddy, dark-nailed) to 1 (kind: pale gold and glowing). */
 export const uGod = { value: 0 };
@@ -304,8 +318,7 @@ export class Hand {
     const way = tv2.copy(under.eye).sub(this.root.position), far = way.length();
     way.divideScalar(far || 1);
     // (turning from the one to the other little by little, or the hand would leap as it is loaded or the view tips)
-    const lie = Math.min(1, Math.max(0, (0.55 - way.y) / 0.35));
-    this.steep += ((LADEN.has(pose) ? 1 : lie * lie * (3 - 2 * lie)) - this.steep) * (1 - Math.exp(-dt * 12));
+    this.steep += (upright(pose, way.y) - this.steep) * (1 - Math.exp(-dt * 12));
     way.lerp(UP, this.steep).normalize();
     /** How deep the worst of it would be, were the hand moved that far towards the eye and then that far up. */
     const deep = (on: number, up: number): number => {
