@@ -9,6 +9,7 @@ import { it } from 'vitest';
 import { RULES } from '../src/sim/balance';
 import { feeling } from '../src/sim/belief';
 import { BMAX, STRUCTS } from '../src/sim/defs';
+import { costOf } from '../src/sim/miracles';
 import { validPlot } from '../src/sim/building';
 import { Sim } from '../src/sim/sim';
 import { bump } from '../src/sim/terrain';
@@ -28,14 +29,17 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
   let next = 0, prayed = 0, act = 5, turn = 0;
   /** One deed of the sort this god does, near one of their homes. */
   const deed = (style: string) => {
+    if (sim.pour) return;
     const ours = S.homes.filter((o) => o.tribe === 0), b = ours[R.int(Math.max(1, ours.length))], k = turn++ % 3;
     if (!b) return;
-    const x = b.x + 0.5, y = b.y + 0.5, bless = S.faith > 40 ? (S.best >= 110 && k === 1 ? 'rain' : S.best >= 25 ? 'bloom' : null) : null;
+    const x = b.x + 0.5, y = b.y + 0.5
     if (style === 'kind') {
-      if (k && bless) sim.useTool(bless, b.x, b.y);
+      const id = (['water', S.tier >= 2 ? 'verdant' : 'shield', 'heal', 'water'] as const)[R.int(4)]!;
+      if (k && !sim.may(id) && S.faith > costOf(S, id) * 0.6) sim.pourFrom(id, x, y);
       else if (S.food >= 25 && sim.scoop('food')) sim.drop(x, y);
     } else if (style === 'wicked') {
-      if (k && bless) sim.useTool(bless, b.x, b.y, true);
+      const id = (['bolt', S.tier <= -2 ? 'meteor' : 'fire', 'fire', 'water'] as const)[R.int(4)]!;
+      if (k && !sim.may(id) && sim.hurl(id)) sim.burst(id, x + 4, y, 3, 1);
       else startle(sim, x, y, 1.7);
     } else if (style === 'cruel') {
       const v = S.vills.find((o) => o.tribe === 0 && !o.in && o.dizzy <= 0);
@@ -70,6 +74,7 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
   const TPD = Math.round(DAY / TICK); // ticks per day (150 / 0.1 is not an exact float)
   for (let i = 0; i < DAYS * TPD; i++) {
     sim.tick();
+    if (sim.pour && sim.pour.t > 5) sim.pourStop();
     prayed = Math.max(prayed, S.praying);
     const t = i * TICK;
     if (t >= act) {
@@ -114,8 +119,8 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
       }
       // a blessing now and then, when there's power to spare
       if (!STYLE && S.faith > 60 && R.next() < 0.05) {
-        const b = S.homes.filter((o) => o.tribe === 0)[0], id = S.best >= 280 && S.faith > 120 ? 'fest' : S.best >= 110 && S.faith > 80 ? 'rain' : 'bloom';
-        if (b) sim.useTool(id, b.x, b.y);
+        const b = S.homes.filter((o) => o.tribe === 0)[0], id = S.best >= 280 && R.next() < 0.4 ? 'fest' : 'water';
+        if (b && !sim.may(id)) sim.pourFrom(id, b.x + 0.5, b.y + 0.5);
       }
       for (const s of S.structs) {
         if (s.tribe !== 0 || !STRUCTS[s.k].cap) continue; // the player only staffs our own buildings

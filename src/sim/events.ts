@@ -4,7 +4,12 @@ import type { Held } from './world';
 /** Messages from the sim to the outside world (renderer, UI, audio). Drained each frame. */
 export type SparkKind = 'heart' | 'spark' | 'leaf' | 'puff' | 'star' | 'note' | 'zzz' | 'bang' | 'splash' | 'faith';
 
+/** What a miracle does at one place: see sim/miracles.ts, and render/wonders.ts for how each looks. */
+export type Strike = 'splash' | 'heal' | 'gust' | 'blaze' | 'bolt' | 'link' | 'crackle' | 'meteor' | 'wood' | 'firework' | 'douse' | 'fizzle';
+
 export type SimEvent =
+  /** A miracle strikes: how wide, and where it leapt from. */
+  | { k: 'strike'; what: Strike; x: number; y: number; r: number; fx?: number; fy?: number }
   | { k: 'terrain'; tiles: number[] }
   /** Trees, flowers or rocks changed on these tiles (without the ground changing). */
   | { k: 'flora'; tiles: number[] }
@@ -24,6 +29,8 @@ export type SimEvent =
   | { k: 'gift'; to: 'home' | 'red' | 'site' | 'pet' }
   /** Something in someone's life: a birth, a couple, the last walk of the old, a death, an old life begun again, a family arriving, or the village's thanks. */
   | { k: 'life'; ev: 'born' | 'wed' | 'fading' | 'died' | 'again' | 'arrive' | 'thanks'; id: number; x: number; y: number }
+  /** Your nature has opened (or closed) some miracles. */
+  | { k: 'gifts'; tier: number; more: boolean }
   /** A tool unlocked, a quest finished… anything the toolbar should redraw for. */
   | { k: 'ui' }
   /** Something must fly (the monkey flinging a villager, or what the palm sweeps along): physics or an arc takes it. */

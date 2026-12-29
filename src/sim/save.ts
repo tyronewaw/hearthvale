@@ -184,6 +184,12 @@ export function deserialize(json: string): State | null {
     S.qv = QUEST_VERSION;
     S.held = null;
     S.flying = [];
+    // (a god's nature used to change in minutes: from now on its gifts have to be earned)
+    if (o.good === undefined) {
+      S.good = Math.max(0, S.nature) * 6;
+      S.bad = Math.max(0, -S.nature) * 6;
+      S.nature = Math.max(-BALANCE.nature.old, Math.min(BALANCE.nature.old, S.nature));
+    }
     // (homes used to start at the tepee: the tent for one came later)
     if ((o.fam ?? 0) < 2) {
       S.homes = S.homes.map((b) => ({ ...b, lv: b.lv + 1 }));

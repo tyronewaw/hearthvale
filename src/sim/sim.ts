@@ -1,10 +1,11 @@
 import { facing, layRoad, liftRoad, placeHome, reroad, stepElders, stepSites, takeDown, whyNot } from './building';
 import { ROAD, emptyNet, type RoadNet } from './roads';
 import { BALANCE } from './balance';
-import { BMAX, TOOL, TOOLS, STRUCTS, type StructKind, type ToolId } from './defs';
+import { BMAX, TOOL, TOOLS, STRUCTS, isMiracle, type MiracleId, type StructKind, type ToolId } from './defs';
 import type { SimEvent } from './events';
-import { awe, dailyPower, harm, gainPower, givePower, might, prayerPower, reach, stepBelief } from './belief';
-import { bloom, festival, rain } from './blessings';
+import { awe, dailyPower, harm, gainPower, givePower, prayerPower, stepBelief } from './belief';
+import { burst, costOf, domeAt, endPour, hasMiracle, loosed, rested, startPour, stepMiracles, stepPour, wetAt, type Pour } from './miracles';
+import { nudgeNature, stepNature, stepTier } from './nature';
 import { spreadTrees } from './flora';
 import { mark, stepLand } from './land';
 import { stepHomes } from './homes';
@@ -16,10 +17,10 @@ import {
   PETS, feedPet, fixPet, mkPet, petCatch, stepPet, stepPoos, teach, watchLearn, type Habit, type Leash, type PetCtx, type PetKind,
 } from './pet';
 import { Rng } from './rng';
-import { festivalImpress, fixTribes, spawnRival, stepRival } from './rival';
+import { fixTribes, spawnRival, stepRival } from './rival';
 import { bump, level, rise, tileFlat } from './terrain';
 import {
-  blueHomes, builtPen, calcCrops, centreX, centreY, sizeOf, voice, destroyHome, grabFlora, grabVillager, impress, land, marvel, nudgeNature, scoop, mkV, placeStruct, popCount, rebuildMap, recheck,
+  blueHomes, builtPen, calcCrops, centreX, centreY, sizeOf, destroyHome, grabFlora, grabVillager, impress, land, scoop, mkV, placeStruct, popCount, rebuildMap, recheck,
   spark, stepV, structOk, workersAt, goOut, youngOf, finish, type Ctx,
 } from './village';
 import { generateWorld } from './worldgen';
@@ -32,7 +33,7 @@ export type { SimEvent } from './events';
 
 /** How old the first six are: a son and his wife, a daughter's husband and the daughter, and their father and mother. */
 const FOUNDERS = [19, 20, 23, 21, 55, 44];
-const B_IMPRESS = BALANCE.impressBless, B_AWE = BALANCE.awe, B_KIND = BALANCE.natureKind;
+const B_IMPRESS = BALANCE.impressBless, B_AWE = BALANCE.awe;
 export { TOOLS, type ToolId } from './defs';
 
 /**
@@ -141,6 +142,8 @@ export class Sim implements Ctx, PetCtx {
     S.wood = Math.min(999, S.wood);
     for (const r of S.rains) r.t -= dt;
     S.rains = S.rains.filter((r) => r.t > 0);
+    if (this.pour && !stepPour(this, this.pour, dt, this.draw)) this.pourStop();
+    stepMiracles(this, dt);
     if (S.fest > 0) S.fest -= dt;
     for (const c of S.cheers) c.t -= dt;
     S.cheers = S.cheers.filter((c) => c.t > 0);
@@ -166,6 +169,8 @@ export class Sim implements Ctx, PetCtx {
       stepHomes(this, 1, night);
       stepBelief(this, 1);
       stepLand(this, 1);
+      stepNature(S, 1);
+      this.gifts();
     }
 
     // Homes with a couple and room to spare grow: every so often one has a baby on the way (people.ts).
@@ -218,7 +223,7 @@ export class Sim implements Ctx, PetCtx {
       S.best = pop;
       for (const t of TOOLS)
         if (t.need > old && t.need <= pop) {
-          this.emit({ k: 'toast', msg: 'New blessing: ' + t.name });
+          this.emit({ k: 'toast', msg: 'New miracle: ' + t.name });
           this.emit({ k: 'sfx', id: 'magic' });
           this.emit({ k: 'ui' });
         }
@@ -246,6 +251,19 @@ export class Sim implements Ctx, PetCtx {
     S.rngState = this.rng.s;
   }
 
+  /** Far enough gone, a god is given miracles of its own; far enough back, they are taken away again. */
+  private gifts(): void {
+    const S = this.S, was = S.tier, now = stepTier(S);
+    if (now === was) return;
+    const more = Math.abs(now) > Math.abs(was) || now * was < 0;
+    const names = TOOLS.filter((t) => t.side && t.side * now > 0 && (more ? t.tier! <= Math.abs(now) && (now * was < 0 || t.tier! > Math.abs(was)) : false)).map((t) => t.name);
+    this.emit({ k: 'toast', msg: more ? `${now > 0 ? 'A gift for a kind god' : 'A gift for a cruel god'}: ${names.join(' and ')}` : 'Your people are no longer sure what kind of god you are. A gift has left you' });
+    this.emit({ k: 'sfx', id: more ? 'gift' : 'fizzle' });
+    this.emit({ k: 'gifts', tier: now, more });
+    if (this.pour && this.may(this.pour.id)?.why === 'gift') this.pourStop();
+    this.emit({ k: 'ui' });
+  }
+
   // ---------------------------------------------------------------- commands
 
   private pay(cost: number): boolean {
@@ -258,10 +276,61 @@ export class Sim implements Ctx, PetCtx {
     return false;
   }
 
-  /** Pay for a blessing as it leaves the hand, before it lands (then cast it with `paid`). False if you can't. */
-  payFor(id: ToolId): boolean {
-    const def = TOOL[id];
-    return !!def && (this.sandbox || this.S.best >= def.need) && this.pay(def.cost);
+  /** The miracle running out of the hand now. */
+  pour: Pour | null = null;
+
+  /** Why this miracle can't be used now, or null if it can. */
+  may(id: MiracleId): { why: 'people' | 'gift' | 'rest' | 'power'; msg: string } | null {
+    const S = this.S, T = TOOL[id]!;
+    if (this.sandbox) return null;
+    if (!hasMiracle(S, id))
+      return T.side ? { why: 'gift', msg: `${T.name} is a gift for a ${T.side > 0 ? 'kind' : 'cruel'} god` } : { why: 'people', msg: `${T.name} unlocks at ${T.need} villagers` };
+    if (rested(S, id) < 1) return { why: 'rest', msg: `${T.name} is resting` };
+    if (S.faith < costOf(S, id) * (id === 'fest' ? 1 : BALANCE.miracles.least)) return { why: 'power', msg: 'Not enough prayer power yet' };
+    return null;
+  }
+  private refuse(msg: string): false {
+    this.emit({ k: 'toast', msg });
+    this.emit({ k: 'sfx', id: 'no' });
+    return false;
+  }
+  /** Take power for a miracle, without a word if there isn't enough. */
+  private draw = (n: number): boolean => this.sandbox || (this.S.faith >= n && ((this.S.faith -= n), true));
+
+  /** Begin to pour a miracle here. It runs, a tick at a time, until `pourStop`, or until it is all gone. */
+  pourFrom(id: MiracleId, x: number, y: number): boolean {
+    const no = this.may(id);
+    if (no) return this.refuse(no.msg);
+    this.pourStop();
+    this.pour = startPour(this, id, x, y, this.draw);
+    if (!this.pour) return this.refuse('Not enough prayer power yet');
+    this.emit({ k: 'ui' });
+    return true;
+  }
+  /** The hand moves on, pouring. */
+  pourTo(x: number, y: number): void {
+    if (this.pour) [this.pour.x, this.pour.y] = [wrap(x), wrap(y)];
+  }
+  pourStop(): void {
+    const P = this.pour;
+    if (!P) return;
+    this.pour = null;
+    endPour(this, P);
+    this.emit({ k: 'ui' });
+  }
+
+  /** A miracle leaves the hand: all of it is paid for now. False if you can't. */
+  hurl(id: MiracleId): boolean {
+    const no = this.may(id);
+    if (no) return this.refuse(no.msg);
+    if (!this.pay(costOf(this.S, id))) return false;
+    if (!this.sandbox) loosed(this.S, id);
+    this.emit({ k: 'ui' });
+    return true;
+  }
+  /** And comes down, still going (vx, vy) tiles a second. */
+  burst(id: MiracleId, x: number, y: number, vx: number, vy: number): void {
+    burst(this, id, x, y, vx, vy);
   }
 
   /** The land a tool would leave behind (vertex heights), or null if it would do nothing. */
@@ -289,12 +358,12 @@ export class Sim implements Ctx, PetCtx {
   }
 
   /**
-   * Apply a terrain or placement tool at vertex (vx, vy). Returns true if it did something.
+   * Apply a terrain or placement tool at vertex (vx, vy); miracles are poured or hurled instead. Returns true if it did something.
    * `paid`: a miracle hurled from the hand, already paid for. `sure`: false for the repeats of a held button, which never bring down a home.
    */
   useTool(id: ToolId, vx: number, vy: number, paid = false, sure = true): boolean {
     const def = TOOL[id], S = this.S;
-    if (!def || id === 'hand' || id === 'build') return false;
+    if (!def || id === 'hand' || id === 'build' || isMiracle(id)) return false;
     if (S.best < def.need && !this.sandbox) {
       this.emit({ k: 'toast', msg: `${def.name} unlocks at ${def.need} villagers` });
       return false;
@@ -309,34 +378,6 @@ export class Sim implements Ctx, PetCtx {
     }
     const cost = paid ? 0 : def.cost;
     if (!this.sandbox && S.faith < cost) return this.pay(cost);
-    if (id === 'bloom' || id === 'rain' || id === 'fest') {
-      this.pay(cost);
-      const r = reach(S, id), m = might(S);
-      if (id === 'bloom') bloom(this, vx, vy, r, true);
-      else if (id === 'rain') rain(this, vx, vy, BALANCE.rainSeconds * m, r);
-      else {
-        festival(this, BALANCE.festSeconds * m);
-        this.emit({ k: 'toast', msg: 'Festival! Every family grows twice as fast' });
-        const H = this.S.structs.find((s) => s.k === 'hearth' && s.tribe === 0);
-        if (H) voice(this, 'festival', centreX(H), centreY(H));
-      }
-      // hurled at them, or a storm from a god they have reason to fear: that is no kindness
-      const dread = id !== 'fest' && (paid || (id === 'rain' && S.nature < BALANCE.stormBelow));
-      if (id === 'fest') awe(this, id, S.start[0], S.start[1], 1e9, B_AWE.fest);
-      else {
-        awe(this, dread ? id + '!' : id, vx, vy, r + 7, B_AWE.bless, dread ? -1 : 1);
-        mark(this, vx, vy, r, dread ? -1 : 1);
-      }
-      marvel(this, vx, vy, r + 5);
-      // blessings near the Red tribe impress them
-      if (id === 'fest') festivalImpress(this);
-      else impress(this, vx, vy, r + 4, B_IMPRESS);
-      nudgeNature(S, dread ? -BALANCE.natureHurl : B_KIND);
-      this.emit({ k: 'sfx', id: 'magic' });
-      // the pet watches and learns
-      if (S.pet) watchLearn(this, id, id === 'fest' ? S.pet.x : vx, id === 'fest' ? S.pet.y : vy);
-      return true;
-    }
     const touched = new Set<number>();
     if (!sure && this.wouldWreck(id, vx, vy).length) return false;
     if (!this.carve(id, vx, vy, touched)) return false;
@@ -351,7 +392,7 @@ export class Sim implements Ctx, PetCtx {
       this.emit({ k: 'wreck', x, y });
     }
     if (lost.length) {
-      nudgeNature(S, -BALANCE.natureWreck);
+      nudgeNature(S, 'wreck', -1, 2);
       const n = lost.reduce((m, l) => m + l.folk.length, 0), who = lost[0]!.folk.find((v) => years(S, v) >= ADULT);
       if (n) this.emit({ k: 'toast', msg: `${who && lost.length === 1 ? `${nameOf(who)}'s home is gone.` : 'Their homes are gone.'} ${n} ${n > 1 ? 'people have' : 'person has'} nowhere to sleep` });
     }
@@ -613,7 +654,9 @@ export function growthMultiplier(S: State): number {
 export function homeGrowth(S: State, b: Home, sm: number): number {
   const B = BALANCE;
   let m = (B.growBase + B.growPerLevel * Math.max(0, b.lv - 1)) * b.tb * sm;
-  if (S.rains.some((r) => tdist(b.x + 0.5, b.y + 0.5, r.x, r.y) < (r.r ?? 5))) m *= B.rainGrowth;
+  if (wetAt(S, b.x + 0.5, b.y + 0.5)) m *= B.rainGrowth;
+  // (it is never winter under a Shield)
+  if (season(S.t) === 3 && domeAt(S, b.x + 0.5, b.y + 0.5)) m *= B.growSeason[0]! / B.growSeason[3]!;
   if (S.structs.some((s) => s.k === 'nursery' && s.tribe === b.tribe && s.prog >= 1 && tdist(b.x + 0.5, b.y + 0.5, centreX(s), centreY(s)) < B.nurseryR)) m *= B.nurseryGrowth;
   if (S.cheers.some((c) => tdist(b.x, b.y, c.x, c.y) < 4)) m *= B.cheerGrowth;
   return m;

@@ -1,5 +1,5 @@
 import type { Road } from './roads';
-import type { RoleId, StructKind } from './defs';
+import type { MiracleId, RoleId, StructKind } from './defs';
 import type { Pet } from './pet';
 
 /**
@@ -195,10 +195,12 @@ export interface Vill {
   /** The building site they are lending a hand at (0: none), and the wood they are carrying to one. */
   help: number;
   load: number;
+  /** Working with a will until then (world seconds): touched by Heal, or having seen lightning. */
+  spur: number;
   /** Hurrying ahead of the hand laid on the land: where to, seconds left, and how long they have been stuck. */
   herd?: { x: number; y: number; t: number; w: number };
   /** Called by a knock (to the fire, or out of the door), or frozen with fright: where, and seconds left. */
-  call?: { x: number; y: number; t: number; why: 'fire' | 'door' | 'fear' };
+  call?: { x: number; y: number; t: number; why: 'fire' | 'door' | 'fear' | 'show' };
 }
 
 /** Who builds: you alone; you the workplaces and roads and they their own homes; or they do all of it. */
@@ -257,6 +259,25 @@ export interface Grave {
   soul?: number;
 }
 
+export interface Zone {
+  k: 'wet' | 'dome' | 'flame';
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  d: number;
+}
+/** Something a miracle sent off, that left (fx, fy) at `since` and comes down at (x, y) at `at`. */
+export interface Strike {
+  k: MiracleId;
+  x: number;
+  y: number;
+  at: number;
+  since: number;
+  fx: number;
+  fy: number;
+}
+
 /** Persistent world state. Plain data only, so it serialises cleanly. */
 export interface State {
   v: 3;
@@ -292,6 +313,16 @@ export interface State {
   won: boolean;
   /** Rain clouds: r is how far each reaches (5 when absent, in older saves). */
   rains: { x: number; y: number; t: number; r?: number; d?: number }[];
+  /** What miracles have left standing or burning: wet ground, a Shield, flames. `t` seconds are left of `d`. */
+  zones: Zone[];
+  /** And what is still on its way down, and when it lands. */
+  strikes: Strike[];
+  /** Until when (world seconds) each tile is burnt, too wet to grow again by more Water, or has wheat standing ripe whatever the season. */
+  burnt: Record<number, number>;
+  wet: Record<number, number>;
+  ripe: Record<number, number>;
+  /** When each miracle is ready again, and how long it was to rest. */
+  rest: Partial<Record<MiracleId, [number, number]>>;
   /** Festival seconds left. */
   fest: number;
   cheers: { x: number; y: number; t: number }[];
@@ -307,6 +338,13 @@ export interface State {
   qv: number;
   /** What kind of god you have been: −1 (mischievous) to 1 (kind). Never a punishment, only a look and small gifts. */
   nature: number;
+  /** Kind and cruel deeds of the last while (fading), which of them were done when, and how many steps your nature may still take (sim/nature.ts). */
+  good: number;
+  bad: number;
+  did: Record<string, [number, number]>;
+  steps: [number, number];
+  /** Which gifts your nature has opened: 0 none, 1 the middle ones, 2 the last ones; below zero for a cruel god. */
+  tier: number;
   /** The Red tribe: null until it arrives (new worlds have it from the start). */
   rival: Rival | null;
   // --- families and belief (phase 22)

@@ -4,7 +4,7 @@ import { years } from './people';
 import { keen, lesson, petCatch, taught } from './pet';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
-import { impress, land, marvel, mkV, newHome, nudgeNature, placeStruct, popCount, startle, storeSpots } from './village';
+import { impress, land, marvel, mkV, newHome, placeStruct, popCount, startle, storeSpots } from './village';
 import { emptyState } from './worldgen';
 import { DAY, TICK, tdist } from './world';
 
@@ -60,6 +60,7 @@ describe('armfuls from the store', () => {
     red.tribe = 1;
     red.bel = 0;
     S.nature = 0;
+    S.did = {};
     land(sim, { k: 'food', n: 20 }, 90.5, 90.5, false);
     expect(red.bel).toBeCloseTo(20 * BALANCE.foodBelief);
     expect(S.nature).toBeGreaterThan(0);
@@ -91,31 +92,19 @@ describe('armfuls from the store', () => {
 });
 
 describe('the god\'s nature', () => {
-  it('moves towards kind or mischievous, slower near the end, and never past it', () => {
-    const { S } = village();
-    nudgeNature(S, 0.1);
-    expect(S.nature).toBeCloseTo(0.1);
-    S.nature = 0.9;
-    nudgeNature(S, 0.1);
-    expect(S.nature - 0.9).toBeLessThan(0.05);
-    for (let i = 0; i < 500; i++) nudgeNature(S, 0.1);
-    expect(S.nature).toBeLessThanOrEqual(1);
-    nudgeNature(S, -0.1); // turning back is quick
-    expect(S.nature).toBeCloseTo(0.9, 1);
-  });
-
-  it('throwing people about is mischievous; strokes and blessings are kind', () => {
+  it('throwing people about is cruel and Water is kind; how you treat your creature is between the two of you', () => {
     const sim = village(), S = sim.S;
     land(sim, { k: 'v', v: mkV(sim, 'settler', 0, 0) }, 40, 40, true);
     expect(S.nature).toBeLessThan(0);
-    S.nature = 0;
+    S.nature = S.good = S.bad = 0;
+    S.t += 200;
     sim.choosePet('sheep', 'Wooly', 20, 20);
     sim.stroke();
-    const kind = S.nature;
-    expect(kind).toBeGreaterThan(0);
+    expect(S.nature).toBe(0);
     sim.sandbox = true;
-    sim.useTool('bloom', 100, 100);
-    expect(S.nature).toBeGreaterThan(kind);
+    sim.hurl('water');
+    sim.burst('water', 100, 100, 0, 0);
+    expect(S.nature).toBeGreaterThan(0);
   });
 
   it('a kind god impresses the Red tribe more; a mischievous one drives builders on', () => {

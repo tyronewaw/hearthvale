@@ -117,6 +117,22 @@ export const BALANCE = {
   rivalShrinePop: 40,
   rivalShrineR: 8,
   belRedShrine: 0.12,
+  /**
+   * Miracles (sim/miracles.ts). `share` of the most power you can hold for the whole of one, `pour` seconds to pour it all out, of which
+   * `least` is paid at once; seconds it must `rest`; and `spur`, how long those it touched work `will` times as fast.
+   * Radii in tiles, before your believers make them reach further.
+   */
+  miracles: {
+    pour: 6, least: 0.1, rest: 45, spur: 60, will: 1.25,
+    water: { share: 0.06, least: 20, pourR: 1.15, throwR: 4.5, seconds: 25, dry: 60, ripe: 90 },
+    heal: { share: 0.15, pourR: 2.3, throwR: 7 },
+    shield: { share: 0.25, most: 7, seconds: 90, gustR: 6 },
+    fire: { share: 0.15, wall: 14, bounces: 4, most: 60 },
+    bolt: { share: 0.25, bolts: 6, jump: 4, links: 7 },
+    verdant: { share: 0.4, pourR: 1.8, throwR: 6 },
+    meteor: { share: 0.4, pour: 3, throw: 9, ring: 6 },
+    fest: { share: 0.2, least: 60 },
+  },
   /** Blessing durations (proto). */
   rainSeconds: 25,
   festSeconds: 40,
@@ -166,9 +182,13 @@ export const BALANCE = {
   foodGrow: 0.1,
   /** Belief a Red home gains per food given. */
   foodBelief: 0.7,
-  /** How far one act moves your nature: gifts and blessings, or throws and scolding. */
-  natureKind: 0.03,
-  natureCheeky: 0.035,
+  /**
+   * How a god turns kind or cruel (sim/nature.ts): one `step` every so many seconds at most, `saved` up to so many; back towards the
+   * middle each is worth `back` as much; the same deed counts once in `same` seconds; nobody gets further than `ahead` of how they have
+   * been over the last `window` seconds (`shy`: deeds it takes to be known for anything). `tier`: where the middle and the last gifts
+   * open, and how far back they close. `old`: the furthest an older save may begin.
+   */
+  nature: { step: 0.01, every: 45, saved: 2, back: 0.67, same: 120, ahead: 0.15, window: 1200, shy: 3, tier: [[0.4, 0.25], [0.85, 0.65]], old: 0.39 },
   /** At its fullest, kindness impresses the Red tribe this much more, and mischief hurries builders this much. */
   kindImpress: 0.3,
   cheekyBuild: 0.4,
@@ -246,9 +266,6 @@ export const BALANCE = {
   /** Fright from a throw, and how fast it fades. */
   scareThrow: 0.14,
   scareBoulder: 0.03,
-  /** How far breaking a home, or hurling a miracle at people, moves your nature. */
-  natureWreck: 0.1,
-  natureHurl: 0.02,
   /** Rain sent by a god with a nature below this is a storm, and frightens people. */
   stormBelow: -0.35,
   scareFade: 0.006,

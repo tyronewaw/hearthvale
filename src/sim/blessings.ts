@@ -1,4 +1,4 @@
-/** Blessing effects (the tools and their costs arrive with the toolbar in phase 6; the pet's tricks use these now). */
+/** What flowers, rain and a festival do. The creature uses them as they are; the hand's miracles are in miracles.ts. */
 import { BALANCE } from './balance';
 import { ROAD } from './roads';
 import { isWater, tileFlat } from './terrain';
