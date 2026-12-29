@@ -1,0 +1,192 @@
+// Plays the things that go wrong between the hand, the mouse and the view, with a real mouse and the clock stepped by hand, and says how each went.
+//   node scripts/handcheck.mjs [--only feed,seam,horizon,follow,wall,crowd,ground,flick,small] [--tag before]      pictures: shots/hc-*.jpg
+import { writeFileSync } from 'node:fs';
+import { openStage } from './stage.mjs';
+const o = {}; const av = process.argv.slice(2); for (let i = 0; i < av.length; i += 2) o[av[i].slice(2)] = av[i + 1];
+const { page, finish } = await openStage({ query: '&seed=42&q=low' });
+const only = o.only?.split(','), tag = o.tag ?? 'now', W = 1280, H = 800;
+const step = (n = 1, ms = 16) => page.evaluate(([n, ms]) => window.__settle(n, ms), [n, ms]);
+const shot = async (name) => { const u = await page.evaluate(() => { window.__step(16); return document.getElementById('cv').toDataURL('image/jpeg', 0.92); }); writeFileSync(`shots/hc-${name}-${tag}.jpg`, Buffer.from(u.split(',')[1], 'base64')); };
+const ev = (f, a) => page.evaluate(f, a);
+await ev(() => { const hv = window.__hv, S = hv.sim().S; hv.setTime(45); hv.ff(150 * 3); S.wood = 400; S.food = 400; hv.setTime(Math.floor(S.t / 150) * 150 + 0.42 * 150); hv.sim().drain(); });
+await step(10, 33);
+for (let i = 0; i < 100 && !(await ev(() => window.__hv.physicsReady())); i++) await new Promise((r) => setTimeout(r, 100));
+await ev(() => {
+  const hv = window.__hv, N = hv.N, r = hv.rig;
+  const T = (window.T = {
+    wd: (a, b) => ((((b - a) % N) + N * 1.5) % N) - N / 2,
+    look: (x, z, zoom, yaw = 0.7, tilt = 0) => { r.still(); r.fx = x; r.fz = z; r.zoom = zoom; r.yaw = yaw; r.tilt = tilt; r.apply(); window.__settle(30); },
+    /** Where a place in the world is on the screen. */
+    px: (x, z, up = 0) => { const wx = r.fx + T.wd(r.fx, x), wz = r.fz + T.wd(r.fz, z), v = r.camera.position.clone().set(wx, hv.groundAt(x, z) + up - hv.bendDrop(wx, wz), wz).project(r.camera); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; },
+    /** Where the drawn hand's fingertips are on the screen. */
+    tip: () => { const h = hv.renderer.hand, v = r.camera.position.clone(), w = v.clone(); h.tip(0, v); h.tip(1, w); v.add(w).multiplyScalar(0.5); v.y -= hv.bendDrop(v.x, v.z); v.project(r.camera); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; },
+    home: () => hv.sim().S.homes.filter((h) => h.tribe === 0).sort((a, b) => b.lv - a.lv)[0],
+  });
+});
+const bad = [];
+const say = (what, ok, more) => { console.log(`${ok ? '  ok ' : 'FAULT'}  ${what}: ${more}`); if (!ok) bad.push(what); };
+const part = async (name, f) => { if (only && !only.includes(name)) return; await ev(() => window.__hv.timeOfDay(0.4)); await f(); await ev(() => { const S = window.__hv.sim().S; S.held = null; window.__hv.setTool('hand'); }); await page.mouse.move(640, 400); await step(5); };
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+await part('feed', async () => {
+  const got = { click: 0, pour: 0 }, n = 5;
+  for (const how of ['click', 'pour']) for (let i = 0; i < n; i++) {
+    const p = await ev((i) => { const S = window.__hv.sim().S, hs = S.homes.filter((h) => h.tribe === 0), h = hs[(i * 7) % hs.length]; window.__home = h; window.__gifts = 0; const sim = window.__hv.sim(); if (!sim.__e) { sim.__e = sim.emit; sim.emit = (e) => { if (e.k === 'gift' && e.to === 'home') window.__gifts++; return sim.__e.call(sim, e); }; } T.look(h.x + 0.5, h.y + 0.5, 0.12, 0.7 + i); S.held = { k: 'food', n: 20 }; window.__food = S.food; return T.px(h.x + 0.5, h.y + 0.5, 0.2); }, i);
+    await page.mouse.move(p[0] - 90, p[1] - 40, { steps: 4 }); await step(20);
+    await page.mouse.move(p[0], p[1], { steps: 4 }); await step(40);
+    await page.mouse.down(); await step(how === 'pour' ? 120 : 2); await page.mouse.up();
+    await step(150); if (!i) await shot(`feed-${how}`); await step(470);
+    got[how] += (await ev(() => window.__gifts > 0)) ? 1 : 0;
+  }
+  say('Food put down on a home stays there', got.click === n && got.pour === n, `clicked ${got.click}/${n}, poured ${got.pour}/${n}`);
+});
+
+await part('guest', async () => {
+  await ev(async () => { window.D = await import('/src/sim/defs.ts'); });
+  let in_ = 0; const n = 4;
+  for (let i = 0; i < n; i++) {
+    const p = await ev((i) => { const S = window.__hv.sim().S, { BMAX } = window.D, hs = S.homes.filter((h) => h.tribe === 0 && h.pop + 1 <= BMAX[h.lv]), h = hs[(i * 3) % hs.length], v = S.vills.find((v) => v.tribe === 0 && v.type === 'resident' && v.home !== h.id); window.__h = h; window.__v = v; T.look(h.x + 0.5, h.y + 0.5, 0.12, 0.7 + i); S.vills.splice(S.vills.indexOf(v), 1); S.held = { k: 'v', v }; return T.px(h.x + 0.5, h.y + 0.5, 0.2); }, i);
+    await page.mouse.move(p[0] - 90, p[1] - 40, { steps: 4 }); await step(20); await page.mouse.move(p[0], p[1], { steps: 4 }); await step(40);
+    if (!i) await shot('guest');
+    // (straight after: a husband or a child goes back to the family later, which is the village's own business)
+    await ev(() => { const sim = window.__hv.sim(), l = sim.landed; window.__in = 0; sim.landed = (...a) => { l.apply(sim, a); if (a[0].v === window.__v) { window.__in = window.__v.home === window.__h.id ? 1 : 0; if (!window.__in) window.__why = [a[1], a[2], a[3], window.__h.x, window.__h.y, window.__h.pop, window.__h.lv, window.__v.job]; } delete sim.landed; }; window.__hv.letGo(); }); await step(150);
+    in_ += await ev(() => window.__in);
+  }
+  say('Somebody put down on a home moves in', in_ === n, `${in_}/${n} ${JSON.stringify(await ev(() => window.__why ?? ''))}`);
+});
+
+await part('seam', async () => {
+  for (const [name, dx, dz] of [['x', 1, 0], ['z', 0, 1]]) {
+    const r = await ev(([dx, dz]) => { const hv = window.__hv, S = hv.sim().S, N = hv.N, v = S.vills.find((v) => v.tribe === 0 && !v.in); T.look(dx ? N - 0.6 : 100, dz ? N - 0.6 : 100, 0.2, 0); S.vills.splice(S.vills.indexOf(v), 1); S.held = { k: 'v', v }; return true; }, [dx, dz]);
+    await page.mouse.move(640, 420); await step(40);
+    const far = await ev(([dx, dz]) => { const hv = window.__hv, h = hv.renderer.hand, r = hv.rig; let off = 0, sp = 0; for (let i = 0; i < 40; i++) { r.fx += dx * 0.05; r.fz += dz * 0.05; r.apply(); window.__settle(1, 16); off = Math.max(off, Math.hypot(h.pos.x - r.fx, h.pos.z - r.fz)); sp = Math.max(sp, h.vel.length()); } return [off, sp, hv.sim().S.held?.k]; }, [dx, dz]);
+    say(`The hand crosses the ${name} seam`, far[0] < 12 && far[1] < 12, `furthest from the view ${far[0].toFixed(1)} tiles, fastest ${far[1].toFixed(1)}/s`);
+  }
+});
+
+await part('horizon', async () => {
+  for (const [name, zoom, tilt] of [['close', 0.1, -0.3], ['middle', 0.35, -0.35], ['far', 0.9, -0.45]]) {
+    let most = 0, wheel = 0, gone = 0;
+    for (const y0 of [60, 130, 200, 260, 320]) {
+      await ev(([zoom, tilt]) => T.look(120, 120, zoom, 0.7, tilt), [zoom, tilt]);
+      const d = await ev(() => window.__hv.rig.dist);
+      await page.mouse.move(640, y0); await step(3);
+      let was = await ev(() => [window.__hv.rig.fx, window.__hv.rig.fz]);
+      await page.mouse.down({ button: 'right' });
+      for (let i = 1; i <= 20; i++) { await page.mouse.move(640, y0 + i * 6); await step(1); const at = await ev((w) => { const r = window.__hv.rig; return [r.fx, r.fz, Math.hypot(T.wd(w[0], r.fx), T.wd(w[1], r.fz))]; }, was); most = Math.max(most, at[2] / d); was = at; }
+      await page.mouse.up({ button: 'right' });
+      await ev(([zoom, tilt]) => T.look(120, 120, zoom, 0.7, tilt), [zoom, tilt]);
+      for (const s of [120, -120]) { was = await ev(() => { const r = window.__hv.rig; return [r.fx, r.fz]; }); await page.mouse.wheel(0, s); await step(40); wheel = Math.max(wheel, await ev(([w, d]) => { const r = window.__hv.rig; return Math.hypot(T.wd(w[0], r.fx), T.wd(w[1], r.fz)) / d; }, [was, d])); }
+    }
+    say(`Dragging and zooming near the horizon, ${name}`, most < 0.6 && wheel < 1.5, `6 px of drag moved ${most.toFixed(2)} of the viewing distance at most, a notch of the wheel ${wheel.toFixed(2)}`);
+  }
+});
+
+await part('follow', async () => {
+  await ev(() => { const h = T.home(); T.look(h.x, h.y, 0.25); });
+  await page.mouse.move(700, 430); await step(30);
+  const off = () => ev(() => { const t = T.tip(); return Math.hypot(t[0] - 700, t[1] - 430); });
+  const before = await off(); let most = 0;
+  await ev(() => window.__hv.rig.flyTo(window.__hv.rig.fx + 14, window.__hv.rig.fz + 6));
+  for (let i = 0; i < 25; i++) { await step(4); most = Math.max(most, await off()); }
+  const after = await off();
+  await page.keyboard.press('PageUp'); await step(40); const page1 = await off();
+  say('The hand keeps up when the view moves', after < before + 12 && page1 < before + 12, `${before.toFixed(0)} px off before, ${after.toFixed(0)} after a flight (${most.toFixed(0)} at worst during), ${page1.toFixed(0)} after Page Up`);
+});
+
+await part('wall', async () => {
+  const out = [];
+  for (const [zoom, tilt] of [[0.02, -0.2], [0.08, -0.25], [0.15, -0.2], [0.2, 0]]) for (const up of [0.15, 0.35]) {
+    const p = await ev(([zoom, tilt, up]) => { const h = T.home(); T.look(h.x + 0.5, h.y + 0.5, zoom, 0.7, tilt); const r = window.__hv.rig, s = Math.sin(r.yaw) * 0.6, c = Math.cos(r.yaw) * 0.6; return T.px(h.x + 0.5 + s, h.y + 0.5 + c, up); }, [zoom, tilt, up]);
+    await page.mouse.move(p[0] - 60, p[1] + 20); await step(5); await page.mouse.move(p[0], p[1]); await step(50);
+    const t = await ev(() => T.tip()); out.push(Math.round(dist(t, p)));
+    if (zoom === 0.08 && up === 0.15) await shot('wall');
+  }
+  say('Pointing at a wall keeps the hand there', Math.max(...out) < 45, `off by ${out.join(', ')} px`);
+});
+
+await part('ground', async () => {
+  const out = [];
+  for (const [zoom, tilt] of [[0, 0], [0.05, -0.2], [0.12, 0], [0.3, 0]]) for (const [x, y] of [[640, 660], [300, 560], [1000, 650], [640, 560], [640, 420]]) {
+    await ev(([zoom, tilt]) => { const S = window.__hv.sim().S; const h = S.start; T.look(h[0] + 9, h[1] + 9, zoom, 0.7, tilt); }, [zoom, tilt]);
+    await page.mouse.move(x - 40, y); await step(4); await page.mouse.move(x, y); await step(50);
+    out.push(`${zoom}/${x},${y}: ${Math.round(dist(await ev(() => T.tip()), [x, y]))}`);
+  }
+  const worst = Math.max(...out.map((s) => +s.split(': ')[1]));
+  say('Pointing at open ground', worst < 45, `worst ${worst} px   ${out.filter((s) => +s.split(': ')[1] > 25).join('  ')}`);
+});
+
+await part('crowd', async () => {
+  const p = await ev(() => { const hv = window.__hv, S = hv.sim().S, h = T.home(); T.look(h.x + 0.5, h.y + 0.5, 0.18, 0); const vs = S.vills.filter((v) => v.tribe === 0).slice(0, 8); for (const v of vs) S.vills.splice(S.vills.indexOf(v), 1); S.held = { k: 'v', v: vs[0], more: vs.slice(1) }; window.__most = 0; return T.px(h.x + 0.5, h.y + 0.5, 0.3); });
+  await page.mouse.move(p[0] - 330, p[1] - 30); await step(40);
+  await page.mouse.move(p[0] - 250, p[1] - 30); await step(1); await page.mouse.move(p[0] - 160, p[1] - 30); await step(1); await page.mouse.down(); await page.mouse.move(p[0] - 90, p[1] - 30); await step(1); await page.mouse.up();
+  let walls = 0, flew = 0;
+  for (let i = 0; i < 40; i++) { await step(1); const n = await ev(() => { const f = window.__hv.flying?.(); return f ?? [0, 0]; }); if (n[0]) { flew = Math.max(flew, n[0]); walls = Math.max(walls, n[1]); } }
+  say('A thrown crowd has walls to hit', flew > 1 && walls > 0, `${flew} in the air, ${walls} walls`);
+});
+
+await part('flick', async () => {
+  const out = {};
+  for (const [name, zoom, px, wait] of [['placed from high up', 0.9, 6, 1], ['placed close to', 0.1, 6, 1], ['gentle flick', 0.3, 14, 1], ['flick', 0.3, 34, 1], ['hard flick', 0.3, 80, 1]]) {
+    await ev((zoom) => { const hv = window.__hv, S = hv.sim().S; T.look(S.start[0] + 9, S.start[1] + 9, zoom); S.held = { k: 'rock', rock: 1 }; }, zoom);
+    await page.mouse.move(400, 420); await step(40);
+    for (let i = 1; i <= 8; i++) { await page.mouse.move(400 + i * px, 420); await step(wait, 16); }
+    await page.mouse.down(); await step(1); await page.mouse.up(); await step(1);
+    const l = await ev(() => { const l = window.__hv.lastThrow(); return l && [l.thrown, Math.hypot(l.vx, l.vz)]; });
+    out[name] = l?.[0] ? l[1].toFixed(1) : 'put down';
+    await step(620);
+  }
+  say('How hard it throws follows the mouse', out['placed from high up'] === 'put down' && out['placed close to'] === 'put down' && +out['gentle flick'] < +out.flick && +out.flick < +out['hard flick'], JSON.stringify(out));
+});
+
+await part('rest', async () => {
+  const out = {};
+  for (const k of ['v', 'rock', 'tree', 'food']) {
+    out[k] = await ev((k) => { const hv = window.__hv, S = hv.sim().S; 
+      // over level land, throwing the way there is most of it
+      let best = [0, -1]; for (let a = 0; a < 16; a++) { let n = 0; for (let d = 3; d < 18; d++) { const g = hv.groundAt(S.start[0] + 6 + Math.cos(a * 0.3927) * d, S.start[1] + Math.sin(a * 0.3927) * d); if (g > 0.35) n++; else break; } if (n > best[1]) best = [a * 0.3927, n]; }
+      T.look(S.start[0] + 6, S.start[1], 0.3); window.__settle(5);
+      if (k === 'v') { const v = S.vills.find((v) => v.tribe === 0); S.vills.splice(S.vills.indexOf(v), 1); S.held = { k, v }; } else S.held = k === 'rock' ? { k, rock: 1 } : k === 'tree' ? { k, tree: 1 } : { k, n: 10 };
+      window.__settle(20, 16); hv.throwHeld(Math.cos(best[0]) * 9, Math.sin(best[0]) * 9); let t = 0; while (S.flying?.length && t < 12) { window.__settle(1, 16); t += 0.016; } return t.toFixed(1); }, k);
+  }
+  say('Things come to rest', Object.values(out).every((t) => +t < 4.5), JSON.stringify(out));
+});
+
+await part('small', async () => {
+  const menu = () => ev(() => !!document.querySelector('#menu.show, .menu.show, .menu:not([hidden])') && getComputedStyle(document.querySelector('.menu') ?? document.body).display !== 'none' && window.__hv.menuOpen?.());
+  const said = () => ev(() => document.getElementById('toasts')?.textContent ?? document.body.innerText);
+  await ev(() => { const h = T.home(); T.look(h.x + 4, h.y + 3, 0.2); });
+  // Esc in the middle of a drawing
+  await page.mouse.move(500, 420); await step(10); await page.keyboard.down('g'); for (let i = 1; i < 12; i++) { await page.mouse.move(500 + i * 12, 420 + (i % 2) * 60); await step(1); }
+  const drew = await ev(() => window.__hv.drawing?.()); await page.keyboard.press('Escape'); await step(2);
+  const after = await ev(() => [window.__hv.drawing?.(), window.__hv.tool(), window.__hv.menuOpen?.()]); await page.keyboard.up('g'); await step(2);
+  say('Esc drops a drawing', drew === true && after[0] === false && after[1] === 'hand' && !after[2], `was drawing ${drew}, then [drawing, tool, menu] ${JSON.stringify(after)}`);
+  // G with a full hand
+  await ev(() => { window.__hv.sim().S.held = { k: 'wood', n: 20 }; }); await step(3); await page.keyboard.press('g'); await step(3);
+  say('G with a full hand says why not', /Empty your hand/.test(await said()), 'looked for the words on the screen');
+  await page.keyboard.press('Escape'); await step(3);
+  const put = await ev(() => [window.__hv.sim().S.held, window.__hv.menuOpen?.()]);
+  say('Esc puts down what is in the hand, and that is all', put[0] === null && !put[1], JSON.stringify(put));
+  // a Red person out of reach
+  const r = await ev(() => { const S = window.__hv.sim().S, v = S.vills.find((v) => v.tribe === 1 && !v.in && v.dizzy <= 0); if (!v) return null; window.__red = v;
+    // (out in the open: beside a house, the click is a knock on the house)
+    const N = window.__hv.N, B = window.__hv.sim().bmap, w = (a) => ((a % N) + N) % N; let spot = null;
+    for (let r = 3; r < 14 && !spot; r++) for (let a = 0; a < 20 && !spot; a++) { const x = Math.floor(w(v.x + Math.cos(a * 0.314) * r)), y = Math.floor(w(v.y + Math.sin(a * 0.314) * r)); let ok = window.__hv.groundAt(x + 0.5, y + 0.5) > 0.35; for (let j = -3; j <= 3 && ok; j++) for (let i = -3; i <= 3 && ok; i++) if (B[w(y + j) * N + w(x + i)] || S.tree[w(y + j) * N + w(x + i)]) ok = false; if (ok) spot = [x + 0.5, y + 0.5]; }
+    if (spot) { [v.x, v.y] = spot; v.px = v.tx = v.x; v.py = v.ty = v.y; v.goal = null; v.think = 9; }
+    T.look(v.x, v.y, 0.1); window.__knocks = 0; const sim = window.__hv.sim(), k = sim.knock.bind(sim); sim.knock = (...a) => { window.__knocks++; return k(...a); }; window.__hv.speed?.(0); return T.px(v.x, v.y, 0.3); });
+  if (!r) say('Clicking a Red person you may not take does nothing else', false, 'there was no Red person about');
+  else { await page.mouse.move(r[0], r[1]); await step(2); const q = await ev(() => T.px(window.__red.x, window.__red.y, 0.3)); await page.mouse.move(q[0], q[1]); await step(1); await page.mouse.down(); await step(1); await page.mouse.up(); await step(80); const k = await ev(() => [window.__knocks, window.__hv.sim().S.held?.k ?? null]); say('Clicking a Red person you may not take does nothing else', k[0] === 0 && k[1] === null, `knocks ${k[0]}, held ${k[1]}`); }
+});
+
+await part('house', async () => {
+  // down among the houses, turning right round: is the eye ever inside one?
+  let inside = 0, n = 0, jump = 0;
+  await ev(() => { const hs = window.__hv.sim().S.homes.filter((h) => h.tribe === 0), near = (h) => hs.filter((q) => Math.hypot(T.wd(q.x, h.x), T.wd(q.y, h.y)) < 7).length, h = hs.sort((a, b) => near(b) - near(a))[0]; T.look(h.x + 0.5, h.y + 0.5, 0, 0, -0.2); });
+  let was = await ev(() => window.__hv.rig.camera.position.y);
+  for (let i = 0; i < 120; i++) { const g = await ev(() => { const hv = window.__hv, r = hv.rig, S = hv.sim().S, p = r.camera.position; r.yaw += 0.0524; r.apply(); window.__settle(1, 33); const q = r.camera.position; let hit = 0; for (const h of S.homes) { const d = Math.hypot(T.wd(h.x + 0.5, q.x), T.wd(h.y + 0.5, q.z)); if (d < 0.3 + h.lv * 0.09 && q.y < hv.groundAt(h.x + 0.5, h.y + 0.5) + 0.6 + h.lv * 0.2) hit = 1; } return [hit, q.y]; }); inside += g[0]; n++; jump = Math.max(jump, Math.abs(g[1] - was)); was = g[1]; }
+  say('The view never goes inside a house', inside === 0 && jump < 0.45, `inside for ${inside} of ${n} frames, biggest step up or down ${jump.toFixed(2)}`);
+});
+
+console.log(bad.length ? `\n${bad.length} faults` : '\nall well');
+await finish();
+if (bad.length) process.exit(1);

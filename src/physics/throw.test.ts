@@ -30,6 +30,16 @@ describe('throw velocity', () => {
   it('a hand that stopped before letting go drops', () => {
     expect(throwVelocity(trail([[0, 0, 0], [50, 1, 0]]), 50 + THROW.stillFor + 10).thrown).toBe(false);
   });
+  it('the mouse alone says whether it is a throw and how hard: the same from high up and close to', () => {
+    // a slow, careful movement that crosses a whole field from high up is still putting down; a flick from close to is still a flick
+    const far = trail([[0, 0, 0], [50, 6, 0], [100, 12, 0]]), near = trail([[0, 0, 0], [50, 0.04, 0], [100, 0.08, 0]]);
+    expect(throwVelocity(far, 105, THROW.stillFor, false, 0.4).thrown).toBe(false);
+    const speeds = [1, 2, 3, 5, 9].map((f) => [far, near].map((t) => throwVelocity(t, 105, THROW.stillFor, false, f).vx));
+    for (const [a, b] of speeds) expect(a).toBeCloseTo(b!);
+    expect(speeds.map((s) => s[0]!)).toEqual([...speeds.map((s) => s[0]!)].sort((a, b) => a - b));
+    expect(speeds[0]![0]!).toBeLessThan(6);
+    expect(speeds.at(-1)![0]).toBeCloseTo(THROW.maxSpeed);
+  });
   it('trims old points but keeps the last three', () => {
     const t = trail([[0, 0, 0], [100, 0, 0], [200, 0, 0], [300, 0, 0], [900, 0, 0]]);
     trimTrail(t, 900);

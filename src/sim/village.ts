@@ -1243,8 +1243,10 @@ function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number):
       return nudgeNature(S, 'gift', 1, share);
     }
   }
-  S[k] = Math.min(999, S[k] + n);
-  spark(c, x, y, isWater(S, Math.floor(x), Math.floor(y)) ? 'splash' : 'puff', 4);
+  const sea = isWater(S, Math.floor(x), Math.floor(y));
+  S[k] = Math.min(999, S[k] + Math.round(n * (sea ? BALANCE.seaKeeps : 1)));
+  spark(c, x, y, sea ? 'splash' : 'puff', 4);
+  if (sea) return toast(c, `The sea keeps half of the ${k}. The rest washes ashore`);
   if (!nearStruct(S, x, y, 3.2, 0)) toast(c, `Your people carry the ${k} back to the store`);
 }
 

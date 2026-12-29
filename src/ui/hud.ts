@@ -57,6 +57,8 @@ function face(id: string, g: string, name: string): void {
 export class Ui {
   private toastQ: string[] = [];
   private toastOn = false;
+  private toastT: ReturnType<typeof setTimeout> | undefined;
+  private toastAt = 0;
   private hudT = 0;
 
   private descT = 0;
@@ -366,6 +368,16 @@ export class Ui {
     if (!this.toastOn) this.nextToast();
   }
 
+  /** Say why something the player just did can't be done. It doesn't wait for the news to finish: an answer that comes ten seconds later is none. */
+  answer(m: string): void {
+    const el = $('toast'), was = el.textContent;
+    this.toastQ = this.toastQ.filter((s) => s !== m);
+    if (this.toastOn && el.classList.contains('show') && was && was !== m && performance.now() - this.toastAt < 1300) this.toastQ.unshift(was); // (hardly read yet)
+    this.toastQ.unshift(m);
+    clearTimeout(this.toastT);
+    this.nextToast();
+  }
+
   private nextToast(): void {
     const el = $('toast');
     const m = this.toastQ.shift();
@@ -377,9 +389,10 @@ export class Ui {
     this.toastOn = true;
     el.textContent = m;
     el.classList.add('show');
-    setTimeout(() => {
+    this.toastAt = performance.now();
+    this.toastT = setTimeout(() => {
       el.classList.remove('show');
-      setTimeout(() => this.nextToast(), 380);
+      this.toastT = setTimeout(() => this.nextToast(), 380);
     }, 2600);
   }
 

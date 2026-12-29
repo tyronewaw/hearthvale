@@ -22,6 +22,8 @@ export async function openStage({ width = 1280, height = 800, scale = 1, query =
     let q = [], now = 1000;
     window.requestAnimationFrame = (f) => q.push(f);
     performance.now = () => now;
+    // (events keep the same time, or a mouse that has rested for a second of this clock seems to be still swinging)
+    Object.defineProperty(Event.prototype, 'timeStamp', { get: () => now });
     window.__step = (ms = 33.3) => { now += ms; const r = q; q = []; for (const f of r) f(now); };
     /** Run frames without drawing them, so motion settles quickly. */
     window.__settle = (n = 40, ms = 50) => {

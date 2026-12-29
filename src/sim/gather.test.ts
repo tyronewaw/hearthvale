@@ -115,6 +115,14 @@ describe('gathering with the hand', () => {
     expect(S.wood + loadSize(S.held as Load)).toBeCloseTo(before);
   });
 
+  it('half of what is put down in the sea washes ashore', () => {
+    const sim = land(), S = sim.S;
+    for (const [x, y] of [[10, 10], [11, 10], [10, 11], [11, 11]] as const) S.h[idx(x, y)] = 0;
+    sim.landed({ k: 'wood', n: 20 }, 10.5, 10.5, false);
+    expect(S.wood).toBe(110);
+    sim.landed({ k: 'wood', n: 20 }, 14.5, 10.5, false);
+    expect(S.wood).toBe(130);
+  });
   it('a gift poured bit by bit makes you no kinder than one given whole', () => {
     const a = land(), b = land();
     for (const s of [a, b]) newHome(s, 80, 80, 1);

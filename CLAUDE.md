@@ -66,7 +66,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, rival, tiers, pwa, update, slips, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow. Each section has a browser of its own: in one, they share one software graphics card and a page can wait two minutes for another's pictures.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -81,6 +81,8 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   `--save crowd.json` measures a big village instead, against budgets of its own (make one with `SAVE=/tmp/crowd.json DAYS=14 npm run balance`).
 - `npm run wonderlook -- fire bolt [--how pour,throw] [--tod 0.93] [--zoom 0.2] [--every 5] [--save village.json] [--at open|fields|village|wood]` films miracles used with a
   real mouse, a contact sheet each: `shots/wonder-<name>-<pour|throw>.jpg`. Look at day *and* night after any change.
+- `npm run handcheck -- [--only feed,guest,seam,horizon,follow,wall,ground,crowd,flick,rest,small,house]` plays the places where the hand, the mouse and the view once disagreed, in 40 seconds, and says how each went (smoke section `slips`).
+  Run it after any change to `controls.ts`, `camera-rig.ts`, `hand.ts`, `physics.ts` or `throw.ts`.
 - `npm run buildshots` renders every building (home levels, work buildings, a site at three stages, Red homes) into `shots/buildings.png`, for reviewing building art.
 - `npm run petshots` renders every pet species at every growth stage into `shots/pets-growth.jpg` (3×3), for reviewing pet art.
 - Close looks, all with the clock stepped by hand (`scripts/stage.mjs`), so each is quick and repeatable; usage at the top of each script:
@@ -238,6 +240,10 @@ legacy/       the 2D prototype (design reference; do not edit)
   - Every wide world has a wood near the first homes (`homeWood`, its own Rng): with plains this wide, one start in several was bare.
   - The Reds settle further off on a wide planet. Smoke section `sizes` swaps between both sizes, by shelf and by file.
 - **Rendering on a torus.** The camera focus stays in [0,N). Each frame, every chunk (and later every entity) is drawn at its nearest image to the focus: `focus + wd(focus, pos)`. Zoom limits, fog and the bend keep the view radius under N/2, so nothing is ever seen twice.
+- **Crossing the seam.** When the focus wraps, everything laid out round it jumps by N. Most things are placed afresh each frame, but whatever remembers where it was (the hand, the leash, what swings, the creature) must move over in
+  `GameRenderer.shift`, which `CameraRig.shifted` calls, or it sweeps across the whole planet. Add to it when you add something that lags.
+- **Dragging and zooming hold the curved land** (`curveHit`), never a flat plane: near the horizon a pixel is a very long way, so `PULL` and `ZOOM_SLIDE` cap it, and the land slips. `controls.updateHover()` runs whenever the view has moved, so a still pointer keeps its hand.
+  `CameraRig.roofs` keeps the eye out of houses.
 - **The bend is visual only.** `y -= k·r²` around the focus, in a shared GLSL patch on every world material: use `bent(new Material())`. The patch also bends `worldPosition`, so shadows line up. CPU code (picking, screen positions) must subtract `bendDrop(x,z)` to match. Bent meshes set `frustumCulled = false`, because unbent bounds would cull geometry that bends down into view.
 - **Cascade is one-directional.** A two-way LIFO cascade is order-dependent: a stale vertex can pull a just-levelled one back down, and the 2D prototype had this latent bug. `cascade(S, q, touched, dir)` only raises (dir 1) or only lowers (dir -1). Mixed edits go through `setVertices`, which runs a raise pass and then a lower pass. A fuzz test guards this.
 - **hAt / surfaceY interpolate on the render triangles**, split along (x,y)→(x+1,y+1), so things stand exactly on the drawn surface.
@@ -406,7 +412,8 @@ legacy/       the 2D prototype (design reference; do not edit)
     The OS cursor is hidden over the world.
   - **It never sinks into anything** (`clearOf` in `hand.ts`, `under`/`roof` in `renderer.ts`): it feels the land, the roofs and the creature below it, forearm included, and comes up towards the eye, so it stays over what it points at.
     `hover()` sets its resting height: towards the eye for an empty hand, straight up for a laden one or from low down.
-    A laden hand goes straight up instead. Pointing at a home puts it above that roof. On the creature its arm comes in from the side, clear of the face. Judge it over land with `playlook hand` (positive "under by" is buried), never only in mid-air with `handlook`.
+    Pointing at a building, an empty hand goes to the very spot, wall or roof (`roof()` gives the spot and how high the building is); a laden one goes above it.
+    A laden hand goes straight up instead. On the creature its arm comes in from the side, clear of the face. Judge it over land with `playlook hand` (positive "under by" is buried), never only in mid-air with `handlook`.
   - **Things you do with it** (phase 20, as in Black & White 2): pull up trees and rocks (a tug, then roots and clods), scoop food and wood from the
     store's piles, hold a blessing as a ball of light and pour it (hold the button) or throw it, rub the pet to stroke it, swipe hard to slap.
     What you carry swings on its weight (`swing.ts`).
@@ -448,6 +455,10 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Throws.**
   - Letting go calls `release()`: the held thing moves to `S.flying`, which counts towards the population and is saved back at its pickup spot.
   - Physics launches it with `throwVelocity()` of the hand's grip trail over the last 140 ms. That's capped at 16 u/s, a throw only above 2.5 u/s, with lift 2.5 + 0.3×speed.
+  - **How hard is up to the mouse** (`controls.flick`, view heights a second; `THROW.flickMin`/`flickMax`): the same flick throws as hard from high up as from close to, and slow is always putting down. The trail only says which way.
+  - What touches the ground brakes (`DRAG` in `physics.ts`), or people roll for six seconds and rocks until they are stopped.
+  - **A gift is theirs from the moment it leaves the hand** (`taker`, `meant` in main): food, wood or somebody put down on a home counts as landing there, however far a basket rolls. A gold ring shows who would get it.
+  - Food or wood put down in the sea: half washes ashore (`BALANCE.seaKeeps`).
   - The trail always keeps its last three samples, and a slow frame just before letting go falls back to the last pre-hitch velocity, so a hitch can't turn a throw into a drop.
   - When the body settles (slow for 0.3 s, or after 8 s), physics calls `sim.landed()`, which runs the prototype's land rules.
 - **Physics on the torus.**

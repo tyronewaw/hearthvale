@@ -1,6 +1,7 @@
-import { Vector2, type Vector3 } from 'three';
+import { Vector2 } from 'three';
 import type { ToolId } from '../sim/defs';
 import { wd, wrap, type State } from '../sim/world';
+import { bendDrop } from '../render/bend';
 import type { CameraRig } from '../render/camera-rig';
 import type { Pt } from './gesture';
 import { pickGround, type GroundHit } from './picking';
@@ -12,10 +13,12 @@ export interface ControlsHost {
   /** Apply the tool at the pointed ground (terrain tools use the vertex, building the tile). */
   /** Use a tool here. `again`: the button is being held, so this is a repeat and not a fresh click. */
   act(id: ToolId, hit: GroundHit, again?: boolean): void;
-  /** Try to pick something up with the hand at a screen point. True if something was grabbed. */
-  tryGrab(clientX: number, clientY: number): boolean;
+  /** Try to pick something up with the hand at a screen point. True if something was grabbed; 'no' if there was something, but it can't be had (and the player has been told why). */
+  tryGrab(clientX: number, clientY: number): boolean | 'no';
   /** Does the hand hold things, or several people? They stay in it until they're put down, poured or thrown. */
   loaded(): boolean;
+  /** G was pressed with a full hand: say why nothing can be drawn. */
+  noFinger(): void;
   /** Pressed with trees or rocks in the hand: another one right under the pointer joins them. */
   takeMore(clientX: number, clientY: number): boolean;
   /** Is one villager in the hand (and could more join them)? */
@@ -75,6 +78,18 @@ export interface ControlsHost {
   toggleHelp(): void;
 }
 
+/** A place on the land that a drag has hold of (wrapped), and how high it is. */
+interface Hold {
+  x: number;
+  z: number;
+  h: number;
+}
+
+/** However near the horizon it is held, a drag moves the land at most this many times as fast as it does in the middle of the view. */
+const PULL = 12;
+/** Held by the sky, the land turns this many times as fast as in the middle of the view. */
+const SKY_PULL = 4;
+
 interface Drag {
   x: number;
   y: number;
@@ -84,8 +99,8 @@ interface Drag {
   t0: number;
   last: number;
   rep: boolean;
-  /** Wrapped world point held under the pointer while panning. */
-  grab: { x: number; z: number } | null;
+  /** The land held under the pointer while panning. */
+  grab: Hold | null;
   mode: 'pan' | 'orbit' | 'carry' | 'gather' | 'load' | 'pet' | 'cast' | 'draw' | 'build' | 'palm' | null;
   /** Held still over a villager long enough: others nearby come up too. */
   crowd: boolean;
@@ -101,7 +116,7 @@ interface Pinch {
   a0: number;
   zoom0: number;
   yaw0: number;
-  grab: { x: number; z: number } | null;
+  grab: Hold | null;
 }
 
 /** A laden hand going faster than this (pixels a millisecond) is throwing, even over another tree it could take. Slower, somebody clicking quickly from tree to tree is gathering. */
@@ -118,6 +133,8 @@ const TWICE = 380;
 const GATHER_AFTER = 190;
 /** A villager is picked up at once and carried off; held still this long first, more of them come up. */
 const CROWD_AFTER = 430;
+/** A flick is measured over this long, and a pointer still for longer than `FLICK_REST` is not flicking (ms). */
+const FLICK_OVER = 90, FLICK_REST = 80;
 /** Shaking the hand empties it: this many quick turns, each at least this far (pixels), within this long. */
 const SHAKE = { turns: 5, far: 45, within: 800 };
 
@@ -159,6 +176,12 @@ export class Controls {
   /** How fast the land is being pulled along (units a second), for the glide when it's let go. */
   private panV = { x: 0, z: 0 };
   private panT = 0;
+  /** Where the pointer was when the land was last pulled along. */
+  private pulled = { x: 0, y: 0 };
+  /** Where the pointer has been this last moment, for how hard it is flicked. */
+  private path: { t: number; x: number; y: number }[] = [];
+  /** How fast the pointer was going as the button was let go: view heights a second, right and down. */
+  flick = { x: 0, y: 0 };
 
   constructor(
     private el: HTMLElement,
@@ -185,7 +208,8 @@ export class Controls {
     });
     el.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.rig.zoomBy(Math.sign(e.deltaY) * Math.min(0.14, Math.abs(e.deltaY) * 0.0011), this.toNdc(e.clientX, e.clientY));
+      const g = pickGround(this.host.state(), this.rig.rayFrom(this.toNdc(e.clientX, e.clientY)).ray);
+      this.rig.zoomBy(Math.sign(e.deltaY) * Math.min(0.14, Math.abs(e.deltaY) * 0.0011), g && this.ndc, g ? g.y + bendDrop(g.x, g.z) : undefined);
     }, { passive: false });
     addEventListener('keydown', (e) => this.keydown(e));
     addEventListener('keyup', (e) => {
@@ -268,8 +292,11 @@ export class Controls {
     return this.ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
   }
 
-  private planePoint(x: number, y: number): Vector3 | null {
-    return this.rig.planeHit(this.toNdc(x, y));
+  /** Take hold of the land drawn at a screen point; null in the sky. */
+  private take(x: number, y: number): Hold | null {
+    this.pulled = { x, y };
+    const g = pickGround(this.host.state(), this.rig.rayFrom(this.toNdc(x, y)).ray);
+    return g && { x: wrap(g.x), z: wrap(g.z), h: g.y + bendDrop(g.x, g.z) };
   }
 
   updateHover(): void {
@@ -282,7 +309,7 @@ export class Controls {
   }
 
   private startDrawing(x: number, y: number, btn: number, pt: string): void {
-    if (this.host.loaded()) return; // no finger free
+    if (this.host.loaded()) return this.host.noFinger();
     this.rig.still();
     this.drag = { x, y, btn, pt, moved: true, t0: performance.now(), last: 0, rep: false, grab: null, mode: 'draw', crowd: false, v: 0, vt: performance.now() };
     this.ink = [{ x, y }];
@@ -341,11 +368,15 @@ export class Controls {
         // the pet can be stroked, never picked up
         this.drag.mode = 'pet';
         this.drag.moved = true;
-      } else if (this.host.tryGrab(e.clientX, e.clientY)) {
-        this.drag.mode = this.host.loaded() ? 'gather' : 'carry';
-        this.drag.moved = true;
-        this.handled = performance.now();
-      } else if (!this.touch && this.host.palmable()) this.drag.mode = 'palm'; // nothing to pick up: down on the land it goes
+      } else {
+        const got = this.host.tryGrab(e.clientX, e.clientY);
+        if (got) {
+          // (refused, that is all this press was: it doesn't knock on the ground as well)
+          this.drag.mode = got === 'no' ? null : this.host.loaded() ? 'gather' : 'carry';
+          this.drag.moved = true;
+          this.handled = performance.now();
+        } else if (!this.touch && this.host.palmable()) this.drag.mode = 'palm'; // nothing to pick up: down on the land it goes
+      }
     }
   }
 
@@ -367,6 +398,8 @@ export class Controls {
     const P0 = this.pointer, G = this.going, at = stamp(e);
     if (P0) G.v += (Math.hypot(e.clientX - P0.x, e.clientY - P0.y) / Math.max(4, at - G.t) - G.v) * (1 - Math.exp(-Math.max(4, at - G.t) / 24));
     G.t = at;
+    this.path.push({ t: at, x: e.clientX, y: e.clientY });
+    while (this.path.length > 2 && at - this.path[1]!.t > FLICK_OVER) this.path.shift();
     this.pointer = { x: e.clientX, y: e.clientY };
     this.shift = e.shiftKey;
     // with two buttons down the browser reports letting go of the first only as a move
@@ -391,8 +424,7 @@ export class Controls {
           /* it was a sweep of the palm, not a knock */
         } else if (d.btn !== 1) {
           d.mode = 'pan';
-          const p = this.planePoint(d.x, d.y);
-          d.grab = p ? { x: wrap(p.x), z: wrap(p.z) } : null;
+          d.grab = this.take(d.x, d.y);
         } else d.mode = 'orbit';
       }
       // carried off before anybody else came up: one person it is
@@ -406,7 +438,7 @@ export class Controls {
         } else if (!d.rep) this.host.petRub(px);
       } else if (d.mode === 'carry' || d.mode === 'cast' || d.mode === 'gather' || d.mode === 'load' || d.mode === 'build') {
         /* the held thing follows the hover point */
-      } else if (d.moved && d.mode === 'pan' && d.grab) this.panTo(d.grab, e.clientX, e.clientY);
+      } else if (d.moved && d.mode === 'pan') d.grab = this.panTo(d.grab, e.clientX, e.clientY);
       else if (d.moved && d.mode === 'orbit') {
         this.rig.yaw -= (e.movementX || 0) * 0.007;
         this.rig.tilt = Math.max(-0.45, Math.min(0.6, this.rig.tilt + (e.movementY || 0) * 0.004));
@@ -441,11 +473,29 @@ export class Controls {
     W.run += Math.abs(dx);
   }
 
-  /** Move the camera so the grabbed world point sits under the pointer again. */
-  private panTo(grab: { x: number; z: number }, x: number, y: number): void {
-    const p = this.planePoint(x, y);
-    if (!p) return;
-    const mx = wd(wrap(p.x), grab.x), mz = wd(wrap(p.z), grab.z), now = performance.now(), dt = Math.max(0.004, (now - this.panT) / 1000);
+  /**
+   * Move the camera so the land it has hold of sits under the pointer again. Near the horizon a pixel is a very long way, so there the land
+   * comes along at its fastest and slips under the pointer; and from the sky it is simply pulled along. Returns what is held from here on.
+   */
+  private panTo(grab: Hold | null, x: number, y: number): Hold | null {
+    const at = this.toNdc(x, y).clone(), p = grab && this.rig.landHit(at, grab.h), dx = x - this.pulled.x, dy = y - this.pulled.y, one = this.rig.pixel(this.el.clientHeight || 1);
+    this.pulled = { x, y };
+    let mx: number, mz: number, slips = !p;
+    if (p && grab) {
+      mx = wd(wrap(p.x), grab.x);
+      mz = wd(wrap(p.z), grab.z);
+      const far = Math.hypot(mx, mz), most = Math.max(1, Math.hypot(dx, dy)) * one * PULL;
+      if (far > most) {
+        mx *= most / far;
+        mz *= most / far;
+        slips = true;
+      }
+    } else {
+      const { fwd, right } = this.rig.axes(), s = one * SKY_PULL;
+      mx = (fwd[0] * dy - right[0] * dx) * s;
+      mz = (fwd[1] * dy - right[1] * dx) * s;
+    }
+    const now = performance.now(), dt = Math.max(0.004, (now - this.panT) / 1000);
     this.panT = now;
     if (dt < 0.2) {
       this.panV.x += (mx / dt - this.panV.x) * 0.35;
@@ -453,9 +503,20 @@ export class Controls {
     } else this.panV.x = this.panV.z = 0;
     this.rig.pan(mx, mz);
     this.rig.apply();
+    return slips ? this.take(x, y) : grab;
+  }
+
+  /** How fast the pointer is going at this moment, measured over the last few movements. */
+  private flicked(now: number): { x: number; y: number } {
+    // (from the first of them that is recent: one from before it set off would make any flick a slow one)
+    const P = this.path, b = P[P.length - 1], a = b && (P.find((p) => p !== b && b.t - p.t <= FLICK_OVER) ?? P[P.length - 2]);
+    if (!a || !b || now - b.t > FLICK_REST) return { x: 0, y: 0 };
+    const s = 1000 / Math.max(16, b.t - a.t) / (this.el.clientHeight || 1);
+    return { x: (b.x - a.x) * s, y: (b.y - a.y) * s };
   }
 
   private up(e: PointerEvent, cancel: boolean): void {
+    this.flick = this.flicked(stamp(e));
     this.ptrs.delete(e.pointerId);
     if (this.pinch) {
       if (this.ptrs.size < 2) this.pinch = null;
@@ -548,8 +609,7 @@ export class Controls {
 
   private startPinch(): void {
     const g = this.pinchGeom();
-    const p = this.planePoint(g.mx, g.my);
-    this.pinch = { d0: g.d, a0: g.a, zoom0: this.rig.zoom, yaw0: this.rig.yaw, grab: p ? { x: wrap(p.x), z: wrap(p.z) } : null };
+    this.pinch = { d0: g.d, a0: g.a, zoom0: this.rig.zoom, yaw0: this.rig.yaw, grab: this.take(g.mx, g.my) };
     this.hover = null;
   }
 
@@ -558,7 +618,7 @@ export class Controls {
     this.rig.zoom = P.zoom0 + Math.log(P.d0 / g.d) * 0.55;
     this.rig.yaw = P.yaw0 + (g.a - P.a0);
     this.rig.apply();
-    if (P.grab) this.panTo(P.grab, g.mx, g.my);
+    P.grab = this.panTo(P.grab, g.mx, g.my);
   }
 
   private keydown(e: KeyboardEvent): void {
@@ -576,7 +636,8 @@ export class Controls {
     else if (k === 'g') {
       if (!e.repeat && !this.drag && !this.pinch && this.pointer) this.startDrawing(this.pointer.x, this.pointer.y, -1, 'key');
     } else if (k === 'escape' || k === 'backspace') {
-      this.host.cancel();
+      if (this.drawing) this.stopDrawing(true);
+      else this.host.cancel();
     } else if (k === 'r' && this.host.tool() === 'build') this.host.buildTurn();
     else if (k === 'pageup' || k === 'pagedown') {
       e.preventDefault();
