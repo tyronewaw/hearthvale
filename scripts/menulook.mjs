@@ -23,7 +23,11 @@ try {
       await page.waitForTimeout(500);
       await page.evaluate(() => { for (const m of document.querySelectorAll('.modal')) m.classList.remove('show'); window.__settle(20); });
       await page.keyboard.press('Escape');
-    } else if (n !== 'title') await page.click(`#m-${n}`);
+    } else {
+      // (the world's own picture is taken once the title has been up for a moment)
+      if (n === 'worlds') for (let i = 0; i < 26; i++) await page.evaluate(() => window.__step(16));
+      if (n !== 'title') await page.click(`#m-${n}`);
+    }
     await shot(n);
   }
 } finally {
