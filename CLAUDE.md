@@ -273,8 +273,8 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Always check `--act trick,mischief,sleep,joy --view front,mug` after a change: raised arms, the open mouth and shut eyes are where faults show.
       Build several pets with one command; two running at once overwrite each other's `rig.json`.
     - **From a drawing** (phase 22). Each model is held to a 2D character sheet with rotations (`design/sheets/`, compare with `npm run turnaround`).
-      Done: all nine creatures. Being drawn: villagers (always clothed). Still to draw: homes, work buildings, the Red tribe.
-      The last three sheets were drawn by FLUX.2 klein 4B (Apache-2.0, runs on a CPU): first one front view from words alone, then the turnaround with that picture as its *only* reference
+      Done: all nine creatures and the five villagers (always drawn clothed). Drawn, not modelled: the soldier, the Red man and woman, the seven homes. Still to draw: work buildings, the Red tribe's buildings.
+      The chick's, cockerel's and old ram's sheets and all the people's were drawn by FLUX.2 klein 4B (Apache-2.0, runs on a CPU): first one front view from words alone, then the turnaround with that picture as its *only* reference
       (a second reference for the layout gets copied into the side views).
       - The old ram's beard has two bones of its own (`beard`, `beard1`) on the head, not the jaw, so it hangs and swings, and `trim` in rig.json thins the coloured edge of round feathers.
       - A fleece (`curl` in rig.json) is drawn by the shader as wound curls. Hair of 0.24 and more counts as wool, so keep short fur under 0.22; wool shortens towards face and horns.
@@ -290,7 +290,12 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Villagers** (`folk.py`): man, woman, two elders and a child, shaped from MakeHuman's free (CC0) body, stockier and bigger-headed so they read from afar.
     Real faces that move, hair in locks, clothes dropped on by a cloth simulation (cached; about a minute each), five trades; pale so each brings their own colours.
     - Every finger has bones (15 a hand) and closes round its tool by touch (`grip.py`); `folk-hands.test.ts` checks tools sit in the palm.
-    - Four levels of detail. In `folklook` always give a body its clothes (letter a or b).
+    - **After their drawings** (`design/sheets/{man,woman,elder,granny,child}.webp`): the man's hide and strap, the woman's plait and wrap, the grandfather's cloak, the grandmother's bun, cowl
+      and flowered apron, the child's headband and toy. Those over-garments are the `wrap`, worn by most and by nearly all in winter, so a crowd is not all alike.
+    - A change to `people.py`, `cloth.py` or the class `Fit` drapes every garment afresh (`wardrobe.py`, 8 minutes); `folk.py [names] --quick` builds with small pictures in half a minute. Build without `--quick` before committing.
+    - Faces are shaded as if they wore nothing (`bare` in `folk.py`), or a cowl or a smile's own folds leave them looking dirty. A bun is one solid twist (`wound`), not ribbons, which show their corners.
+    - Four levels of detail; look at each (`--level 1`, `2`) while they walk. What lies over other cloth needs lifting off it more the further away it is (`clear`), and the skirt draws back under an apron (`tuck`),
+      or the cloth beneath shows through in big dark holes. In `folklook` always give a body its clothes (letter a or b).
   - **Buildings** (`scripts/buildings/`): built like carpentry, straw by straw. Vertices carry a painted material (`surf`), baked shade and a
     tribe mask. Three levels of detail each.
   - A model that hasn't arrived yet draws nothing and appears when it loads. Everything is precached for offline play (dist is about 25 MB).
@@ -543,6 +548,8 @@ legacy/       the 2D prototype (design reference; do not edit)
   - live fixes (29 Dec, overlapping tree models): high 1.21–1.78M (172–221 calls); medium 0.76–1.04M (136–146); low 0.65–0.77M (95–129).
   - phase 22: high 1.05M–1.50M (174–201 calls) of 250 / 1.95M; medium 0.68–0.88M (131–139) of 180 / 1.2M; low 0.57–0.77M (84–129) of 145 / 1.1M. Trees take their light shape by true distance from the camera, height included.
     A village of 1,939 people (`--save`): high 3.2–4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.
+  - the villagers after their drawings: high 1.52–1.69M (175–217 calls); medium 0.89–1.05M; low about 0.96M. The big-village budgets were raised (4.55M / 3.2M / 2.47M), because `main`
+    was already over them with a fresh `crowd.json` (924 people, bigger houses): the new villagers themselves add at most 4%, on high, right in among the crowd.
   - phase 21 (pets with loose hair): high 1.54M–2.11M (222–228 calls); medium 0.90–1.13M (140–154); low 0.82–0.99M (111–124).
   - phase 20 (every model sculpted): high 1.53M–2.10M (222–228 calls); medium 0.90–1.12M (140–154); low 0.81–0.98M (111–129). Nose to nose with
     the pet adds up to 340k. Boulders past the trees' LOD distance use one light shape (`boulderGeo(seed, true)`).

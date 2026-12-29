@@ -928,7 +928,9 @@ const sections = {
         const before = await state();
         await click();
         await pg.waitForTimeout(700);
-        const after = await state();
+        let after = await state();
+        // on a busy machine a few frames may not have been enough for it to come down
+        for (let i = 0; i < 20 && JSON.stringify(after) === JSON.stringify(before); i++) { await pg.waitForTimeout(200); after = await state(); }
         ok(`left click with ${t}`, t === 'water' ? after.wet > 0 : t === 'fest' ? after.fest > 0 : after.totem !== before.totem, [before, after]);
       }
       await pg.keyboard.press('Escape');

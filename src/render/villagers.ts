@@ -188,7 +188,7 @@ export class Villagers {
     let parts = body === MAN || body === WOMAN ? (r(9) < 0.58 || priest ? PART.outfitA : PART.outfitB) : PART.outfitA;
     parts |= r(12) < 0.55 ? PART.hairA : PART.hairB;
     if ((body === MAN && r(13) < 0.6) || (body === ELDER && r(13) < 0.85)) parts |= PART.beard;
-    if (r(14) < (cold ? 0.85 : body === MAN ? 0.2 : body === ELDER ? 0.45 : 0.5) && body !== WOMAN && body !== CHILD) parts |= PART.wrap;
+    if (r(14) < (cold ? 0.9 : body === ELDER || body === GRANNY ? 0.5 : 0.45) && body !== CHILD) parts |= PART.wrap;
     if (r(15) < 0.6) parts |= PART.trinket;
     const old = body === ELDER || body === GRANNY;
     return {

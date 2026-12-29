@@ -198,7 +198,7 @@ function walk(p: Pose, u: number, m: Mover, st: Style = {}): number {
   const A = (0.24 + 0.2 * v * (1 - r) + 0.42 * r) * (st.arms ?? 1) * (1 - 0.35 * m.old) * (1 + 0.2 * m.kid);
   for (const [s, o] of [['L', 0.5], ['R', 0]] as const) {
     const f = cos(u + o - 0.045), late = cos(u + o - 0.11), last = cos(u + o - 0.17);
-    p.arm(s, 0.06 + A * (f * 0.95 + 0.12 * f * f) - 0.12 * r, 0.14 - 0.03 * m.fem + 0.05 * r, mix(0.32 + 0.24 * A + 0.55 * A * late, 1.5 + 0.35 * late, r) + 0.1 * m.old, 0.14 + 0.25 * r + 0.16 * A * pos(late), 0.25 - 0.1 * r, 0.08 - 0.22 * A * last * (1 - r));
+    p.arm(s, 0.06 + A * (f * 0.95 + 0.12 * f * f) - 0.12 * r, 0.14 + 0.07 * m.fem * (1 - m.kid) + 0.05 * r + 0.4 * m.old * m.fem, mix(0.32 + 0.24 * A + 0.55 * A * late, 1.5 + 0.35 * late, r) + 0.1 * m.old, 0.14 + 0.25 * r + 0.16 * A * pos(late), 0.25 - 0.1 * r, 0.08 - 0.22 * A * last * (1 - r));
     p.fingers(s, mix(0.45, 1.15, r), mix(0.25, 0.8, r));
     p.shoulder(s, 0.015 * cos(2 * u) + 0.05 * r, 0.12 * A * f);
   }
@@ -311,7 +311,7 @@ const CLIPS: Record<ClipId, Clip> = {
     len: 1, ease: 0.35, pose: (p, u, m) => {
       walk(p, u, m, { turn: 0.8 });
       const b = 0.02 * cos(2 * u + 0.1);
-      p.arm('R', 0.7, 0, 2.0, 0.1).reach('R', 0.27, 0.1 + b, 0.2).fingers('R', 1.4, 1).tool(-0.22, 0.45 + b * 2, -0.92);
+      p.arm('R', 0.7, 0, 2.0, 0.1).reach('R', 0.27 + 0.04 * m.old, 0.1 + b, 0.2).fingers('R', 1.4, 1).tool(-0.22, 0.45 + b * 2, -0.92);
     },
   },
   // a staff or rod for a third leg: it swings ahead, is set down, and is passed
@@ -368,7 +368,7 @@ const CLIPS: Record<ClipId, Clip> = {
       const up = TILL_UP(u), pull = TILL_PULL(u), hit = TILL_HIT(u), low = 1 - up;
       p.at(0, -0.045 - 0.02 * hit, 0.035 * low - 0.05 * up - 0.02 * pull).turn('hips', 0.1 + 0.3 * low, -0.12).turn('spine', 0.08 + 0.18 * low - 0.06 * up, -0.05).turn('chest', 0.12 + 0.16 * low - 0.16 * up, -0.1 - 0.08 * up, 0.05 * up).turn('neck', 0.05).turn('head', -0.06 * low + 0.08 * up, 0.1);
       p.plant('L', 0.01, 0.12, 0, 0.15, 0.05).plant('R', 0.012, -0.11, 0.35 * low + 0.1, 0.3);
-      const y = mix(-0.6, -0.08, up) + 0.04 * hit, z = mix(0.52, 0.6, up) - 0.12 * pull;
+      const y = mix(-0.6, -0.08, up) + 0.04 * hit, z = mix(0.52, 0.6, up) - 0.12 * pull + 0.05 * m.old * up;
       p.arm('R', 0.8, 0.25, 1.2, 0.1).reach('R', 0.14 + 0.12 * up, y, z).arm('L', 0.9, 0.25, 0.9, 0.1).fingers('R', 1.4, 1).fingers('L', 1.35, 1);
       // the handle: up in front of them, never over the hat, then down and out to the soil
       const a = mix(-0.66, 1.12, up) + 0.1 * pull;

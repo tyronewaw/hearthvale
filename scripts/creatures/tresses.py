@@ -89,6 +89,10 @@ def parting(S, x, n, back=-0.4):
 HAIRLINE = np.array([[0, 0.56], [0.45, 0.56], [0.75, 0.42], [1.0, 0.18], [1.2, -0.02], [1.42, 0.02], [1.75, 0.02], [2.0, -0.3], [2.5, -0.5], [3.15, -0.55]])
 
 
+# the same, cut round the ears
+EARS = np.array([[0, 0.6], [0.4, 0.62], [0.7, 0.5], [0.95, 0.3], [1.15, 0.16], [1.3, 0.2], [1.5, 0.3], [1.85, 0.2], [2.1, -0.2], [2.5, -0.45], [3.15, -0.5]])
+
+
 def hairline(a, y, lift=0.0, line=HAIRLINE):
     """How far above the hairline a point is (negative on the face)."""
     return y - np.interp(np.abs(a), line[:, 0], line[:, 1]) - lift
@@ -98,7 +102,7 @@ class Locks:
     """A head of hair being grown: closed ribbons, all in one mesh."""
 
     def __init__(self, scalp):
-        self.S, self.v, self.f, self.uv, self.tone, self.n, self.lines = scalp, [], [], [], [], 0, []
+        self.S, self.v, self.f, self.uv, self.tone, self.n, self.lines, self.bright = scalp, [], [], [], [], 0, [], 1.0
 
     def grow(self, roots, flow, length, width, *, gravity=0.35, off=0.01, rise=0.0, curl=0.0, steps=16, thick=0.36, keep=0.72, tip=0.0, flat=0.0, back=0.0, around=10, cling=0.0, clear=True):
         """One lock from each root. `flow(points, turn, height)` the way it is combed; `length`, `width` per lock or one for
@@ -163,6 +167,7 @@ class Locks:
         s = np.cross(d, u)
         t = np.linspace(0, 1, m)
         tones = self.S.rand.uniform(0.93, 1.05, k) if tone is None else np.full(k, tone)
+        tones = tones * self.bright
         self.lines += [(path[i], s[i], u[i], float(width[i]), float(tones[i])) for i in range(k)]
         w = np.interp(t, [0, 0.12, 0.4, 0.75, 0.93, 1], [root, 0.85, 1.0, 0.74, 0.3 + tip * 0.4, 0.02 + tip * 0.5])
         a = np.linspace(0, 2 * np.pi, around, endpoint=False)
@@ -275,6 +280,32 @@ def crop(kind, n=120, length=0.8, width=0.17, lift=0.0, line=HAIRLINE, wild=0.22
     return [under(S, inside), L.done()]
 
 
+def swept(kind, n=150, length=1.0, width=0.17, line=EARS):
+    """Thick wavy hair combed up and back off the brow, over the ears and down to the nape, the ends turning out."""
+    S = Scalp(kind)
+    L = Locks(S)
+    inside = lambda a, y: hairline(a, y, 0.0, line)
+    r = np.concatenate([S.seeds(n - 26, inside), edge(S, 26, line, up=0.03)])
+    q = S.local(r)
+
+    def flow(p, a, y):
+        x = S.local(p)
+        top = np.clip((x[:, 1] - 0.25) * 1.6, 0, 1)
+        out = np.stack([0.55 * np.sign(x[:, 0]) * np.abs(x[:, 0]) ** 0.7, 0.9 * np.clip(x[:, 2] + 0.05, 0, 1) * top - 1.2 * (1 - top), -1.15 * top - 1.1 * (1 - top)], 1)
+        return out
+    wave = S.rand.normal(size=(n, 3)) * 0.09
+    ln = length * S.rand.uniform(0.85, 1.15, n) * np.interp(q[:, 1], [-0.5, 0.1, 0.8], [0.34, 0.5, 1.0])
+    order = np.argsort(-q[:, 2] * 0.5 + q[:, 1] + S.rand.normal(size=n) * 0.06)
+    front = smoothstep(q[:, 2], 0.2, 0.75) * smoothstep(q[:, 1], 0.2, 0.5)
+    L.grow(r[order], lambda p, a, y: flow(p, a, y) + wave[order], ln[order], width * S.rand.uniform(0.8, 1.2, n), off=(np.linspace(0.03, 0.075, n) + 0.11 * front[order]) * np.interp(q[order, 1], [0, 0.6], [0.45, 1.1]) * np.interp(q[order, 2], [-0.6, 0.2], [0.6, 1]) * np.interp(np.abs(q[order, 0]), [0.35, 0.8], [1, 0.55]), rise=0.18, gravity=0.08, curl=0.45, steps=18, thick=0.36, back=0.04, cling=0.9)
+    return [under(S, inside), L.done()]
+
+
+def smoothstep(x, a, b):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
 def flowing(kind, n=92, length=2.1, width=0.17, part=0.1):
     """Long hair from a parting, back over the ears and down between the shoulders."""
     S = Scalp(kind)
@@ -312,7 +343,7 @@ def gathered(S, L, knot, inside, n, width, sleek=False):
     L.grow(r[order], flow, (far * np.interp(far, [0.3, 1.8], [1.0, 1.22]))[order], width * S.rand.uniform(0.85, 1.2, n), off=np.linspace(0.05, 0.1, n), gravity=0.0, steps=18, keep=0.35, thick=0.3, back=0.0 if sleek else 0.05, tip=0.5, cling=0.9)
 
 
-def coil(S, L, c, r, turns=2.3, width=0.12, lift=0.6, axis=(0, 0.35, -1), n=1):
+def coil(S, L, c, r, turns=2.3, width=0.12, lift=0.6, axis=(0, 0.35, -1), n=1, dome=False):
     """A coiled knot of hair: a thick strand wound round on itself."""
     c, z = S.o + np.asarray(c, float) * S.s, unit(np.asarray(axis, float))
     x = unit(np.cross(z, [1.0, 0.2, 0]))
@@ -320,24 +351,111 @@ def coil(S, L, c, r, turns=2.3, width=0.12, lift=0.6, axis=(0, 0.35, -1), n=1):
     for j in range(3):
         t = np.linspace(0, 1, 40)
         a = t * turns * 2 * np.pi + j * 2 * np.pi / 3
-        rad = r * (1 - 0.8 * t)
+        rad = r * (np.cos(t * np.pi / 2 * 0.9) if dome else 1 - 0.8 * t)
         h = lift * r * np.sin(t * np.pi / 2)
         path = c + S.s * (np.cos(a)[:, None] * x * rad[:, None] + np.sin(a)[:, None] * y * rad[:, None] + z * h[:, None])
         ups = unit(np.cos(a)[:, None] * x + np.sin(a)[:, None] * y + z * (0.4 + t[:, None]))
         L.ribbon(path[None], ups[None], width * S.s * 1.2, thick=0.75, tip=0.6, root=0.8)
 
 
-def bun(kind, n=118, width=0.17):
-    """Swept back from the brow and wound into a knot at the back of the head."""
+def bun(kind, n=118, width=0.17, knot=(0, 0.9, -0.55), size=0.47):
+    """Swept up from the brow and wound into a big knot on the crown."""
     S = Scalp(kind)
     L = Locks(S)
     inside = lambda a, y: hairline(a, y, 0.01)
-    gathered(S, L, (0, 0.34, -1.0), inside, n, width, sleek=True)
-    coil(S, L, (0, 0.36, -1.02), 0.36)
+    knot = np.array(knot)
+    gathered(S, L, knot, inside, n, width, sleek=True)
+    way = knot / np.linalg.norm(knot)
     # a few loose hairs at the temples
     root = S.at([1.12, -1.12, 1.3, -1.3], [0.12, 0.12, 0.0, 0.0])
     L.grow(root, lambda p, a, y: np.stack([0.2 * np.sign(p[:, 0]), np.full(len(p), -1.0), np.full(len(p), 0.1)], 1), [0.6, 0.5, 0.45, 0.55], 0.06, off=0.03, gravity=0.3, curl=0.5)
-    return [under(S, inside), L.done()]
+    return [under(S, lambda a, y: hairline(a, y, 0.01) - 0.05), L.done()], wound(S, knot + way * 0.1, size, way)
+
+
+def wound(S, c, r, axis, turns=2.1, fat=0.42, long=48, around=14):
+    """A knot of hair wound up on itself like a bun from the baker's: one solid, tapering twist, its strands told apart by tone."""
+    c, z = S.o + np.asarray(c, float) * S.s, unit(np.asarray(axis, float))
+    x = unit(np.cross(z, [1.0, 0.2, 0]))
+    y, r = np.cross(z, x), r * S.s
+    t = np.linspace(0, 1, long)
+    a = -t ** 0.85 * turns * 2 * np.pi
+    out = np.cos(a)[:, None] * x + np.sin(a)[:, None] * y
+    path = c + out * (r * 0.64 * np.cos(t * np.pi / 2))[:, None] + z * (r * (0.86 * np.sin(t * np.pi / 2) - 0.1))[:, None]
+    d = unit(np.gradient(path, axis=0))
+    up = unit(out * np.cos(t * np.pi / 2)[:, None] + z * (0.25 + np.sin(t * np.pi / 2))[:, None])
+    up = unit(up - (up * d).sum(1)[:, None] * d)
+    side = np.cross(d, up)
+    b = np.arange(around) / around * 2 * np.pi + (t * 2.2)[:, None]  # and twisted as it winds
+    w = r * fat * np.interp(t, [0, 0.1, 0.75, 1], [0.7, 1.0, 0.92, 0.45])[:, None, None]
+    ring = np.cos(b)[..., None] * up[:, None] + np.sin(b)[..., None] * side[:, None]
+    tone = np.tile(S.rand.uniform(1.0, 1.35, around), (long, 1)) * (0.8 + 0.2 * (ring * up[:, None]).sum(-1))
+    v = np.concatenate([(path[:, None] + ring * w).reshape(-1, 3), path[-1:]])
+    i, j = np.meshgrid(np.arange(long - 1), np.arange(around), indexing="ij")
+    p, q = (i * around + j).ravel(), (i * around + (j + 1) % around).ravel()
+    e = (long - 1) * around + np.arange(around)
+    f = np.concatenate([np.stack([p, q, q + around], 1), np.stack([p, q + around, p + around], 1), np.stack([e, (e + 1 - (long - 1) * around) % around + (long - 1) * around, np.full(around, len(v) - 1)], 1)])
+    n = np.concatenate([ring.reshape(-1, 3), up[-1:]])
+    g = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+    turn = (g * n[f[:, 0]]).sum(1) < 0
+    f[turn] = f[turn][:, ::-1]
+    return dict(v=v, f=f, n=n, tone=np.append(tone.ravel(), 1.0))
+
+
+def plait(S, L, line, r, lobes, held=5):
+    """A plait of three strands, each half its breadth `r`, along `line`, lying on whatever is under it past its first `held` points.
+    Returns where its band goes, which way it runs there, and how thick it is."""
+    m, k = len(line), S.p.at["armL"][1] / 0.772
+    up = np.tile([0.2, 0.0, 1.0], (m, 1))
+    for _ in range(30):  # it lies on the shoulder and the breast, over what is worn there
+        D, nn = S.out(line)
+        low = np.arange(m) > held
+        line = line + nn * (np.clip(1.3 * r - D, -0.004, 0.01) * low)[:, None]
+        line[1:-1] = line[1:-1] * 0.6 + (line[:-2] + line[2:]) * 0.2
+        up = unit(up * 0.5 + nn * 0.5)
+    for _ in range(12):
+        up[1:-1] = unit(up[1:-1] + up[:-2] + up[2:])
+    d = unit(np.gradient(line, axis=0))
+    up = unit(up - d * (up * d).sum(1, keepdims=True))
+    side = np.cross(d, up)
+    fat = lambda t: r * np.interp(t, [0, 0.12, 0.7, 1], [0.85, 1.08, 1.0, 0.72])
+    get = lambda x, t: np.stack([np.interp(t, np.linspace(0, 1, m), x[:, i]) for i in range(3)], -1)
+    for i in range(lobes):
+        a, b = max(0.0, (i - 0.9) / lobes) * 0.93, min(1.0, (i + 1.5) / lobes) * 0.93
+        t, w = np.linspace(a, b, 12), 1 if i % 2 else -1
+        x, z = np.interp(np.linspace(0, 1, 12), [0, 0.3, 0.65, 1], [0.35, 0.72, 0.35, -0.2]) * w, np.interp(np.linspace(0, 1, 12), [0, 0.35, 0.7, 1], [0.0, 0.42, 0.42, 0.0])
+        path = get(line, t) + unit(get(side, t)) * (x * fat(t))[:, None] + unit(get(up, t)) * (z * fat(t))[:, None]
+        ups = unit(get(up, t) + get(side, t) * (0.8 * x)[:, None])
+        L.ribbon(path[None], ups[None], fat(t.mean()) * 0.78, thick=0.7, tip=0.5, root=0.6, tone=1.3)
+        back = get(line, t) + unit(get(side, t)) * (x * fat(t))[:, None] - unit(get(up, t)) * (z * 0.9 * fat(t))[:, None]
+        L.ribbon(back[None], unit(-get(up, t) + get(side, t) * (0.8 * x)[:, None])[None], fat(t.mean()) * 0.7, thick=0.6, tip=0.5, root=0.6, tone=1.3)
+    tie = line[int(0.93 * (m - 1))]
+    for a in np.linspace(0, 2 * np.pi, 9, endpoint=False):  # the loose end
+        o = np.cos(a) * side[-1] + np.sin(a) * up[-1]
+        t = np.linspace(0, 1, 10)[:, None]
+        path = tie + o * 0.007 * k + d[-1] * 0.062 * k * t + o * 0.016 * k * np.sin(t * 2.4)
+        L.ribbon(path[None], np.tile(o, (1, 10, 1)), 0.013 * k, thick=0.5, tip=0.2, root=0.8)
+    return tie, d[-1], fat(0.93)
+
+
+def braided(kind, n=118, width=0.17):
+    """Parted down the middle, drawn back over the ears to the nape, and plaited: the plait comes forward over the left shoulder.
+    Returns the hair, and the plait's own line (points, half its breadth) for the band that ties it."""
+    S = Scalp(kind)
+    L = Locks(S)
+    inside = lambda a, y: hairline(a, y, 0.08 * np.exp(-((a / 0.8) ** 2)))
+    knot = np.array([0.42, -0.52, -0.72])
+    gathered(S, L, knot, inside, n, width, sleek=True)
+    rows = parting(S, 0.0, 14, -0.9)
+    L.grow(rows, lambda p, a, y: np.stack([1.4 * np.sign(S.local(p)[:, 0]), 0.1 - 1.3 * np.abs(S.local(p)[:, 0]), np.full(len(p), -0.9)], 1), 1.0, width, off=0.09, gravity=0.02, steps=18, keep=0.5, thick=0.3, back=0.0, tip=0.4, cling=0.9)
+    at, k = S.p.at, S.p.at["armL"][1] / 0.772
+    pts = np.array([S.o + knot * S.s, at["neck"] + np.array([0.075, 0.012, -0.045]) * k, at["neck"] + np.array([0.088, -0.02, 0.02]) * k, at["neck"] + np.array([0.09, -0.075, 0.085]) * k,
+                    at["neck"] + np.array([0.088, -0.135, 0.12]) * k, at["neck"] + np.array([0.084, -0.2, 0.125]) * k])
+    u = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+    from scipy.interpolate import CubicSpline
+    m = 60
+    line = CubicSpline(u, pts)(np.linspace(0, u[-1], m))
+    tie = plait(S, L, line, 0.026 * k, 15, 5)
+    return [under(S, inside), L.done()], tie
 
 
 def pigtails(kind, n=116, width=0.17):
@@ -390,20 +508,21 @@ def brows(kind, n=12, width=0.05, length=0.2, arch=0.0):
         c, r = p.eye(side)
         t = np.linspace(0, 1, n)
         x = c[0] + m * r * np.interp(t, [0, 1], [-1.05, 1.25])
-        y = c[1] + r * (np.interp(t, [0, 0.55, 1], [1.38, 1.72, 1.2]) + arch * np.sin(t * np.pi))
+        y = c[1] + r * (np.interp(t, [0, 0.55, 1], [1.62, 1.9, 1.7]) + arch * np.sin(t * np.pi))
         root = np.stack([x, y, np.full(n, c[2] + r * 1.6)], 1)
         for _ in range(12):
             D, nn = S.out(root)
             root = root - nn * np.clip(D, -0.01, 0.02)[:, None]
-        L.grow(root, lambda p_, a, y_, m=m, t=t: np.stack([m * np.interp(t, [0, 0.35, 1], [0.55, 0.95, 0.95]), np.interp(t, [0, 0.35, 0.7, 1], [0.75, 0.3, 0.0, -0.25]), np.full(len(p_), -0.1)], 1), length * np.interp(t, [0, 0.4, 1], [0.8, 1.1, 0.75]), width * np.interp(t, [0, 0.35, 1], [0.95, 1.1, 0.6]),
+        L.grow(root, lambda p_, a, y_, m=m, t=t: np.stack([m * np.interp(t, [0, 0.35, 1], [0.55, 0.95, 0.95]), np.interp(t, [0, 0.35, 0.7, 1], [0.35, 0.18, 0.0, -0.3]), np.full(len(p_), -0.1)], 1), length * np.interp(t, [0, 0.4, 1], [0.8, 1.1, 0.75]), width * np.interp(t, [0, 0.35, 1], [0.95, 1.1, 0.6]),
                off=0.012, gravity=0.0, steps=8, thick=0.45, flat=1, clear=False)
     return [L.done()]
 
 
-def beard(kind, n=70, length=0.6, width=0.16, full=1.0):
+def beard(kind, n=70, length=0.6, width=0.16, full=1.0, tone=1.1):
     """Beard and moustache; `full` lengthens the chin's."""
     S = Scalp(kind)
     L = Locks(S)
+    L.bright = tone
     lip = H.target("mouth/mouth-upperlip-volume-incr")
     low = H.target("mouth/mouth-lowerlip-volume-incr")
     v = S.p.v
@@ -416,7 +535,7 @@ def beard(kind, n=70, length=0.6, width=0.16, full=1.0):
     a, y = np.arctan2(q[:, 0], q[:, 2]), q[:, 1]
     d, _ = near.query(q)
     top = np.interp(np.abs(a), [0, 0.3, 0.6, 0.95, 1.2, 1.4], [dn[1] - 0.06, up[1] - 0.02, up[1] + 0.02, up[1] + 0.14, up[1] + 0.32, up[1] + 0.42])
-    ok = (y < top) & (y > dn[1] - 0.5) & (np.abs(a) < 1.35) & (d > 0.05) & (q[:, 2] > -0.05) & (S.skin.n[:, 1] > -0.92)
+    ok = (y < top) & (y > dn[1] - 0.5) & (np.abs(a) < 1.35) & (d > np.interp(np.abs(a), [0.12, 0.3], [0.03, 0.055])) & (q[:, 2] > -0.05) & (S.skin.n[:, 1] > -0.92)
     pool = S.skin.v[ok]
     pick, dd = [int(S.rand.integers(len(pool)))], np.full(len(pool), 1e9)
     for _ in range(n - 1):
@@ -435,5 +554,5 @@ def beard(kind, n=70, length=0.6, width=0.16, full=1.0):
         for _ in range(12):
             D, nn = S.out(root)
             root = root - nn * np.clip(D, -0.01, 0.02)[:, None]
-        L.grow(root, lambda p, a, y, m=m: np.tile([m * 0.95, -0.5, 0.05], (len(p), 1)), 0.34 - 0.08 * t, 0.075, off=0.03, gravity=0.2, thick=0.5, steps=10, flat=1, clear=False)
+        L.grow(root, lambda p, a, y, m=m: np.tile([m * 1.0, -0.33, 0.05], (len(p), 1)), 0.42 - 0.12 * t, 0.075, off=0.03, gravity=0.2, thick=0.5, steps=10, flat=1, clear=False)
     return [L.done()]

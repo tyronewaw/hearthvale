@@ -67,6 +67,7 @@ class Person:
     def __init__(self, kind, scale, who, stretch, eyes, face):
         self.kind = kind
         self.kid, self.old, self.fem = kind == "child", kind in ("elder", "granny"), kind in ("woman", "granny")
+        # a face at rest is already in a good mood: some of the face's own shapes (no "/" in their names) are part of who they are
         v = H.human(**who, **face)
         if self.fem:
             v = eased(v, sum(w for n, w in H.weights().items() if n.startswith("breast")))
@@ -86,7 +87,8 @@ class Person:
             kid = next((c for c in BONES if parent(c) == b and c in at and c[:-1] not in ("thu1", "clav")), None)
             d = at[kid] - at[b] if kid else (at[b] - at[up] if up else np.array([0, 1.0, 0]))
             d = d / np.linalg.norm(d)
-            M = s[1] * np.eye(3) + (s[0] - s[1]) * np.outer(d, d)
+            # the trunk may be given its breadth and its depth apart: (along, wide, deep)
+            M = np.diag([s[1], s[0], s[2]]) if len(s) == 3 else s[1] * np.eye(3) + (s[0] - s[1]) * np.outer(d, d)
             move[b] = lambda p, a=at[b], n=new[b], M=M: (p - a) @ M.T + n
         out = sum(W[:, BONES.index(b), None] * f(v) for b, f in move.items())
         k = scale / (out[H.groups()["body"]][:, 1].max() - out[H.groups()["body"]][:, 1].min())
@@ -153,21 +155,23 @@ class Person:
         return c, (p[:, 1].max() - p[:, 1].min()) / 2
 
 
-STOCKY = dict(head=(1.34, 1.34), neck=(0.86, 1.1), clav=(1.02, 1.05), arm=(0.94, 1.14), fore=(0.93, 1.14), hand=(1.2, 1.2), fing=(1.12, 1.18), thumb=(1.15, 1.18),
-              thigh=(0.9, 1.08), shin=(0.88, 1.1), foot=(1.16, 1.14), toe=(1.14, 1.14), hips=(1, 1.03), spine=(0.95, 1.03), chest=(0.97, 1.03))
+# after the drawings (design/sheets): a broad, sturdy people with big heads, strong arms and big hands and feet
+STOCKY = dict(head=(1.52, 1.54), neck=(0.8, 1.25), clav=(1.12, 1.16), arm=(0.94, 1.4), fore=(0.93, 1.34), hand=(1.26, 1.3), fing=(1.12, 1.26), thumb=(1.15, 1.26),
+              thigh=(0.84, 1.16), shin=(0.82, 1.2), foot=(1.22, 1.24), toe=(1.18, 1.22), hips=(1, 1.16, 1.12), spine=(0.95, 1.2, 1.14), chest=(0.97, 1.16, 1.1))
 # wide-open eyes and an easy mouth for everyone, then each their own face
-OPEN = {"eyes/@eye-scale-incr": 0.75, "eyes/@eye-height2-incr": 0.5, "mouth/mouth-angles-up": 0.35, "eyebrows/eyebrows-angle-up": 0.3}
+GLAD = dict(mouthSmileLeft=0.6, mouthSmileRight=0.6, browOuterUpLeft=0.4, browOuterUpRight=0.4, eyeWideLeft=0.9, eyeWideRight=0.9)
+OPEN = {"eyes/@eye-scale-incr": 0.75, "eyes/@eye-height2-incr": 0.6, "mouth/mouth-angles-up": 0.5, "mouth/mouth-scale-horiz-incr": 0.35, "eyebrows/eyebrows-trans-up": 0.4, **GLAD}
 PEOPLE = dict(
-    man=(1.0, dict(sex=1, age=31, muscle=0.72, weight=0.5, race=(0.5, 0.25, 0.25)), STOCKY,
-         0.3, {**OPEN, "nose/nose-volume-incr": 0.35, "nose/nose-hump-incr": 0.25, "chin/chin-width-incr": 0.4, "chin/chin-prominent-incr": 0.3, "head/head-rectangular": 0.25, "cheek/@cheek-bones-incr": 0.4}),
-    woman=(0.96, dict(sex=0, age=24, muscle=0.45, weight=0.47, race=(0.45, 0.2, 0.35)), {**STOCKY, "hand": (1.12, 1.1), "foot": (1.08, 1.06), "arm": (0.94, 1.06), "fore": (0.93, 1.05)},
-           0.38, {**OPEN, "eyes/@eye-scale-incr": 1.0, "head/head-oval": 0.4, "nose/nose-point-up": 0.3, "cheek/@cheek-volume-incr": 0.35, "chin/chin-width-decr": 0.35}),
-    elder=(0.95, dict(sex=1, age=78, muscle=0.4, weight=0.45, race=(0.5, 0.25, 0.25)), STOCKY,
-           0.24, {**OPEN, "nose/nose-volume-incr": 0.6, "nose/nose-hump-incr": 0.5, "nose/nose-scale-vert-incr": 0.3, "ears/@ear-scale-incr": 0.6, "cheek/@cheek-bones-incr": 0.6, "mouth/mouth-angles-up": 0.7}),
-    granny=(0.91, dict(sex=0, age=74, muscle=0.4, weight=0.62, race=(0.45, 0.2, 0.35)), {**STOCKY, "hand": (1.12, 1.1), "foot": (1.08, 1.06)},
-            0.28, {**OPEN, "head/head-round": 0.5, "nose/nose-volume-incr": 0.35, "cheek/@cheek-volume-incr": 0.5, "mouth/mouth-angles-up": 0.8}),
+    man=(1.0, dict(sex=1, age=31, muscle=0.78, weight=0.68, race=(0.5, 0.25, 0.25)), STOCKY,
+         0.42, {**OPEN, "mouthSmileLeft": 1.0, "mouthSmileRight": 1.0, "mouth/mouth-angles-up": 1.0, "torso/torso-vshape-incr": 0.15, "torso/measure-shoulder-dist-incr": 0.3, "mouth/mouth-scale-horiz-incr": 0.6, "nose/nose-volume-incr": 0.6, "nose/nose-hump-incr": 0.2, "chin/chin-width-incr": 0.6, "chin/chin-prominent-incr": 0.3, "head/head-rectangular": 0.4, "cheek/@cheek-bones-incr": 0.4, "cheek/@cheek-volume-incr": 0.3}),
+    woman=(0.96, dict(sex=0, age=25, muscle=0.55, weight=0.62, race=(0.35, 0.35, 0.3)), {**STOCKY, "hand": (1.16, 1.18), "foot": (1.14, 1.14), "arm": (0.94, 1.26), "fore": (0.93, 1.2), "chest": (0.97, 1.13, 1.06)},
+           0.46, {**OPEN, "breast/breast-point-decr": 1.0, "mouthSmileLeft": 0.8, "mouthSmileRight": 0.8, "eyes/@eye-scale-incr": 1.0, "head/head-round": 0.6, "nose/nose-point-up": 0.3, "nose/nose-volume-incr": 0.35, "nose/nose-width2-incr": 0.4, "cheek/@cheek-volume-incr": 0.8, "chin/chin-width-decr": 0.15}),
+    elder=(0.95, dict(sex=1, age=74, muscle=0.5, weight=0.64, race=(0.5, 0.25, 0.25)), STOCKY,
+           0.24, {**OPEN, "nose/nose-volume-incr": 0.6, "nose/nose-hump-incr": 0.5, "nose/nose-scale-vert-incr": 0.3, "ears/@ear-scale-incr": 0.6, "cheek/@cheek-bones-incr": 0.6, "mouth/mouth-angles-up": 1.0, "mouthSmileLeft": 0.95, "mouthSmileRight": 0.95}),
+    granny=(0.91, dict(sex=0, age=74, muscle=0.45, weight=0.74, race=(0.45, 0.2, 0.35)), {**STOCKY, "hand": (1.12, 1.1), "foot": (1.08, 1.06)},
+            0.28, {**OPEN, "breast/breast-point-decr": 1.0, "head/head-round": 0.7, "nose/nose-volume-incr": 0.5, "cheek/@cheek-volume-incr": 0.9, "mouth/mouth-angles-up": 1.0, "mouth/mouth-scale-horiz-incr": 0.6, "mouthSmileLeft": 0.95, "mouthSmileRight": 0.95}),
     child=(0.7, dict(sex=0.5, age=7.5, muscle=0.5, weight=0.52, race=(0.4, 0.3, 0.3)), {**STOCKY, "head": (1.3, 1.3), "hand": (1.12, 1.12), "foot": (1.1, 1.1)},
-           0.42, {**OPEN, "eyes/@eye-scale-incr": 1.0, "head/head-round": 0.5, "cheek/@cheek-volume-incr": 0.6, "nose/nose-point-up": 0.4}),
+           0.42, {**OPEN, "eyes/@eye-scale-incr": 1.0, "head/head-round": 0.5, "cheek/@cheek-volume-incr": 0.8, "nose/nose-point-up": 0.4, "mouth/mouth-scale-horiz-incr": 0.6, "mouthSmileLeft": 0.95, "mouthSmileRight": 0.95}),
 )
 
 
