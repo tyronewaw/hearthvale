@@ -140,6 +140,8 @@ const trail: TrailPoint[] = [];
 let trailPrev: { x: number; z: number } | null = null, trailU = { x: 0, z: 0 };
 let overGrab = false;
 /** Slap (or pat) animation on the hand, and where on the pet it lands. */
+/** How long a slap takes, where it lands, and which way it goes across the picture. */
+const SLAP = 0.45, blow = { at: null as Vector3 | null, side: 1, up: 0, out: new Vector3() };
 let handAnim = { k: '' as '' | 'stroke' | 'slap', t: 0 };
 /** The stroke going on: how much the pet has been rubbed (0..1), and when it was last touched. */
 const rub = { m: 0, at: 0 };
@@ -389,7 +391,7 @@ const controls = new Controls(canvas, rig, {
   unload,
   drop: () => release(),
   overPet: (cx, cy) => overPet(cx, cy),
-  petSlap: () => {
+  petSlap: (from, to) => {
     if (!sim.S.pet) return;
     if (!lesson(sim.S)) conscience.note('unfair', true);
     sim.petting = 0.9;
@@ -399,7 +401,13 @@ const controls = new Controls(canvas, rig, {
     R.pet.touch.joy = 0;
     rig.shake(0.3);
     audio.thud('v', 7);
-    handAnim = { k: 'slap', t: 0.45 };
+    // the blow lands where the swipe crossed it, and goes on the way it was going
+    const far = Math.hypot(to.x - from.x, to.y - from.y) || 1, at = petAt(from.x + (to.x - from.x) * 0.3, from.y + (to.y - from.y) * 0.3, 0.1) ?? petAt(from.x, from.y, 0.1);
+    blow.at = at ? at.p.clone().addScaledVector(at.n, 0.04) : null;
+    if (at) blow.out.copy(at.n);
+    blow.side = (to.x - from.x) / far;
+    blow.up = (from.y - to.y) / far;
+    handAnim = { k: 'slap', t: SLAP };
   },
   petRub: (px) => {
     if (!sim.S.pet) return;
@@ -866,14 +874,19 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   let h = 0.6, pose: HandPose = 'open';
   const P = sim.S.pet, drawing = controls.drawing;
   if (handAnim.t > 0 && P && !drawing && controls.pointer) {
-    // stroke along the pet's back, or a quick swat
-    const c = R.pet.centre, sc = PET_STAGE_SCALE[petStage(P)]!, size = petHand(sc);
-    const k = handAnim.k === 'slap' ? Math.max(0, handAnim.t / 0.45) : 0, right = rig.axes().right;
+    // a pat where the pointer is, or a slap that goes right through
+    const c = R.pet.centre, size = petHand(PET_STAGE_SCALE[petStage(P)]!), right = rig.axes().right;
     // the pet's centre is stored with the bend applied; undo it, since the hand is bent in its shader
-    const at = petAt(controls.pointer.x, controls.pointer.y, 0.1)?.p ?? new Vector3(c.x, c.y + bendDrop(c.x, c.z) + 0.45 * sc, c.z);
-    // a slap swings right through from one side to the other
-    const w = handAnim.k === 'slap' ? Math.cos((1 - k) * Math.PI) * 0.9 * size : 0;
-    return { target: at.add(new Vector3(right[0] * w, 0.12 + Math.abs(w) * 0.25, right[1] * w)), pose: handAnim.k === 'slap' ? 'slap' : 'stroke', scale: size };
+    const mid = () => new Vector3(c.x, c.y + bendDrop(c.x, c.z), c.z);
+    if (handAnim.k === 'slap') {
+      // from a little before where it lands to well past it, fast and then slowing, and up at the end
+      const u = 1 - Math.max(0, handAnim.t / SLAP), w = (-0.35 + 1.5 * (1 - (1 - Math.min(1, u * 1.35)) ** 3)) * size;
+      const lift = blow.up * w * 0.8 + Math.max(0, w) ** 2 * 0.12;
+      // (the arm comes in from the right, so going left it draws off a little, or it would pass through the body)
+      const to = (blow.at?.clone() ?? mid()).addScaledVector(blow.out, Math.max(0, w) * Math.max(0, -blow.side) * 0.45);
+      return { touch: true, target: to.add(new Vector3(right[0] * blow.side * w, lift, right[1] * blow.side * w)), pose: 'slap', scale: size };
+    }
+    return { target: (petAt(controls.pointer.x, controls.pointer.y, 0.1)?.p ?? mid()).add(new Vector3(0, 0.12, 0)), pose: 'stroke', scale: size };
   }
   if (P && tool === 'hand' && !drawing && !sim.S.held && !controls.dragging && !sendMode && controls.pointer) {
     // over the pet the hand lies along its body, and strokes where you rub

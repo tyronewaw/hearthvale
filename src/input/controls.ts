@@ -37,7 +37,7 @@ export interface ControlsHost {
   /** Is the pet under this screen point? */
   overPet(clientX: number, clientY: number): boolean;
   /** Slap the pet. */
-  petSlap(): void;
+  petSlap(from: { x: number; y: number }, to: { x: number; y: number }): void;
   /** The hand is on the pet and has rubbed it this many pixels further. */
   petRub(px: number): void;
   /** The hand has left the pet after stroking it. */
@@ -359,7 +359,7 @@ export class Controls {
         // rubbing praises; a hard swipe across it is a slap
         if (d.v > 2.6 && Math.hypot(dx, dy) > 90 && !d.rep) {
           d.rep = true;
-          this.host.petSlap();
+          this.host.petSlap({ x: d.x, y: d.y }, { x: e.clientX, y: e.clientY });
         } else if (!d.rep) this.host.petRub(px);
       } else if (d.mode === 'carry' || d.mode === 'cast' || d.mode === 'gather' || d.mode === 'load') {
         /* the held thing follows the hover point */

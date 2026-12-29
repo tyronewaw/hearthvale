@@ -255,18 +255,17 @@ const SCENES = {
   async slap() {
     const P = await petAt('mischief');
     await look(P.x, P.z, 0.03, 0.5);
-    const p = await petOn();
+    let p = await petOn();
     await move(p);
     await settle(5);
-    await move({ x: p.x - 130, y: p.y - 6 });
-    await settle(2);
+    p = await petOn(); // (it may have moved)
+    await move({ x: p.x - 10, y: p.y + 10 });
+    await settle(1);
     await page.mouse.down();
-    for (let i = 1; i <= 4; i++) { await move({ x: p.x - 130 + i * 65, y: p.y - 6 }); await settle(1, 16); }
+    const way = opts.left ? -1 : 1;
+    for (let i = 1; i <= 3; i++) { await move({ x: p.x - 10 + way * i * 110, y: p.y + 10 }); await settle(1, 16); if (i === 1) await shot('slap-hit'); }
     await page.mouse.up();
-    await settle(5);
-    await shot('slap0');
-    await settle(5);
-    await shot('slap');
+    for (let i = 0; i < 6; i++) { await settle(1); await shot(`slap${i}`); }
   },
   async leash() {
     const P = await petAt();
@@ -469,6 +468,7 @@ const SCENES = {
   },
   // blessings drawn on the land with the middle button: part-way, whole, folding into the palm; then a scribble falling to embers
   async draw() {
+    await page.keyboard.press('Escape'); // (nothing left in the hand)
     await look(sx + Number(opts.dx ?? 3), sy + Number(opts.dy ?? 9), Number(opts.zoom ?? 0.12), 0.7);
     const spiral = Array.from({ length: 60 }, (_, i) => { const u = i / 59, a = u * 2.25 * Math.PI * 2; return [0.5 + Math.cos(a) * u * 0.5, 0.5 + Math.sin(a) * u * 0.5]; });
     const star = Array.from({ length: 6 }, (_, i) => { const a = -Math.PI / 2 + (i * 4 * Math.PI) / 5; return [0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5]; });
