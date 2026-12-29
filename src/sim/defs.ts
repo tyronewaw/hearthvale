@@ -32,7 +32,7 @@ export const STRUCTS: Record<StructKind, StructDef> = {
   fish: { name: 'Fishing hut', wood: 8, cap: 3, role: 'fisher', desc: 'Takes 2×2 tiles of dry land right beside the sea or a lake. Fishers bring in food all year.' },
   shrine: { name: 'Shrine', wood: 25, cap: 3, role: 'priest', desc: 'Needs a flat 2×2 patch. Priests and people off work pray here, which gathers prayer power much faster.' },
   nursery: { name: 'Nursery', wood: 14, cap: 0, role: 'settler', desc: 'Needs a flat 2×2 patch. Children play here by day, and couples in homes nearby have more of them. Put a couple down here to start a family.' },
-  pen: { name: 'Pet pen', wood: 12, cap: 0, role: 'settler', desc: 'Your pet\'s own home. It sleeps here and rests twice as fast, and its bedding fertilises farms nearby. Only one.' },
+  pen: { name: 'Creature pen', wood: 12, cap: 0, role: 'settler', desc: 'A home for your creature. It sleeps here and rests twice as fast, and its bedding fertilises farms nearby. Only one.' },
 };
 /** Buildings that can only be built once. */
 export const UNIQUE: readonly StructKind[] = ['hearth', 'pen'];

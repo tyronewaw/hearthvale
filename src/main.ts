@@ -16,9 +16,10 @@ import { Audio } from './audio/audio';
 import { Voices, type Listener } from './audio/voices';
 import { TOOL, inPlay } from './sim/defs';
 import { barTools, hasMiracle } from './sim/miracles';
+import { lately } from './sim/nature';
 import { Sim } from './sim/sim';
 import { feeling, reach } from './sim/belief';
-import { ADULT, ELDER, TODDLER, familyOf, nameOf, years } from './sim/people';
+import { ADULT, ELDER, TODDLER, familyOf, nameOf, roomFor, years } from './sim/people';
 import { armfulMax, gatherEvery, gatherRadius, harvest, isLoad, loadSize, reapable } from './sim/gather';
 import { canGrow } from './sim/homes';
 import { beyond, palmRadius, shore, stepGrip, type Knocked } from './sim/palm';
@@ -46,12 +47,12 @@ import type { HandPose } from './render/hand';
 import { better, meets, tilesUnder, type GroundHit, type Meet } from './input/picking';
 import { Ui, type BuildPick } from './ui/hud';
 import { Conscience } from './ui/conscience';
-import { Menu } from './ui/menu';
+import { Menu, esc } from './ui/menu';
 import { ON_OFF } from './ui/settings';
 import { recall, remember } from './prefs';
 import { Worlds, browserStore, cardOf, nameFor, nameOf as worldName, newId, type WorldCard } from './worlds';
 import { PetCard } from './ui/petcard';
-import { HNAME, PET_STAGE_SCALE, keen, lesson, openGround, petStage, taught, type Habit } from './sim/pet';
+import { HNAME, PET_STAGE_SCALE, keen, lesson, openGround, petFull, petStage, taught, wronged, type Habit } from './sim/pet';
 import type { Held, Home, Struct, Vill } from './sim/world';
 
 /** Debug and test hook used by scripts/smoke.mjs. */
@@ -180,15 +181,19 @@ document.getElementById('bHere')!.onclick = () => {
 /** Write the world down. False if it could not be, or should not be. */
 function save(): boolean {
   if (params.has('nosave') || !keep || stash || leaving || elsewhere) return false;
+  let kept = false;
   try {
-    return keepSave(localStorage, sim.S);
+    kept = keepSave(localStorage, sim.S);
   } catch {
-    return false; // (storage blocked)
+    /* storage blocked */
   }
+  ui.unsaved(!kept); // (a lasting warning, with a way to keep it all the same)
+  return kept;
 }
 addEventListener('pagehide', () => save());
 addEventListener('visibilitychange', () => {
   if (document.hidden) save();
+  audio.away(document.hidden);
 });
 
 const canvas = document.getElementById('cv') as HTMLCanvasElement;
@@ -265,7 +270,7 @@ let spill = 0;
 /** A miracle has left the hand: the voices have their say, and its description gets out of the way. */
 const remark = (id: MiracleId): void => {
   ui.hush();
-  conscience.note(id === 'water' || id === 'fest' ? 'bless' : TOOL[id]!.side === 1 ? 'kindwork' : 'cruelwork');
+  conscience.note(id === 'water' && lately(sim.S) < BALANCE.stormBelow ? 'storm' : id === 'water' || id === 'fest' ? 'bless' : TOOL[id]!.side === 1 ? 'kindwork' : 'cruelwork');
 };
 /** What the Build tool is set to: a building, a home, a road, or taking things down. */
 let bsel: BuildPick = 'home';
@@ -302,6 +307,8 @@ const ui = new Ui({
     rig.flyTo(RH.x + 0.5, RH.y + 0.5, Math.min(rig.zoom, 0.35));
     sim.metRival();
   },
+  goHome: () => goHome(),
+  toFile: () => void toFile(stash ?? serialize(sim.S)).catch(() => ui.toast('The file could not be made')),
   helpClosed: () => {
     if (!sim.S.pet && !menu.mode && !params.has('nopet')) petCard.openChoose();
   },
@@ -510,7 +517,7 @@ const controls = new Controls(canvas, rig, {
     // far from home its strength has to come back first
     if (!sim.sandbox && reaching.grip < BALANCE.reach.again && at && beyond(sim.S, wrap(at.x), wrap(at.z)) > 0) {
       ui.answer('Here they have not learned your name. Your hand has no strength yet');
-      sim.emit({ k: 'sfx', id: 'no' });
+      audio.sfx('no'); // (not through the sim: the news beside it would be taken for the reason)
       return 'no';
     }
     const { v, store, flora: f, grain: g, at: met } = pickThing(cx, cy);
@@ -540,7 +547,7 @@ const controls = new Controls(canvas, rig, {
   noFinger: () => {
     if (menu.mode) return;
     ui.answer('Empty your hand first, and then you can draw');
-    sim.emit({ k: 'sfx', id: 'no' });
+    audio.sfx('no'); // (not through the sim: the news beside it would be taken for the reason)
   },
   person: () => sim.S.held?.k === 'v' && sim.S.held.v.tribe === 0,
   palmable: () => !menu.mode && tool === 'hand' && !sim.S.held && !sendMode && !tow && !fling && !rap && rig.dist <= BALANCE.palm.farthest && (sim.sandbox || reaching.grip > 0) && !(controls.pointer && overPet(controls.pointer.x, controls.pointer.y)),
@@ -568,7 +575,7 @@ const controls = new Controls(canvas, rig, {
   overPet: (cx, cy) => overPet(cx, cy),
   petSlap: (from, to) => {
     if (!sim.S.pet) return;
-    if (!lesson(sim.S)) conscience.note('unfair', true);
+    if (wronged(sim.S)) conscience.note('unfair', true);
     sim.petting = 0.9;
     sim.scold();
     rub.m = 0;
@@ -589,13 +596,13 @@ const controls = new Controls(canvas, rig, {
     rub.m = Math.min(1, rub.m + px / 620);
     rub.at = performance.now();
   },
-  petLet: () => {
-    // a pat teaches a little; a good long rub teaches much more
+  petLet: (pat) => {
+    // a pat is only friendly; a rub teaches, and a good long one teaches much more
     if (!sim.S.pet) return;
-    const h = lesson(sim.S);
+    const h = pat ? null : lesson(sim.S);
     if (h === 'mischief') conscience.note('praisebad', true);
     else if (h) conscience.note('teach');
-    sim.stroke(0.6 + rub.m * 0.9);
+    sim.stroke(pat ? BALANCE.petPat : 0.6 + rub.m * 0.9);
     R.pet.touch.joy = Math.max(R.pet.touch.joy, 0.8);
     sim.petting = 0.8;
     handAnim = { k: 'stroke', t: 0.5 };
@@ -607,7 +614,11 @@ const controls = new Controls(canvas, rig, {
     site.spin++;
     audio.sfx('grab');
   },
-  toolAt: (i) => barTools(sim.S, sandbox)[i] ?? null,
+  toolAt: (i) => {
+    const id = barTools(sim.S, sandbox)[i];
+    if (id === null) ui.gift();
+    return id ?? null;
+  },
   castable: (id) => isMiracle(id) && !sendMode,
   pourOut: (hit) => {
     trail.length = 0;
@@ -625,7 +636,8 @@ const controls = new Controls(canvas, rig, {
     if (!isMiracle(id)) return;
     if (swinging && v.thrown) {
       // it is paid for as it leaves the hand
-      if (!R.miracles.canThrow || !sim.hurl(id)) return;
+      if (!R.miracles.canThrow) return ui.toast('Three are in the air already. Let one land first');
+      if (!sim.hurl(id)) return;
       R.miracles.throw(id, R.hand.palm, v.vx, v.vy, v.vz);
       sim.emit({ k: 'sfx', id: 'throw' });
       remark(id);
@@ -787,7 +799,7 @@ function taker(h: Held | null): Home | Struct | null {
   if (b.tribe !== 0) return null;
   if (h.k === 'wood') return b.kind === 'home' ? (canGrow(b) ? b : null) : b.prog < 1 ? b : null;
   if (h.k !== 'v' || h.v.tribe !== 0) return null;
-  if (b.kind === 'home') return !h.more && (b.id === h.v.home || b.pop + 1 <= BMAX[b.lv]!) ? b : null;
+  if (b.kind === 'home') return !h.more && roomFor(S, h.v, b) ? b : null;
   return STRUCTS[b.k].cap > workersAt(S, b) && years(S, h.v) >= ADULT ? b : null;
 }
 
@@ -857,6 +869,15 @@ function pour(dt: number): void {
   for (; pick.t >= every && sendable(); pick.t -= every) letGo(sim.release(each)!, 0.45);
 }
 
+/** Food held out right over the creature is taken out of the hand, not dropped on its back. */
+function handFed(obj: Held): boolean {
+  const P = sim.S.pet, at = controls.pointer;
+  if (!P || !at || petFull(P) || (obj.k !== 'food' && obj.k !== 'grain' && obj.k !== 'tree') || !petAt(at.x, at.y, 0.22 * PET_STAGE_SCALE[petStage(P)]!)) return false;
+  R.sent(obj);
+  sim.landed(obj, P.x, P.y, false);
+  return true;
+}
+
 /** One piece of an armful leaves the palm, scattered by `wide`, with this much of a throw behind it. */
 function letGo(obj: Held, wide: number, v = { vx: 0, vy: 0, vz: 0, thrown: false }, i = 0): void {
   // (people step down off the fingertips; everything else slides out of the palm)
@@ -864,6 +885,7 @@ function letGo(obj: Held, wide: number, v = { vx: 0, vy: 0, vz: 0, thrown: false
   const x = wrap(p.x + Math.cos(a) * r), z = wrap(p.z + Math.sin(a) * r), y = folk && !v.thrown ? Math.max(p.y, standY(sim.S, x, z) + VILL_CENTRE) : p.y + (v.thrown ? 0.1 + Math.random() * 0.25 : -0.05) * size;
   // each flies a little differently, so an armful spreads as it goes
   const turn = v.thrown ? (Math.random() - 0.5) * (folk ? 0.32 : 0.5) : 0, k = v.thrown ? (folk ? 0.88 + Math.random() * 0.24 : 0.8 + Math.random() * 0.34) : 1, c = Math.cos(turn) * k, s = Math.sin(turn) * k;
+  if (!v.thrown && handFed(obj)) return;
   const vx = v.vx * c - v.vz * s + Math.cos(a) * wide, vz = v.vx * s + v.vz * c + Math.sin(a) * wide, vy = v.vy * k;
   const to = v.thrown ? undefined : meant(obj, wrap(p.x), wrap(p.z));
   R.sent(obj);
@@ -912,7 +934,9 @@ function release(): void {
   trail.length = 0;
   // it leaves from exactly where it was hanging
   const { p, q } = R.heldAt, x = wrap(p.x), y = p.y, z = wrap(p.z);
-  const obj = sim.release()!, to = v.thrown ? undefined : meant(obj, x, z);
+  const obj = sim.release()!;
+  if (!v.thrown && handFed(obj)) return;
+  const to = v.thrown ? undefined : meant(obj, x, z);
   if (physics) {
     physics.launch(obj, x, y, z, v.vx, v.vy, v.vz, v.thrown, 1, { x: q.x, y: q.y, z: q.z, w: q.w }, to);
     if (v.thrown) physics.setWalls(walls(x, z));
@@ -1017,6 +1041,7 @@ const nearness = (x: number, z: number) => Math.max(0, 1 - Math.hypot(wd(rig.fx,
 function showLesson(rdt: number): void {
   const P = sim.S.pet;
   if (learned && (learned.t -= rdt) <= 0) learned = null;
+  R.pet.quiet = controls.touching || !!learned; // (the words over its head say it all)
   if (!P || !R.pet.centre.visible || (!controls.touching && !learned)) return ui.lesson(null);
   const h = R.pet.headAt, sc = PET_STAGE_SCALE[petStage(P)]!, r = canvas.getBoundingClientRect();
   pp.set(h.x, h.y + 0.3 * sc - bendDrop(h.x, h.z), h.z).project(rig.camera);
@@ -1445,6 +1470,23 @@ function pickTool(id: ToolId): void {
   redrawBar();
 }
 
+/** The game waits while a card (Help, the choice of creature, the goal) lies over it, and goes on when it's put away. */
+let cardWaits = false;
+function mindCards(): void {
+  const on = ui.card && !stash && !menu.mode;
+  if (on === cardWaits) return;
+  cardWaits = on;
+  if (on) heldBefore = paused;
+  if (on ? !paused : paused && !heldBefore && !menu.mode) togglePause();
+}
+let heldBefore = false;
+
+/** Back to our own village. */
+function goHome(): void {
+  const H = sim.S.structs.find((s) => s.k === 'hearth' && s.tribe === 0), [x, y] = H ? [centreX(H), centreY(H)] : [sim.S.start[0] + 0.5, sim.S.start[1] + 0.5];
+  rig.flyTo(x, y, Math.min(rig.zoom, 0.35));
+}
+
 function togglePause(): boolean {
   paused = !paused;
   ui.setPaused(paused);
@@ -1574,6 +1616,17 @@ function openMenu(): void {
   menu.show('game');
 }
 
+/** Hand the player a world as a file. */
+async function toFile(raw: string): Promise<void> {
+  const S = deserialize(raw);
+  if (!S) throw new Error('it does not open');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+  a.download = `${worldName(S).replace(/[^\p{L}\p{N} '’-]/gu, '')}, day ${Math.floor(S.t / DAY) + 1}.hearthvale`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
 /** Save, then open the page again in the same world. Not without a save: then the game just goes on as it is. */
 function reopen(what: typeof errand): boolean {
   anew = false;
@@ -1651,13 +1704,9 @@ const menu: Menu = new Menu({
   },
   remove: (id) => shelf.drop(id),
   toFile: async (id) => {
-    const raw = id === here?.id ? (stash ?? serialize(sim.S)) : await shelf.raw(id), S = raw ? deserialize(raw) : null;
-    if (!raw || !S) throw new Error('it does not open');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
-    a.download = `${worldName(S).replace(/[^\p{L}\p{N} '’-]/gu, '')}, day ${Math.floor(S.t / DAY) + 1}.hearthvale`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    const raw = id === here?.id ? (stash ?? serialize(sim.S)) : await shelf.raw(id);
+    if (!raw) throw new Error('it does not open');
+    return toFile(raw);
   },
   fromFile: async (f) => {
     if (f.size > 4e7) throw new Error('too big');
@@ -1689,6 +1738,11 @@ const menu: Menu = new Menu({
       },
     },
     {
+      id: 'panels', group: 'Picture', name: 'Size of the panels', help: 'By itself, they grow on a big screen.',
+      choices: [{ value: 'auto', label: 'By itself' }, { value: '1', label: 'Normal' }, { value: '1.25', label: 'Large' }, { value: '1.5', label: 'Huge' }],
+      get: () => ui.size, set: (v) => { remember('hearthvale-panels', v); ui.size = v; },
+    },
+    {
       id: 'hands', group: 'Playing', name: 'Who builds',
       help: 'Both: you place workplaces and roads, and your people put up homes of their own too.',
       choices: [{ value: 'you', label: 'You' }, { value: 'both', label: 'Both' }, { value: 'them', label: 'They do' }],
@@ -1707,6 +1761,16 @@ const menu: Menu = new Menu({
   ],
 });
 document.addEventListener('fullscreenchange', () => menu.refresh());
+
+// a card over the game has the keyboard: Esc (or H) puts it away, and nothing reaches the world beneath
+addEventListener('keydown', (e) => {
+  if (!ui.card || menu.mode || stash) {
+    if (e.key === 'Home' && !menu.mode && !stash && !(e.target as HTMLElement).matches?.('input')) goHome();
+    return;
+  }
+  if (e.key === 'Escape' || (e.key.toLowerCase() === 'h' && !(e.target as HTMLElement).matches?.('input'))) ui.closeCard();
+  e.stopImmediatePropagation();
+}, true);
 
 /** Esc opens the menu, unless there is something in the hand to put down or something on the screen to close first. */
 addEventListener('keydown', (e) => {
@@ -1820,11 +1884,11 @@ function tooltip(): string | null {
   if (controls.carrying) return null;
   if (inHand() && S.held?.k === 'v') return performance.now() - restedAt > 700 ? `<b>${S.held.v.tribe ? 'Red tribe villager' : nameOf(S.held.v)}</b><br>Click to put them down, or click as your hand swings to throw them` : null;
   if (controls.palming || rap) return !rap && performance.now() - restedAt > 900 ? '<b>Hand down</b><br>Sweep slowly to herd people along, fling to bowl them over<br>Click to knock on a home, or on the Hearth to call everyone' : null;
-  if (sendMode) return `<b>Send ${S.pet?.name ?? ''}</b><br>Click the land where it should go and stay`;
+  if (sendMode) return `<b>Send ${esc(S.pet?.name ?? '')}</b><br>Click the land where it should go and stay`;
   if (S.pet && overPet(ptr.x, ptr.y)) {
     // the pet's face matters more than words: the note waits until the hand has rested a moment
     if (controls.touching || learned || performance.now() - restedAt < 900) return null;
-    return `<b>${S.pet.name}</b><br>${HNAME[S.pet.act ? S.pet.act.id : 'wander']}<br>Hold and rub to praise it, swipe hard across it to scold`;
+    return `<b>${esc(S.pet.name)}</b><br>${HNAME[S.pet.act ? S.pet.act.id : 'wander']}<br>Hold and rub to praise it, swipe hard across it to scold`;
   }
   if (tool === 'hand') {
     const { v, store: s, flora: f, grain } = aimed;
@@ -1835,13 +1899,13 @@ function tooltip(): string | null {
       return aboutVill(v) + (S.stat.drops + S.stat.throws < 6 ? '<br>Grab to carry, or hold still to gather a handful. Drop on a building to give a job, or beside somebody to make a match' : '');
     }
     if (s) {
-      return s === 'food' ? `<b>The food store</b><br>${Math.floor(S.food)} food<br>Hold to scoop some up: feed your pet, or give a family a feast` : `<b>The wood pile</b><br>${Math.floor(S.wood)} wood<br>Hold to scoop some up, then drop it on a building site`;
+      return s === 'food' ? `<b>The food store</b><br>${Math.floor(S.food)} food<br>Hold to scoop some up: feed your creature, or give a family a feast` : `<b>The wood pile</b><br>${Math.floor(S.wood)} wood<br>Hold to scoop some up, then drop it on a building site`;
     }
     if (f?.k === 'tree') return '<b>Tree</b><br>Click to pull it up, or hold to gather all those around it';
     if (f?.k === 'rock') return '<b>Rock</b><br>Click to pick it up, or hold to gather all those around it';
     if (hit && sim.crops.has(idx(hit.tx, hit.tz)) && !reapable(sim, idx(hit.tx, hit.tz)))
       return `<b>Wheat</b><br>${harvest(S) ? 'Cut a little while ago, and growing back' : season(S.t) === 0 ? 'Still green. It will be ripe in summer' : 'Only stubble now. It will be ripe again in summer'}`;
-    if (grain) return '<b>Ripe wheat</b><br>Hold to gather it in, then give it to a family, your pet or the store';
+    if (grain) return '<b>Ripe wheat</b><br>Hold to gather it in, then give it to a family, your creature or the store';
   }
   if (tool === 'build') return buildTip();
   if (!hit) return null;
@@ -1871,13 +1935,13 @@ function tooltip(): string | null {
   }
   if (b?.kind === 'struct' && b.tribe === 1)
     return b.k === 'shrine'
-      ? `<b>The Red tribe's shrine</b>${b.prog < 1 ? `<br>Building: ${Math.round(b.prog * 100)}%` : ''}<br>Homes near it are more loyal to their own ways`
+      ? `<b>The Red tribe's shrine</b>${b.prog < 1 ? `<br>Building: ${Math.floor(b.prog * 100)}%` : ''}<br>Homes near it are more loyal to their own ways`
       : `<b>The Red tribe's Hearth</b><br>${S.rival ? S.rival.joined : 0} of them have joined you so far` +
         (S.rival && S.rival.fest > 0 ? '<br>They are celebrating! Kindness counts double' : '');
   if (b?.kind === 'struct') {
-    const D = STRUCTS[b.k], n = workersAt(S, b), building = b.prog < 1 ? `<br>Building: ${Math.round(b.prog * 100)}%${lacking(b) > 0 ? `<br>${Math.floor(brought(b))} of ${D.wood} wood brought${S.wood < 1 ? '. The store is empty' : ''}` : ''}` : '';
+    const D = STRUCTS[b.k], n = workersAt(S, b), building = b.prog < 1 ? `<br>Building: ${Math.floor(b.prog * 100)}%${lacking(b) > 0 ? `<br>${Math.floor(brought(b))} of ${D.wood} wood brought${S.wood < 1 ? '. The store is empty' : ''}` : ''}` : '';
     if (b.k === 'pen')
-      return `<b>${S.pet ? S.pet.name + "'s pen" : D.name}</b>${building}<br>Sleeps here and rests twice as fast` +
+      return `<b>${S.pet ? esc(S.pet.name) + "'s pen" : D.name}</b>${building}<br>Sleeps here and rests twice as fast` +
         `<br>Bedding fertilises farms within ${BALANCE.penFertR} tiles`;
     if (b.k === 'nursery')
       return `<b>${D.name}</b>${building}<br>Homes within ${BALANCE.nurseryR} tiles have more children, and children come to play` +
@@ -1902,6 +1966,7 @@ function frame(now: number): void {
   fps += (1 / Math.max(rdt, 1e-3) - fps) * 0.05;
 
   // Fixed 10 Hz simulation; speed-ups run more ticks, capped so a slow frame can't spiral.
+  mindCards();
   if (!paused) {
     acc += rdt * speed;
     let n = 0;
@@ -1961,7 +2026,7 @@ function frame(now: number): void {
       // (a refusal comes with its own sound, and is said at once)
       const next = news[i + 1];
       if (next?.k === 'sfx' && next.id === 'no') ui.answer(e.msg);
-      else ui.toast(e.msg);
+      else ui.toast(e.msg, e.big);
     }
     else if (e.k === 'sfx') audio.sfx(e.id);
     else if (e.k === 'strike') audio.strike(e.what, nearness(e.x, e.y));

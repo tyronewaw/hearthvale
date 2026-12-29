@@ -21,16 +21,18 @@ try {
     const c = document.getElementById('cv'), k = document.createElement('canvas'), out = [], shots = [];
     k.width = 800; k.height = 500;
     const g = k.getContext('2d', { willReadFrequently: true });
-    let was = null;
+    let was = null, seen = false;
     for (let i = 0; i < o.frames; i++) {
       r.fx = (x - Math.sin(o.yaw) * o.step * i + N) % N; r.fz = (y - Math.cos(o.yaw) * o.step * i + N) % N; r.yaw = o.yaw + o.turn * i; r.apply();
       window.__step(0.001); // (no time passes, so only the camera moves)
       g.drawImage(c, 0, 0, 800, 500);
       const d = g.getImageData(0, 0, 800, 500).data;
+      seen ||= d.some((v, j) => j % 4 < 3 && v > 40);
       if (was) { let big = 0; for (let j = 1; j < d.length; j += 4) if (Math.abs(d[j] - was[j]) > 36) big++; out.push(big); }
       was = d;
       if (o.film) shots.push(c.toDataURL('image/jpeg', 0.9));
     }
+    if (!seen) throw new Error('the picture is black: nothing was drawn, so nothing was checked');
     return { out, shots };
   }, { zoom: Number(o.zoom ?? 0.25), yaw: Number(o.yaw ?? 0.7), step: Number(o.step ?? 0.12), frames: Number(o.frames ?? 60), turn: Number(o.turn ?? 0), film: !!o.film });
   res.shots.forEach((s, i) => writeFileSync(`shots/pops-${o.film}-${String(i).padStart(3, '0')}.jpg`, Buffer.from(s.split(',')[1], 'base64')));

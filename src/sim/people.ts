@@ -97,6 +97,43 @@ export function moveIn(c: Ctx, v: Vill, b: Home): void {
   b.pop++;
 }
 
+/** Whoever would not stay in one home without the other: husband or wife and the children they are bringing up, or for a child its parents, brothers and sisters. */
+function closest(S: State, v: Vill): Vill[] {
+  const young = (o: Vill) => years(S, o) < ADULT, f = familyOf(S, v), elders = young(v) ? [f.ma, f.pa] : [v, f.mate], out = new Set<Vill>();
+  // (a parent's new partner counts too)
+  if (young(v)) for (const p of elders.slice()) if (p) elders.push(familyOf(S, p).mate);
+  for (const p of elders) {
+    if (!p || p.tribe !== v.tribe) continue;
+    out.add(p);
+    for (const k of familyOf(S, p).kids) if (young(k) && k.tribe === v.tribe) out.add(k);
+  }
+  out.delete(v);
+  return [...out];
+}
+
+/** Whoever would come along if v moved to b. */
+const comingToo = (S: State, v: Vill, b: Home): Vill[] => closest(S, v).filter((o) => o.home !== b.id);
+
+/** Is there room at b for v, and for the family that comes along? (settleIn's own question, asked before they are let go of) */
+export const roomFor = (S: State, v: Vill, b: Home): boolean => v.home === b.id || b.pop + 1 + comingToo(S, v, b).length <= BMAX[b.lv]!;
+
+/** The hand puts someone down at another home: they move in, and their family comes along. If there is no room for them all, nobody goes (they'd only walk straight back). */
+export function settleIn(c: Ctx, v: Vill, b: Home): 'in' | 'full' | { why: string } {
+  if (v.home === b.id) return 'in';
+  const S = c.S, kin = comingToo(S, v, b);
+  if (!roomFor(S, v, b)) {
+    if (!kin.length) return 'full';
+    return { why: `${nameOf(v)} won't leave the family behind, and there is no room here for all ${kin.length + 1}` };
+  }
+  moveIn(c, v, b);
+  for (const o of kin) {
+    const old = homeById(S, o.home);
+    if (o.in && old && S.vills.includes(o)) stepOut(o, old); // (they walk over)
+    moveIn(c, o, b);
+  }
+  return 'in';
+}
+
 const roomIn = (b: Home): boolean => b.pop < BMAX[b.lv]!;
 
 /** Fill a home with n people who belong together: couples, their children, and in a big house a grandparent. */
@@ -158,15 +195,20 @@ export function suited(S: State, a: Vill, b: Vill): boolean {
  */
 export function match(c: Ctx, v: Vill): Vill | null {
   const S = c.S;
-  let best: Vill | null = null, bd = 1.25;
+  let best: Vill | null = null, bd = 1.25, close: Vill | null = null, cd = 3.5;
   for (const o of S.vills) {
     if (o === v || o.in || !(o.id === v.mate || suited(S, v, o))) continue;
     const d = tdist(o.x, o.y, v.x, v.y);
     if (d < bd) {
       bd = d;
       best = o;
+    } else if (d < cd) {
+      cd = d;
+      close = o;
     }
   }
+  // (until it has worked once, a near miss is worth a word)
+  if (!best && close && v.tribe === 0 && !S.hinted.match) c.emit({ k: 'toast', msg: `A little closer: put ${nameOf(v)} down right beside ${nameOf(close)}` });
   if (!best) return null;
   const fresh = best.id !== v.mate;
   if (fresh) wed(c, v, best);

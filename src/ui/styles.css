@@ -141,6 +141,7 @@ b{font-weight:700}
 /* a miracle resting after use: a shade over the stone, drawing back like a clock's hand */
 .rest{position:absolute;inset:0;border-radius:inherit;background:conic-gradient(rgba(24,30,58,.62) calc(var(--rest,0)*360deg),transparent 0);pointer-events:none}
 .tool.poor:not(.locked) .stone .g{opacity:.45}.tool.poor:not(.locked) em{color:#ff9d86}
+.tool.half:not(.locked) .stone .g{-webkit-mask:linear-gradient(to top,#000 calc(var(--have,1)*100%),rgba(0,0,0,.28) 0);mask:linear-gradient(to top,#000 calc(var(--have,1)*100%),rgba(0,0,0,.28) 0)}.tool.half:not(.locked) em{color:#ffc27a}
 .tool u{text-decoration:none}
 /* a gift not yet given: an unlit stone whose rim fills with gold, or with embers */
 .gift .stone{--g1:#b9c3dc;background:radial-gradient(circle at 50% 45%,rgba(60,74,120,.55),rgba(24,32,62,.72) 72%);box-shadow:0 4px 9px rgba(12,18,38,.35)}
@@ -192,6 +193,12 @@ b{font-weight:700}
 .modal{position:fixed;inset:0;background:radial-gradient(ellipse at 50% 40%,rgba(16,24,48,.35),rgba(12,18,38,.78));display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
 .modal.show{display:flex}
 .card{max-width:520px;width:100%;max-height:94vh;padding:30px 34px 28px;overflow:auto;background:var(--weave),linear-gradient(172deg,#2b3f6b,#1c2a4a)}
+#help .card{display:flex;flex-direction:column;overflow:hidden;padding-bottom:22px}
+#help .scroll{overflow:auto;min-height:0;margin-right:-18px;padding-right:18px;scrollbar-width:thin;scrollbar-color:rgba(243,232,208,.35) transparent}
+#help:not(.begin) .scroll{mask-image:linear-gradient(#000 calc(100% - 34px),transparent);padding-bottom:20px}
+#help .acts{margin-top:0;padding-top:16px;border-top:1px solid rgba(243,232,208,.16)}
+#help.begin :is(details,.more){display:none}#help.begin .keys{border-bottom:0;margin:0;padding-bottom:4px}
+#help:not(.begin) small{display:none}
 .card::after{inset:8px}
 .card.wide{max-width:800px}
 .card h2{font:600 40px/1 var(--head);margin:0 0 9px;color:#ffd58a}
@@ -233,7 +240,12 @@ label.nm input{font:inherit;padding:9px 12px;width:190px;border:0;border-radius:
 @media(max-width:1120px){body:not(.m) .tool{width:62px}body:not(.m) .stone{width:52px;height:52px;font-size:33px}}
 @media(min-width:900px) and (max-width:1300px){body:not(.m) #dock{left:max(50%,652px)}}
 @media(max-height:700px){body:not(.m) #quest:not(:hover) p,body:not(.m) #quest small{display:none}body:not(.m) #quest{padding:11px 17px}}
-@media(max-height:760px){#petp .body #habits,#petp #petTricks{display:none}}
+/* short screens: the creature's habits side by side, and out of the way while there is something to build */
+@media(max-height:820px){#petp #habits{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}#petp .habit{font-size:13px}#petp .pips i{width:5px;height:5px}#petp #petTricks{font-size:13px}body:has(#sub.show) #petp :is(#habits,#petTricks){display:none}}
+@media(max-height:600px){#petp .body #habits,#petp #petTricks{display:none}}
+/* what there is to build lies to the right of the quest, never over it */
+@media(min-width:900px) and (max-width:1480px){body:not(.m) #sub{--w:min(903px,100vw - 296px);max-width:var(--w);position:relative;left:max(0px,280px + var(--w)/2 - max(50vw,652px))}}
+@media(min-width:1301px) and (max-width:1480px){body:not(.m) #sub{left:max(0px,280px + var(--w)/2 - 50vw)}}
 
 /* small screens */
 body.m #left{width:auto;max-width:46vw;gap:7px;left:calc(8px + env(safe-area-inset-left));top:calc(8px + env(safe-area-inset-top))}
@@ -276,8 +288,8 @@ body.m .pc{display:grid;grid-template-columns:74px 1fr;column-gap:12px;padding:9
 #voice b{display:block;font:600 19px/1.1 var(--head);color:#ffd58a}
 #voice.pocket b{color:#a9c0ee}
 @keyframes perch{50%{transform:translateY(-2.500px) rotate(-2deg)}}
-@media (max-width:1460px){#voice{bottom:132px;width:290px}}
-@media (max-width:1100px){#voice{width:280px}}
+@media (max-width:1460px){#voice{left:auto;right:calc(16px + env(safe-area-inset-right));width:290px}}
+@media (max-width:1100px){#voice{bottom:132px;width:280px}}
 @media (prefers-reduced-motion:reduce){#voice svg{animation:none}}
 /* the shapes of drawn blessings: a line of light with a dot where it starts */
 .shape{width:48px;height:48px;overflow:visible}
@@ -382,3 +394,12 @@ body.menued :is(#left,#right,#dock,#toast,#voice,#tip,#lesson,#stats){visibility
 @media(max-height:640px){#banner h1{width:240px;margin-bottom:0}#menuList button{font-size:22px}#menuList .main{font-size:27px}#banner .in{padding-top:52px;padding-bottom:40px}}
 @media(max-width:899px){#banner{left:8px;width:270px}#banner .in{padding-inline:14px}#banner h1{width:230px}#banner .loops i:nth-child(4),#banner .loops i:nth-child(5){display:none}#menuList button{padding-left:46px}#menuPage{left:290px;width:calc(100vw - 300px);padding:18px}.worlds li{grid-template-columns:1fr}}
 @media(max-width:640px){#banner{left:50%;margin-left:-150px;width:300px}#menuPage{left:8px;width:calc(100vw - 16px);max-height:92vh}}
+
+/* there is no room to save the world: this stays until there is */
+#unsaved{position:fixed;top:calc(18px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:16px;width:max-content;max-width:min(620px,calc(100vw - 620px));padding:12px 18px;font-size:15px;line-height:1.3}
+#unsaved[hidden]{display:none}#unsaved b{display:block;font:600 20px/1.15 var(--head);color:#ffb08a}#unsaved .btn{flex:none}
+body.full #toast{top:calc(128px + env(safe-area-inset-top))}
+body.menued #unsaved{visibility:hidden}
+#folk{cursor:pointer}
+/* the panels grow with the screen, or as big as the player likes (Settings) */
+:is(#left,#right,#dock,#toast,#voice,#unsaved,#tip,#lesson,.modal .card){zoom:var(--ui,1)}

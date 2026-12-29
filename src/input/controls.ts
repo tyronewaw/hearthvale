@@ -5,6 +5,7 @@ import { bendDrop } from '../render/bend';
 import type { CameraRig } from '../render/camera-rig';
 import type { Pt } from './gesture';
 import { pickGround, type GroundHit } from './picking';
+import { Touch } from './touch';
 
 export interface ControlsHost {
   state(): State;
@@ -45,8 +46,8 @@ export interface ControlsHost {
   petSlap(from: { x: number; y: number }, to: { x: number; y: number }): void;
   /** The hand is on the pet and has rubbed it this many pixels further. */
   petRub(px: number): void;
-  /** The hand has left the pet after stroking it. */
-  petLet(): void;
+  /** The hand has left the pet after stroking it (or only patting it). */
+  petLet(pat: boolean): void;
   /** Is this a blessing that's held in the hand, to be poured or thrown? */
   castable(id: ToolId): boolean;
   /** Begin to pour the held miracle out here. False if it can't be. */
@@ -106,6 +107,8 @@ interface Drag {
   crowd: boolean;
   /** Taken for a walk since the press, so it is one person being carried and not a hold. */
   strayed?: boolean;
+  /** The hand is on the creature: what it has done there. */
+  touch?: Touch;
   /** Recent pointer speed (pixels a millisecond) and when it was measured. */
   v: number;
   vt: number;
@@ -368,6 +371,7 @@ export class Controls {
         // the pet can be stroked, never picked up
         this.drag.mode = 'pet';
         this.drag.moved = true;
+        this.drag.touch = new Touch(e.clientX, e.clientY, this.drag.t0);
       } else {
         const got = this.host.tryGrab(e.clientX, e.clientY);
         if (got) {
@@ -431,8 +435,9 @@ export class Controls {
       if (d.mode === 'carry' && d.crowd && Math.hypot(dx, dy) > 45) d.crowd = false;
       if (Math.hypot(dx, dy) > 14) d.strayed = true;
       if (d.mode === 'pet') {
-        // rubbing praises; a hard swipe across it is a slap
-        if (d.v > 2.6 && Math.hypot(dx, dy) > 90 && !d.rep) {
+        // rubbing praises; a swipe across it is a slap (a hard one lands at once, any other when the button is up)
+        d.touch!.add(e.clientX, e.clientY, nowT);
+        if (d.touch!.hard && !d.rep) {
           d.rep = true;
           this.host.petSlap({ x: d.x, y: d.y }, { x: e.clientX, y: e.clientY });
         } else if (!d.rep) this.host.petRub(px);
@@ -570,7 +575,10 @@ export class Controls {
       return;
     }
     if (d?.mode === 'pet') {
-      if (!d.rep) this.host.petLet();
+      if (d.rep) return;
+      const how = cancel ? 'pat' : d.touch!.means(!this.host.overPet(e.clientX, e.clientY));
+      if (how === 'slap') this.host.petSlap({ x: d.x, y: d.y }, { x: e.clientX, y: e.clientY });
+      else this.host.petLet(how === 'pat');
       return;
     }
     if (!d || cancel || d.moved || d.rep) return;

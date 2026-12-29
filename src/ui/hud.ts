@@ -2,9 +2,12 @@ import { BALANCE } from '../sim/balance';
 import { STRUCTS, STRUCT_KINDS, TOOL, inPlay, isMiracle, type StructKind, type ToolId } from '../sim/defs';
 import { DAY, HANDS, SEASONS, season, tod, type Hands, type State } from '../sim/world';
 import { CALLS, SHAPES, shapeOf, shapeSvg, type Shape } from '../input/gesture';
-import { costOf, rested } from '../sim/miracles';
+import { costOf, toPour, rested } from '../sim/miracles';
 import { lately } from '../sim/nature';
 import { glyph, picture } from './icons';
+import { News, same } from './news';
+import { panelScale } from './scale';
+import { recall } from '../prefs';
 import { blueHomes, tribePop } from '../sim/village';
 import { QUESTS } from '../sim/quests';
 import { WANTS, askFor, dailyPower, might, powerCap, prayerPower, wants } from '../sim/belief';
@@ -39,6 +42,10 @@ export interface UiHandlers {
   rescued(): void;
   /** The welcome screen was dismissed (a new player chooses their pet next). */
   helpClosed(): void;
+  /** Fly back to our own village. */
+  goHome(): void;
+  /** Keep the world in a file (there is no room to save it). */
+  toFile(): void;
   toggleSound(): boolean;
   toggleVoices(): boolean;
   /** Look at the Red tribe's village. */
@@ -55,7 +62,7 @@ function face(id: string, g: string, name: string): void {
 
 /** The HTML overlay: HUD, toolbar, toasts, tooltips and modals. Reads sim state, never writes it. */
 export class Ui {
-  private toastQ: string[] = [];
+  private news = new News();
   private toastOn = false;
   private toastT: ReturnType<typeof setTimeout> | undefined;
   private toastAt = 0;
@@ -96,10 +103,11 @@ export class Ui {
     };
     addEventListener('appinstalled', () => ($('bInstall').hidden = true));
     $('quest').onclick = () => $('quest').classList.toggle('open');
-    $('bStart').onclick = () => {
-      this.toggleHelp(false);
-      this.h.helpClosed();
-    };
+    $('bStart').onclick = () => this.toggleHelp(false);
+    $('folk').onclick = () => this.h.goHome();
+    $('bUnsaved').onclick = () => this.h.toFile();
+    // a round button pressed with the mouse gives the keyboard back to the game, or Space would press it again
+    for (const id of ['left', 'right', 'dock', 'unsaved']) $(id).addEventListener('click', (e) => e.detail > 0 && (document.activeElement as HTMLElement | null)?.blur());
     $('bRescue').onclick = () => {
       $('rescue').classList.remove('show');
       this.h.rescued();
@@ -116,14 +124,50 @@ export class Ui {
     };
     const setLayout = () => {
       document.body.classList.toggle('m', innerWidth < 900 || innerHeight < 560);
+      this.size = this.wants;
     };
     setLayout();
     addEventListener('resize', setLayout);
+    this.size = recall('hearthvale-panels', 'auto');
+  }
+
+  /** How big the panels are: 'auto' (they grow with a big screen) or a number. */
+  private z = 1;
+  private wants = 'auto';
+  get size(): string {
+    return this.wants;
+  }
+  set size(v: string) {
+    this.wants = v;
+    this.z = panelScale(v, innerWidth, innerHeight);
+    document.documentElement.style.setProperty('--ui', String(this.z));
   }
 
   toggleHelp(show?: boolean, begin = false): void {
-    $('help').classList.toggle('show', show);
-    $('bStart').textContent = begin ? 'Begin' : 'Close';
+    const el = $('help'), was = el.classList.contains('show'), now = show ?? !was;
+    el.classList.toggle('show', now);
+    if (now) {
+      // (a new player gets the short of it)
+      el.classList.toggle('begin', begin);
+      $('helpT').textContent = begin ? 'Welcome to Hearthvale' : 'How to play';
+      $('bStart').textContent = begin ? 'Begin' : 'Close';
+      el.querySelector('.scroll')!.scrollTop = 0;
+    } else if (was) this.h.helpClosed();
+  }
+
+  /** A card lies over the game, which waits for it. */
+  get card(): boolean {
+    return !!document.querySelector('.modal.show');
+  }
+  /** Esc: put away a card that only needed reading. */
+  closeCard(): void {
+    if ($('help').classList.contains('show')) this.toggleHelp(false);
+    else $('win').classList.remove('show');
+  }
+  /** There is no room to save the world (or there is again). */
+  unsaved(on: boolean): void {
+    $('unsaved').hidden = !on;
+    document.body.classList.toggle('full', on);
   }
 
   /** The Voices button only shows once the game has recorded voices. */
@@ -181,6 +225,11 @@ export class Ui {
     el.classList.add('peek');
     clearTimeout(this.descT);
     if (!stay) this.descT = window.setTimeout(() => el.classList.remove('peek'), id === 'build' ? 500 : 7000);
+  }
+
+  /** One of the empty places was asked for by its key: say what will fill it. */
+  gift(): void {
+    this.describe(null, 'home', false);
   }
 
   /** The line has been read: a miracle has left the hand, and there is something better to look at. */
@@ -258,7 +307,7 @@ export class Ui {
     if (this.barAll) return;
     this.bar.forEach((id, i) => {
       if (!id) {
-        const need = BALANCE.nature.tier[i === this.bar.length - 1 ? 1 : 0]![0]!, way = lately(S), el = $('t-gift' + i);
+        const need = BALANCE.nature.tier[i === this.bar.length - 1 ? 1 : 0]![0]!, way = S.nature, el = $('t-gift' + i);
         el.style.setProperty('--near', String(Math.min(1, Math.abs(way) / need)));
         el.classList.toggle('dark', way < 0);
         return;
@@ -267,7 +316,10 @@ export class Ui {
       const el = $('t-' + id), cost = costOf(S, id), u = el.querySelector('u');
       if (u) u.textContent = String(cost);
       el.style.setProperty('--rest', String(1 - rested(S, id)));
-      el.classList.toggle('poor', S.faith < cost * (id === 'fest' ? 1 : BALANCE.miracles.least));
+      el.classList.toggle('poor', S.faith < toPour(S, id));
+      // enough to pour, not to throw: its picture fills up as the power gathers
+      el.classList.toggle('half', id !== 'fest' && S.faith < cost && S.faith >= toPour(S, id));
+      el.style.setProperty('--have', String(Math.min(1, S.faith / cost)));
     });
   }
 
@@ -354,33 +406,30 @@ export class Ui {
     }
     el.innerHTML = html;
     el.style.display = 'block';
-    el.style.left = Math.max(8, Math.min(innerWidth - Math.min(290, innerWidth - 16), x + 22)) + 'px';
-    el.style.top = Math.max(8, y - 80) + 'px';
+    const z = this.z, W = innerWidth / z; // (the panel's own pixels, which may be bigger than the screen's)
+    el.style.left = Math.max(8, Math.min(W - Math.min(290, W - 16), x / z + 22)) + 'px';
+    el.style.top = Math.max(8, y / z - 80) + 'px';
   }
 
-  toast(m: string): void {
+  toast(m: string, big = false): void {
     // the same news with new numbers replaces the old, so pouring an armful doesn't queue up a dozen lines
-    const same = (s: string | null) => s?.replace(/\d+/g, '') === m.replace(/\d+/g, ''), i = this.toastQ.findIndex(same);
-    if (i >= 0) return void (this.toastQ[i] = m);
-    if (this.toastOn && $('toast').classList.contains('show') && same($('toast').textContent)) return void ($('toast').textContent = m);
-    if (this.toastQ.length > 4) return;
-    this.toastQ.push(m);
+    if (this.toastOn && $('toast').classList.contains('show') && same($('toast').textContent, m)) return void ($('toast').textContent = m);
+    this.news.add(m, big);
     if (!this.toastOn) this.nextToast();
   }
 
   /** Say why something the player just did can't be done. It doesn't wait for the news to finish: an answer that comes ten seconds later is none. */
   answer(m: string): void {
     const el = $('toast'), was = el.textContent;
-    this.toastQ = this.toastQ.filter((s) => s !== m);
-    if (this.toastOn && el.classList.contains('show') && was && was !== m && performance.now() - this.toastAt < 1300) this.toastQ.unshift(was); // (hardly read yet)
-    this.toastQ.unshift(m);
+    if (this.toastOn && el.classList.contains('show') && was && was !== m && performance.now() - this.toastAt < 1300) this.news.first(was); // (hardly read yet)
+    this.news.first(m);
     clearTimeout(this.toastT);
     this.nextToast();
   }
 
   private nextToast(): void {
     const el = $('toast');
-    const m = this.toastQ.shift();
+    const m = this.news.next();
     if (m === undefined) {
       this.toastOn = false;
       el.classList.remove('show');
@@ -404,7 +453,8 @@ export class Ui {
     const el = $('lesson');
     el.classList.toggle('show', !!o);
     if (!o) return;
-    el.style.transform = `translate(${Math.max(110, Math.min(innerWidth - 110, o.x)).toFixed(1)}px,${Math.max(150, o.y).toFixed(1)}px)`;
+    const z = this.z;
+    el.style.transform = `translate(${Math.max(110, Math.min(innerWidth / z - 110, o.x / z)).toFixed(1)}px,${Math.max(150, o.y / z).toFixed(1)}px)`;
     el.querySelector('b')!.textContent = o.title;
     el.querySelector('span')!.textContent = o.text;
     const bar = (q: string, from: number, to: number) => {

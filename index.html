@@ -30,7 +30,7 @@
    <div class="res" data-g="food" title="Food from farms and fishing. Homes grow slowly without it."><b id="hfo">0</b><span>food</span></div>
    <div class="res" data-g="wood" title="Wood for building."><b id="hwo">0</b><span>wood</span></div>
   </div>
-  <div id="folk" data-g="folk"><div><p><b id="hp">0</b> villagers <span id="hpg"></span></p><div class="meter" id="hpm"><i id="hpb"></i></div><p class="opt"><span id="hh"></span>, <span id="hw"></span></p><p class="opt" id="hfam"></p></div></div>
+  <div id="folk" data-g="folk" title="Click to fly home to your village (or press Home)"><div><p><b id="hp">0</b> villagers <span id="hpg"></span></p><div class="meter" id="hpm"><i id="hpb"></i></div><p class="opt"><span id="hh"></span>, <span id="hw"></span></p><p class="opt" id="hfam"></p></div></div>
   <div id="wants" hidden><span>They ask for</span><div id="wantl"></div></div>
   <button id="hrr" hidden title="The Red tribe. Win them over with big homes and Shrines near them, festivals, miracles and a kind creature. Click to go and look."><span id="hrl">Red tribe</span><b id="hr">0</b></button>
  </div>
@@ -58,7 +58,7 @@
    <div class="seg" role="group" aria-label="Leash"><button class="btn" id="lFree">Free</button><button class="btn" id="lFollow">Follow</button><button class="btn" id="lStay">Stay</button><button class="btn" id="bSend">Send</button></div>
    <div id="habits"></div>
    <div class="mood" id="petTricks"></div>
-   <div class="pbtns"><button class="btn" id="bFeed">Feed</button><button class="btn" id="bPen" title="Send your pet home to its pen">Pen</button><button class="btn" id="bFind">Find</button></div>
+   <div class="pbtns"><button class="btn" id="bFeed">Feed</button><button class="btn" id="bPen" title="Send your creature home to its pen">Pen</button><button class="btn" id="bFind">Find</button></div>
   </div>
  </div>
 </div>
@@ -68,14 +68,16 @@
  <div id="bar"></div>
 </div>
 <div id="toast" class="cloth" role="status" aria-live="polite"></div>
+<div id="unsaved" class="cloth" role="alert" hidden><span><b>Your world is not being saved</b>This browser has no room left for it. Keep it in a file, which the main menu can open again.</span><button class="btn go" id="bUnsaved">Save to a file</button></div>
 <div id="voice" class="cloth" role="status" aria-live="polite"></div>
 <div id="lesson" aria-hidden="true"><b></b><div class="scale"><u></u><s></s><i></i></div><span></span></div>
 <div id="stats" class="cloth"></div>
 <div id="tip" class="cloth"></div>
 
 <div id="help" class="modal"><div class="card cloth wide">
- <h2>Welcome to Hearthvale</h2>
- <p class="lead">You are the gentle spirit of a little round world and its blue tribe. Guide your people with your hand, raise a creature, and watch the village grow.</p>
+ <div class="scroll">
+ <h2 id="helpT">Welcome to Hearthvale</h2>
+ <p class="lead">You are the god of a little round world and its blue tribe. Guide them with your hand, raise a creature, and be kind or cruel: all of it will show.</p>
  <div class="steps">
   <div><i class="stone" data-g="totem"></i><b>Give them room</b><span>The more flat, open land round a home, the bigger it grows. Set the Totem out on the plain to show people where to settle, and clear away trees and rocks that stand in the way.</span></div>
   <div><i class="stone" data-g="hand"></i><b>Put people to work</b><span>Click a villager to pick them up, then click a building to give them that job. Hold still on one to scoop up a handful. Hold the button on trees, rocks, ripe wheat or the stores to sweep up an armful, then pour it on a building site, a family or your creature.</span></div>
@@ -86,14 +88,16 @@
   <div><dt>Hold left</dt><dd>gather an armful, or lay your hand on the land</dd></div>
   <div><dt>Click as your hand swings</dt><dd>throw what's in it</dd></div>
   <div><dt>Right-drag, or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>move over the land</dd></div>
-  <div><dt>Double right-click</dt><dd>fly there</dd></div>
+  <div class="more"><dt>Double right-click</dt><dd>fly there</dd></div>
   <div><dt>Middle-drag, or <kbd>Q</kbd><kbd>E</kbd></dt><dd>turn and tilt</dd></div>
   <div><dt>Scroll</dt><dd>zoom, right down to your creature's nose</dd></div>
   <div><dt>Hold <kbd>G</kbd> and move</dt><dd>draw a miracle</dd></div>
-  <div><dt><kbd>1</kbd> to <kbd>6</kbd></dt><dd>pick a tool</dd></div>
-  <div><dt><kbd>Esc</kbd></dt><dd>back to your hand, then the menu</dd></div>
+  <div><dt><kbd>1</kbd> to <kbd>8</kbd></dt><dd>pick a tool or a miracle</dd></div>
+  <div class="more"><dt><kbd>Esc</kbd></dt><dd>back to your hand, then the menu</dd></div>
   <div><dt><kbd>Space</kbd></dt><dd>pause</dd></div>
-  <div><dt><kbd>B</kbd></dt><dd>show or hide borders</dd></div>
+  <div class="more"><dt><kbd>Home</kbd></dt><dd>fly back to your village</dd></div>
+  <div class="more"><dt><kbd>H</kbd></dt><dd>open this again</dd></div>
+  <div class="more"><dt><kbd>B</kbd></dt><dd>show or hide borders</dd></div>
  </dl>
  <details><summary>Draw your miracles</summary>
   <p>Hold <kbd>G</kbd> and move the mouse to draw one of these on the land in a single stroke. Start at the dot, or at the other end. The line changes colour when the land knows the word; let go, and the miracle is in your hand to pour or throw.</p>
@@ -121,11 +125,12 @@
   <p>You both have a nature. Kind deeds make your hand pale and golden and your creature bright; slaps and mischief turn them dark. Two small voices will tell you what they think.</p></details>
  <details><summary>The Red tribe</summary>
   <p>They live on a far shore, and nobody fights. Win them over with big homes and Shrines near them, festivals, miracles on their land and a kind creature. Their flags turn blue as they warm to you. When they hold a festival of their own, kindness counts double. Carry their wanderers into your land and they join you.</p></details>
- <div class="acts"><button class="btn go" id="bStart">Begin</button><small>Your world saves itself in this browser. The <a href="./legacy/">original 2D prototype</a> is still here to play.</small></div>
+ </div>
+ <div class="acts"><button class="btn go" id="bStart">Begin</button><small>Press <kbd>H</kbd> at any time for more: drawing miracles, gathering, building, families. Your world saves itself in this browser, where the <a href="./legacy/">original 2D prototype</a> is still here to play.</small></div>
 </div></div>
 
 <div id="choose" class="modal"><div class="card cloth wide">
- <h2>Choose your god pet</h2>
+ <h2>Choose your creature</h2>
  <p class="lead">A companion to watch over your world. It grows its own habits from how you treat it.</p>
  <div class="choose" id="petCards"></div>
  <div class="acts"><label class="nm">Name <input id="petNameIn" maxlength="14" value="Wooly"></label><button class="btn go" id="bChoose">Choose</button></div>

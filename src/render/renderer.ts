@@ -22,7 +22,7 @@ import { turnLeaves } from './particles';
 import { Flora, crownColour, rockColour } from './flora';
 import { Grass } from './grass';
 import { GroundMaps, groundUniforms } from './ground';
-import { setClearView, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
+import { setClearView, hazeAt, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
 import { Goods } from './goods';
 import { Graves } from './graves';
 import { Leash } from './leash';
@@ -784,6 +784,7 @@ export class GameRenderer {
     const dist = this.rig.dist, fog = this.scene.fog as Fog;
     fog.near = dist * 0.95;
     fog.far = dist + (N > SMALL ? 72 + 26 * this.rig.height : 48); // (there is further to see on a big planet)
+    hazeAt.value.set(fog.near, fog.far);
 
     const hover = view.hover, tool = view.tool;
     const showMarker = !!hover && (tool === 'raise' || tool === 'lower' || tool === 'totem');

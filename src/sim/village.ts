@@ -13,7 +13,7 @@ import type { SimEvent, SparkKind } from './events';
 import { awe, feeling, gainPower, harm } from './belief';
 import { mark } from './land';
 import { canGrow, faceHome, homeAtWork, workOn, workside } from './homes';
-import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, passAway, reborn, restingPlace, reunion, years } from './people';
+import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, passAway, reborn, restingPlace, reunion, settleIn, years } from './people';
 import { freeTile } from './gather';
 import { stepCall, stepHerd, underPalm, type HandOnLand } from './palm';
 import { hash2, type Rng } from './rng';
@@ -133,6 +133,11 @@ export function nearWater(S: State, x: number, y: number): [number, number] | nu
   for (const [dx, dy] of D8) if (isWater(S, x + dx, y + dy)) return [dx, dy];
   return null;
 }
+
+/** How far foresters go from their camp, for trees and to plant. */
+export const FOREST = 5;
+/** The trees round a building at (x, y) that foresters would go to. */
+export const treesFor = (S: State, x: number, y: number, sz: number): number => countTrees(S, Math.floor(x + sz / 2), Math.floor(y + sz / 2), FOREST);
 
 export function countTrees(S: State, x: number, y: number, r: number): number {
   let n = 0;
@@ -745,6 +750,15 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
   if (w.carry && !w.goal) w.carry = 0;
 }
 
+/** Somewhere a forester may plant: bare ground off the roads, out of the fields round a home, and with a way left between the trees. */
+function mayPlant(c: Ctx, x: number, y: number): boolean {
+  const S = c.S, t = idx(x, y);
+  if (isWater(S, x, y) || S.tree[t] || S.rock[t] || c.bmap[t] || c.crops.has(t) || c.net.dist[t]! <= ROAD.verge) return false;
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (c.crops.has(idx(x + i, y + j)) || c.bmap[idx(x + i, y + j)]) return false;
+  if (countTrees(S, x, y, 1) > 3) return false;
+  return !S.homes.some((b) => Math.abs(wd(b.x, x)) <= 2 && Math.abs(wd(b.y, y)) <= 2);
+}
+
 function workSpot(c: Ctx, w: Vill, j: Struct): [number, number] {
   const S = c.S, R = c.rng;
   if (w.role === 'farmer') {
@@ -756,21 +770,20 @@ function workSpot(c: Ctx, w: Vill, j: Struct): [number, number] {
     }
   }
   if (w.role === 'fisher') {
-    const d = waterSide(S, j), r = sizeOf(j) / 2 + 0.05;
+    const d = waterSide(S, j), r = sizeOf(j) / 2 - 0.3; // (on the bank: nobody will walk into the sea)
     return [centreX(j) + d[0] * r + (R.next() - 0.5) * 0.3, centreY(j) + d[1] * r + (R.next() - 0.5) * 0.3];
   }
   if (w.role === 'forester') {
-    if (countTrees(S, j.x, j.y, 4) >= 3) {
-      const t = findTile(c, centreX(j), centreY(j), 4, (x, y) => S.tree[idx(x, y)]! > 0);
+    // (a thin wood is let grow back: one planted for each one felled)
+    const trees = treesFor(S, j.x, j.y, sizeOf(j));
+    if (trees >= 12 || (trees >= 3 && R.next() < 0.5)) {
+      const t = findTile(c, centreX(j), centreY(j), FOREST, (x, y) => S.tree[idx(x, y)]! > 0);
       if (t) {
         w.chop = t;
         return [t[0] + 0.5, t[1] + 0.9];
       }
     }
-    const p = findTile(c, centreX(j), centreY(j), 4, (x, y) => {
-      const t = idx(x, y);
-      return !isWater(S, x, y) && !S.tree[t] && !S.rock[t] && !c.bmap[t] && !c.crops.has(t) && !tileFlat(S, x, y);
-    });
+    const p = findTile(c, centreX(j), centreY(j), FOREST, (x, y) => mayPlant(c, x, y));
     if (p) {
       w.plant = p;
       return [p[0] + 0.5, p[1] + 0.9];
@@ -1171,12 +1184,18 @@ function feedSite(c: Ctx, x: number, y: number, wood: number): boolean {
     }
   }
   if (!best) return feedHome(c, x, y, wood);
-  // (the last nudge is left to the next tick, which finishes the building)
-  if (best.got !== undefined) best.got = Math.min(STRUCTS[best.k].wood, best.got + wood);
-  best.prog = Math.min(0.9999, best.prog + wood * BALANCE.woodBuild);
+  // only what it still needs goes in: the rest is carried to the store
+  const used = Math.min(wood, (1 - best.prog) / BALANCE.woodBuild);
+  c.S.wood += wood - used;
+  if (best.got !== undefined) best.got = Math.min(STRUCTS[best.k].wood, best.got + used);
+  best.prog = best.prog + used * BALANCE.woodBuild > 0.999 ? 1 : best.prog + used * BALANCE.woodBuild;
   spark(c, centreX(best), centreY(best), 'puff', 6);
   spark(c, centreX(best), centreY(best), 'spark', 6);
-  toast(c, `The wood goes into the ${STRUCTS[best.k].name}: ${Math.floor(best.prog * 100)}% built`);
+  if (best.prog >= 1) {
+    delete best.got;
+    delete c.S.hinted['w' + best.id];
+    finish(c, best);
+  } else toast(c, `The wood goes into the ${STRUCTS[best.k].name}: ${Math.floor(best.prog * 100)}% built`);
   awe(c, 'site', x, y, 7, BALANCE.awe.site);
   sfx(c, 'settle');
   marvel(c, x, y, 4);
@@ -1362,17 +1381,18 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
     } else say(`${def.name} is full (${def.cap} workers)`);
   } else {
     const b = c.bmap[t];
-    if (b && b.kind === 'home' && b.tribe === v.tribe && !thrown && (b.id === v.home || b.pop + 1 <= BMAX[b.lv]!)) {
-      moveIn(c, v, b);
+    const there = b && b.kind === 'home' && b.tribe === v.tribe && !thrown ? settleIn(c, v, b) : 'full';
+    if (there === 'in') {
       v.in = v.type === 'resident';
       v.dizzy = 0;
       spark(c, x, y, 'heart', 1);
       S.vills.push(v);
       return;
     }
+    if (there !== 'full') say(there.why);
     // carried a long way from home, a grown-up takes it that you want them to settle there
     const own = homeById(S, v.home);
-    if (own && !thrown && v.type === 'resident' && isGrown(S, v) && tdist(own.x, own.y, x, y) > BALANCE.moveFar && canFound(c, v, tx, ty)) {
+    if (own && !thrown && there === 'full' && v.type === 'resident' && isGrown(S, v) && tdist(own.x, own.y, x, y) > BALANCE.moveFar && canFound(c, v, tx, ty)) {
       moveOut(c, v);
       const mate = c.who.get(v.mate);
       if (mate && mate.type === 'resident' && mate.tribe === v.tribe && S.vills.includes(mate)) {
@@ -1453,7 +1473,10 @@ export function convertHome(c: Ctx, b: Home): void {
   for (const v of [...S.vills, ...aloft(S)]) if (v.home === b.id) {
     v.tribe = 0;
     v.bel = Math.max(v.bel, 60); // you have just won them over
+    if ((b.fear ?? 0) > 50) v.lean = Math.min(v.lean, -0.6); // (by frightening them)
   }
+  delete b.fear;
+  delete b.hurt;
   const n = Math.max(1, Math.floor(b.pop));
   if (S.rival) S.rival.joined += n;
   if (b.lv > S.maxLv) S.maxLv = b.lv;
@@ -1465,11 +1488,40 @@ export function convertHome(c: Ctx, b: Home): void {
 }
 
 /**
- * Something wonderful (or naughty) happened near the Red tribe: their homes within r tiles
- * are won over by `amount` (negative puts them off). Homes that reach 100 join us.
+ * A cruel miracle near the Red tribe. Those it strikes (within `r` tiles) like you less, and remember it; those who only
+ * watch, from up to `dreadSee` tiles further, bow a little out of dread. `share` is how much of a whole one it was.
  */
-export function impress(c: Ctx, x: number, y: number, r: number, amount: number): number {
+export function terrify(c: Ctx, x: number, y: number, r: number, what: string, share = 1): void {
+  const S = c.S, key = 'red:' + what, was = S.stale[key] ?? 0, B = BALANCE, gain = (B.dreadAwe * share) / (1 + was * B.redStale);
   let n = 0;
+  for (const b of S.homes.slice()) {
+    if (b.tribe !== 1) continue;
+    const d = tdist(b.x + 0.5, b.y + 0.5, x, y);
+    if (d > r + B.dreadSee) continue;
+    n++;
+    if (d <= r) {
+      b.bel = Math.max(0, b.bel - B.dreadHurt * share);
+      b.fear = Math.min(b.bel, b.fear ?? 0);
+      b.hurt = S.t;
+      spark(c, b.x + 0.5, b.y + 0.5, 'puff', 1);
+    } else {
+      b.bel = Math.min(100, b.bel + gain);
+      b.fear = Math.min(b.bel, (b.fear ?? 0) + gain);
+      if (b.bel >= 100) convertHome(c, b);
+    }
+  }
+  if (n) S.stale[key] = was + share;
+}
+
+/**
+ * Something wonderful (or naughty) happened near the Red tribe: their homes within r tiles
+ * are won over by `amount` (negative puts them off). Homes that reach 100 join us. `what` it was: the
+ * same thing again and again wears thin, and `share` is how much of a whole one it was.
+ */
+export function impress(c: Ctx, x: number, y: number, r: number, amount: number, what?: string, share = 1): number {
+  let n = 0;
+  const key = 'red:' + what, was = (what && c.S.stale[key]) || 0;
+  if (amount > 0) amount /= 1 + was * BALANCE.redStale;
   // during their festival they're in a good mood: kindness counts double
   if (amount > 0 && c.S.rival && c.S.rival.fest > 0) amount *= BALANCE.rivalFestJoy;
   if (amount > 0) amount *= 1 + Math.max(0, c.S.nature) * BALANCE.kindImpress; // a kind god's name goes before them
@@ -1478,7 +1530,9 @@ export function impress(c: Ctx, x: number, y: number, r: number, amount: number)
     n++;
     b.bel = Math.max(0, Math.min(100, b.bel + amount));
     if (amount > 0) spark(c, b.x + 0.5, b.y + 0.5, 'heart', 1);
+    if (amount > 0 && b.fear) b.fear = Math.max(0, b.fear - amount);
     if (b.bel >= 100) convertHome(c, b);
   }
+  if (n && what && amount > 0) c.S.stale[key] = was + share;
   return n;
 }

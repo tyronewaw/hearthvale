@@ -56,9 +56,20 @@ export const BALANCE = {
   /** Seconds for a site to finish by itself, and per builder-second (proto). */
   selfBuild: 70,
   builderBuild: 14,
-  /** Pet growth: xp for young and grand (proto). */
+  /**
+   * Growing up: how grown a creature must be to be young, then grand; how much it grows a second just by living, and how much
+   * more a second your care can add. Care is banked up to `petCareMost`, so no fuss or feast hurries it: about two hours
+   * looked after, four left alone.
+   */
   petYoung: 40,
   petGrand: 160,
+  petAge: 1 / 90,
+  petCare: 1 / 90,
+  petCareMost: 6,
+  /** A pat (a click, not a rub) counts for this much of a stroke. Under half a stroke is friendly, but teaches nothing. */
+  petPat: 0.25,
+  /** It takes no more food when it is this full. */
+  petFull: 90,
   /** Seconds after an action that a stroke or scold still teaches it (proto). */
   teachWindow: 20,
   /** Seconds a sheep's fertiliser doubles a farm (proto). */
@@ -102,6 +113,15 @@ export const BALANCE = {
   /** One-off belief: a blessing within its radius + 4, the pet dancing, playing or casting nearby, or its mischief (negative). */
   impressBless: 15,
   impressPet: 6,
+  /** The Reds tire of a wonder too: the same one again counts 1 / (1 + times × this), and a time is forgotten after this many seconds. */
+  redStale: 1,
+  redForget: 150,
+  /** Those a cruel miracle strikes think this much less of you; those who watch it within `dreadSee` tiles more are won over by dread, a little. */
+  dreadHurt: 20,
+  dreadAwe: 7,
+  dreadSee: 10,
+  /** Seconds they go on talking about being hurt. */
+  dreadTalk: 150,
   /** Chance per second that a Red wanderer inside our land joins us. */
   rivalWanderJoin: 0.02,
   /**

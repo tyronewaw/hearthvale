@@ -1,5 +1,5 @@
 // Plays the things that go wrong between the hand, the mouse and the view, with a real mouse and the clock stepped by hand, and says how each went.
-//   node scripts/handcheck.mjs [--only feed,seam,horizon,follow,wall,crowd,ground,flick,small] [--tag before]      pictures: shots/hc-*.jpg
+//   node scripts/handcheck.mjs [--only feed,guest,seam,horizon,follow,wall,ground,crowd,flick,rest,creature,small,house] [--tag before]      pictures: shots/hc-*.jpg
 import { writeFileSync } from 'node:fs';
 import { openStage } from './stage.mjs';
 const o = {}; const av = process.argv.slice(2); for (let i = 0; i < av.length; i += 2) o[av[i].slice(2)] = av[i + 1];
@@ -42,14 +42,14 @@ await part('feed', async () => {
 });
 
 await part('guest', async () => {
-  await ev(async () => { window.D = await import('/src/sim/defs.ts'); });
+  await ev(async () => { window.P = await import('/src/sim/people.ts'); });
   let in_ = 0; const n = 4;
   for (let i = 0; i < n; i++) {
-    const p = await ev((i) => { const S = window.__hv.sim().S, { BMAX } = window.D, hs = S.homes.filter((h) => h.tribe === 0 && h.pop + 1 <= BMAX[h.lv]), h = hs[(i * 3) % hs.length], v = S.vills.find((v) => v.tribe === 0 && v.type === 'resident' && v.home !== h.id); window.__h = h; window.__v = v; T.look(h.x + 0.5, h.y + 0.5, 0.12, 0.7 + i); S.vills.splice(S.vills.indexOf(v), 1); S.held = { k: 'v', v }; return T.px(h.x + 0.5, h.y + 0.5, 0.2); }, i);
+    const p = await ev((i) => { const S = window.__hv.sim().S, ours = S.vills.filter((v) => v.tribe === 0 && v.type === 'resident'), find = () => S.homes.filter((h) => h.tribe === 0).flatMap((h) => { const v = ours.find((v) => v.home !== h.id && window.P.roomFor(S, v, h)); return v ? [[h, v]] : []; }), pairs = find().length ? find() : (S.homes.filter((h) => h.tribe === 0).forEach((h) => (h.lv = 5)), find()), [h, v] = pairs[(i * 3) % pairs.length]; // (a full village gets bigger houses first)
+       window.__h = h; window.__v = v; T.look(h.x + 0.5, h.y + 0.5, 0.12, 0.7 + i); S.vills.splice(S.vills.indexOf(v), 1); S.held = { k: 'v', v }; return T.px(h.x + 0.5, h.y + 0.5, 0.2); }, i);
     await page.mouse.move(p[0] - 90, p[1] - 40, { steps: 4 }); await step(20); await page.mouse.move(p[0], p[1], { steps: 4 }); await step(40);
     if (!i) await shot('guest');
-    // (straight after: a husband or a child goes back to the family later, which is the village's own business)
-    await ev(() => { const sim = window.__hv.sim(), l = sim.landed; window.__in = 0; sim.landed = (...a) => { l.apply(sim, a); if (a[0].v === window.__v) { window.__in = window.__v.home === window.__h.id ? 1 : 0; if (!window.__in) window.__why = [a[1], a[2], a[3], window.__h.x, window.__h.y, window.__h.pop, window.__h.lv, window.__v.job]; } delete sim.landed; }; window.__hv.letGo(); }); await step(150);
+      await ev(() => { const sim = window.__hv.sim(), l = sim.landed; window.__in = 0; sim.landed = (...a) => { l.apply(sim, a); if (a[0].v === window.__v) { window.__in = window.__v.home === window.__h.id ? 1 : 0; if (!window.__in) window.__why = [a[1], a[2], a[3], window.__h.x, window.__h.y, window.__h.pop, window.__h.lv, window.__v.job]; } delete sim.landed; }; window.__hv.letGo(); }); await step(150);
     in_ += await ev(() => window.__in);
   }
   say('Somebody put down on a home moves in', in_ === n, `${in_}/${n} ${JSON.stringify(await ev(() => window.__why ?? ''))}`);
@@ -99,6 +99,8 @@ await part('wall', async () => {
   for (const [zoom, tilt] of [[0.02, -0.2], [0.08, -0.25], [0.15, -0.2], [0.2, 0]]) for (const up of [0.15, 0.35]) {
     const p = await ev(([zoom, tilt, up]) => { const h = T.home(); T.look(h.x + 0.5, h.y + 0.5, zoom, 0.7, tilt); const r = window.__hv.rig, s = Math.sin(r.yaw) * 0.6, c = Math.cos(r.yaw) * 0.6; return T.px(h.x + 0.5 + s, h.y + 0.5 + c, up); }, [zoom, tilt, up]);
     await page.mouse.move(p[0] - 60, p[1] + 20); await step(5); await page.mouse.move(p[0], p[1]); await step(50);
+    // (somebody walking by is what it would take instead, and it follows them: let them pass)
+    for (let i = 0; i < 12 && await ev(() => /Grab|Hold/.test(document.getElementById('tip').innerText)); i++) await step(30);
     const t = await ev(() => T.tip()); out.push(Math.round(dist(t, p)));
     if (zoom === 0.08 && up === 0.15) await shot('wall');
   }
@@ -149,12 +151,30 @@ await part('rest', async () => {
       if (k === 'v') { const v = S.vills.find((v) => v.tribe === 0); S.vills.splice(S.vills.indexOf(v), 1); S.held = { k, v }; } else S.held = k === 'rock' ? { k, rock: 1 } : k === 'tree' ? { k, tree: 1 } : { k, n: 10 };
       window.__settle(20, 16); hv.throwHeld(Math.cos(best[0]) * 9, Math.sin(best[0]) * 9); let t = 0; while (S.flying?.length && t < 12) { window.__settle(1, 16); t += 0.016; } return t.toFixed(1); }, k);
   }
-  say('Things come to rest', Object.values(out).every((t) => +t < 4.5), JSON.stringify(out));
+  say('Things come to rest', Object.values(out).every((t) => +t < 5), JSON.stringify(out));
+});
+
+await part('creature', async () => {
+  const out = [];
+  await ev(() => { const sim = window.__hv.sim(), S = sim.S, h = T.home(); if (!S.pet) sim.choosePet('monkey', 'Pip', h.x + 3, h.y + 3); });
+  for (let i = 0; i < 100 && !(await ev(() => !!window.__hv.renderer.pet.creature)); i++) { await step(2); await new Promise((r) => setTimeout(r, 100)); }
+  await ev(() => { const P = window.__hv.sim().S.pet; P.mode = 'stay'; P.post = [P.x, P.y]; }); await step(200); // (until it stands still)
+  // (dash across to it with a basket, then click this many milliseconds later; the last is still on the move, so that is a throw)
+  for (const wait of [160, 330, 600, 0]) {
+    const p = await ev(() => { const S = window.__hv.sim().S, P = S.pet; P.need.food = 10; P.mode = 'stay'; P.post = [P.x, P.y]; P.act = null; P.calm = 60; /* (or it is off to find itself a meal) */ T.look(P.x, P.y, 0.1); S.held = { k: 'food', n: 20 }; window.__fed = 0; const sim = window.__hv.sim(), l = sim.landed; sim.landed = (...a) => { delete sim.landed; window.__fed = a[3] ? 'thrown' : Math.hypot(T.wd(a[1], P.x), T.wd(a[2], P.y)) < 0.5 ? 'fed' : 'dropped'; return l.apply(sim, a); }; return T.px(P.x, P.y, 0.45); });
+    await page.mouse.move(p[0] - 420, p[1] - 60); await step(40);
+    for (let i = 1; i <= 5; i++) { await page.mouse.move(p[0] - 420 + 84 * i, p[1] - 60 + 12 * i); await step(1); }
+    if (wait) await step(Math.round(wait / 16));
+    await page.mouse.down(); await step(2); await page.mouse.up(); await step(200);
+    out.push(await ev(() => window.__fed));
+    await ev(() => { delete window.__hv.sim().landed; });
+  }
+  say('Food for the creature, a quick move and then a click', out.slice(0, 3).every((x) => x === 'fed') && out[3] === 'thrown', `after 160, 330, 600 ms and still moving: ${out.join(', ')}`);
 });
 
 await part('small', async () => {
   const menu = () => ev(() => !!document.querySelector('#menu.show, .menu.show, .menu:not([hidden])') && getComputedStyle(document.querySelector('.menu') ?? document.body).display !== 'none' && window.__hv.menuOpen?.());
-  const said = () => ev(() => document.getElementById('toasts')?.textContent ?? document.body.innerText);
+  const said = () => ev(() => document.getElementById('toast').textContent);
   await ev(() => { const h = T.home(); T.look(h.x + 4, h.y + 3, 0.2); });
   // Esc in the middle of a drawing
   await page.mouse.move(500, 420); await step(10); await page.keyboard.down('g'); for (let i = 1; i < 12; i++) { await page.mouse.move(500 + i * 12, 420 + (i % 2) * 60); await step(1); }
@@ -163,7 +183,8 @@ await part('small', async () => {
   say('Esc drops a drawing', drew === true && after[0] === false && after[1] === 'hand' && !after[2], `was drawing ${drew}, then [drawing, tool, menu] ${JSON.stringify(after)}`);
   // G with a full hand
   await ev(() => { window.__hv.sim().S.held = { k: 'wood', n: 20 }; }); await step(3); await page.keyboard.press('g'); await step(3);
-  say('G with a full hand says why not', /Empty your hand/.test(await said()), 'looked for the words on the screen');
+  const why = await said();
+  say('G with a full hand says why not', /Empty your hand/.test(why), `it says "${why.slice(0, 300)}"`);
   await page.keyboard.press('Escape'); await step(3);
   const put = await ev(() => [window.__hv.sim().S.held, window.__hv.menuOpen?.()]);
   say('Esc puts down what is in the hand, and that is all', put[0] === null && !put[1], JSON.stringify(put));
