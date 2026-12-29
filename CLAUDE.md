@@ -421,7 +421,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   of 24 trees 16 / 80k more. (Until phase 23 the probe never drew the hand, because the loading screen caught the mouse: older figures leave it out.) High 250 calls / 1.95M triangles, medium 180 / 1.2M,
   low 145 / 1.1M (raised in phase 19: grass, leaf-card trees and a finer terrain mesh; the game is PC-only and the user's GPU is an RX 7900 XTX).
   - phase 22: high 1.05M–1.50M (174–201 calls) of 250 / 1.95M; medium 0.68–0.88M (131–139) of 180 / 1.2M; low 0.57–0.77M (84–129) of 145 / 1.1M. Trees take their light shape by true distance from the camera, height included.
-    A village of 1,939 people (`--save`): high 3.2–4.3M of 4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.
+    A village of 1,939 people (`--save`): high 3.2–4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.
   - phase 21 (pets with loose hair): high 1.54M–2.11M (222–228 calls); medium 0.90–1.13M (140–154); low 0.82–0.99M (111–124).
   - phase 20 (every model sculpted): high 1.53M–2.10M (222–228 calls); medium 0.90–1.12M (140–154); low 0.81–0.98M (111–129). Nose to nose with
     the pet adds up to 340k. Boulders past the trees' LOD distance use one light shape (`boulderGeo(seed, true)`).
