@@ -84,11 +84,14 @@ export function layRoad(c: Ctx, raw: readonly [number, number][], straight = fal
     S.flower[t] = 0;
   }
   if (cut.length) c.emit({ k: 'flora', tiles: cut });
-  c.emit({ k: 'road' });
+  c.emit({ k: 'road', tiles: under(r.p) });
   if (!by) sfx(c, 'settle');
   recheck(c);
   return r;
 }
+
+/** The tiles a road runs over. */
+const under = (p: readonly number[]): number[] => Array.from({ length: p.length / 2 }, (_, i) => idx(Math.floor(p[i * 2]!), Math.floor(p[i * 2 + 1]!)));
 
 /** Work the roads out afresh after one is laid or taken up. */
 export function reroad(c: Ctx): void {
@@ -98,7 +101,7 @@ export function reroad(c: Ctx): void {
 /** Where the sea has come in over a road, that part of it is gone. */
 export function drown(c: Ctx): void {
   const S = c.S, wet = (r: Road, i: number) => isWater(S, Math.floor(r.p[i * 2]!), Math.floor(r.p[i * 2 + 1]!));
-  let lost = false;
+  const lost: number[] = [];
   const left: Road[] = [];
   for (const r of S.roads) {
     const n = r.p.length / 2, runs: number[][] = [[]];
@@ -110,13 +113,13 @@ export function drown(c: Ctx): void {
       left.push(r);
       continue;
     }
-    lost = true;
+    lost.push(...under(r.p));
     runs.filter((p) => p.length > 4).forEach((p, i) => left.push({ ...r, id: i ? S.uid++ : r.id, p }));
   }
-  if (!lost) return;
+  if (!lost.length) return;
   S.roads = left;
   reroad(c);
-  c.emit({ k: 'road', still: true });
+  c.emit({ k: 'road', tiles: lost, still: true });
 }
 
 /** The stretch of road here is taken up: the piece between the crossings on either side of (x, y). */
@@ -128,7 +131,7 @@ export function liftRoad(c: Ctx, x: number, y: number): boolean {
   if (to < r.p.length / 2 - 1) rest.push({ ...r, id: from > 0 ? S.uid++ : r.id, p: r.p.slice(to * 2) });
   S.roads = S.roads.flatMap((o) => (o === r ? rest : [o]));
   reroad(c);
-  c.emit({ k: 'road', still: true });
+  c.emit({ k: 'road', tiles: under(r.p), still: true });
   recheck(c);
   sfx(c, 'settle');
   return true;

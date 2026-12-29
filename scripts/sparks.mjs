@@ -1,0 +1,75 @@
+// Looks for broken pixels: sums a real graphics card answers with "not a number", which the glow turns into sparks that cling to faces.
+// Software GL hides them, so this makes every such sum come out infinite (strict.mjs) and counts them in the picture before the glow.
+// Usage: npm run sparks -- [creature or view …] [--q high|medium|low] [--fn pow]
+//   creatures: sheep0 … chicken2   views: near mid far globe sea festival   (all of them if none is named; three at a time)
+//   The hand, blessings and the rest of play: npm run playlook -- hand miracles --strict
+import { spawn } from 'node:child_process';
+import { openStage } from './stage.mjs';
+import { strict } from './strict.mjs';
+
+const CREATURES = ['sheep', 'monkey', 'chicken'].flatMap((k) => [0, 1, 2].map((s) => k + s)), VIEWS = ['near', 'mid', 'far', 'globe', 'sea', 'festival'];
+const argv = process.argv.slice(2), opts = {}, names = [];
+for (let i = 0; i < argv.length; i++) argv[i].startsWith('--') ? (opts[argv[i].slice(2)] = argv[++i]) : names.push(argv[i]);
+const jobs = names.length ? names : [...CREATURES, ...VIEWS];
+const unknown = jobs.filter((n) => !CREATURES.includes(n) && !VIEWS.includes(n));
+if (unknown.length) throw new Error(`no such creature or view: ${unknown.join(', ')}`);
+
+if (jobs.length > 1) {
+  // each in a browser of its own, so that one slow one doesn't hold up the rest
+  let failed = 0;
+  const extra = Object.entries(opts).flatMap(([k, v]) => [`--${k}`, v]);
+  await Promise.all([0, 1, 2].map(async () => {
+    for (let n; (n = jobs.shift());) {
+      failed += await new Promise((r) => spawn(process.execPath, [process.argv[1], n, ...extra], { stdio: 'inherit' }).on('exit', (c) => r(c ? 1 : 0)));
+    }
+  }));
+  process.exit(failed ? 1 : 0);
+}
+
+const [name] = jobs;
+const { page, errors, finish } = await openStage({ width: 480, height: 360, query: `&seed=42&q=${opts.q ?? 'high'}${opts.fn ? '&strict=' + opts.fn : ''}`, init: strict });
+try {
+  const seen = await page.evaluate(async ({ name, pet }) => {
+    const hv = window.__hv, sim = hv.sim(), S = sim.S, R = hv.renderer, r = hv.rig, out = [], stage = +name.at(-1), kind = name.slice(0, -1);
+    const day = (tod) => { S.t = (Math.floor(S.t / 150) + 1) * 150 + tod * 150; };
+    const look = (x, z, zoom, yaw) => { r.fx = x; r.fz = z; r.zoom = zoom; r.yaw = yaw; r.apply(); };
+    const note = (at) => { window.__step(33); const c = window.__count(); out.push({ when: at, ...c }); };
+    if (pet) {
+      sim.choosePet(kind, 'Pip', S.start[0] + 0.5, S.start[1] + 5.5);
+      const P = S.pet;
+      P.xp = [0, 60, 200][stage];
+      P.stage = stage;
+      sim.tick = () => {};
+      look(P.x, P.y, 0, 0);
+      window.__settle(20);
+      for (let i = 0; i < 400 && !R.pet.ready(kind, stage); i++) await new Promise((f) => setTimeout(f, 50));
+      for (const tod of [0.4, 0.93]) for (let i = 0; i < 4; i++) {
+        day(tod);
+        look(P.x, P.y, [0, 0.05, 0.15, 0.02][i], i * 1.5);
+        window.__settle(3);
+        note(`${tod} ${i}`);
+      }
+      return out;
+    }
+    hv.setTime(45);
+    hv.ff(300);
+    S.wood = 200; S.food = 300;
+    hv.ff(240);
+    if (name === 'festival') { S.belief = 1e4; S.faith = 1e4; sim.useTool('fest', S.start[0], S.start[1]); hv.ff(2); }
+    const v = S.vills.find((v) => !v.tribe && !v.in) ?? S.vills[0], [sx, sy] = S.start;
+    const [x, z, zoom] = { near: [v.x, v.y, 0], mid: [sx, sy, 0.18], far: [sx, sy, 0.6], globe: [sx, sy, 1], sea: [sx, sy + 14, 0.1], festival: [sx, sy, 0.1] }[name];
+    window.__settle(20);
+    for (const tod of [0.35, 0.77, 0.93]) for (const yaw of [0.4, 2.6]) {
+      if (name !== 'festival') day(tod); else S.t = Math.floor(S.t / 150) * 150 + tod * 150;
+      look(x, z, zoom, yaw);
+      window.__settle(6);
+      note(`${tod} ${yaw}`);
+    }
+    return out;
+  }, { name, pet: CREATURES.includes(name) });
+  const bad = seen.filter((s) => s.bad);
+  console.log(`${name}: ${bad.length ? bad.map((s) => `${s.bad} broken at ${s.when} (${JSON.stringify(s.at)})`).join('; ') : `none broken in ${seen.length} pictures`}`);
+  if (bad.length) errors.push(`${name}: ${bad.reduce((n, s) => n + s.bad, 0)} broken pixels`);
+} finally {
+  await finish();
+}

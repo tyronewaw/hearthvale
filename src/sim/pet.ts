@@ -31,9 +31,9 @@ export const TRICK_NAME: Record<Trick, string> = { bloom: 'Bloom', rain: 'Rain',
 export const STAGES = ['Baby', 'Young', 'Grand'] as const;
 
 export const PETS: Record<PetKind, { name: string; def: string; speed: number; learn: number; traits: string[] }> = {
-  sheep: { name: 'Sheep', def: 'Wooly', speed: 1.1, learn: 1, traits: ['Gentle and sleepy.', 'Helps by fertilising farms so they yield double.', 'Mischief: nibbles the crops.'] },
-  monkey: { name: 'Monkey', def: 'Pip', speed: 1.5, learn: 1.5, traits: ['Clever: learns 50% faster.', 'Helps by hauling trees to the Hearth for wood.', 'Mischief: throws villagers about.'] },
-  chicken: { name: 'Chicken', def: 'Clucky', speed: 1.7, learn: 1, traits: ['Busy and cheerful.', 'Helps by laying golden eggs full of prayer power.', 'Mischief: pecks villagers out of their huts.'] },
+  sheep: { name: 'Sheep', def: 'Wooly', speed: 0.8, learn: 1, traits: ['Gentle and sleepy.', 'Helps by fertilising farms so they yield double.', 'Mischief: nibbles the crops.'] },
+  monkey: { name: 'Monkey', def: 'Pip', speed: 1.0, learn: 1.5, traits: ['Clever: learns 50% faster.', 'Helps by hauling trees to the Hearth for wood.', 'Mischief: throws villagers about.'] },
+  chicken: { name: 'Chicken', def: 'Clucky', speed: 1.1, learn: 1, traits: ['Busy and cheerful.', 'Helps by laying golden eggs full of prayer power.', 'Mischief: pecks villagers out of their huts.'] },
 };
 
 /** How long before it throws them the monkey has a villager in its fist (seconds). */
@@ -86,6 +86,8 @@ export interface Pet {
   seen: Record<Trick, number>;
   tricks: Trick[];
   trickCD: number;
+  /** Seconds left of standing or sitting about, before it thinks of something else to do. */
+  calm?: number;
 }
 
 export function mkPet(kind: PetKind, name: string, x: number, y: number): Pet {
@@ -158,6 +160,31 @@ function nearestV(S: State, x: number, y: number, r: number, f?: (v: Vill) => bo
 function clearOf(c: Ctx, x: number, y: number, r: number): boolean {
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (c.bmap[idx(x + dx, y + dy)]) return false;
   return true;
+}
+/** How much room a creature needs to dance, lie down or sit about, from its middle (by growth stage). */
+export const ROOM = [0.5, 0.95, 1.45] as const;
+/** The nearest open ground to (x, y): dry, and far enough from every wall, trunk and boulder for the whole of it. */
+export function openGround(c: Ctx, P: Pet, x: number, y: number): [number, number] {
+  const S = c.S, room = ROOM[petStage(P)]!, free = (px: number, py: number): boolean => {
+    const X = Math.floor(px), Y = Math.floor(py);
+    for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
+      const t = idx(X + i, Y + j), b = c.bmap[t];
+      if (b) {
+        const [bx, by, g] = girthOf(b);
+        if (tdist(px, py, bx, by) < g + room) return false;
+      } else if ((S.tree[t] || S.rock[t] || isWater(S, X + i, Y + j)) && tdist(px, py, X + i + 0.5, Y + j + 0.5) < room * 0.75 + 0.2) return false;
+    }
+    return true;
+  };
+  if (free(x, y)) return [x, y];
+  // the way it is coming from first, so that it doesn't walk round the back of a house to lie down
+  const from = Math.atan2(wd(y, P.y), wd(x, P.x));
+  for (let r = 0.5; r <= 8; r += 0.5)
+    for (let k = 0, n = Math.ceil(r * 6); k < n; k++) {
+      const a = from + ((k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI * 2) / n, px = wrap(x + Math.cos(a) * r), py = wrap(y + Math.sin(a) * r);
+      if (free(px, py)) return [px, py];
+    }
+  return [x, y];
 }
 const nearHomes = (S: State, x: number, y: number, r: number) => S.homes.some((b) => tdist(b.x, b.y, x, y) < r);
 
@@ -307,7 +334,7 @@ export function startAct(c: PetCtx, id: PetActId): void {
       a.v = v.id;
       tgt = [Math.floor(v.x), Math.floor(v.y)];
     }
-    a.t = 6;
+    a.t = 8;
   } else if (id === 'help') {
     if (k === 'sheep') {
       let bd = 1e9;
@@ -343,7 +370,7 @@ export function startAct(c: PetCtx, id: PetActId): void {
         tgt = [wrap(b.x + 1), wrap(b.y + 1)];
       }
     }
-    a.t = 6;
+    a.t = 9;
   } else if (id === 'mischief') {
     if (k === 'sheep') tgt = findTile(c, cx, cy, r, (x, y) => c.crops.has(idx(x, y))) ?? findTile(c, cx, cy, r, (x, y) => S.flower[idx(x, y)]! > 0);
     else if (k === 'monkey') {
@@ -382,6 +409,8 @@ export function startAct(c: PetCtx, id: PetActId): void {
     a.tx = wrap(centreX(pen));
     a.ty = wrap(centreY(pen));
   }
+  // room for the whole of it to dance, lie down or stand about
+  else if (id === 'dance' || id === 'sleep' || id === 'wander') [a.tx, a.ty] = openGround(c, P, id === 'sleep' && tgt[0] === Math.floor(P.x) && tgt[1] === Math.floor(P.y) ? P.x : a.tx, id === 'sleep' && tgt[0] === Math.floor(P.x) && tgt[1] === Math.floor(P.y) ? P.y : a.ty);
   a.tile = tgt;
   P.act = a;
 }
@@ -577,16 +606,23 @@ export function stepPet(c: PetCtx, dt: number): void {
   n.food = Math.max(0, n.food - dt * 0.2);
   n.fun = Math.max(0, n.fun - dt * 0.17);
   const asleep = !!a0 && a0.id === 'sleep' && a0.ph === 'do' && !a0.step, inPen = asleep && !!a0.pen && penNear(S, P);
-  n.energy = clamp(n.energy + dt * (asleep ? 2.4 * (inPen ? BALANCE.penRest : 1) : -0.14), 0, 100);
+  n.energy = clamp(n.energy + dt * (asleep ? BALANCE.petSleep * (inPen ? BALANCE.penRest : 1) : -0.14), 0, 100);
   P.love += (50 - P.love) * dt * 0.0015;
   if (inPen) P.love = Math.min(100, P.love + BALANCE.penLove * dt);
   if (P.poop > 0 && (P.poop -= dt) <= 0 && (!a0 || a0.id === 'wander')) startAct(c, 'poop');
   const hg = c.handGround;
   if (P.mode === 'follow' && hg && (!P.act || P.act.id === 'wander' || P.act.id === 'follow') && tdist(P.x, P.y, hg[0], hg[1]) > arm(P, { id: 'follow' }) + 1.4)
     P.act = { id: 'follow', ph: 'go', tx: hg[0], ty: hg[1], t: 0.1, tile: [Math.floor(hg[0]), Math.floor(hg[1])], go: 0 };
+  if (!P.act && (P.calm ?? 0) > 0) {
+    // between one thing and the next it stands about, looks round, stretches and scratches
+    P.calm! -= dt;
+    P.mv = false;
+    greet(c, P, dt);
+    return;
+  }
   if (!P.act) {
     if (n.food < 30) startAct(c, 'eat');
-    else if (n.energy < 22 || (night > 0.6 && n.energy < 75)) startAct(c, 'sleep');
+    else if (n.energy < 22 || (night > 0.6 && n.energy < 85)) startAct(c, 'sleep');
     else if (n.fun < 25) startAct(c, 'play');
     else {
       const opts: [PetActId, number][] = HABITS.map((h) => [h, P.w[h] * (h === 'mischief' && P.love < 30 ? 1.6 : 1)]);
@@ -618,7 +654,7 @@ export function stepPet(c: PetCtx, dt: number): void {
     A.go += dt;
     const dx = wd(P.x, A.tx), dy = wd(P.y, A.ty), d = Math.hypot(dx, dy);
     P.mv = d > 0.1;
-    if (d < arm(P, A) || A.go > 30) {
+    if (d < arm(P, A) || A.go > 45) {
       if (A.id === 'follow') {
         P.act = null;
         P.mv = false;
@@ -631,7 +667,7 @@ export function stepPet(c: PetCtx, dt: number): void {
       if (A.id === 'mischief' || A.id === 'help') petVoice(c, 'call', P.kind);
       else if (A.id === 'sleep') petVoice(c, 'sleep');
     } else {
-      const sp = PETS[P.kind].speed * [0.8, 1, 1.15][petStage(P)]! * (A.id === 'follow' ? 1.4 : 1), k = Math.min(1, (sp * dt) / d);
+      const sp = PETS[P.kind].speed * [0.8, 1, 1.15][petStage(P)]! * (A.id === 'follow' ? 1.7 : 1), k = Math.min(1, (sp * dt) / d);
       const to = roundabout(c, P, A, P.x + dx * k, P.y + dy * k, sp * dt);
       if (!to) {
         // as near as it can get without walking through a wall
@@ -670,9 +706,18 @@ export function stepPet(c: PetCtx, dt: number): void {
     }
     if (A.id === 'dance' && R.next() < dt * 3) spark(c, P.x + (R.next() - 0.5), P.y + (R.next() - 0.5), 'note', 1);
     if (A.id === 'play' && R.next() < dt * 2) spark(c, P.x, P.y, 'heart', 1);
-    if (A.t <= 0 && finishAct(c, A) !== 'keep') P.act = null;
+    if (A.t <= 0 && finishAct(c, A) !== 'keep') {
+      P.act = null;
+      const [least, most] = BALANCE.petCalm;
+      P.calm = (least + (most - least) * R.next()) * [0.7, 1, 1.3][petStage(P)]! * (A.id === 'wander' ? 0.6 : A.id === 'poop' ? 0.2 : 1);
+    }
   }
-  // villagers wave at the pet as it passes
+  greet(c, P, dt);
+}
+
+/** Villagers wave at the pet as it passes. */
+function greet(c: PetCtx, P: Pet, dt: number): void {
+  const S = c.S, R = c.rng;
   for (const v of S.vills)
     if (!v.in && v.type !== 'worker' && v.dizzy <= 0 && tdist(v.x, v.y, P.x, P.y) < 1.6 && R.next() < dt * 0.5) {
       v.wave = 1;
@@ -821,7 +866,7 @@ const arm = (P: Pet, { id, step, reach }: Pick<PetAct, 'id' | 'step' | 'reach'>)
 };
 
 /** How much room its body takes, by stage. */
-const BULK = [0.24, 0.42, 0.62] as const;
+const BULK = [0.26, 0.5, 0.78] as const;
 
 /**
  * Its next step from here towards (nx, ny), going round any building in the way. Null when what it wants

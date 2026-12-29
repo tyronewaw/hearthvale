@@ -72,7 +72,7 @@ export class PetCard {
     $('petName').textContent = P.name;
     const n = P.need, A = P.act;
     $('petMood').textContent = (n.food < 30 ? 'Hungry' : n.energy < 22 ? 'Sleepy' : n.fun < 25 ? 'Bored' : P.love > 75 ? 'Adores you' : P.love < 30 ? 'Sulking' : 'Content') +
-      ', ' + HNAME[A ? A.id : 'wander'].toLowerCase();
+      ', ' + (A ? HNAME[A.id].toLowerCase() : 'taking it easy');
     const al = alignment(P);
     $('petAlign').textContent = al > 0.6 ? 'Nature: kind' : al < -0.4 ? 'Nature: cheeky' : 'Nature: balanced';
     const st = petStage(P), nx = [BALANCE.petYoung, BALANCE.petGrand][st];
