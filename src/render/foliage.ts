@@ -359,7 +359,7 @@ export function snowy<T extends Material>(m: T, amount = 1, paint = false, from 
     sh.uniforms.uCover = groundUniforms.uCover;
     sh.uniforms.uNoiseS = groundUniforms.uNoise;
     sh.uniforms.uTop = skyUniforms.uTop;
-    sh.uniforms.uHorizon = skyUniforms.uHorizon;
+    sh.uniforms.uHorizon = skyUniforms.uHaze;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec4 vSnowP;')
       .replace('#include <logdepthbuf_vertex>', `#include <logdepthbuf_vertex>
 { vec4 sw = vec4(transformed, 1.0);
@@ -379,11 +379,14 @@ export function snowy<T extends Material>(m: T, amount = 1, paint = false, from 
       // things that poke up over the planet's edge fade into the sky behind them, which deepens below the horizon
       .replace('#include <fog_fragment>', `
 #ifdef USE_FOG
-  { vec3 haze = mix(uHorizon, uTop, smoothstep(-0.04, -0.75, dot(viewMatrix[1].xyz, -normalize(vViewPosition))) * 0.62);
+  { float tilt = dot(viewMatrix[1].xyz, -normalize(vViewPosition));
+    vec3 haze = mix(uHorizon, uTop, smoothstep(-0.04, -0.75, tilt) * 0.62);
 #ifdef TONE_MAPPING
     haze = toneMapping(haze);
 #endif
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(haze, 1.0)).rgb, smoothstep(fogNear, fogFar, vFogDepth)); }
+    // looked down on, they stand against hazy ground instead, so they take its colour (or they'd lie on the rim like confetti)
+    haze = mix(linearToOutputTexel(vec4(haze, 1.0)).rgb, fogColor, smoothstep(-0.14, -0.34, tilt));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, smoothstep(fogNear, fogFar, vFogDepth)); }
 #endif`);
   });
 }

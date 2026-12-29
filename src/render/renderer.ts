@@ -412,7 +412,7 @@ export class GameRenderer {
     }
     this.pet.leashed = tied;
     this.leash.update(view.dt, from, tied && from ? this.pet.tie(from) : null, 0.016 + 0.006 * (P?.stage ?? 0), (x, z) => surfaceY(S, wrap(x), wrap(z)), tied ? this.pet.trunk() : []);
-    this.effects.update(S, fx, fz, time, this.sky.night);
+    this.effects.update(S, fx, fz, time, this.sky.night, this.rig.dist);
     this.border.strong = view.tool === 'build' || !!view.bless;
     this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6));
     this.border.cursor(view.bless?.at ?? null, view.bless?.r ?? 0, view.bless?.square ?? false, view.bless?.ok ?? true);

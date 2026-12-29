@@ -25,6 +25,7 @@ export class Water {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', /* glsl */ `#include <common>
 varying vec2 vW;
+uniform vec2 uBendFocus;
 ${GROUND_GLSL}
 ${SKY_GLSL}
 ${MARKS_GLSL}
@@ -39,8 +40,11 @@ float swell(vec2 p) {
        + texture2D(uNoise, vec2((p.x * 2.0 + p.y) / 4.0 + uTime * 0.11, (p.y * 2.0 - p.x) / 16.0)).r * 0.06;
 }`)
         .replace('#include <color_fragment>', /* glsl */ `
-  float wDepth = ${WATER_Y.toFixed(3)} - gHeight(vW).r;
-  float wShore = max(gShore(vW), 0.0);
+  // the land is drawn once round the planet, so past its last tile, right at the rim, there is only open sea (or you'd see holes)
+  vec2 wFrom = abs(vW - uBendFocus);
+  float wPast = step(56.0, max(wFrom.x, wFrom.y));
+  float wDepth = max(${WATER_Y.toFixed(3)} - gHeight(vW).r, wPast);
+  float wShore = max(gShore(vW), wPast * 9.0);
   float wDist = length(vViewPosition);
   vec4 wN = texture2D(uNoise, vW / 8.0 + uTime * vec2(0.006, -0.004));
   vec4 wF = texture2D(uNoise, vW / 2.0 + uTime * vec2(-0.012, 0.016));
@@ -105,7 +109,7 @@ float swell(vec2 p) {
     // how clear the water looks follows the lie of the sea bed, not each crease in it
     float wBed = 0.25 * (gHeight(vW + vec2(0.45, 0.2)).r + gHeight(vW + vec2(-0.2, 0.45)).r + gHeight(vW + vec2(-0.45, -0.2)).r + gHeight(vW + vec2(0.2, -0.45)).r);
     float clear = 1.0 - exp(-max(mix(wDepth, ${WATER_Y.toFixed(3)} - wBed, smoothstep(0.0, 0.2, wDepth) * 0.85), 0.0) * 2.8);
-    clear = max(clear, smoothstep(0.6, 4.0, wOut));
+    clear = max(max(clear, smoothstep(0.6, 4.0, wOut)), wPast);
     diffuseColor.a = clamp(max(max(clear, wFoam * 0.94), fres * 1.4) * smoothstep(-0.02, 0.035, wDepth + wFoam * 0.05), 0.0, 1.0);
     vec4 marks = groundMarks(vW, wDist, 0.35);
     outgoingLight = mix(outgoingLight, marks.rgb, marks.a);
