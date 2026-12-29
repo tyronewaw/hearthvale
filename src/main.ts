@@ -32,8 +32,8 @@ import { treeKind } from './render/flora';
 import { detectQuality } from './render/quality';
 import { hover, uGod, uGrip } from './render/hand';
 import { HOMES, STRUCT_MODELS } from './render/housemodels';
-import { GameRenderer, handSize } from './render/renderer';
-import { standY, surfaceY } from './render/scale';
+import { GameRenderer } from './render/renderer';
+import { handSize, standY, surfaceY } from './render/scale';
 import { Controls } from './input/controls';
 import { CALLS, pathLength, recognise } from './input/gesture';
 import { ballisticLanding } from './physics/ballistic';
@@ -954,9 +954,9 @@ function againstSky(cx: number, cy: number): Vector3 {
 const over = { y: 0, t: 0 };
 
 /** Where the hand hovers and how it's posed, from what the player is doing. */
-/** The hand on the creature is of a size to stroke it, but from high up it never shrinks to a speck. */
+/** The hand on the creature is of a size to stroke it, but from high up it never shrinks to a speck. (It lies side on there, at its full length, so it is drawn a little smaller.) */
 const petHand = (sc: number): number => {
-  const usual = handSize(rig.dist);
+  const usual = handSize(rig.dist) * 0.85;
   return Math.max(Math.min(usual, 0.5 + sc * 0.27), usual * 0.6);
 };
 function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3; scale?: number; touch?: boolean } {
