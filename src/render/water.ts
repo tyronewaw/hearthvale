@@ -90,12 +90,18 @@ float swell(vec2 p) {
     vec2 fine = vec2(texture2D(uNoise, vW * 0.5 + uTime * vec2(0.05, 0.031)).r + texture2D(uNoise, vW.yx * 1.25 - uTime * vec2(0.083, 0.06)).g,
                      texture2D(uNoise, vW * 0.5 + 0.41 - uTime * vec2(0.037, 0.052)).r + texture2D(uNoise, vW.yx * 1.25 + 0.23 + uTime * vec2(0.06, 0.09)).g) - 1.0;
     vec3 gn = normalize(wn + vec3(fine.x, 0.0, fine.y) * 0.34);
+    // a sun on the horizon, or just past it, still lays its path across the water
+    vec3 sunAt = normalize(vec3(uSun.x, max(uSun.y, 0.07), uSun.z));
     float seen = smoothstep(34.0, 9.0, wDist);
-    float glint = pow(max(dot(reflect(-toEye, gn), uSun), 0.0), 1400.0) * seen * 0.9 + pow(max(dot(normalize(r), uSun), 0.0), 70.0) * 0.05;
+    float glint = pow(max(dot(reflect(-toEye, gn), sunAt), 0.0), 1400.0) * seen * 0.9 + pow(max(dot(normalize(r), sunAt), 0.0), 70.0) * 0.05;
     // crests lean towards the light and show a little of the green inside them
     outgoingLight += vec3(0.012, 0.05, 0.045) * smoothstep(0.75, 1.1, h0) * dot(uSunCol, vec3(0.33));
     outgoingLight = mix(outgoingLight, mirror, clamp(fres * 1.15, 0.0, 0.92) * (1.0 - wFoam));
     outgoingLight += uSunCol * min(glint * 3.2, 2.6) * (1.0 - wFoam);
+    // the moon lays a path of broken silver on the water
+    vec3 moonAt = normalize(vec3(uMoon.x, max(uMoon.y, 0.07), uMoon.z));
+    float mg = pow(max(dot(reflect(-toEye, gn), moonAt), 0.0), 500.0) * seen * 0.55 + pow(max(dot(normalize(r), moonAt), 0.0), 60.0) * 0.10;
+    outgoingLight += vec3(0.72, 0.80, 1.0) * uMoonUp * min(mg * 2.0, 1.4) * (1.0 - wFoam);
     // how clear the water looks follows the lie of the sea bed, not each crease in it
     float wBed = 0.25 * (gHeight(vW + vec2(0.45, 0.2)).r + gHeight(vW + vec2(-0.2, 0.45)).r + gHeight(vW + vec2(-0.45, -0.2)).r + gHeight(vW + vec2(0.2, -0.45)).r);
     float clear = 1.0 - exp(-max(mix(wDepth, ${WATER_Y.toFixed(3)} - wBed, smoothstep(0.0, 0.2, wDepth) * 0.85), 0.0) * 2.8);
