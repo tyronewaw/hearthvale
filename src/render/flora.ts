@@ -193,6 +193,13 @@ export class Flora {
     }));
   }
 
+  /** Which tiles had a tree when we last looked. */
+  private stood = new Uint8Array(N * N);
+  /** Of these tiles, those where a tree has only just come up. */
+  sprung(tiles: readonly number[]): number[] {
+    return tiles.filter((t) => this.S.tree[t] && !this.stood[t]);
+  }
+
   setState(S: State): void {
     this.S = S;
     this.homesKey = '';
@@ -205,8 +212,11 @@ export class Flora {
   /** Something has changed: what grows on these tiles, or the ground under them (everywhere, if none are named). */
   markDirty(tiles?: readonly number[]): void {
     this.dirty = true;
-    if (!tiles) this.patches.fill(null);
-    else {
+    if (!tiles) {
+      this.patches.fill(null);
+      this.stood.set(this.S.tree);
+    } else {
+      for (const t of tiles) this.stood[t] = this.S.tree[t]!;
       const hit = new Set<number>();
       for (const t of tiles) chunksRound(t, hit);
       for (const c of hit) {

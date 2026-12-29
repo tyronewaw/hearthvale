@@ -122,7 +122,7 @@ b{font-weight:700}
 .tool .nm{font-weight:700;margin-top:5px}
 .tool em{font-style:normal;font-size:14px;height:17px;display:flex;align-items:center;gap:3px;color:#ffe0a0;font-variant-numeric:lining-nums}
 .tool em .g{font-size:14px;filter:drop-shadow(0 1px 1px rgba(8,12,28,.8))}
-.tool:nth-child(6){margin-left:16px}
+.tool:nth-child(4),.tool:nth-child(6){margin-left:16px}
 .stone{position:relative;display:grid;place-items:center;width:58px;height:58px;border-radius:47% 53% 50% 50%/52% 49% 51% 48%;font-size:37px;text-shadow:none;
   --g1:#5a4433;--g2:#b8691c;--g3:#f3e8d0;
   background:radial-gradient(circle at 34% 24%,rgba(255,255,255,.75),transparent 46%),radial-gradient(circle at 50% 50%,#ded2ba 58%,#b7a78a 74%,#8f7f66);
@@ -130,13 +130,25 @@ b{font-weight:700}
 .tool:nth-child(even) .stone{border-radius:53% 47% 49% 51%/48% 52% 49% 51%}
 .stone .g{filter:drop-shadow(0 1px 0 rgba(255,255,255,.55))}
 .bless .stone{--g2:#2f6fc0}
-#t-bloom .stone{--g1:#5d8a3a;--g2:#d1587c;--g3:#f0b43c}#t-isle .stone{--g1:#c49a55;--g3:#5d8a3a}#t-fest .stone{--g2:#d5533b;--g3:#ffd58a}#t-raise .stone,#t-lower .stone,#t-flat .stone{--g1:#6b8f3e;--g2:#b8691c;--g3:#456227}#t-hand .stone{--g1:#a86a3e;--g2:#ffd58a}
-.steps .stone[data-g=raise]{--g1:#6b8f3e;--g3:#456227}.steps .stone[data-g=hand]{--g1:#a86a3e;--g2:#ffd58a}.steps .stone[data-g=bloom]{--g1:#5d8a3a;--g2:#d1587c;--g3:#f0b43c}
+#t-water .stone{--g1:#3f7fc4;--g2:#3a86d8;--g3:#e2f4ff}#t-heal .stone{--g1:#a8743c;--g2:#d9566a;--g3:#e8a52c}#t-shield .stone{--g1:#7a5a3c;--g2:#6a74d0;--g3:#b9803c}#t-verdant .stone{--g1:#7a5330;--g2:#5f9a3a;--g3:#f29ab6}
+#t-fire .stone{--g2:#d9441a;--g3:#ffc24a}#t-bolt .stone{--g1:#6b6fc8;--g2:#5a4fd0;--g3:#e9e6ff}#t-meteor .stone{--g1:#4c3a34;--g2:#e06a1e;--g3:#ffd06a}#t-isle .stone{--g1:#c49a55;--g3:#5d8a3a}#t-fest .stone{--g2:#d5533b;--g3:#ffd58a}#t-raise .stone,#t-lower .stone,#t-flat .stone{--g1:#6b8f3e;--g2:#b8691c;--g3:#456227}#t-hand .stone{--g1:#a86a3e;--g2:#ffd58a}
+.steps .stone[data-g=raise]{--g1:#6b8f3e;--g3:#456227}.steps .stone[data-g=hand]{--g1:#a86a3e;--g2:#ffd58a}.steps .stone[data-g=water]{--g1:#3f7fc4;--g2:#3a86d8;--g3:#e2f4ff}
 .stone kbd{position:absolute;right:-3px;top:-3px;width:19px;height:19px;padding:0;border:0;border-radius:50%;display:grid;place-items:center;font:700 12px/1 'Alegreya Sans',sans-serif;font-variant-numeric:lining-nums;background:var(--indigo);color:var(--mist);box-shadow:none}
 .tool:hover .stone{transform:translateY(-3px)}
 .tool.on .stone{transform:translateY(-5px);background:radial-gradient(circle at 34% 24%,rgba(255,255,255,.8),transparent 46%),radial-gradient(circle at 50% 50%,#ffe3a1 56%,#f0b545 74%,#c37f1c);box-shadow:0 0 0 3px #fff3d2,0 0 22px 3px rgba(255,200,90,.75),0 8px 12px rgba(12,18,38,.4)}
 .tool.on .nm{color:#ffdc94}
 .tool.on kbd{background:var(--ink);color:#ffdc94}
+/* a miracle resting after use: a shade over the stone, drawing back like a clock's hand */
+.rest{position:absolute;inset:0;border-radius:inherit;background:conic-gradient(rgba(24,30,58,.62) calc(var(--rest,0)*360deg),transparent 0);pointer-events:none}
+.tool.poor:not(.locked) .stone .g{opacity:.45}.tool.poor:not(.locked) em{color:#ff9d86}
+.tool u{text-decoration:none}
+/* a gift not yet given: an unlit stone whose rim fills with gold, or with embers */
+.gift .stone{--g1:#b9c3dc;background:radial-gradient(circle at 50% 45%,rgba(60,74,120,.55),rgba(24,32,62,.72) 72%);box-shadow:0 4px 9px rgba(12,18,38,.35)}
+.gift .stone .g{filter:none;opacity:.55}
+.gift .stone:before{content:'';position:absolute;inset:-3px;border-radius:inherit;padding:3.5px;background:conic-gradient(#ffcf6a calc(var(--near,0)*360deg),rgba(190,204,240,.28) 0);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.gift.dark .stone:before{background:conic-gradient(#ff6a2c calc(var(--near,0)*360deg),rgba(190,204,240,.28) 0)}
+.gift .nm{color:#c3cde6;font-weight:500}
+.fresh .stone{animation:fresh 1.1s ease-in-out 6}@keyframes fresh{50%{transform:translateY(-6px);box-shadow:0 0 0 4px #ffe3a1,0 0 34px 10px rgba(255,205,110,.85)}}
 .tool.locked .stone{filter:grayscale(.85) brightness(.72)}
 .tool.locked .nm,.tool.locked em{color:#cfd6e4}
 .tool.locked em .g{--g1:#cfd6e4;--g2:#cfd6e4}
@@ -263,8 +275,8 @@ body.m .pc{display:grid;grid-template-columns:74px 1fr;column-gap:12px;padding:9
 #voice p{margin:0;font-size:16px;line-height:1.28}
 #voice b{display:block;font:600 19px/1.1 var(--head);color:#ffd58a}
 #voice.pocket b{color:#a9c0ee}
-@keyframes perch{50%{transform:translateY(-2.5px) rotate(-2deg)}}
-@media (max-width:1460px){#voice{bottom:132px}}
+@keyframes perch{50%{transform:translateY(-2.500px) rotate(-2deg)}}
+@media (max-width:1460px){#voice{bottom:132px;width:290px}}
 @media (max-width:1100px){#voice{width:280px}}
 @media (prefers-reduced-motion:reduce){#voice svg{animation:none}}
 /* the shapes of drawn blessings: a line of light with a dot where it starts */

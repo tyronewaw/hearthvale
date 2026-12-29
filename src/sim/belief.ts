@@ -42,10 +42,10 @@ export const givePower = (S: State, n: number): void => void (S.faith = Math.min
 
 /** How mighty your miracles are: 1 for a handful of believers, up to 1 + BALANCE.might. */
 export const might = (S: State): number => 1 + B.might * Math.sqrt(clamp(S.belief / B.mightFull, 0, 1));
-/** How far a blessing reaches (Level always smooths the same patch). */
-export function reach(S: State, id: ToolId): number {
-  const r = TOOL[id]?.r ?? 0;
-  return id === 'bloom' || id === 'rain' ? r * might(S) : r;
+/** How far a miracle reaches, poured or thrown (Level always smooths the same patch, and a Shield is drawn as big as you like). */
+export function reach(S: State, id: ToolId, thrown = false): number {
+  const T = TOOL[id], r = (thrown ? T?.R : T?.r) ?? 0;
+  return T?.R && id !== 'meteor' && id !== 'fire' ? r * might(S) : r;
 }
 
 /** Someone makes up their mind a little more: towards love (1) or dread (−1), by how much the deed struck them. */

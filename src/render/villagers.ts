@@ -16,6 +16,7 @@ import type { BakedId } from './folk-bake';
 import { clipLen, GAITS, strideAt, type ClipId } from './folk-clips';
 import { Living, type Stand } from './folk-live';
 import { WATER_Y, surfaceY } from './scale';
+import { lately } from '../sim/nature';
 import { better, meets, type Meet } from '../input/picking';
 import type { Quality } from './quality';
 
@@ -212,7 +213,7 @@ export class Villagers {
     if (f.pose === 'palm') {
       // up in the palm of the god's hand, looking at the face behind it
       const b = r(31, 7), yaw = towards(x, z, this.cam.x, this.cam.z) + (r(32) - 0.5) * 1.1, look = eye.copy(this.cam);
-      if (S.nature < -0.35) return { clip: b < 0.75 ? 'cower' : 'awe', yaw, look };
+      if (lately(S) < -0.35) return { clip: b < 0.75 ? 'cower' : 'awe', yaw, look };
       if (kid) return { clip: b < 0.4 ? 'wave' : b < 0.75 ? 'laugh' : 'cheer', yaw, look };
       return { clip: r(33) < 0.42 ? 'sit' : b < 0.24 ? 'wave' : b < 0.42 ? 'laugh' : b < 0.62 ? 'awe' : b < 0.8 ? 'idle' : 'hips', yaw, look };
     }
@@ -225,11 +226,11 @@ export class Villagers {
     if (v.dizzy > 0.4) return { clip: 'dazed' };
     if (v.call?.why === 'fear') return { clip: 'cower', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined };
     // moved along by the great hand: they turn round to see what it was
-    if (v.herd && !v.arms) return { clip: S.nature < -0.35 ? 'cower' : r(34, 3) < 0.45 ? 'laugh' : r(34, 3) < 0.7 ? 'hips' : 'awe', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined, look: hand ?? undefined };
+    if (v.herd && !v.arms) return { clip: lately(S) < -0.35 ? 'cower' : r(34, 3) < 0.45 ? 'laugh' : r(34, 3) < 0.7 ? 'hips' : 'awe', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined, look: hand ?? undefined };
     if (v.call && !v.arms) {
       const b = r(35, 6);
       // the family at its door looks up at whoever knocked; round the fire they wait to hear why they were called
-      if (v.call.why === 'door') return { clip: S.nature < -0.35 ? (b < 0.7 ? 'cower' : 'awe') : b < 0.35 ? 'wave' : b < 0.6 ? 'awe' : b < 0.8 ? 'hips' : 'idle', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined, look: hand ?? undefined };
+      if (v.call.why === 'door') return { clip: lately(S) < -0.35 ? (b < 0.7 ? 'cower' : 'awe') : b < 0.35 ? 'wave' : b < 0.6 ? 'awe' : b < 0.8 ? 'hips' : 'idle', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined, look: hand ?? undefined };
       const H = hearth(S), yaw = H ? towards(x, z, centreX(H), centreY(H)) : undefined;
       return { clip: kid && b < 0.4 ? 'cheer' : b < 0.22 ? 'awe' : b < 0.4 ? 'clap' : b < 0.58 ? 'warm' : b < 0.72 ? 'talk' : b < 0.86 ? 'listen' : 'idle', yaw };
     }

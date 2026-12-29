@@ -146,19 +146,19 @@ describe('prayer power', () => {
 });
 
 describe('miracles', () => {
-  it('reach further and last longer the more you are believed in', () => {
+  it('reach further the more you are believed in', () => {
     const few = village(4), many = village(300);
     for (const v of many.S.vills) v.bel = 90;
     stepBelief(many, 0);
     expect(might(few.S)).toBeGreaterThanOrEqual(1);
     expect(might(many.S)).toBeGreaterThan(might(few.S) + 0.2);
-    expect(reach(many.S, 'rain')).toBeGreaterThan(reach(few.S, 'rain'));
+    expect(reach(many.S, 'water', true)).toBeGreaterThan(reach(few.S, 'water', true));
     expect(reach(many.S, 'flat')).toBe(reach(few.S, 'flat')); // a patch is a patch
     many.S.faith = 200;
     many.S.best = 999;
-    many.useTool('rain', 64, 66);
-    expect(many.S.rains[0]!.r).toBeCloseTo(reach(many.S, 'rain'));
-    expect(many.S.rains[0]!.t).toBeGreaterThan(BALANCE.rainSeconds);
+    expect(many.hurl('water')).toBe(true);
+    many.burst('water', 64, 66, 0, 0);
+    expect(many.S.zones[0]!.r).toBeGreaterThan(reach(many.S, 'water', true));
   });
 });
 

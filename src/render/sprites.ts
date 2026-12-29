@@ -7,7 +7,7 @@ import { bent } from './bend';
 import { extendShader } from './materials';
 
 /** Pictures on the sprite sheet (4×4 cells). `star` is a soft round glow, `glint` a four-pointed twinkle. */
-export const CELL = { puff: 0, heart: 1, star: 2, note: 3, zzz: 4, bang: 5, leaf: 6, drop: 7, glint: 8 } as const;
+export const CELL = { puff: 0, heart: 1, star: 2, note: 3, zzz: 4, bang: 5, leaf: 6, drop: 7, glint: 8, streak: 9, petal: 10, fire: 11, steam: 12 } as const;
 
 /** Soft smoke and little painted symbols, drawn in code. White or grey: each sprite brings its colour. */
 function sheet(): CanvasTexture {
@@ -124,6 +124,61 @@ function sheet(): CanvasTexture {
       x.fill();
     }
   });
+  // a spark or a drop going fast: a soft line, brightest at its head (to the right)
+  cell(CELL.streak, () => {
+    for (const [h, a] of [[17, 0.10], [10, 0.22], [5, 0.75]] as const) {
+      const g = x.createLinearGradient(-60, 0, 60, 0);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(0.75, `rgba(255,255,255,${a})`);
+      g.addColorStop(0.93, `rgba(255,255,255,${a})`);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g;
+      x.beginPath();
+      x.moveTo(-60, 0);
+      x.quadraticCurveTo(30, -h, 58, 0);
+      x.quadraticCurveTo(30, h, -60, 0);
+      x.fill();
+    }
+  });
+  cell(CELL.petal, () => {
+    const g = x.createLinearGradient(-40, 0, 44, 0);
+    g.addColorStop(0, 'rgba(214,190,196,1)');
+    g.addColorStop(1, 'rgba(255,255,255,1)');
+    x.fillStyle = g;
+    x.beginPath();
+    x.moveTo(-42, 2);
+    x.bezierCurveTo(-20, -34, 26, -38, 42, -12);
+    x.quadraticCurveTo(30, -2, 44, 12);
+    x.bezierCurveTo(24, 34, -22, 30, -42, 2);
+    x.fill();
+  });
+  // a lick of flame: ragged, hollow in places, never the same twice once it is turned about
+  const ragged = (n: number, near: number, r0: number, a: number) => {
+    for (let i = 0; i < n; i++) {
+      const t = R.next() * 6.28, d = Math.pow(R.next(), 0.6) * near, r = r0 * (0.5 + R.next() * 0.7) * (1 - d / 75), px = Math.cos(t) * d, py = Math.sin(t) * d, g = x.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, `rgba(255,255,255,${a})`);
+      g.addColorStop(0.55, `rgba(255,255,255,${a * 0.45})`);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g;
+      x.beginPath();
+      x.arc(px, py, r, 0, 7);
+      x.fill();
+    }
+    x.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 9; i++) {
+      const t = R.next() * 6.28, d = 14 + R.next() * 30, r = 8 + R.next() * 11, px = Math.cos(t) * d, py = Math.sin(t) * d, g = x.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, 'rgba(0,0,0,0.75)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      x.fillStyle = g;
+      x.beginPath();
+      x.arc(px, py, r, 0, 7);
+      x.fill();
+    }
+    x.globalCompositeOperation = 'source-over';
+  };
+  cell(CELL.fire, () => ragged(34, 34, 20, 0.42));
+  // steam and dust: a thin, uneven veil
+  cell(CELL.steam, () => ragged(40, 36, 26, 0.13));
   const t = new CanvasTexture(c);
   t.magFilter = LinearFilter;
   t.minFilter = LinearMipmapLinearFilter;
@@ -158,8 +213,14 @@ export class Sprites {
         // placed at its centre, so the planet's bend moves the whole sprite; the corners are added in view space
         .replace('#include <begin_vertex>', 'vec3 transformed = sAt.xyz;');
       sh.vertexShader = sh.vertexShader.replace('gl_Position = projectionMatrix * mvPosition;', `float sC = cos(sLook.y), sS = sin(sLook.y);
-mvPosition.xy += mat2(sC, sS, -sS, sC) * position.xy * vec2(1.0, sLook.w) * (sLook.x > 7.5 ? min(sAt.w, -mvPosition.z * 0.024) : sAt.w); // glints stay small however near
-gl_Position = projectionMatrix * mvPosition;`);
+mvPosition.xy += (abs(sLook.x - 9.0) < 0.5 ? mat2(sC, sS, -sS, sC) * (position.xy * vec2(1.0, sLook.w)) : mat2(sC, sS, -sS, sC) * position.xy * vec2(1.0, sLook.w)) * (abs(sLook.x - 8.0) < 0.5 ? min(sAt.w, -mvPosition.z * 0.024) : sAt.w); // glints stay small however near
+gl_Position = projectionMatrix * mvPosition;
+if (abs(sLook.x - 1.0) == 1.0 || sLook.x > 10.5) {
+  // smoke, glows and flames stand out in front of the ground they touch, or it cuts them off in a straight line
+  float sFar = max(-mvPosition.z, 0.01);
+  vec4 sNear = projectionMatrix * vec4(mvPosition.xyz * max(0.5, 1.0 - sAt.w * 1.1 / sFar), 1.0);
+  gl_Position.z = sNear.z / sNear.w * gl_Position.w;
+}`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vTone;')
         // cloud and smoke are pale already, so the haze takes them only a little
         .replace('#include <fog_fragment>', '#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth) * 0.35);\n#endif')

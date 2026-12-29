@@ -11,12 +11,14 @@ import { bloom, festival, rain } from './blessings';
 import { STRUCTS, inPlay } from './defs';
 import { TODDLER, years } from './people';
 import { isWater, setVertices, tileFlat } from './terrain';
-import { builtPen, centreX, centreY, findTile, finish, girthOf, hearth, homeById, impress, sizeOf, spark, stepOut, structById, structOk, nudgeNature, voice, type Ctx } from './village';
+import { builtPen, centreX, centreY, findTile, finish, girthOf, hearth, homeById, impress, sizeOf, spark, stepOut, structById, structOk, voice, type Ctx } from './village';
+import { petCast } from './miracles';
+import { nudgeNature } from './nature';
 import { clamp, idx, nightF, tdist, wd, wrap, type Held, type State, type Vill } from './world';
 
 export type PetKind = 'sheep' | 'monkey' | 'chicken';
 export type Habit = 'help' | 'plant' | 'dance' | 'play' | 'mischief';
-export type Trick = 'bloom' | 'rain' | 'fest' | 'flat' | 'isle' | 'build';
+export type Trick = 'water' | 'fest' | 'heal' | 'fire' | 'verdant' | 'flat' | 'isle' | 'build';
 export type PetActId = Habit | 'eat' | 'sleep' | 'wander' | 'follow' | 'poop' | 'trick';
 export type Leash = 'free' | 'follow' | 'stay';
 
@@ -25,9 +27,9 @@ export const HNAME: Record<PetActId, string> = {
   help: 'Helping', plant: 'Planting', dance: 'Dancing', play: 'Playing', mischief: 'Mischief', eat: 'Eating',
   sleep: 'Sleeping', wander: 'Pottering about', follow: 'Following you', poop: 'Fertilising the soil', trick: 'Casting a trick',
 };
-/** Tricks, in the order the pet card lists them. The first five copy blessings; Build copies you placing buildings. */
-export const TRICKS: readonly Trick[] = ['bloom', 'rain', 'fest', 'flat', 'isle', 'build'];
-export const TRICK_NAME: Record<Trick, string> = { bloom: 'Bloom', rain: 'Rain', fest: 'Festival', flat: 'Level', isle: 'Rise', build: 'Build' };
+/** Tricks, in the order the pet card lists them. All but the last copy miracles; Build copies you placing buildings. */
+export const TRICKS: readonly Trick[] = ['water', 'fest', 'heal', 'verdant', 'fire', 'flat', 'isle', 'build'];
+export const TRICK_NAME: Record<Trick, string> = { water: 'Water', fest: 'Festival', heal: 'Heal', verdant: 'Verdant', fire: 'Fire', flat: 'Level', isle: 'Rise', build: 'Build' };
 export const STAGES = ['Baby', 'Young', 'Grand'] as const;
 
 export const PETS: Record<PetKind, { name: string; def: string; speed: number; learn: number; traits: string[] }> = {
@@ -102,8 +104,11 @@ const noneSeen = (): Record<Trick, number> => Object.fromEntries(TRICKS.map((t) 
 
 /** Bring a pet from an older save up to date (new tricks to watch for, unknown ones dropped). */
 export function fixPet(P: Pet): void {
-  P.seen = { ...noneSeen(), ...(P.seen ?? {}) };
-  P.tricks = (P.tricks ?? []).filter((t) => TRICKS.includes(t));
+  // (Bloom and Rain became Water)
+  const seen = (P.seen ?? {}) as Record<string, number>, was = (P.tricks ?? []) as string[];
+  P.seen = { ...noneSeen(), ...Object.fromEntries(TRICKS.filter((t) => seen[t]).map((t) => [t, seen[t]])) } as Record<Trick, number>;
+  P.seen.water = Math.max(P.seen.water, seen.bloom ?? 0, seen.rain ?? 0);
+  P.tricks = [...new Set(was.map((t) => (t === 'bloom' || t === 'rain' ? 'water' : t)))].filter((t): t is Trick => (TRICKS as readonly string[]).includes(t));
 }
 
 export const petStage = (P: Pet): number => (P.xp >= BALANCE.petGrand ? 2 : P.xp >= BALANCE.petYoung ? 1 : 0);
@@ -215,8 +220,14 @@ function riseSpot(c: Ctx, x: number, y: number): boolean {
 function trickTarget(c: PetCtx, t: Trick, cx: number, cy: number, r: number): { tile: [number, number]; s?: number } | null {
   const S = c.S, H = hearth(S);
   const at = (tile: [number, number] | null) => (tile ? { tile } : null);
-  if (t === 'bloom') return at(findTile(c, cx, cy, r, (x, y) => !isWater(S, x, y) && !tileFlat(S, x, y) && !S.tree[idx(x, y)]));
-  if (t === 'rain') {
+  if (t === 'verdant') return at(findTile(c, cx, cy, r, (x, y) => !isWater(S, x, y) && !tileFlat(S, x, y) && !S.tree[idx(x, y)]));
+  // (it only plays with fire well away from anybody's home)
+  if (t === 'fire') return at(findTile(c, cx, cy, r, (x, y) => !!S.tree[idx(x, y)] && !S.burnt[idx(x, y)] && !S.homes.some((b) => tdist(b.x, b.y, x, y) < 5)));
+  if (t === 'heal') {
+    const v = S.vills.find((o) => !o.in && o.tribe === 0 && (o.grief > 0 || o.dizzy > 0) && tdist(o.x, o.y, cx, cy) < r) ?? S.vills.find((o) => !o.in && o.tribe === 0 && o.st === 'work' && tdist(o.x, o.y, cx, cy) < r);
+    return v ? { tile: [Math.floor(v.x), Math.floor(v.y)] } : null;
+  }
+  if (t === 'water') {
     const f = S.structs.find((s) => s.k === 'farm' && tdist(s.x, s.y, cx, cy) < r) ?? S.homes.find((b) => tdist(b.x, b.y, cx, cy) < r);
     return f ? { tile: [f.x, f.y] } : null;
   }
@@ -504,9 +515,9 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
     }
   } else if (a.id === 'trick' && a.trick) {
     let did = true;
-    if (a.trick === 'bloom') bloom(c, tx + 0.5, ty + 0.5, 3, true);
-    else if (a.trick === 'rain') rain(c, tx, ty, 18);
+    if (a.trick === 'water') rain(c, tx, ty, 18);
     else if (a.trick === 'fest') festival(c, 20);
+    else if (a.trick === 'heal' || a.trick === 'fire' || a.trick === 'verdant') petCast(c, a.trick, tx + 0.5, ty + 0.5);
     else if (a.trick === 'flat') did = petLevel(c, tx, ty);
     else if (a.trick === 'isle') did = petRise(c, tx, ty);
     else {
@@ -767,7 +778,6 @@ export function teach(c: PetCtx, good: boolean, how = 1): Habit | null {
   const S = c.S, P = S.pet;
   if (!P) return null;
   const recent = lesson(S);
-  nudgeNature(S, good ? BALANCE.natureKind * 0.5 * how : recent === 'mischief' ? BALANCE.natureKind * 0.3 : -BALANCE.natureCheeky);
   if (recent) c.emit({ k: 'lesson', habit: recent, good });
   if (good) {
     P.xp += 3 * how;
@@ -800,7 +810,7 @@ export function teach(c: PetCtx, good: boolean, how = 1): Habit | null {
 export function watchLearn(c: PetCtx, id: Trick, vx: number, vy: number): void {
   const S = c.S, P = S.pet;
   if (!P || !inPlay(id) || tdist(P.x, P.y, vx, vy) > 10) return;
-  const h: Habit = id === 'bloom' ? 'plant' : 'help';
+  const h: Habit = id === 'verdant' || id === 'water' ? 'plant' : id === 'fire' ? 'mischief' : 'help';
   P.w[h] = Math.min(5, P.w[h] + 0.15 * PETS[P.kind].learn);
   P.xp += 2;
   P.seen[id] = (P.seen[id] ?? 0) + 1;
@@ -924,7 +934,7 @@ export function petCatch(c: Ctx, obj: Held, x: number, y: number, thrown: boolea
     P.xp += 5 * part;
     P.love = Math.min(100, P.love + 4 * part);
     c.emit({ k: 'gift', to: 'pet' });
-    nudgeNature(S, BALANCE.natureKind * part);
+    nudgeNature(S, 'feed', 1, part);
     spark(c, P.x, P.y, 'heart', 4);
     petVoice(c, 'eat', P.kind);
     toast(c, `${P.name} eats out of your hand`);

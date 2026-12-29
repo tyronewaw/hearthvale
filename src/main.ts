@@ -3,7 +3,7 @@ import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
 import { Vector2, Vector3, type Ray } from 'three';
-import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, type ToolId } from './sim/defs';
+import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, isMiracle, type MiracleId, type ToolId } from './sim/defs';
 import { graveAt } from './render/graves';
 import { epitaph } from './ui/epitaph';
 import { BALANCE, RULES } from './sim/balance';
@@ -14,6 +14,7 @@ import { Ambient, type Place } from './audio/ambient';
 import { Audio } from './audio/audio';
 import { Voices, type Listener } from './audio/voices';
 import { TOOL, inPlay } from './sim/defs';
+import { barTools, hasMiracle } from './sim/miracles';
 import { Sim } from './sim/sim';
 import { feeling, reach } from './sim/belief';
 import { ADULT, ELDER, TODDLER, familyOf, nameOf, years } from './sim/people';
@@ -31,15 +32,14 @@ import { treeKind } from './render/flora';
 import { thinned } from './render/foliage';
 import { detectQuality } from './render/quality';
 import { hover, uGod, uGrip } from './render/hand';
-import { isMiracle } from './render/miracle';
 import { HOMES, STRUCT_MODELS } from './render/housemodels';
 import { GameRenderer } from './render/renderer';
 import { handSize, standY, surfaceY } from './render/scale';
 import { Controls } from './input/controls';
-import { pathLength, recognise, type Drawn } from './input/gesture';
+import { CALLS, pathLength, recognise } from './input/gesture';
 import { ballisticLanding } from './physics/ballistic';
 import { Physics, VILL_CENTRE } from './physics/physics';
-import { throwVelocity, trimTrail, type TrailPoint } from './physics/throw';
+import { THROW, throwVelocity, trimTrail, type TrailPoint } from './physics/throw';
 import type { HandPose } from './render/hand';
 import { better, meets, tilesUnder, type GroundHit, type Meet } from './input/picking';
 import { Ui, type BuildPick } from './ui/hud';
@@ -187,6 +187,9 @@ const R = new GameRenderer(canvas, sim.S, rig, detectQuality());
 let physics: Physics | null = null;
 /** The hand's recent path (unwrapped world units) while carrying, for throw speed. */
 const trail: TrailPoint[] = [];
+/** How long the last frame took (ms), so that a slow one doesn't make a moving hand look still. */
+let frameMs = 16;
+const swung = (now = performance.now(), sure = false): ReturnType<typeof throwVelocity> => throwVelocity(trail, now, Math.max(THROW.stillFor, frameMs * 1.6), sure);
 let trailPrev: { x: number; z: number } | null = null, trailU = { x: 0, z: 0 };
 let overGrab = false;
 /** Slap (or pat) animation on the hand, and where on the pet it lands. */
@@ -238,13 +241,20 @@ for (const ev of ['pointerdown', 'keydown'] as const)
 const listener = (): Listener => ({ fx: rig.fx, fz: rig.fz, dist: rig.dist, right: rig.axes().right, wd });
 
 let tool: ToolId = 'hand';
-/** The tool in the hand was drawn, so the hand empties once it is cast; and the shape the line looks like so far. */
-/** The miracle a stroke calls, if it is one that is in play. */
-const known = (ink: Parameters<typeof recognise>[0]): Drawn | null => {
-  const id = recognise(ink);
-  return id && inPlay(id) ? id : null;
+/** The miracle a stroke calls. One shape stands for a kind god's gift and a cruel god's: it is the one you have, or else the first. */
+const known = (ink: Parameters<typeof recognise>[0]): ToolId | null => {
+  const shape = recognise(ink), ids = shape ? CALLS[shape].filter(inPlay) : [];
+  return ids.find((id) => isMiracle(id) && (hasMiracle(sim.S, id) || (sandbox && TOOL[id]!.side === (sim.S.nature < 0 ? -1 : 1)))) ?? ids[0] ?? null;
 };
-let drawn = false, likeness: Drawn | null = null, chimed = 0;
+/** The tool in the hand was drawn, so the hand empties once it is cast; and the shape the line looks like so far. */
+let drawn = false, likeness: ToolId | null = null, chimed = 0;
+/** Seconds left of a spill let go with one click. */
+let spill = 0;
+/** A miracle has left the hand: the voices have their say, and its description gets out of the way. */
+const remark = (id: MiracleId): void => {
+  ui.hush();
+  conscience.note(id === 'water' || id === 'fest' ? 'bless' : TOOL[id]!.side === 1 ? 'kindwork' : 'cruelwork');
+};
 /** What the Build tool is set to: a building, a home, a road, or taking things down. */
 let bsel: BuildPick = 'home';
 /**
@@ -571,22 +581,35 @@ const controls = new Controls(canvas, rig, {
     site.spin++;
     audio.sfx('grab');
   },
-  castable: (id) => isMiracle(id) && (sandbox || sim.S.best >= TOOL[id]!.need),
-  cast: (id, hit) => {
-    const v = throwVelocity(trail, performance.now()), g = R.hand.palm;
+  toolAt: (i) => barTools(sim.S, sandbox)[i] ?? null,
+  castable: (id) => isMiracle(id) && !sendMode,
+  pourOut: (hit) => {
     trail.length = 0;
-    if (v.thrown && R.miracles.canThrow) {
+    if (!isMiracle(tool) || !sim.pourFrom(tool, wrap(hit.x), wrap(hit.z))) return false;
+    remark(tool);
+    return true;
+  },
+  pourDone: () => {
+    sim.pourStop();
+    if (drawn) pickTool('hand');
+  },
+  toss: (hit, swinging) => {
+    const v = swung(undefined, swinging), id = tool;
+    trail.length = 0;
+    if (!isMiracle(id)) return;
+    if (swinging && v.thrown) {
       // it is paid for as it leaves the hand
-      if (!sim.payFor(id)) return;
-      R.miracles.throw(id, g, v.vx, v.vy, v.vz);
+      if (!R.miracles.canThrow || !sim.hurl(id)) return;
+      R.miracles.throw(id, R.hand.palm, v.vx, v.vy, v.vz);
       sim.emit({ k: 'sfx', id: 'throw' });
-      if (drawn) pickTool('hand');
-    } else if (sim.useTool(id, hit.vx, hit.vz)) {
-      R.miracles.pour(id, g, new Vector3(rig.fx + wd(rig.fx, hit.vx), standY(sim.S, hit.vx, hit.vz), rig.fz + wd(rig.fz, hit.vz)));
-      conscience.note('bless');
-      controls.updateHover();
-      if (drawn) pickTool('hand');
+      remark(id);
+    } else if (hit && sim.pourFrom(id, wrap(hit.x), wrap(hit.z))) {
+      // a click lets a little of it go
+      remark(id);
+      spill = 0.45;
+      return;
     }
+    if (drawn) pickTool('hand');
   },
   drawStart: () => {
     likeness = null;
@@ -603,7 +626,8 @@ const controls = new Controls(canvas, rig, {
   },
   drawEnd: (ink, cancel) => {
     const id = cancel ? null : known(ink), T = id && TOOL[id];
-    if (T && (sandbox || (sim.S.best >= T.need && sim.S.faith >= T.cost))) {
+    const no = !id || !T ? null : isMiracle(id) ? sim.may(id) : sim.S.best < T.need || sim.S.faith < T.cost ? { msg: 'Not enough prayer power yet' } : null;
+    if (T && (sandbox || !no)) {
       R.stroke.end(id);
       sendMode = false;
       petCard.setSending(false);
@@ -616,7 +640,7 @@ const controls = new Controls(canvas, rig, {
     R.stroke.end(null);
     if (cancel || pathLength(ink) < 60) return;
     audio.sfx('fizzle');
-    if (T) ui.toast(sim.S.best < T.need ? `${T.name} unlocks at ${T.need} villagers` : 'Not enough prayer power yet');
+    if (no) ui.toast(no.msg);
     else {
       ui.toast('The land did not know that word');
       conscience.note('scrawl');
@@ -806,7 +830,7 @@ function unload(gently: boolean): void {
   if (gently) trail.length = 0;
   if (!isLoad(h)) return release();
   if (loadSize(h) === 1 && h.k !== 'grain' && !gently) return release(); // one thing is let go as it always was
-  const v = gently ? { vx: 0, vy: 0, vz: 0, thrown: false } : throwVelocity(trail, performance.now());
+  const v = gently ? { vx: 0, vy: 0, vz: 0, thrown: false } : swung();
   trail.length = 0;
   if (h.k === 'v' && v.thrown) {
     // one after another, all a little differently
@@ -832,7 +856,7 @@ function release(): void {
   const held = sim.S.held;
   if (!held) return;
   kept = false;
-  const now = performance.now(), v = throwVelocity(trail, now);
+  const now = performance.now(), v = swung(now);
   lastThrow = { trail: trail.map((p) => ({ ...p, t: p.t - now })), ...v, carryFrames, noTarget };
   carryFrames = noTarget = 0;
   trail.length = 0;
@@ -856,9 +880,17 @@ function release(): void {
   }
 }
 
+/** What is coming down out of the sky, or going up into it, that has made its sound already. */
+const heard = new WeakSet<object>();
+
 /** The hand's own business each frame: knocking, flinging an armful of people, and the hold it has out past the border. */
 function handWork(rdt: number): void {
   const S = sim.S;
+  if (sim.pour && controls.hover) sim.pourTo(wrap(controls.hover.x), wrap(controls.hover.z));
+  if (spill > 0 && (spill -= paused ? 0 : rdt) <= 0) {
+    sim.pourStop();
+    if (drawn) pickTool('hand');
+  }
   if (rap) {
     const beats = BEATS[rap.what];
     rap.t += rdt;
@@ -949,8 +981,8 @@ let wasNight = R.sky.night > 0.5;
 function observe(): void {
   if (frameNo % 30 || paused) return;
   const S = sim.S, night = R.sky.night > 0.5;
-  if (S.nature > 0.45) conscience.note('kindly');
-  else if (S.nature < -0.4) conscience.note('cheekily');
+  if (S.tier > 0) conscience.note('kindly');
+  else if (S.tier < 0) conscience.note('cheekily');
   if (night && !wasNight) conscience.note('night');
   wasNight = night;
   if (S.pet && S.pet.need.food < 22) conscience.note('hungry');
@@ -1088,8 +1120,8 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     h = 0.35;
     pose = 'grip';
   } else if (isMiracle(tool) && !sendMode) {
-    h = controls.casting ? 1.4 : 1.1;
-    pose = 'cup';
+    h = sim.pour ? 1.75 : controls.casting ? 1.4 : 1.1;
+    pose = sim.pour && sim.pour.id !== 'bolt' && sim.pour.id !== 'meteor' ? 'tip' : 'cup';
   } else if (tool !== 'hand' || sendMode) {
     h = 0.6;
     pose = 'point';
@@ -1170,7 +1202,7 @@ function knocking(K: NonNullable<typeof rap>, still?: number): ReturnType<typeof
 }
 
 function redrawBar(): void {
-  ui.drawBar(tool, bsel, sandbox ? 1e9 : sim.S.best, sim.S.hands, sim.S.structs.filter((s) => s.tribe === 0).map((s) => s.k));
+  ui.drawBar(sim.S, tool, bsel, barTools(sim.S, sandbox), sim.S.structs.filter((s) => s.tribe === 0).map((s) => s.k), sandbox);
 }
 
 /** Forget the road or building being placed. */
@@ -1346,6 +1378,8 @@ function buildTip(): string | null {
 }
 function pickTool(id: ToolId): void {
   if (id !== 'hand') unload(true);
+  spill = 0;
+  sim.pourStop();
   tool = id;
   drawn = false;
   dropPlan();
@@ -1799,6 +1833,7 @@ let frameNo = 0;
 
 function frame(now: number): void {
   frameNo++;
+  frameMs = now - last;
   const rdt = Math.min(0.1, (now - last) / 1000);
   last = now;
   fps += (1 / Math.max(rdt, 1e-3) - fps) * 0.05;
@@ -1860,7 +1895,12 @@ function frame(now: number): void {
     if (stash && (e.k === 'toast' || e.k === 'win')) continue;
     if (e.k === 'toast') ui.toast(e.msg);
     else if (e.k === 'sfx') audio.sfx(e.id);
-    else if (e.k === 'voice') {
+    else if (e.k === 'strike') audio.strike(e.what, nearness(e.x, e.y));
+    else if (e.k === 'gifts') {
+      if (e.more) conscience.note(e.tier > 0 ? 'kindgift' : 'cruelgift', true);
+      // a gift that has left you leaves your hand as well
+      else if (isMiracle(tool) && !sandbox && !hasMiracle(sim.S, tool)) pickTool('hand');
+    } else if (e.k === 'voice') {
       // the pet's clips replace its synthesised calls; without them (or with voices off) the synth plays
       if (!voices.say(e.id, e.x, e.y, e.who, listener(), 1, e.stage) && e.fallback) audio.sfx(e.fallback);
     }
@@ -1870,6 +1910,16 @@ function frame(now: number): void {
     } else if (e.k === 'win') ui.showWin(e.pop, e.day);
   }
 
+  audio.pour(sim.pour && !paused ? sim.pour.id : null);
+  for (const s of sim.S.strikes) {
+    // what is on its way is heard before it is seen
+    if (heard.has(s)) continue;
+    const near = nearness(s.x, s.y);
+    if (s.k === 'meteor' ? s.at - sim.S.t < 1 : s.k === 'fest' && s.since <= sim.S.t) {
+      heard.add(s);
+      audio.whistle(s.k === 'fest', near);
+    }
+  }
   if (stash) titleShot(now / 1000);
   if (!menu.mode) controls.frame(rdt, now);
   handWork(rdt);
@@ -1900,7 +1950,7 @@ function frame(now: number): void {
     carryFrames++;
     if (!hs.target) noTarget++;
   }
-  if ((controls.carrying || controls.casting || loaded) && hs.target) {
+  if ((controls.carrying || (isMiracle(tool) && !sendMode) || loaded) && hs.target) {
     const g = R.hand.grip, cur = { x: wrap(g.x), z: wrap(g.z) };
     if (trailPrev) {
       trailU.x += wd(trailPrev.x, cur.x);
@@ -1913,7 +1963,7 @@ function frame(now: number): void {
   const hover = controls.dragging ? null : controls.hover;
   const td = TOOL[tool], blessing = !!td && td.r > 0 && hover && !controls.drawing;
   const bless = blessing && hover
-    ? { at: { vx: hover.vx, vz: hover.vz }, r: reach(sim.S, tool), square: tool === 'flat', ok: (sandbox || sim.S.best >= td!.need) && (sandbox || sim.S.faith >= td!.cost) }
+    ? { at: { vx: hover.vx, vz: hover.vz }, r: reach(sim.S, tool), square: tool === 'flat', ok: sandbox || (isMiracle(tool) ? !!sim.pour || !sim.may(tool) : sim.S.best >= td!.need && sim.S.faith >= td!.cost) }
     : null;
   buildMove();
   ui.aside(tool === 'build' && (site.road.length > 0 || controls.building));
@@ -1921,16 +1971,17 @@ function frame(now: number): void {
   R.render(now / 1000, {
     dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost: buildGhost(), plan: roadPlan(), bless, warn: warn ? { x: midOf(warn.b)[0], z: midOf(warn.b)[1], r: warn.b.kind === 'home' ? 1.4 : 1.95 } : null,
     handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
-    miracle: isMiracle(tool) && !sendMode && !controls.drawing ? { id: tool, ready: sandbox || (sim.S.best >= TOOL[tool]!.need && sim.S.faith >= TOOL[tool]!.cost) } : null,
+    miracle: isMiracle(tool) && !sendMode && !controls.drawing ? { id: tool, ready: !!sim.pour || !sim.may(tool) } : null, pour: sim.pour,
     aim: lit(), palm: sim.hand.palm, astray: reaching.out > 0,
     whirl: controls.gathering && hover ? { x: hover.x, z: hover.z, r: gatherRadius(sim.S) } : null,
     leash: P?.mode === 'follow' ? 'hand' : P?.mode === 'stay' && P.post ? [P.post[0], P.post[1]] : null, flyers: physics?.poses() ?? [],
   });
   if (sitting && R.draw && --sitting === 0) portrait();
   for (const l of R.landed.splice(0)) {
-    if (sim.useTool(l.id, wrap(Math.round(l.x)), wrap(Math.round(l.z)), true)) conscience.note('bless');
+    sim.burst(l.id, l.x, l.z, l.vx, l.vz);
     rig.shake(0.35);
   }
+  for (const q of R.wonders.quake.splice(0)) rig.shake(q.k * nearness(q.x, q.z));
   ui.hud(sim.S, rdt);
   showLesson(rdt);
   if (!stash) {

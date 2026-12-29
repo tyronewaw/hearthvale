@@ -54,7 +54,7 @@ describe('migrating a prototype (v2) save', () => {
     expect(farmer.x).toBeCloseTo(36.5 + OFF);
     expect(S.start).toEqual([30 + OFF, 30 + OFF]);
     expect(S.pet!.name).toBe('Pip');
-    expect(S.pet!.tricks).toEqual(['bloom']);
+    expect(new Sim(S).S.pet!.tricks).toEqual(['water']); // (it knew Bloom)
     expect(S.pet!.w.help).toBe(3);
     expect(S.pet!.x).toBeCloseTo(31.5 + OFF);
     expect([S.faith, S.food, S.wood, S.best]).toEqual([321, 55, 77, 140]);
@@ -87,11 +87,12 @@ describe('quests', () => {
     const sim = Sim.newWorld(3);
     const [sx, sy] = sim.S.start;
     sim.choosePet('sheep', 'Wooly', sx, sy);
-    expect(sim.useTool('bloom', sx, sy)).toBe(false); // locked until 25 villagers
+    expect(sim.pourFrom('water', sx, sy)).toBe(false); // locked until 25 villagers
     sim.S.best = 30;
     sim.S.faith = 100;
-    expect(sim.useTool('bloom', sx, sy)).toBe(true);
-    expect(sim.S.faith).toBe(85);
-    expect(sim.S.pet!.seen.bloom).toBe(1);
+    expect(sim.hurl('water')).toBe(true);
+    expect(sim.S.faith).toBe(80);
+    sim.burst('water', sx, sy, 0, 0);
+    expect(sim.S.pet!.seen.water).toBe(1);
   });
 });

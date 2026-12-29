@@ -76,13 +76,13 @@ describe('teaching (stroke / scold within 20 s)', () => {
 describe('learning tricks by watching', () => {
   it('two sightings within 10 tiles teach a trick; far away it sees nothing', () => {
     const sim = petSim('sheep', 5, 5), P = sim.S.pet!;
-    watchLearn(sim, 'rain', 40, 40);
-    expect(P.seen.rain).toBe(0);
-    watchLearn(sim, 'rain', N - 2, 5); // 7 tiles away, across the seam
-    expect(P.seen.rain).toBe(1);
+    watchLearn(sim, 'water', 40, 40);
+    expect(P.seen.water).toBe(0);
+    watchLearn(sim, 'water', N - 2, 5); // 7 tiles away, across the seam
+    expect(P.seen.water).toBe(1);
     expect(P.tricks).toEqual([]);
-    watchLearn(sim, 'rain', 8, 5);
-    expect(P.tricks).toEqual(['rain']);
+    watchLearn(sim, 'water', 8, 5);
+    expect(P.tricks).toEqual(['water']);
   });
 });
 

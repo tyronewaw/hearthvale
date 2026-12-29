@@ -179,7 +179,7 @@ describe('older saves', () => {
     expect(QUESTS[S.q]!.id).toBe('village');
     expect(S.qv).toBe(QUEST_VERSION);
     const loaded = new Sim(S);
-    expect(loaded.S.pet!.seen).toMatchObject({ bloom: 1, flat: 0, isle: 0, build: 0 });
+    expect(loaded.S.pet!.seen).toMatchObject({ water: 1, flat: 0, isle: 0, build: 0 });
   });
 
   it('remapQuest: start, finished chain, and today\'s chain pass through', () => {

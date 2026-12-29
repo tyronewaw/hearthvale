@@ -1,5 +1,5 @@
 import { Vector2, type Vector3 } from 'three';
-import { TOOLS, type ToolId } from '../sim/defs';
+import type { ToolId } from '../sim/defs';
 import { wd, wrap, type State } from '../sim/world';
 import type { CameraRig } from '../render/camera-rig';
 import type { Pt } from './gesture';
@@ -46,8 +46,14 @@ export interface ControlsHost {
   petLet(): void;
   /** Is this a blessing that's held in the hand, to be poured or thrown? */
   castable(id: ToolId): boolean;
-  /** Let the held blessing go here: thrown if the hand was moving, poured out if not. */
-  cast(id: ToolId, hit: GroundHit): void;
+  /** Begin to pour the held miracle out here. False if it can't be. */
+  pourOut(hit: GroundHit): boolean;
+  /** The button is up: the hand closes on what is left of it. */
+  pourDone(): void;
+  /** Let go of the held miracle: thrown if the hand is `swinging`, or a drop of it spilt here if not. */
+  toss(hit: GroundHit | null, swinging: boolean): void;
+  /** The tool standing at this place in the bar (0 is the first). */
+  toolAt(i: number): ToolId | null;
   /** The finger touches the land to draw a miracle. */
   drawStart(): void;
   /** It has moved on: the stroke so far (pixels), and the ground under it now. */
@@ -98,7 +104,10 @@ interface Pinch {
   grab: { x: number; z: number } | null;
 }
 
-const KEY_TOOLS: Record<string, ToolId> = Object.fromEntries(TOOLS.map((t, i) => [String((i + 1) % 10), t.id]));
+/** A laden hand going faster than this (pixels a millisecond) is throwing, even over another tree it could take. Slower, somebody clicking quickly from tree to tree is gathering. */
+const SWING = 0.9;
+/** A miracle pours once the button has been down this long and the hand is slower than this (pixels a millisecond), or after `POUR_LATEST` at any speed. */
+const POUR_AFTER = 170, POUR_SPEED = 0.45, POUR_LATEST = 650;
 const HOLD_DELAY = 380;
 const HOLD_EVERY = 140;
 /** A press shorter than this, that hardly moved, is a click: what it picked up stays in the hand. */
@@ -109,8 +118,6 @@ const TWICE = 380;
 const GATHER_AFTER = 190;
 /** A villager is picked up at once and carried off; held still this long first, more of them come up. */
 const CROWD_AFTER = 430;
-/** A hand going faster than this (pixels a millisecond) is swinging: a click throws what it holds, whatever is below. */
-const SWING = 0.9;
 /** Shaking the hand empties it: this many quick turns, each at least this far (pixels), within this long. */
 const SHAKE = { turns: 5, far: 45, within: 800 };
 
@@ -139,8 +146,6 @@ export class Controls {
   private ink: Pt[] = [];
   /** The way the hand is swinging, how far it has come since it turned, and when it last turned back. */
   private sway = { dir: 0, run: 0, turns: [] as number[] };
-  /** How fast the pointer is going, button down or not (pixels a millisecond), and when that was measured. */
-  private swing = { v: 0, t: 0 };
   /** When the hand last took or let go of things, so a quick pick-up and put-down isn't a double click on the land. */
   private handled = 0;
   private keys = new Set<string>();
@@ -317,6 +322,7 @@ export class Controls {
     this.rig.still();
     if (e.button === 0 && this.host.castable(this.host.tool())) {
       this.drag.mode = 'cast';
+      this.swing = this.swinging(e);
       this.drag.moved = true;
     } else if (e.button === 0 && this.host.tool() === 'build') {
       this.drag.mode = 'build';
@@ -328,7 +334,7 @@ export class Controls {
     } else if (e.button === 0 && this.host.tool() === 'hand') {
       if (this.host.loaded()) {
         // on another of what it holds, that one joins the rest; anywhere else, or as the hand swings, it's putting down, pouring or throwing
-        this.drag.mode = !this.touch && !(this.swing.v > SWING && stamp(e) - this.swing.t < 60) && this.host.takeMore(e.clientX, e.clientY) ? 'gather' : 'load';
+        this.drag.mode = !this.touch && !this.swinging(e, SWING) && this.host.takeMore(e.clientX, e.clientY) ? 'gather' : 'load';
         this.drag.moved = true;
         this.handled = performance.now();
       } else if (this.host.overPet(e.clientX, e.clientY)) {
@@ -343,6 +349,14 @@ export class Controls {
     }
   }
 
+  /** How fast the pointer is going (pixels a millisecond) and when it last moved: the hand itself lags behind, so it can't be asked. */
+  private going = { v: 0, t: 0 };
+  /** Was it swinging when the button went down on a miracle? */
+  private swing = false;
+  private swinging(e: PointerEvent, least = POUR_SPEED): boolean {
+    return stamp(e) - this.going.t <= 90 && this.going.v >= least;
+  }
+
   private move(e: PointerEvent): void {
     if (this.ptrs.has(e.pointerId)) this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pinch && this.ptrs.size >= 2) {
@@ -350,11 +364,9 @@ export class Controls {
       return;
     }
     if (e.pointerType !== 'mouse' && !this.ptrs.has(e.pointerId)) return;
-    if (this.pointer) {
-      const t = stamp(e);
-      this.swing.v += (Math.hypot(e.clientX - this.pointer.x, e.clientY - this.pointer.y) / Math.max(4, t - this.swing.t) - this.swing.v) * 0.45;
-      this.swing.t = t;
-    }
+    const P0 = this.pointer, G = this.going, at = stamp(e);
+    if (P0) G.v += (Math.hypot(e.clientX - P0.x, e.clientY - P0.y) / Math.max(4, at - G.t) - G.v) * (1 - Math.exp(-Math.max(4, at - G.t) / 24));
+    G.t = at;
     this.pointer = { x: e.clientX, y: e.clientY };
     this.shift = e.shiftKey;
     // with two buttons down the browser reports letting go of the first only as a move
@@ -487,7 +499,8 @@ export class Controls {
     if (d?.mode === 'cast') {
       this.pointer = { x: e.clientX, y: e.clientY };
       this.updateHover();
-      if (!cancel && this.hover) this.host.cast(this.host.tool(), this.hover);
+      if (d.rep) this.host.pourDone();
+      else if (!cancel) this.host.toss(this.hover, this.swing || this.swinging(e));
       return;
     }
     if (d?.mode === 'pan' && !cancel) {
@@ -554,7 +567,7 @@ export class Controls {
     if (t && t.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
     const k = e.key.toLowerCase();
     if (k === 'shift') this.shift = true;
-    const tool = KEY_TOOLS[k];
+    const n = /^\d$/.test(k) ? (Number(k) + 9) % 10 : -1, tool = n < 0 ? null : this.host.toolAt(n);
     if (tool) this.host.setTool(tool);
     else if (k === ' ') {
       e.preventDefault();
@@ -599,6 +612,14 @@ export class Controls {
     if (c?.mode === 'carry' && c.crowd && this.host.loaded()) c.mode = 'gather';
     if (this.gathering) this.host.gather(rdt);
     else if (this.pouring) this.host.pour(rdt);
+    // held still, or for long enough, a miracle runs out of the hand; let go in full swing, it flies
+    if (c?.mode === 'cast' && !c.rep && this.hover) {
+      const held = now - c.t0, still = now - c.vt > 60 || c.v < POUR_SPEED;
+      if (held > POUR_LATEST || (held > POUR_AFTER && still)) {
+        if (this.host.pourOut(this.hover)) c.rep = true;
+        else c.mode = null;
+      }
+    }
     const d = this.drag, tool = this.host.tool();
     if (d && !d.moved && shapes(tool) && d.btn !== 1 && now - d.t0 > HOLD_DELAY && now - d.last > HOLD_EVERY && !(this.pointer && this.host.overPet(this.pointer.x, this.pointer.y))) {
       d.last = now;

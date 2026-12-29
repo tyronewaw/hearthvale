@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../sim/rng';
-import { SHAPES, recognise, shapeSvg, type Drawn, type Pt } from './gesture';
+import { SHAPES, recognise, shapeSvg, type Pt, type Shape } from './gesture';
 
-const IDS = Object.keys(SHAPES) as Drawn[];
+const IDS = Object.keys(SHAPES) as Shape[];
 /** A shape as a person draws it: any size and place, leaning, stretched, wobbling, corners rounded off, ends missed. */
 function byHand(p: Pt[], R: Rng, wobble = 0.05): Pt[] {
   const size = 90 + R.next() * 320, a = (R.next() - 0.5) * 0.5, sx = 0.8 + R.next() * 0.4, sy = 0.8 + R.next() * 0.4, n = 22 + R.int(60);
@@ -50,7 +50,7 @@ describe('drawn miracles', () => {
     expect(recognise(line)).toBeNull();
     expect(recognise([])).toBeNull();
     expect(recognise([{ x: 5, y: 5 }])).toBeNull();
-    expect(recognise(SHAPES.fest.map((q) => ({ x: q.x * 9, y: q.y * 9 })))).toBeNull();
+    expect(recognise(SHAPES.star.map((q) => ({ x: q.x * 9, y: q.y * 9 })))).toBeNull();
     const circle = Array.from({ length: 40 }, (_, i) => ({ x: Math.cos((i / 39) * 6.28) * 100, y: Math.sin((i / 39) * 6.28) * 100 }));
     expect(recognise(circle)).toBeNull();
     expect(recognise([{ x: 0, y: 200 }, { x: 110, y: 0 }, { x: 220, y: 200 }, { x: 0, y: 200 }])).toBeNull();

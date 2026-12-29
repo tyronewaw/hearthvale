@@ -359,35 +359,111 @@ const sections = {
     await phoneCtx.close();
   },
 
-  // ---------- blessings, quests ----------
-  blessings: async () => {
-    const pg = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-    watch(pg, 'blessings');
-    await open(pg, '&seed=42&nohelp&sandbox&nopet');
-    const cast = await pg.evaluate(() => {
-      const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start;
-      hv.ff(150 * 2.2);
-      const res = {
-        bloom: sim.useTool('bloom', sx + 9, sy - 3), rain: sim.useTool('rain', sx + 1, sy + 1),
-        fest: sim.useTool('fest', sx, sy),
-      };
-      hv.setTool('rain');
-      const r = hv.rig; r.fx = sx + 0.5; r.fz = sy + 0.5; r.zoom = 0.3; r.yaw = 0.7; r.apply();
-      window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.47 * 150);
-      return { ...res, rains: S.rains.length, fest: S.fest };
+  // ---------- miracles, quests ----------
+  // every miracle poured and thrown with a real mouse, from its button, by a god kind or cruel enough to have it
+  miracles: async () => {
+    const pg = await newPage('miracles');
+    await open(pg, '&seed=42&nohelp&sandbox&nopet&nosave');
+    await pg.waitForFunction(() => window.__hv.physicsReady(), null, { timeout: 30000 });
+    const G = await pg.evaluate(() => {
+      const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start, N = 128, k = (a, b) => ((b + N) % N) * N + ((a + N) % N);
+      hv.ff(150 * 1.4);
+      const say = sim.emit.bind(sim);
+      window.__struck = {};
+      sim.emit = (e) => { if (e.k === 'strike') window.__struck[e.what] = (window.__struck[e.what] ?? 0) + 1; say(e); };
+      hv.setTime(Math.floor(S.t / 150) * 150 + 0.45 * 150);
+      // open dry ground, a few steps from home, clear for eight tiles round
+      let best = null, bs = 1e9;
+      for (let y = -26; y <= 26; y++) for (let x = -26; x <= 26; x++) {
+        const d = Math.hypot(x, y), X = sx + x, Y = sy + y;
+        if (d < 9 || d > bs || S.structs.concat(S.homes).some((s) => Math.hypot(s.x - X, s.y - Y) < 7)) continue;
+        let dry = true;
+        for (let j = -7; j <= 7 && dry; j++) for (let i = -7; i <= 7 && dry; i++) dry = hv.groundAt(((X + i + N) % N) + 0.5, ((Y + j + N) % N) + 0.5) > 0.4;
+        if (dry) { bs = d; best = [(X + N) % N, (Y + N) % N]; }
+      }
+      return best;
     });
-    console.log('blessings cast', cast);
-    for (const k of ['bloom', 'rain', 'fest']) if (!cast[k]) errors.push(`blessing ${k} failed`);
-    await pg.mouse.move(700, 380);
-    await frames(pg, 8);
-    await snap(pg, 'blessings-day');
-    await pg.evaluate(() => { const S = window.__hv.sim().S; window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.9 * 150); });
-    await frames(pg, 8);
-    await snap(pg, 'blessings-night');
+    if (!G) return void errors.push('miracles: no open ground to try them on');
+    const px = (x, z) => pg.evaluate(([x, z]) => {
+      const hv = window.__hv, r = hv.rig, V = r.camera.position.clone(), N = 128, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2, X = near(x, r.fx), Z = near(z, r.fz);
+      V.set(X, hv.groundAt(x, z) - hv.bendDrop(X, Z), Z).project(r.camera);
+      return { x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
+    }, [x, z]);
+    const done = {};
+    for (const id of ['water', 'fest', 'heal', 'shield', 'verdant', 'fire', 'bolt', 'meteor']) {
+      for (const how of ['pour', 'throw']) {
+        await pg.evaluate(([id, x, y]) => {
+          const hv = window.__hv, S = hv.sim().S, N = 128, r = hv.rig, side = { heal: 1, shield: 1, verdant: 1, fire: -1, bolt: -1, meteor: -1 }[id] ?? 0;
+          hv.setTool('hand');
+          S.nature = side * 0.95; S.tier = side * 2; S.rest = {};
+          S.zones.length = S.strikes.length = S.flying.length = 0;
+          S.burnt = {}; S.wet = {}; S.fest = 0;
+          window.__struck = {};
+          for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) { const k = ((y + j + N) % N) * N + ((x + i + N) % N); S.tree[k] = S.rock[k] = 0; }
+          // (some burnt ground, so that what mends has something to mend)
+          if (id === 'water' || id === 'verdant') for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) S.burnt[((y + j + N) % N) * N + ((x + i + N) % N)] = S.t + 90;
+          hv.renderer.onEvent({ k: 'flora', tiles: [] });
+          hv.renderer.onEvent({ k: 'ui' });
+          r.still(); r.fx = x + 0.5; r.fz = y + 0.5; r.zoom = 0.2; r.yaw = 0.7; r.tilt = 0; r.apply();
+        }, [id, ...G]);
+        await frames(pg, 3);
+        await pg.evaluate((id) => window.__hv.setTool(id), id);
+        const p = await px(G[0] + 0.5, G[1] + 0.5);
+        await pg.mouse.move(p.x - 40, p.y + 20);
+        await pg.mouse.move(p.x, p.y, { steps: 4 });
+        await frames(pg, 6);
+        const at = () => pg.evaluate(() => {
+          const S = window.__hv.sim().S, n = (o) => Object.values(o).filter((t) => t > S.t).length;
+          return { tool: window.__hv.tool(), burnt: n(S.burnt), wet: n(S.wet), fest: S.fest, zones: S.zones.map((z) => z.k), strikes: S.strikes.length, trees: S.tree.reduce((a, t) => a + (t > 0), 0), homes: S.homes.length, pour: window.__hv.sim().pour?.id ?? null };
+        });
+        const was = await at();
+        let mid = null, threw = 0;
+        if (how === 'pour') {
+          await pg.mouse.down();
+          for (let i = 1; i <= 8; i++) { await pg.mouse.move(p.x + i * 9, p.y - i * 4); await pg.waitForTimeout(150); if (i === 5) mid = await at(); }
+          await frames(pg, 2);
+          await snap(pg, `miracle-${id}-pour`);
+          await pg.mouse.up();
+        } else {
+          // a swing that is still going when the button is clicked
+          for (let i = 1; i <= 8; i++) { await pg.mouse.move(p.x + i * 32, p.y - i * 12); await frames(pg, 1); }
+          await pg.mouse.down();
+          await pg.mouse.up();
+          threw = await pg.evaluate(() => window.__hv.renderer.miracles.flying);
+          // (until it has landed and done what it does)
+          for (let i = 0; i < 90; i++) { await pg.waitForTimeout(100); mid = await at(); if (mid.strikes || await pg.evaluate(() => Object.keys(window.__struck).length) || mid.burnt !== was.burnt || mid.wet > was.wet || mid.trees > was.trees || mid.fest > was.fest || mid.zones.length || mid.strikes) break; }
+          await pg.waitForTimeout(250);
+          await snap(pg, `miracle-${id}-throw`);
+        }
+        await pg.waitForTimeout(400);
+        done[`${id}-${how}`] = { was, mid, now: await at(), struck: await pg.evaluate(() => window.__struck) };
+        if (how === 'throw' && !threw) errors.push(`miracles: the swing did not throw ${id}`);
+      }
+    }
+    const D = (id, how) => done[`${id}-${how}`], bad = (name) => errors.push(`miracles: ${name} did nothing it should: ${JSON.stringify(done[name])}`);
+    if (!(D('water', 'pour').now.wet > 0 && D('water', 'pour').now.burnt < D('water', 'pour').was.burnt)) bad('water-pour');
+    if (!(D('water', 'throw').struck.splash === 1)) bad('water-throw');
+    if (!(D('fest', 'pour').now.fest > 0)) bad('fest-pour');
+    if (!(D('fest', 'throw').now.fest > 0 && (D('fest', 'throw').mid.strikes || D('fest', 'throw').struck.firework))) bad('fest-throw');
+    if (!(D('heal', 'pour').mid.pour === 'heal')) bad('heal-pour');
+    if (!D('shield', 'pour').mid.zones.includes('dome')) bad('shield-pour');
+    if (!(D('verdant', 'pour').now.burnt < D('verdant', 'pour').was.burnt)) bad('verdant-pour');
+    if (!(D('verdant', 'throw').now.trees > D('verdant', 'throw').was.trees)) bad('verdant-throw');
+    if (!D('fire', 'pour').mid.zones.length) bad('fire-pour');
+    if (!(D('fire', 'throw').struck.blaze)) bad('fire-throw');
+    if (!(D('bolt', 'pour').struck.bolt > 1)) bad('bolt-pour');
+    if (!D('bolt', 'throw').struck.crackle) bad('bolt-throw');
+    if (!D('heal', 'throw').struck.heal) bad('heal-throw');
+    if (!D('shield', 'throw').struck.gust) bad('shield-throw');
+    if (!(D('meteor', 'pour').mid.strikes || D('meteor', 'pour').now.burnt)) bad('meteor-pour');
+    if (!(D('meteor', 'throw').mid.strikes || D('meteor', 'throw').now.burnt)) bad('meteor-throw');
+    for (const [k, d] of Object.entries(done)) if (d.now.homes !== d.was.homes) errors.push(`miracles: ${k} on open ground cost a home`);
+    console.log('miracles', Object.fromEntries(Object.entries(done).map(([k, d]) => [k, `${d.was.burnt}>${d.now.burnt} burnt, ${d.now.wet} wet, ${d.mid?.strikes ?? 0} coming, ${d.mid?.zones ?? ''} ${JSON.stringify(d.struck)}`])));
     const quest = await pg.evaluate(() => document.getElementById('qt').textContent);
     if (!quest) errors.push('quest panel is empty');
-    // draw Rain with G held, then pour it: it is in the hand, falls, and the hand is empty again
-    await pg.evaluate(() => { const hv = window.__hv; hv.setTool('hand'); hv.sim().S.rains.length = 0; });
+
+    // draw Water with G held, then pour a little: it is in the hand, it falls, and the hand is empty again
+    await pg.evaluate(() => { const hv = window.__hv, S = hv.sim().S; hv.setTool('hand'); S.nature = S.tier = 0; S.wet = {}; S.rest = {}; });
     const Z = [[520, 300], [760, 345], [520, 410], [760, 470], [530, 530]];
     await pg.mouse.move(...Z[0]);
     await pg.keyboard.down('g');
@@ -396,12 +472,15 @@ const sections = {
     const held = await pg.evaluate(() => window.__hv.tool());
     await frames(pg, 4);
     await pg.mouse.move(640, 400);
+    // (a hand that has only just stopped still throws, so let it come to rest)
+    await pg.waitForTimeout(200);
     await pg.mouse.down();
     await pg.mouse.up();
-    const after = await pg.evaluate(() => ({ tool: window.__hv.tool(), rains: window.__hv.sim().S.rains.length }));
+    await pg.waitForFunction(() => window.__hv.tool() === 'hand', null, { timeout: 8000 }).catch(() => {});
+    const after = await pg.evaluate(() => ({ tool: window.__hv.tool(), wet: Object.keys(window.__hv.sim().S.wet).length, flying: window.__hv.renderer.miracles.flying?.length }));
     console.log('drew', held, after);
-    if (held !== 'rain') errors.push(`drawing a zigzag gave ${held}, not rain`);
-    if (after.tool !== 'hand' || after.rains !== 1) errors.push(`the drawn rain did not pour: ${JSON.stringify(after)}`);
+    if (held !== 'water') errors.push(`drawing a zigzag gave ${held}, not Water`);
+    if (after.tool !== 'hand' || !after.wet) errors.push(`the drawn water did not pour: ${JSON.stringify(after)}`);
     await pg.close();
   },
 
@@ -436,7 +515,13 @@ const sections = {
       V.set(x + 0.5, hv.groundAt(x + 0.5, z + 0.5) + 0.6, z + 0.5).project(hv.rig.camera);
       return { x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
     }, at);
-    const load = () => pg.evaluate(() => { const S = window.__hv.sim().S, h = S.held; return { n: h ? 1 + (h.more?.length ?? 0) : 0, k: h?.k, trees: S.tree.reduce((a, t) => a + (t > 0), 0), felled: S.stat.woodIn / 3, flying: S.flying.length }; });
+    const load = () => pg.evaluate(() => { const S = window.__hv.sim().S, h = S.held; return { n: h ? 1 + (h.more?.length ?? 0) : 0, k: h?.k, trees: S.tree.reduce((a, t) => a + (t > 0), 0), flying: S.flying.length }; });
+    // (where every tree comes down, and what became of it: a count alone can't say why one is missing)
+    await pg.evaluate(() => {
+      const sim = window.__hv.sim(), was = sim.landed.bind(sim), S = sim.S, count = () => S.tree.reduce((a, t) => a + (t > 0), 0);
+      window.__came = [];
+      sim.landed = (o, x, y, thrown, ...r) => { const n = count(), w = S.wood; was(o, x, y, thrown, ...r); if (o.k === 'tree') window.__came.push({ x: +x.toFixed(1), y: +y.toFixed(1), thrown, stands: count() > n, wood: +(S.wood - w).toFixed(1), h: +window.__hv.groundAt(x, y).toFixed(1) }); };
+    });
     const before = await load();
     await pg.mouse.move(p.x, p.y);
     await frames(pg, 3);
@@ -484,8 +569,12 @@ const sections = {
     await pg.waitForFunction(() => window.__hv.sim().S.flying.length === 0, null, { timeout: 40000 }).catch(() => errors.push('gather: the trees never landed'));
     const after = await load();
     console.log('gathered', held.n, 'trees; standing before / while held / after:', before.trees, held.trees, after.trees);
-    const lost = before.trees - after.trees - (after.felled - before.felled); // (foresters go on felling meanwhile)
-    if (lost > 3) errors.push(`gather: ${lost} trees were lost`);
+    // (one that comes down in the sea, or where there is no room, is wood for the store: all the others must stand)
+    const came = await pg.evaluate(() => window.__came), sunk = came.filter((c) => !c.stands && c.wood > 0).length;
+    if (came.length < held.n) errors.push(`gather: ${held.n} trees were in the hand and ${came.length} came down`);
+    if (came.some((c) => !c.stands && !c.wood)) errors.push(`gather: trees were lost: ${JSON.stringify(came.filter((c) => !c.stands && !c.wood))}`);
+    if (after.trees < before.trees - 3 - sunk) errors.push(`gather: ${before.trees - after.trees} trees are gone, and only ${sunk} of them became wood`);
+    if (sunk) console.log(sunk, 'became wood:', JSON.stringify(came.filter((c) => !c.stands)));
     // aimed with the hand you see: the fingertips are on the pointer, the tree under it lights up and comes away, and more clicks bring more
     for (const zoom of [0.1, 0.45]) {
       await pg.evaluate((zoom) => { const hv = window.__hv, r = hv.rig; hv.sim().S.held = null; r.still(); r.zoom = zoom; r.apply(); }, zoom);
@@ -568,7 +657,7 @@ const sections = {
         hv.setTool('hand');
         S.held = null;
         S.flying.length = 0;
-        S.rains.length = 0;
+        S.wet = {}; S.rest = {}; S.zones.length = S.strikes.length = 0;
         for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) S.tree[k(x + i, y + j)] = S.rock[k(x + i, y + j)] = 0;
         for (const [i, j] of [[-2, 0], [-2, 1], [-3, 0], [-3, 1], [-3, -1]]) S.tree[k(x + i, y + j)] = 1;
         for (const [i, j] of [[3, 0], [3, 1], [4, 0], [4, 1]]) S.rock[k(x + i, y + j)] = 1;
@@ -594,7 +683,7 @@ const sections = {
       let dug = 0;
       for (let i = 0; i < S.h.length; i++) if (S.h[i] !== window.__was[i]) dug++;
       return { held: h?.k ?? null, n: h ? ('n' in h ? h.n : 1 + (h.more?.length ?? 0)) : 0, flying: S.flying.length, tool: hv.tool(), fx: r.fx, fz: r.fz, yaw: r.yaw, tilt: r.tilt, zoom: r.zoom,
-        dug, homes: S.homes.length, structs: S.structs.length, rains: S.rains.length, thrown: hv.lastThrow()?.thrown ?? null, called: S.vills.filter((v) => v.call).length, pose: hv.renderer.hand.asked };
+        dug, homes: S.homes.length, structs: S.structs.length, wet: Object.keys(S.wet).length, thrown: hv.lastThrow()?.thrown ?? null, called: S.vills.filter((v) => v.call).length, pose: hv.renderer.hand.asked };
     });
     const ok = (name, good, got) => { seen.push(name); if (!good) errors.push(`buttons: ${name}: ${JSON.stringify(got)}`); };
     const G = [at.x + 0.5, at.y + 0.5];
@@ -808,8 +897,8 @@ const sections = {
 
     // the other tools: left does the tool's work, right and middle still move and turn, and nothing digs
     const tools = await pg.evaluate(() => { const hv = window.__hv, out = []; for (let i = 1; i <= 9; i++) { hv.setTool('hand'); dispatchEvent(new KeyboardEvent('keydown', { key: String(i) })); out.push(hv.tool()); } hv.setTool('hand'); return out; });
-    ok('the number keys', JSON.stringify(tools.slice(0, 6)) === JSON.stringify(['hand', 'build', 'totem', 'bloom', 'rain', 'fest']) && tools.slice(6).every((t) => t === 'hand'), tools);
-    for (const [i, t] of tools.slice(1, 6).entries()) {
+    ok('the number keys', JSON.stringify(tools) === JSON.stringify(['hand', 'build', 'totem', 'water', 'fest', 'heal', 'shield', 'verdant', 'fire']), tools);
+    for (const [i, t] of tools.slice(1, 5).entries()) {
       await stage(...G);
       await pg.evaluate(() => { const S = window.__hv.sim().S; S.pet = null; S.fest = 0; });
       await pg.keyboard.press(String(i + 2));
@@ -818,7 +907,7 @@ const sections = {
       await click('right');
       await pg.waitForTimeout(420);
       r = await look();
-      ok(`right click with ${t}`, r.dug === 0 && r.rains === 0 && r.structs === a.structs && r.tool === t, r);
+      ok(`right click with ${t}`, r.dug === 0 && r.wet === 0 && r.structs === a.structs && r.tool === t, r);
       await pg.mouse.down({ button: 'right' });
       await pg.waitForTimeout(600);
       await pg.mouse.move(p.x + 100, p.y + 20, { steps: 6 });
@@ -827,16 +916,17 @@ const sections = {
       await pg.mouse.move(p.x + 200, p.y + 20, { steps: 6 });
       await pg.mouse.up({ button: 'middle' });
       r = await look();
-      ok(`right and middle drag with ${t}`, r.dug === 0 && r.rains === 0 && r.structs === a.structs && r.tool === t && Math.hypot(r.fx - a.fx, r.fz - a.fz) > 0.4 && Math.abs(r.yaw - a.yaw) > 0.3, r);
+      ok(`right and middle drag with ${t}`, r.dug === 0 && r.wet === 0 && r.structs === a.structs && r.tool === t && Math.hypot(r.fx - a.fx, r.fz - a.fz) > 0.4 && Math.abs(r.yaw - a.yaw) > 0.3, r);
       if (t !== 'build') {
         await pg.waitForTimeout(250);
         await aim(SPOTS.ground);
         await frames(pg, 6);
-        const before = await pg.evaluate(() => { const S = window.__hv.sim().S; return { flora: S.flower?.reduce?.((n, f) => n + (f > 0), 0) ?? 0, trees: S.tree.reduce((n, f) => n + (f > 0), 0), totem: JSON.stringify(S.totem ?? null), fest: S.fest }; });
+        const state = () => pg.evaluate(() => { const S = window.__hv.sim().S; return { wet: Object.keys(S.wet).length, totem: JSON.stringify(S.totem ?? null), fest: S.fest }; });
+        const before = await state();
         await click();
-        await frames(pg, 3);
-        const after = await pg.evaluate(() => { const S = window.__hv.sim().S; return { flora: S.flower?.reduce?.((n, f) => n + (f > 0), 0) ?? 0, trees: S.tree.reduce((n, f) => n + (f > 0), 0), totem: JSON.stringify(S.totem ?? null), fest: S.fest, rains: S.rains.length }; });
-        ok(`left click with ${t}`, t === 'rain' ? after.rains === 1 : t === 'fest' ? after.fest > 0 : t === 'totem' ? after.totem !== before.totem : after.flora + after.trees > before.flora + before.trees, [before, after]);
+        await pg.waitForTimeout(700);
+        const after = await state();
+        ok(`left click with ${t}`, t === 'water' ? after.wet > 0 : t === 'fest' ? after.fest > 0 : after.totem !== before.totem, [before, after]);
       }
       await pg.keyboard.press('Escape');
       r = await look();
@@ -1047,6 +1137,17 @@ const sections = {
     await pg.keyboard.up('Shift');
     await pg.keyboard.press('Escape');
     await until(() => !document.querySelector('#menu.show'), 'Esc did not go back to the game');
+    // out to the title and back in: a miracle in the air when you leave comes down in neither world
+    const air = () => pg.evaluate(() => { const R = window.__hv.renderer; return R.miracles.flying + R.landed.length; });
+    await pg.evaluate(() => { const R = window.__hv.renderer; R.miracles.throw('water', R.hand.palm.clone().setY(R.hand.palm.y + 6), 0, 8, 0); });
+    const up = await air();
+    await pg.keyboard.press('Escape');
+    await pg.click('#m-title');
+    await until(() => document.querySelector('#menu.show') && !document.querySelector('#menu.show.game'), 'Main menu did not go to the title');
+    if (!up || await air()) bad(`${up} miracles were in the air and ${await air()} still are behind the title`);
+    await Promise.all([pg.waitForFunction(() => !document.querySelector('#menu.show'), null, { timeout: 60000 }).catch(() => bad('the title did not go back to the game')), pg.click('#m-go')]);
+    await ready();
+    if (await air()) bad('a miracle came along from the title');
     // a new world: the old one goes on the shelf, whole
     await pg.click('#bNew');
     await pg.click('#m-new');
@@ -1305,8 +1406,8 @@ const sections = {
     await snap(pg, 'rival-winning');
     if (home) {
       const joined = await pg.evaluate((h) => { const hv = window.__hv, sim = hv.sim(), S = sim.S; S.best = 999;
-        sim.useTool('bloom', h.x, h.y); return S.homes.find((b) => b.id === h.id)?.tribe === 0; }, home);
-      if (!joined) errors.push('rival: a blessing did not win the home over');
+        for (let i = 0; i < 3; i++) { sim.S.rest = {}; sim.burst('water', h.x + 0.5, h.y + 0.5, 0, 0); sim.S.did = {}; } return S.homes.find((b) => b.id === h.id)?.tribe === 0; }, home);
+      if (!joined) errors.push('rival: a miracle did not win the home over');
       await frames(pg, 30);
       await snap(pg, 'rival-joined');
     }

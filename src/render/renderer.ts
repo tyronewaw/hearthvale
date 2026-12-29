@@ -21,13 +21,15 @@ import { Clouds } from './clouds';
 import { turnLeaves } from './particles';
 import { Flora, crownColour, rockColour } from './flora';
 import { Grass } from './grass';
-import { GroundMaps } from './ground';
+import { GroundMaps, groundUniforms } from './ground';
 import { setClearView, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
 import { Goods } from './goods';
 import { Graves } from './graves';
 import { Leash } from './leash';
 import { aimed, castsShadow, worldMat } from './materials';
-import { Miracles } from './miracle';
+import { Miracles, type Landed } from './miracle';
+import { Wonders } from './wonders';
+import type { Pour } from '../sim/miracles';
 import { Nap } from './nap';
 import { Particles } from './particles';
 import { Post } from './post';
@@ -65,6 +67,8 @@ export interface ViewState {
   handTouch?: boolean;
   /** The blessing held in the hand as a ball of light, and whether it can be cast yet. */
   miracle?: { id: ToolId; ready: boolean } | null;
+  /** What is running out of the hand. */
+  pour?: Pour | null;
   /** The leash: what it's tied to (the hand, or a stake at a torus point), or null for none. */
   leash?: 'hand' | [number, number] | null;
   /** Things in the air (from physics). */
@@ -121,6 +125,7 @@ export class GameRenderer {
   readonly hand: Hand;
   readonly pet: PetView;
   readonly miracles: Miracles;
+  readonly wonders: Wonders;
   /** The line of light left by the finger when a miracle is being drawn. */
   readonly stroke: LightStroke;
   /** The wind that gathers things into the hand, and the heap they make there. */
@@ -149,7 +154,7 @@ export class GameRenderer {
   readonly border: Border;
   private post: Post | null;
   /** Thrown blessings that came down since the game last looked. */
-  readonly landed: { id: ToolId; x: number; z: number }[] = [];
+  readonly landed: Landed[] = [];
   private dirty = new Set<number>();
   /** Which chunks the camera can see this frame (frustum test on bent bounds). */
   readonly vis = new Uint8Array(CHUNKS * CHUNKS);
@@ -225,6 +230,7 @@ export class GameRenderer {
     this.pet.onSpill = (what, p, n) => this.particles.emit(what, wrap(p.x), p.y, wrap(p.z), n);
     this.effects = new Effects(this.scene);
     this.miracles = new Miracles(this.scene);
+    this.wonders = new Wonders(this.scene, q, (x, z) => standY(this.S, wrap(x), wrap(z)));
     this.stroke = new LightStroke(this.scene);
     this.whirl = new Whirl(this.scene);
     this.whirl.seat = (i, n, out) => this.hand.seat(i, n, out);
@@ -351,6 +357,17 @@ export class GameRenderer {
   private sweep(P: ViewState['palm'], dt: number): void {
     const was = this.laid;
     this.laid = P ? { x: P.x, y: P.y } : null;
+    // a gust lays the grass flat as it goes by
+    const g = this.wonders.gust;
+    if (g) {
+      const q = Math.min(1, (g.t += dt) / 0.85), to = 0.3 + g.r * (1 - (1 - q) ** 2);
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+        this.nap.sweep(wrap(g.x + c * g.was), wrap(g.z + s * g.was), c * (to - g.was), s * (to - g.was), 0.5 + to * 0.16, 0.9 * (1 - q * 0.6));
+      }
+      g.was = to;
+      if (q >= 1) this.wonders.gust = null;
+    }
     this.nap.update(dt);
     if (!P || isWater(this.S, Math.floor(P.x), Math.floor(P.y))) return;
     const speed = Math.hypot(P.vx, P.vy), hard = Math.min(1, speed / 9);
@@ -396,6 +413,9 @@ export class GameRenderer {
   setState(S: State): void {
     this.S = S;
     this.maps.setState(S);
+    this.wonders.clear();
+    this.miracles.clear();
+    this.landed.length = 0;
     this.border.shaken = true;
     this.terrain.rebuildAll();
     this.flora.setState(S);
@@ -407,7 +427,11 @@ export class GameRenderer {
       for (const t of e.tiles) chunksRound(t, this.dirty);
       this.flora.markDirty(e.tiles);
       this.border.shaken = true;
-    } else if (e.k === 'flora') this.flora.markDirty(e.tiles);
+    } else if (e.k === 'flora') {
+      // (trees a miracle calls up spring out of the ground, nearest first)
+      if (e.from) this.wonders.scars.sprout(this.flora.sprung(e.tiles), ...e.from, groundUniforms.uTime.value);
+      this.flora.markDirty(e.tiles);
+    } else if (e.k === 'strike') this.wonders.event(e, this.S);
     else if (e.k === 'road') {
       this.maps.roadsChanged(e.still);
       this.flora.markDirty(e.tiles);
@@ -664,7 +688,17 @@ export class GameRenderer {
     this.stroke.update(view.dt, fx, fz, cam, this.hand.palm, size);
     this.miracles.gather = this.stroke.gathered;
     this.landed.push(...this.miracles.update(view.dt, time, fx, fz, M ? M.id : null, M ? M.ready : false, this.hand.palm, size, (x, z) => standY(S, wrap(x), wrap(z))));
-    if (this.lamp) {
+    const W = this.wonders;
+    W.update(S, view.dt, time, view.alpha, fx, fz, this.rig.camera, view.pour ?? null, view.handTarget ? this.hand.palm : null, size, 1 - this.sky.night);
+    this.sky.lit(W.flash);
+    if (this.lamp && W.lamp.power > 0.2) {
+      // a fire or a bolt outshines the hand
+      this.lamp.color.copy(W.lamp.color);
+      this.lamp.intensity = W.lamp.power * (0.45 + this.sky.night);
+      this.lamp.distance = W.lamp.reach;
+      this.lamp.position.copy(W.lamp.at);
+      this.lamp.position.y -= bendDrop(W.lamp.at.x, W.lamp.at.z);
+    } else if (this.lamp) {
       const L = this.miracles.light, on = L.power > 0;
       this.lamp.color.copy(on ? L.color : LAMP);
       this.lamp.intensity = view.handTarget ? (on ? L.power * (1.2 + this.sky.night * 3) * size * 0.5 : this.sky.night * 0.9 * size * 0.5) : 0;
@@ -706,7 +740,7 @@ export class GameRenderer {
     const G = view.whirl;
     const plan = view.ghost, half = plan?.kind === 'home' ? 0.5 : 1;
     if (plan && !view.warn) this.border.cursor({ vx: wrap(plan.tile[0] + half), vz: wrap(plan.tile[1] + half) }, 0, true, plan.ok, false, null, half + 0.06);
-    else this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G, view.warn);
+    else this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.pour || this.miracles.flying || this.wonders.busy ? null : view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G, view.warn);
     // festival music: notes rise from people dancing in the streets
     const redFest = !!S.rival && S.rival.fest > 0;
     if ((S.fest > 0 || redFest) && S.vills.length && Math.random() < view.dt * 6) {
