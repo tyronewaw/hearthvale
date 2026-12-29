@@ -29,7 +29,10 @@ It is being rebuilt in phases, and each phase ends playable.
 
 ## Controls (so far)
 - **Hand** (`1`): grab villagers, trees and rocks. Let go gently to drop, or flick and let go to throw: they arc, bounce, splash and get up a little dizzy. Drop villagers on a building to give them that job, and trees on the Hearth for wood. Drag empty land to look around.
-  - **Gather:** hold the button on a tree, rock, ripe wheat or the stores, and the wind draws in all of its kind around your hand. The bigger your people have grown, the wider the circle. The armful stays in your hand: click to put it down, hold to pour, flick to throw, shake to let go.
+  - **Gather:** hold the button on a tree, rock, ripe wheat or the stores, and the wind draws in all of its kind around your hand. The more your people believe in you, the wider the circle. The armful stays in your hand: click to put it down, hold to pour, flick to throw, shake to let go.
+  - **People by the handful:** hold still on a villager and others nearby are drawn up into your palm. Click puts them down, hold lets them step off one by one, flick throws them.
+  - **Hand down** (hold `Shift`): sweep slowly to herd people along, fling to bowl them over, click a home to knock, or the Hearth to call everyone.
+  - **Reach:** far past your border the hand loses its strength, and at last its hold.
 - **Raise / Lower** (`2` / `3`): click to lift land, right-click to sink it, and hold to repeat. Homes grow with the flat land around them.
 - **Build** (`4`): Hearth, Farm, Lumber camp, Fishing hut, Shrine, Pet pen (they cost wood).
 - **Totem** (`5`): wanderers head there to look for land.

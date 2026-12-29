@@ -31,7 +31,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
     sheets for the models on everything … 2d designed with rotations"). The user says "creature", not "pet".
   - phase 23: more to do with the god hand (the user approved a four-agent design, linked in the PR). Blessings drawn on the land; then gathering by the
     armful ("use Black and White 2's designs… left click hold, particles, AoE effect while picking up an area of rocks or grain… AoE increases based on power").
-    Still to come, once phase 22's villagers are merged: the hand laid down and knocking, gathering villagers, and a reach that fades past the border.
+    Then the hand among people: laid down (Shift) to herd or bowl over, knocking, people by the handful, and a reach that fades past the border.
 
   - phase 24: the first of sixteen pieces the user ticked on the studio team's work plan: a sun that sets into the sea, a moon with phases, stars.
 
@@ -42,7 +42,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (input, tour, village, phone, blessings, gather, migration, rescue, pet, rival, tiers, pwa, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (input, tour, village, phone, blessings, gather, palm, migration, rescue, pet, rival, tiers, pwa, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -59,7 +59,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
   - `npm run turnaround -- monkey1 [--rows turn,face] [--no-sheet]` puts a creature under its drawing in `design/sheets/`, turned the same ways.
   - `npm run folklook -- man:ac woman:bd:priest child@walk [--view front,side,mug] [--act …] [--seq 8]` → `shots/folk-<tag>.jpg` (letters are clothes and hair).
   - `npm run handlook -- [pose …] --view game,top,palm,thumb,close,front,nails [--god -1|1] [--power 1]` → `shots/hand.jpg`
-  - `npm run playlook -- [stroke slap leash grab tree store gather gatherfilm miracles draw folk nature]` (`gather --what tree,rock,grain,wood --best 900 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
+  - `npm run playlook -- [stroke slap leash grab tree store gather gatherfilm palm knock crowd reach miracles draw folk nature]` (`gather --what tree,rock,grain,wood --belief 200 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
   - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night] [--same] [--grow 0..5 [--red]]` (`--same` compares sizes; `--grow` shows a home turning into the next)
 - The test rack is `rack.html` (`src/rack/`): any creature, any movement, slow motion, close-ups. `node scripts/racksite.mjs [folder]` builds it as a site of its own.
 - `npm run voicesheet` rewrites the villager voice sheet (`voices/`) from `src/audio/voice-lines.json`; `npm run voices -- <zip or folder>` turns recordings (the user's, or `scripts/voicegen/` output) into game clips.
@@ -91,6 +91,7 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   events.ts   SimEvent union (terrain, flora, season, toast, sfx, spark, ui)
   flora.ts    tree spread (treeCanGrow, spreadTrees)
   gather.ts   armfuls: the hand's power, how far and fast it gathers, what it can hold, reaping and regrowing wheat
+  palm.ts     the hand laid on the land (herding, bowling over), knocking, and how its hold wears off past the border
   village.ts  the prototype's village rules on the torus: fields, levelFor, recheck, findSpot,
               settlers/residents/workers/builders, production, syncResidents, popCount,
               validSite/placeStruct, the hand's grab/land rules. Works on a Ctx (the Sim).
@@ -155,6 +156,7 @@ src/render/   three.js only, and it reads sim state
   hand.ts     the god hand: sculpted, skinned, eight blended poses, a painted sun, leans with motion, casts a shadow
   miracle.ts  blessings as balls of light: held, poured, thrown, bursting
   stroke.ts   the line of light left by the finger while a blessing is drawn: reeled into the palm, or burnt out
+  nap.ts      which way the grass lies where the hand has been over it
   whirl.ts    gathering: the wind round the hand (streaks, motes), things spiralling up, the heap they make in the palm
   leash.ts    the rope from hand or stake to the loop round the pet's neck (`PetView.tie`), lying over its body; swing.ts: what hangs from the hand lags and settles
   scale.ts    sim→world mapping: STEP per level, SEA_FLOOR, WATER_Y, surfaceY/standY
@@ -314,7 +316,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     - While drawing, the `write` pose puts the fingertip exactly on the line, and `uClear` holds the hand in front of the hillside in depth alone.
   - **Gathering** (phase 23, after Black & White 2's own hand): a press on a tree, rock, patch of wheat or store pile takes one; holding it (190 ms) draws in
     everything of that kind from a circle round the hand, nearest first, and sweeping reaches more.
-    - Radius, speed and armful all grow with `handPower(S)`, the square root of the most people you've had (`BALANCE.gather`). It is one function, so it can follow belief later.
+    - Radius, speed and armful all grow with `handPower(S)`, the square root of how much your people believe in you (`BALANCE.gather`, `mightFull`).
     - With the mouse the load stays in the hand (`isLoad`). Click puts it all down, holding still pours it, press and flick throws it scattered,
       right-click lets one go, right-drag moves the land, and Esc, Backspace, another tool or shaking the hand puts it down gently. On touch, lifting the finger drops it.
       Villagers are still press, drag, release.
@@ -323,6 +325,11 @@ legacy/       the 2D prototype (design reference; do not edit)
     - What the hand takes keeps its colours: `crownColour`/`rockColour` by the tile it came from (`at`), and loose leaves turn with the season (`turnLeaves`).
       Wheat is ripe only in summer and autumn (`harvest`).
     - Snow on trees and rocks belongs to the ground beneath them, or a tree thrown over a green valley would turn white in the air.
+  - **People by the handful:** holding still (`CROWD_AFTER`, 430 ms) on a villager draws others in; a quick drag is still one person. `Load` with `more` is a crowd (`isLoad`).
+    They stand in the palm at `hand.seat(i, n)`, smaller than life, and the hand swells (`grown`) when it is close in. A crowd reports as one (`lot`): one toast, one fright, no matches made.
+  - **Hand down** (Shift): main passes the palm's real path to `sim.hand.palm`; `stepPalm`/`underPalm` herd below `tumble` tiles a second and bowl over above it, at most `most` a sweep.
+    Lying still, people step out from under it. Over a building it makes a fist and waits (`poised`); click knocks (`BEATS`, then `sim.knock`). Bowled-over people fly through physics (`launch`, `by: 'palm'`).
+  - **Reach:** `beyond` is how far past our land the hand is, `stepGrip` how fast the hold wears off; `uGrip` runs the painted sun down and turns the hand to glass. Off in the sandbox.
   - **A thrown blessing is paid for as it leaves the hand** (`sim.payFor`, then `useTool(…, paid)` where it lands), and at most three are in the air.
   - **Camera:** drags with momentum, zooms to the pointer, and comes right down to the pet's nose.
   - A tree between the camera and what it looks at dissolves.

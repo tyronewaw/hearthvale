@@ -122,15 +122,29 @@ export const BALANCE = {
   /** Most food or wood the hand scoops from the store at once. */
   scoop: 20,
   /**
-   * Gathering with the hand. Pairs run from a handful of followers to `full` of them (see handPower).
+   * Gathering with the hand. Pairs run from the first believers to a village full of them (see handPower).
    * `most` is the armful, `every` the seconds between one thing and the next, `regrow` how long cut wheat
    * takes to ripen, `grainFood` the food in a tile of it, `pour` how much leaves the hand at a time.
    */
   gather: {
-    full: 1000, radius: [1.4, 4.6], every: [0.11, 0.03],
+    radius: [1.4, 4.6], every: [0.11, 0.03],
     most: { tree: [6, 24], rock: [4, 16], grain: [8, 48], food: [40, 200], wood: [40, 200] },
     scoop: 10, regrow: 120, grainFood: 2, pour: { grain: 1, food: 10, wood: 10 },
   },
+  /** An armful of people: this many and one more for every `people` of the root of your belief, up to the last. Seconds between one and the next. */
+  crowd: { least: 3, people: 2.5, most: 12, every: 0.17 },
+  /**
+   * The hand laid flat on the land (tiles, seconds, tiles a second). Below `rest` it only lies there; then it herds, and past
+   * `tumble` it bowls people over. They hear it coming `warn` seconds off and make for a place `ahead` of it.
+   */
+  palm: {
+    r: [0.8, 1.6], perDist: 0.09, farthest: 30, rest: 1.2, tumble: 6, warn: 0.35, ahead: 1.5, pace: 1.4, run: 2.6, push: 4, herd: 1.5, stuck: 1.5,
+    launch: [0.35, 5], most: 8, safe: 2, fright: 0.07, rocks: 6,
+  },
+  /** Knocking: how long a family stands outside and how many of them come; and at the Hearth, from how far, how many, for how long, and how soon again. */
+  knock: { out: 6, family: 9, seen: 3, wake: 0.03, hear: 16, ring: 40, stay: 20, rest: 45 },
+  /** Beyond the border the grip lasts `seconds`, wearing off faster every `far` tiles out; it comes back `back` times as fast, and must be this strong to reach out `again`. */
+  reach: { seconds: 12, far: 8, back: 2, again: 0.25 },
   /** Progress a handful of wood or a dropped tree gives a building site, per wood. */
   woodBuild: 0.025,
   /** Villagers a home gains per food dropped on it. */
@@ -186,7 +200,7 @@ export const BALANCE = {
   belFade: 0.06,
   prayBelief: 0.5,
   /** Belief gained by each wonder in everyone who sees it (belief already held takes its share off). */
-  awe: { bless: 20, fest: 24, gift: 14, pet: 8, trick: 12, hand: 9, throw: 10, fright: 4, site: 6 },
+  awe: { bless: 20, fest: 24, gift: 14, pet: 8, trick: 12, hand: 9, throw: 10, fright: 4, site: 6, knock: 3 },
   /** The same wonder again impresses 1 / (1 + times × this) as much; each time is forgotten after this many seconds. */
   staleness: 0.55,
   staleSeconds: 50,

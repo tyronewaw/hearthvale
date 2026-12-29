@@ -13,8 +13,14 @@ export interface ControlsHost {
   act(id: ToolId, hit: GroundHit): void;
   /** Try to pick something up with the hand at a screen point. True if something was grabbed. */
   tryGrab(clientX: number, clientY: number): boolean;
-  /** Does the hand hold things rather than a person? They stay in it until they're put down, poured or thrown. */
+  /** Does the hand hold things, or several people? They stay in it until they're put down, poured or thrown. */
   loaded(): boolean;
+  /** Is one villager in the hand (and could more join them)? */
+  person(): boolean;
+  /** Can the hand be laid on the land here: near enough, empty, and with the strength for it? */
+  palmable(): boolean;
+  /** Knock on whatever is at this screen point. */
+  knock(clientX: number, clientY: number): void;
   /** The button is held on something that can be gathered: draw more of it in. */
   gather(dt: number): void;
   /** The button is held with a full hand held still: pour some out. */
@@ -62,7 +68,9 @@ interface Drag {
   rep: boolean;
   /** Wrapped world point held under the pointer while panning. */
   grab: { x: number; z: number } | null;
-  mode: 'pan' | 'orbit' | 'carry' | 'gather' | 'load' | 'pet' | 'cast' | 'draw' | null;
+  mode: 'pan' | 'orbit' | 'carry' | 'gather' | 'load' | 'pet' | 'cast' | 'draw' | 'knock' | null;
+  /** Held still over a villager long enough: others nearby come up too. */
+  crowd: boolean;
   /** Recent pointer speed (pixels a millisecond) and when it was measured. */
   v: number;
   vt: number;
@@ -83,6 +91,8 @@ const HOLD_DELAY = 380;
 const HOLD_EVERY = 140;
 /** Held this long, a press on something gathers (or, with a full hand, pours) instead of picking one up (or putting all down). */
 const GATHER_AFTER = 190;
+/** A villager is picked up at once and carried off; held still this long first, more of them come up. */
+const CROWD_AFTER = 430;
 /** Shaking the hand empties it: this many quick turns, each at least this far (pixels), within this long. */
 const SHAKE = { turns: 5, far: 45, within: 800 };
 
@@ -104,6 +114,8 @@ export class Controls {
   /** When the hand last took or let go of things, so a quick pick-up and put-down isn't a double click on the land. */
   private handled = 0;
   private keys = new Set<string>();
+  /** Shift is down: the hand is laid on the land. */
+  private shift = false;
   private ndc = new Vector2();
   /** How fast the land is being pulled along (units a second), for the glide when it's let go. */
   private panV = { x: 0, z: 0 };
@@ -128,7 +140,7 @@ export class Controls {
     el.addEventListener('dblclick', (e) => {
       // fly down to what was double-clicked
       if (performance.now() - this.handled < 600) return;
-      if (e.button || this.host.tool() !== 'hand' || !this.hover || this.host.overPet(e.clientX, e.clientY)) return;
+      if (e.button || e.shiftKey || this.host.tool() !== 'hand' || !this.hover || this.host.overPet(e.clientX, e.clientY)) return;
       this.rig.flyTo(wrap(this.hover.x), wrap(this.hover.z), Math.min(this.rig.zoom, this.rig.zoom > 0.3 ? 0.2 : 0.06));
     });
     el.addEventListener('wheel', (e) => {
@@ -137,11 +149,13 @@ export class Controls {
     }, { passive: false });
     addEventListener('keydown', (e) => this.keydown(e));
     addEventListener('keyup', (e) => {
+      if (e.key === 'Shift') this.shift = false;
       this.keys.delete(e.key.toLowerCase());
       if (e.key.toLowerCase() === 'g' && this.drag?.pt === 'key') this.stopDrawing(false);
     });
     addEventListener('blur', () => {
       this.keys.clear();
+      this.shift = false;
       if (this.drawing) this.stopDrawing(true);
     });
     // (a middle click would start the browser's own scrolling)
@@ -165,7 +179,8 @@ export class Controls {
 
   /** Drawing things in from the land. */
   get gathering(): boolean {
-    return this.drag?.mode === 'gather' && performance.now() - this.drag.t0 > GATHER_AFTER;
+    const d = this.drag;
+    return (d?.mode === 'gather' && (d.crowd || performance.now() - d.t0 > GATHER_AFTER)) || !!(d?.mode === 'carry' && d.crowd);
   }
 
   /** The button is down with a full hand, held still enough to pour. */
@@ -181,6 +196,16 @@ export class Controls {
 
   get carrying(): boolean {
     return this.drag?.mode === 'carry';
+  }
+
+  /** The hand is laid flat on the land (Shift), or is about to knock. */
+  get palming(): boolean {
+    return this.shift && !!this.pointer && !this.pinch && (!this.drag || this.drag.mode === 'knock') && this.host.palmable();
+  }
+
+  /** Whatever the button was doing, it is over (the hand has lost its hold). */
+  letGo(): void {
+    if (this.drag?.mode === 'carry' || this.drag?.mode === 'gather' || this.drag?.mode === 'load') this.drag = null;
   }
 
   private toNdc(x: number, y: number): Vector2 {
@@ -204,7 +229,7 @@ export class Controls {
   private startDrawing(x: number, y: number, btn: number, pt: string): void {
     if (this.host.loaded()) return; // no finger free
     this.rig.still();
-    this.drag = { x, y, btn, pt, moved: true, t0: performance.now(), last: 0, rep: false, grab: null, mode: 'draw', v: 0, vt: performance.now() };
+    this.drag = { x, y, btn, pt, moved: true, t0: performance.now(), last: 0, rep: false, grab: null, mode: 'draw', crowd: false, v: 0, vt: performance.now() };
     this.ink = [{ x, y }];
     this.updateHover();
     this.host.drawStart();
@@ -217,6 +242,7 @@ export class Controls {
   }
 
   private down(e: PointerEvent): void {
+    this.shift = e.shiftKey;
     if (this.drag?.pt === 'key') return; // drawing with G held: the buttons can wait
     this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try {
@@ -235,12 +261,15 @@ export class Controls {
     this.updateHover();
     this.drag = {
       x: e.clientX, y: e.clientY, btn: e.button, pt: e.pointerType, moved: false,
-      t0: performance.now(), last: 0, rep: false, grab: null, mode: null, v: 0, vt: performance.now(),
+      t0: performance.now(), last: 0, rep: false, grab: null, mode: null, crowd: false, v: 0, vt: performance.now(),
     };
     this.rig.still();
     if (e.button === 0 && this.host.castable(this.host.tool())) {
       this.drag.mode = 'cast';
       this.drag.moved = true;
+    } else if (e.button === 0 && this.shift && this.host.palmable()) {
+      this.drag.mode = 'knock';
+      this.handled = performance.now();
     } else if (e.button === 0 && this.host.tool() === 'hand') {
       if (this.host.loaded()) {
         this.drag.mode = 'load';
@@ -266,6 +295,7 @@ export class Controls {
     }
     if (e.pointerType !== 'mouse' && !this.ptrs.has(e.pointerId)) return;
     this.pointer = { x: e.clientX, y: e.clientY };
+    this.shift = e.shiftKey;
     const d = this.drag;
     if (d?.mode === 'draw') {
       const l = this.ink[this.ink.length - 1]!;
@@ -283,12 +313,16 @@ export class Controls {
       if (!d.moved && Math.hypot(dx, dy) > (d.pt === 'mouse' ? 6 : 12)) {
         d.moved = true;
         // (a full hand can't take hold of the land, so then the right button moves it)
-        if (d.btn === 0 || (d.btn === 2 && this.host.loaded())) {
+        if (d.mode === 'knock') {
+          /* it was a sweep of the palm, not a knock */
+        } else if (d.btn === 0 || (d.btn === 2 && this.host.loaded())) {
           d.mode = 'pan';
           const p = this.planePoint(d.x, d.y);
           d.grab = p ? { x: wrap(p.x), z: wrap(p.z) } : null;
         } else d.mode = 'orbit';
       }
+      // carried off before anybody else came up: one person it is
+      if (d.mode === 'carry' && d.crowd && Math.hypot(dx, dy) > 45) d.crowd = false;
       if (d.mode === 'pet') {
         // rubbing praises; a hard swipe across it is a slap
         if (d.v > 2.6 && Math.hypot(dx, dy) > 90 && !d.rep) {
@@ -368,6 +402,11 @@ export class Controls {
       if (!cancel && (touch || (d.mode === 'load' && (quick || (d.v >= 0.45 && performance.now() - d.vt <= 60))))) this.host.unload(false);
       return;
     }
+    if (d?.mode === 'knock') {
+      this.handled = performance.now();
+      if (!d.moved && !cancel) this.host.knock(e.clientX, e.clientY);
+      return;
+    }
     if (d?.mode === 'cast') {
       this.pointer = { x: e.clientX, y: e.clientY };
       this.updateHover();
@@ -431,6 +470,7 @@ export class Controls {
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
     if (t && t.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
     const k = e.key.toLowerCase();
+    if (k === 'shift') this.shift = true;
     const tool = KEY_TOOLS[k];
     if (tool) this.host.setTool(tool);
     else if (k === ' ') {
@@ -467,6 +507,9 @@ export class Controls {
       rig.apply();
       this.updateHover();
     }
+    const c = this.drag, P = this.pointer;
+    if (c?.mode === 'carry' && !c.crowd && c.pt === 'mouse' && now - c.t0 > CROWD_AFTER && now - c.t0 < CROWD_AFTER * 1.6 && P && Math.hypot(P.x - c.x, P.y - c.y) < 14 && this.host.person()) c.crowd = true;
+    if (c?.mode === 'carry' && c.crowd && this.host.loaded()) c.mode = 'gather';
     if (this.gathering) this.host.gather(rdt);
     else if (this.pouring) this.host.pour(rdt);
     const d = this.drag, tool = this.host.tool();

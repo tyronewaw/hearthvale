@@ -4,7 +4,7 @@ import { freeTile } from './gather';
 import { remapQuest } from './quests';
 import { isWater } from './terrain';
 import { BLANK, footprint } from './village';
-import { DAY, N, idx, type Held, type State, type Vill } from './world';
+import { DAY, N, aloft, idx, type Held, type State, type Vill } from './world';
 import { emptyState } from './worldgen';
 
 /** localStorage key for the 3D game (the prototype used hearthvale-v2, which is left alone). */
@@ -121,7 +121,7 @@ function unb64(s: string): Uint8Array {
 function packV(v: Vill): Record<string, unknown> {
   const out: Record<string, unknown> = {}, blank = BLANK as Record<string, unknown>;
   for (const [k, x] of Object.entries(v)) {
-    if (k === 'px' || k === 'py' || (k in blank && blank[k] === x) || ((k === 'tx' || k === 'ty') && v.in)) continue;
+    if (k === 'px' || k === 'py' || k === 'herd' || k === 'call' || (k in blank && blank[k] === x) || ((k === 'tx' || k === 'ty') && v.in)) continue;
     out[k] = typeof x === 'number' ? Math.round(x * 100) / 100 : x;
   }
   return out;
@@ -133,9 +133,8 @@ function packV(v: Vill): Record<string, unknown> {
  */
 export function serialize(S: State): string {
   const vills = S.vills.slice();
-  if (S.held?.k === 'v') vills.push({ ...S.held.v });
-  // Anyone mid-air is put back where they were picked up.
-  for (const f of S.flying) if (f.k === 'v') vills.push({ ...f.v });
+  // (and so does everyone gathered up with them, and anyone mid-air)
+  for (const v of aloft(S)) vills.push({ ...v });
   // Food and wood in the hand or the air go back in the store.
   const hand = [S.held, ...S.flying], loose = (k: Held['k']) => hand.reduce((n, o) => n + (o?.k === k && 'n' in o ? o.n : 0), 0);
   const { h, tree, flower, rock, held, flying, ...rest } = S;

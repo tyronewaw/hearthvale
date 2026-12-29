@@ -9,6 +9,7 @@ import type { SimEvent } from '../sim/events';
 import { petPulls } from '../sim/pet';
 import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
 import { hash2 } from '../sim/rng';
+import { isWater } from '../sim/terrain';
 import { CHUNK, CHUNKS, N, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
@@ -25,6 +26,7 @@ import { Graves } from './graves';
 import { Leash } from './leash';
 import { castsShadow, worldMat } from './materials';
 import { Miracles } from './miracle';
+import { Nap } from './nap';
 import { Particles } from './particles';
 import { Post } from './post';
 import { PetView } from './pets';
@@ -67,6 +69,10 @@ export interface ViewState {
   crops: Set<number>;
   /** The circle the hand is gathering from, while it is. */
   whirl?: { x: number; z: number; r: number } | null;
+  /** The hand laid flat on the land: where (torus), its size, and how it is going (tiles a second). */
+  palm?: { x: number; y: number; r: number; vx: number; vy: number } | null;
+  /** Out past our own border with something in the hand: the border shows itself. */
+  astray?: boolean;
   ghost: { kind: StructKind; tile: [number, number]; ok: boolean } | null;
   /** The blessing area under the cursor. */
   bless: { at: { vx: number; vz: number }; r: number; square: boolean; ok: boolean } | null;
@@ -89,6 +95,7 @@ export class GameRenderer {
   /** Resolves once the buildings, their materials and the people have been fetched. */
   readonly ready: Promise<unknown>;
   private maps: GroundMaps;
+  private nap: Nap;
   private grass: Grass;
   private water: Water;
   private flora: Flora;
@@ -153,6 +160,7 @@ export class GameRenderer {
     this.sky = new Sky(this.scene, this.gl, rig, q);
 
     this.maps = new GroundMaps(S);
+    this.nap = new Nap();
     this.terrain = new TerrainMesh(this.maps);
     this.scene.add(this.terrain.group);
     this.water = new Water();
@@ -201,6 +209,7 @@ export class GameRenderer {
     this.miracles = new Miracles(this.scene);
     this.stroke = new LightStroke(this.scene);
     this.whirl = new Whirl(this.scene);
+    this.whirl.seat = (i, n, out) => this.hand.seat(i, n, out);
     this.goods = new Goods(this.scene);
     this.graves = new Graves(this.scene);
     this.leash = new Leash(this.scene);
@@ -235,7 +244,8 @@ export class GameRenderer {
 
   /** Something has left the heap in the hand for the air. */
   sent(o: object): void {
-    this.shrunk.set(o, { t: 0, s: Math.min(1, 0.5 * this.hand.root.scale.x) });
+    const p = this.whirl.pieces.at(-1);
+    this.shrunk.set(o, { t: 0, s: p?.k === 'v' ? p.s : Math.min(1, 0.5 * this.hand.root.scale.x) });
   }
 
   /** A foot of the pet comes down: a grand one raises dust and is felt. */
@@ -264,6 +274,43 @@ export class GameRenderer {
     P.emit('puff', x, y + 0.08, z, k === 'tree' ? 3 : 2);
     if (k === 'tree') P.emit('leaf', x, y + 0.8, z, 4);
     if (k === 'grain') P.emit('chaff', x, y + 0.2, z, 5);
+  }
+
+  /** The palm lies on the land and goes along it: the grass goes flat behind it, and dust, chaff and leaves fly up. */
+  private laid: { x: number; y: number } | null = null;
+  private wake = 0;
+  private sweep(P: ViewState['palm'], dt: number): void {
+    const was = this.laid;
+    this.laid = P ? { x: P.x, y: P.y } : null;
+    this.nap.update(dt);
+    if (!P || isWater(this.S, Math.floor(P.x), Math.floor(P.y))) return;
+    const speed = Math.hypot(P.vx, P.vy), hard = Math.min(1, speed / 9);
+    if (was) this.nap.sweep(was.x, was.y, wd(was.x, P.x), wd(was.y, P.y), P.r * 0.85, 0.45 + 0.55 * Math.min(1, speed / 3));
+    if (speed < 1) return;
+    this.wake += dt * (5 + 34 * hard * hard + speed * 1.5);
+    const ux = P.vx / speed, uy = P.vy / speed, t = idx(Math.floor(P.x), Math.floor(P.y)), tree = !!this.S.tree[t];
+    for (; this.wake > 1; this.wake--) {
+      // off the front edge and the two sides
+      const a = (Math.random() - 0.5) * 2.6, c = Math.cos(a), s = Math.sin(a), x = wrap(P.x + (ux * c - uy * s) * P.r * 0.8), z = wrap(P.y + (uy * c + ux * s) * P.r * 0.8), k = Math.random();
+      this.particles.emit(tree || k < 0.3 + hard * 0.1 ? 'leaf' : k < 0.62 ? 'puff' : k < 0.8 ? 'chaff' : hard > 0.4 ? 'dirt' : 'puff', x, surfaceY(this.S, x, z) + (tree ? 0.6 : 0.06), z, 1);
+    }
+  }
+
+  /** The knuckles strike: the dust of a thatch, or the Hearth's fire leaping a little higher at every beat. */
+  knocked(what: 'home' | 'hearth' | 'building' | 'ground', x: number, y: number, z: number): void {
+    const P = this.particles;
+    if (what === 'hearth') {
+      this.buildings.leap = Math.min(1, this.buildings.leap + 0.45);
+      P.emit('ember', x, y + 0.4, z, 9);
+      P.emit('spark', x, y + 0.5, z, 5);
+    } else if (what === 'ground') P.emit('dirt', x, y + 0.05, z, 7);
+    else {
+      P.emit('chaff', x, y + 0.35, z, 7);
+      P.emit('puff', x, y + 0.2, z, 3);
+    }
+    if (what === 'hearth' || what === 'ground') P.emit('puff', x, y + 0.05, z, 5);
+    const d = Math.hypot(wd(this.rig.fx, x), wd(this.rig.fz, z));
+    if (d < 20) this.rig.shake((what === 'hearth' ? 0.5 : 0.16) * (1 - d / 20));
   }
 
   /** Water splash at torus (x, z). */
@@ -339,6 +386,8 @@ export class GameRenderer {
     this.maps.update(time, view.dt, view.crops);
     setClearView(this.rig.dist < 24 ? this.rig.dist : 0, this.rig.camera);
     this.grass.update(fx, fz, this.rig.dist, this.rig.yaw);
+    this.sweep(view.palm, view.dt);
+    this.buildings.leap *= Math.exp(-view.dt * 1.7);
     this.water.update(fx, fz);
     this.sky.update(S.t);
     const d = tod(S.t), dusk = Math.max(0, 1 - Math.abs(d - 0.25) / 0.05, 1 - Math.abs(d - 0.76) / 0.05);
@@ -373,7 +422,7 @@ export class GameRenderer {
     };
     this.goods.begin(S, fx, fz);
     this.graves.update(S, fx, fz, this.rig.dist);
-    const h = S.held, load = isLoad(h) ? h : null, heap = load && (loadSize(load) > (load.k === 'food' || load.k === 'wood' ? 20 : load.k === 'grain' ? 0 : 1) || !!view.whirl) ? load : null;
+    const h = S.held, load = isLoad(h) ? h : null, heap = load && (load.k === 'v' || loadSize(load) > (load.k === 'food' || load.k === 'wood' ? 20 : load.k === 'grain' ? 0 : 1) || !!view.whirl) ? load : null;
     if (h && view.handTarget) {
       const g = this.hand.grip, gx = wrap(g.x), gz = wrap(g.z);
       // it hangs from the grip with its own weight
@@ -421,7 +470,9 @@ export class GameRenderer {
       this.pull = null;
     }
     // an armful: a heap round the palm, and whatever is still winding its way up to it
-    const kinds = !heap ? [] : heap.k === 'tree' || heap.k === 'rock' ? [{ v: heap.k === 'tree' ? heap.tree : heap.rock, at: heap.at }, ...(heap.more ?? [])]
+    if (h?.k === 'v') this.whirl.kind = 'v';
+    const crowd = heap?.k === 'v' ? [heap.v, ...heap.more] : [];
+    const kinds = !heap ? [] : heap.k === 'v' ? crowd.map((v) => ({ v: v.id })) : heap.k === 'tree' || heap.k === 'rock' ? [{ v: heap.k === 'tree' ? heap.tree : heap.rock, at: heap.at }, ...(heap.more ?? [])]
       : Array.from({ length: heap.k === 'grain' ? Math.min(45, heap.n * SHEAVES) : Math.ceil(heap.n / 10) }, () => ({ v: 1 }));
     this.whirl.update(view.dt, time, fx, fz, cam, this.hand.palm, this.hand.root.scale.x, view.handTarget ? (heap?.k ?? null) : null, kinds, view.handTarget ? (view.whirl ?? null) : null, (x, z) => surfaceY(S, wrap(x), wrap(z)),
       heap && h?.k !== 'grain' ? this.heldAt : null, 1 - this.sky.night, S.nature, (f, y) => this.torn(f.k, f.x, y, f.y));
@@ -433,14 +484,17 @@ export class GameRenderer {
         putTree(o.v, o.at, x, y, z, o.q, o.s);
         clod(x, y, z, o.q, o.s);
       } else if (o.k === 'rock') putRock(o.v, o.at, x, y, z, o.q, o.s);
-      else this.goods.piece(o.k, x, y, z, o.q, o.s, o.u);
+      else if (o.k === 'v') {
+        const v = crowd.find((c) => c.id === o.v);
+        if (v) extra.push({ v, x: wrap(x), z: wrap(z), y, s: o.s, pose: o.air ? 'fly' : 'palm', q: o.air ? o.q : undefined });
+      } else this.goods.piece(o.k, x, y, z, o.q, o.s, o.u);
     }
     for (const f of view.flyers) {
       q4.set(f.q.x, f.q.y, f.q.z, f.q.w);
       // out of a heap, it swells back to its own size
       const W = this.shrunk.get(f.obj), sc = W ? W.s + (1 - W.s) * Math.min(1, (W.t += view.dt) / 0.6) : 1;
-      if (W && W.t < 1.4 && Math.random() < view.dt * 14) this.particles.emit(f.obj.k === 'tree' ? 'leaf' : f.obj.k === 'grain' ? 'chaff' : f.obj.k === 'rock' ? 'dirt' : 'puff', wrap(f.x), f.y + 0.2, wrap(f.z), 1);
-      if (f.obj.k === 'v') extra.push({ v: f.obj.v, x: f.x, z: f.z, y: f.y, pose: 'fly', q: f.q });
+      if (W && W.t < 1.4 && Math.random() < view.dt * (f.obj.k === 'v' ? 3 : 14)) this.particles.emit(f.obj.k === 'tree' ? 'leaf' : f.obj.k === 'grain' ? 'chaff' : f.obj.k === 'rock' ? 'dirt' : f.obj.k === 'v' ? 'star' : 'puff', wrap(f.x), f.y + 0.2, wrap(f.z), 1);
+      if (f.obj.k === 'v') extra.push({ v: f.obj.v, x: f.x, z: f.z, y: f.y, pose: 'fly', q: f.q, s: sc });
       else if (f.obj.k === 'tree') {
         putTree(f.obj.tree, f.obj.at, f.x, f.y, f.z, q4, sc);
         clod(f.x, f.y, f.z, q4, sc);
@@ -503,7 +557,7 @@ export class GameRenderer {
     this.pet.leashed = tied;
     this.leash.update(view.dt, from, tied && from ? this.pet.tie(from) : null, 0.016 + 0.006 * (P?.stage ?? 0), (x, z) => surfaceY(S, wrap(x), wrap(z)), tied ? this.pet.trunk() : []);
     this.effects.update(S, fx, fz, time, this.sky.night);
-    this.border.strong = view.tool === 'build' || !!view.bless;
+    this.border.strong = view.tool === 'build' || !!view.bless || !!view.astray;
     this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6), fx, fz, this.vis, this.rig.dist);
     const G = view.whirl;
     this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G);

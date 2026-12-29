@@ -11,7 +11,7 @@ import { BALANCE } from './balance';
 import { BMAX, TOOL, type ToolId } from './defs';
 import { ADULT, TODDLER, years } from './people';
 import { centreX, centreY, spark, type Ctx } from './village';
-import { clamp, tdist, type State, type Vill, type WantId } from './world';
+import { aloft, clamp, tdist, type State, type Vill, type WantId } from './world';
 
 const B = BALANCE;
 
@@ -22,7 +22,7 @@ export function believers(S: State): number {
     if (v.tribe === 0) n += (v.bel / 100) * (years(S, v) < ADULT ? 0.5 : 1);
   };
   for (const v of S.vills) add(v);
-  for (const o of [S.held, ...S.flying]) if (o?.k === 'v') add(o.v);
+  for (const v of aloft(S)) add(v);
   return n;
 }
 

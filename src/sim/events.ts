@@ -20,8 +20,10 @@ export type SimEvent =
   | { k: 'life'; ev: 'born' | 'wed' | 'fading' | 'died' | 'again' | 'arrive' | 'thanks'; id: number; x: number; y: number }
   /** A tool unlocked, a quest finished… anything the toolbar should redraw for. */
   | { k: 'ui' }
-  /** Something must fly (the monkey flinging a villager): physics or an arc takes it. */
-  | { k: 'launch'; obj: Held; x: number; z: number; vx: number; vz: number }
+  /** Something must fly (the monkey flinging a villager, or what the palm sweeps along): physics or an arc takes it. */
+  | { k: 'launch'; obj: Held; x: number; z: number; vx: number; vz: number; vy?: number; by?: 'palm' }
+  /** The hand on the land: a knock at a door, the Hearth's drum, or people bowled over. */
+  | { k: 'hand'; ev: 'knock' | 'drum' | 'tumble'; x: number; y: number }
   /** The last quest is done. */
   | { k: 'win'; pop: number; day: number }
   /**

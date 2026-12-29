@@ -7,6 +7,7 @@ import { spreadTrees } from './flora';
 import { stepHomes } from './homes';
 import { bornAgo, fixPeople, stepPeople } from './people';
 import { allFrom, gatherNext, grabGrain, isLoad, takeFrom, type Taken } from './gather';
+import { HandOnLand, flyTossed, knock, stepPalm, type Knocked } from './palm';
 import { QUESTS } from './quests';
 import {
   PETS, feedPet, fixPet, mkPet, petCatch, stepPet, stepPoos, teach, watchLearn, type Habit, type Leash, type PetCtx, type PetKind,
@@ -16,7 +17,7 @@ import { festivalImpress, fixTribes, spawnRival, stepRival } from './rival';
 import { bump, level, rise } from './terrain';
 import {
   blueHomes, builtPen, calcCrops, centreX, centreY, sizeOf, voice, destroyHome, grabFlora, grabVillager, impress, land, marvel, nudgeNature, scoop, mkV, placeStruct, popCount, rebuildMap, recheck,
-  roleCount, spark, stepV, goOut, validSite, youngOf, finish, type Ctx,
+  roleCount, spark, stepV, workersAt, goOut, validSite, youngOf, finish, type Ctx,
 } from './village';
 import { generateWorld } from './worldgen';
 import {
@@ -42,6 +43,9 @@ export class Sim implements Ctx, PetCtx {
   crops = new Set<number>();
   who = new Map<number, Vill>();
   gone: Vill[] = [];
+  hand = new HandOnLand();
+  /** What an armful of people have done since it was let go, to be said once they are all down. */
+  private lot = { n: 0, jobs: new Map<number, number>(), settle: 0 };
   /** Sandbox mode (URL ?sandbox): tools cost nothing. */
   sandbox = false;
   /** Where the hand points on the ground (torus), set by the game each frame; the pet's Follow uses it. */
@@ -177,7 +181,9 @@ export class Sim implements Ctx, PetCtx {
     stepPoos(this, dt);
 
     // Villagers
+    stepPalm(this, dt);
     for (const v of S.vills) stepV(this, v, dt, night);
+    flyTossed(this);
     if (this.gone.length) {
       for (const v of this.gone) {
         const i = S.vills.indexOf(v);
@@ -345,6 +351,11 @@ export class Sim implements Ctx, PetCtx {
     return !!v && grabVillager(this, v);
   }
 
+  /** Knock on a home, a building or the Hearth, or on the ground at (x, y). */
+  knock(b: Home | Struct | null, x: number, y: number): Knocked {
+    return knock(this, b, wrap(x), wrap(y));
+  }
+
   /** Pull up a tree. `kind` is the kind it was seen as, where the land made it grow differently (see `treeKind`). */
   grabTree(x: number, y: number, kind = 0): boolean {
     return grabFlora(this, wrap(x), wrap(y), 'tree', kind);
@@ -373,8 +384,11 @@ export class Sim implements Ctx, PetCtx {
   drop(x: number, y: number, thrown = false): void {
     const h = this.S.held;
     if (!h) return;
-    if (isLoad(h)) for (const o of allFrom(this.S)) this.landed(o, x, y, thrown);
-    else this.landed(this.release()!, x, y, thrown);
+    if (isLoad(h)) {
+      const all = allFrom(this.S);
+      this.S.flying.push(...all);
+      for (const o of all) this.landed(o, x, y, thrown);
+    } else this.landed(this.release()!, x, y, thrown);
   }
 
   /**
@@ -395,7 +409,20 @@ export class Sim implements Ctx, PetCtx {
     const i = this.S.flying.indexOf(obj);
     if (i >= 0) this.S.flying.splice(i, 1);
     const o: Held = obj.k === 'grain' ? { k: 'food', n: obj.n * BALANCE.gather.grainFood } : obj;
-    if (!petCatch(this, o, x, y, thrown)) land(this, o, x, y, thrown, quiet);
+    if (o.k !== 'v' || !o.lot || o.lot < 2) return void (petCatch(this, o, x, y, thrown) || land(this, o, x, y, thrown, quiet));
+    // one of an armful of people (the creature plays with the first to reach it)
+    const L = this.lot, { job, home } = o.v;
+    if (!L.n++) petCatch(this, o, x, y, thrown);
+    land(this, o, x, y, thrown, quiet);
+    if (o.v.job !== null && o.v.job !== job) L.jobs.set(o.v.job, (L.jobs.get(o.v.job) ?? 0) + 1);
+    if (home !== null && o.v.home === null) L.settle++;
+    if (this.S.flying.some((f) => f.k === 'v' && (f.lot ?? 1) > 1)) return;
+    for (const [id, n] of L.jobs) {
+      const s = this.S.structs.find((b) => b.id === id);
+      if (s) this.emit({ k: 'toast', msg: `${n === 1 ? 'One of them starts' : `${n} of them start`} work at the ${STRUCTS[s.k].name}${L.n > n && workersAt(this.S, s) >= STRUCTS[s.k].cap ? '. That is all it has room for' : ''}` });
+    }
+    if (L.settle) this.emit({ k: 'toast', msg: `${L.settle === 1 ? 'One of them' : `${L.settle} of them`} will look for a home here` });
+    this.lot = { n: 0, jobs: new Map(), settle: 0 };
   }
 
   // ---------------------------------------------------------------- the pet

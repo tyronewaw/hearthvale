@@ -179,13 +179,26 @@ export interface Vill {
   in: boolean;
   /** Running to someone they love. */
   rush: number;
+  /** Hurrying ahead of the hand laid on the land: where to, seconds left, and how long they have been stuck. */
+  herd?: { x: number; y: number; t: number; w: number };
+  /** Called by a knock (to the fire, or out of the door), or frozen with fright: where, and seconds left. */
+  call?: { x: number; y: number; t: number; why: 'fire' | 'door' | 'fear' };
 }
 
 /** What a village can want of its god (sim/belief.ts). */
 export type WantId = 'food' | 'wood' | 'homes' | 'children' | 'play' | 'pray' | 'mercy';
 
+/** Someone in the hand or the air; `more` when the hand has gathered up several. */
+export interface Person {
+  k: 'v';
+  v: Vill;
+  more?: Vill[];
+  /** How many were gathered up together, and whether they were only bowled over. */
+  lot?: number;
+  roll?: true;
+}
 /** What the god hand is holding. */
-export type Held = { k: 'v'; v: Vill } | { k: 'tree'; tree: number; at?: number; more?: Extra[] } | { k: 'rock'; rock: number; at?: number; more?: Extra[] } | { k: 'food' | 'wood' | 'grain'; n: number };
+export type Held = Person | { k: 'tree'; tree: number; at?: number; more?: Extra[] } | { k: 'rock'; rock: number; at?: number; more?: Extra[] } | { k: 'food' | 'wood' | 'grain'; n: number };
 /** Another tree or rock in the same armful: its kind or size, and the tile it came from. */
 export interface Extra {
   v: number;
@@ -301,6 +314,9 @@ export interface Rival {
   fest: number;
   festIn: number;
 }
+
+/** Everyone in the hand and in the air. */
+export const aloft = (S: State): Vill[] => [S.held, ...S.flying].flatMap((o) => (o?.k === 'v' ? [o.v, ...(o.more ?? [])] : []));
 
 export const season = (t: number): number => Math.floor(t / DAY / 3) % 4;
 /** Time of day in [0, 1): 0 is midnight, 0.5 is noon. */

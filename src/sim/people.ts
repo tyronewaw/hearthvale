@@ -14,7 +14,7 @@ import { canGrow } from './homes';
 import { hash2 } from './rng';
 import { isWater } from './terrain';
 import { BLANK, findTile, foundNear, hearth, homeById, mkV, rivalHearth, spark, stepOut, voice, type Ctx } from './village';
-import { clamp, idx, tdist, wrap, type Home, type State, type Vill } from './world';
+import { aloft, clamp, idx, tdist, wrap, type Home, type State, type Vill } from './world';
 
 const B = BALANCE;
 /** Ages in years: children's go by in BALANCE.year seconds, everyone else's in BALANCE.grownYear. */
@@ -61,7 +61,7 @@ export interface Family { mate?: Vill; ma?: Vill; pa?: Vill; kids: Vill[] }
 /** The family around someone, as they are today (those in the hand or the air too). */
 export function familyOf(S: State, v: Vill): Family {
   const f: Family = { kids: [] }, all = S.vills.slice();
-  for (const o of [S.held, ...S.flying]) if (o?.k === 'v') all.push(o.v);
+  all.push(...aloft(S));
   for (const o of all) {
     if (o === v) continue;
     if (o.id === v.mate) f.mate = o;
@@ -366,7 +366,7 @@ export function stepPeople(c: Ctx, dt: number): void {
     }
     if (v.type === 'settler') wand[v.tribe]!++;
   }
-  for (const o of [S.held, ...S.flying]) if (o?.k === 'v') c.who.set(o.v.id, o.v);
+  for (const v of aloft(S)) c.who.set(v.id, v);
   for (const b of S.homes) b.pop = at.get(b.id)!.length;
 
   for (const v of S.vills.slice()) {

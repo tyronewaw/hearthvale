@@ -55,7 +55,145 @@ const petAt = (act = null) => page.evaluate((act) => {
 }, act);
 const petOn = () => page.evaluate(() => { const c = window.__hv.renderer.pet.headAt, v = c.clone(); v.y -= window.__hv.bendDrop(v.x, v.z); v.project(window.__hv.rig.camera); return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight }; });
 
+/** The hand is as strong as this much belief makes it. */
+const believe = () => page.evaluate((b) => { Object.defineProperty(window.__hv.sim().S, 'belief', { get: () => b, set() {}, configurable: true, enumerable: true }); }, Number(opts.belief ?? 125));
+/** The flattest open ground near the start, cleared, with `n` people of all ages standing about on it. Returns its middle. */
+const meadow = (n, wide = 3) => page.evaluate(([n, wide, sx, sy]) => {
+  const hv = window.__hv, S = hv.sim().S, N = 128, H = (x, z) => S.h[(((z % N) + N) % N) * N + (((x % N) + N) % N)];
+  let best = [sx, sy], bs = 1e9;
+  for (let dz = -14; dz <= 14; dz++) for (let dx = -14; dx <= 14; dx++) {
+    const x = sx + dx, z = sy + dz, h0 = H(x, z);
+    let bad = h0 < 1 ? 1e4 : 0;
+    for (let j = -4; j <= 4; j++) for (let i = -5; i <= 5; i++) bad += Math.abs(H(x + i, z + j) - h0) * 5 + (S.tree[(z + j) * N + x + i] ? 1 : 0);
+    for (const b of [...S.homes, ...S.structs]) if (Math.hypot(b.x - x, b.y - z) < 6) bad += 60;
+    bad += Math.hypot(dx, dz) * 0.3;
+    if (bad < bs) [best, bs] = [[x + 0.5, z + 0.5], bad];
+  }
+  for (let j = -4; j <= 4; j++) for (let i = -5; i <= 5; i++) { const k = ((best[1] | 0) + j) * N + (best[0] | 0) + i; S.tree[k] = 0; S.rock[k] = 0; }
+  hv.renderer.onEvent({ k: 'flora', tiles: [] });
+  const grown = S.vills.filter((v) => v.tribe === 0);
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.39996, r = Math.sqrt((i + 0.5) / n) * wide, x = best[0] + Math.cos(a) * r, y = best[1] + Math.sin(a) * r * 0.7, v = { ...grown[i % grown.length], id: 5000 + i * 3, sex: i % 2, sk: i % 5, c: i % 4, mate: null, ma: null, pa: null, home: null, type: 'settler', role: 'settler', job: null, in: false, baby: 0, arms: null, end: 0, grief: 0, born: S.t - [24, 30, 9, 41, 27, 66, 12, 35][i % 8] * 20, x, y, px: x, py: y, tx: x, ty: y, think: 60, st: '', face: i, mv: false, dizzy: 0, wave: 0 };
+    delete v.herd; delete v.call; delete v.spot;
+    S.vills.push(v);
+  }
+  return { x: best[0], z: best[1] };
+}, [n, wide, sx, sy]);
+
 const SCENES = {
+  // the hand laid on the land (Shift): a slow sweep herds people along, a fast one bowls them over  [--zoom 0.1] [--film]
+  async palm() {
+    const c = await meadow(16, 2.2);
+    await look(c.x, c.z, Number(opts.zoom ?? 0.1), Number(opts.yaw ?? 0.6));
+    const go = async (from, to, frames, name, every) => {
+      for (let i = 0; i <= frames; i++) {
+        const u = i / frames;
+        await move(await at(from.x + (to.x - from.x) * u, from.z + (to.z - from.z) * u));
+        await settle(1);
+        if (i && i % every === 0) await shot(`${name}-${String(i / every).padStart(2, '0')}`);
+      }
+    };
+    await move(await at(c.x - 4, c.z));
+    await page.keyboard.down('Shift');
+    await settle(12);
+    await shot('palm-0lay');
+    await go({ x: c.x - 4, z: c.z }, { x: c.x + 2.5, z: c.z }, 100, 'palm-herd', opts.film ? 5 : 25);
+    await settle(30);
+    await shot('palm-herded');
+    await go({ x: c.x + 2.5, z: c.z }, { x: c.x - 1, z: c.z + 2.5 }, 10, 'palm-back', 99);
+    await go({ x: c.x - 1, z: c.z + 0.6 }, { x: c.x + 7, z: c.z }, 24, 'palm-fling', opts.film ? 2 : 6);
+    console.log('in the air', await page.evaluate(() => window.__hv.sim().S.flying.length));
+    await settle(12);
+    await shot('palm-tumbled');
+    await settle(60);
+    await shot('palm-up');
+    await page.keyboard.up('Shift');
+  },
+  // knocking on a home, and on the Hearth  [--film]
+  async knock() {
+    const b = await page.evaluate(() => { const S = window.__hv.sim().S; return S.homes.filter((h) => h.tribe === 0).sort((p, q) => q.lv - p.lv || q.pop - p.pop).map((h) => ({ x: h.x + 0.5, z: h.y + 0.5, lv: h.lv, pop: h.pop }))[0]; });
+    const H = await page.evaluate(() => { const S = window.__hv.sim().S, h = S.structs.find((s) => s.k === 'hearth' && !s.tribe); return { x: h.x + (h.sz ?? 1) / 2, z: h.y + (h.sz ?? 1) / 2 }; });
+    await page.keyboard.down('Shift');
+    for (const [name, o, up, last] of [['home', b, 0.3, 50], ['hearth', H, 0.2, 260]]) {
+      await look(o.x, o.z, Number(opts.zoom ?? 0.06), Number(opts.yaw ?? 0.6));
+      const p = await at(o.x, o.z, up);
+      await move({ x: p.x + 60, y: p.y + 60 });
+      await settle(6);
+      await move(p);
+      await settle(2);
+      await page.mouse.down();
+      await page.mouse.up();
+      for (let i = 0; i < (opts.film ? 20 : 8); i++) { await settle(opts.film ? 1 : 3); await shot(`knock-${name}-${String(i).padStart(2, '0')}`); }
+      await settle(last);
+      await shot(`knock-${name}-out`);
+      console.log(name, await page.evaluate(() => window.__hv.sim().S.vills.filter((v) => v.call).length), 'called');
+    }
+    await page.keyboard.up('Shift');
+  },
+  // holding still on a villager gathers a handful: up they come, sit in the palm, step off one by one, and are flung  [--n 9] [--god -1]
+  async crowd() {
+    await believe();
+    const c = await meadow(14, 1.1);
+    if (opts.god) await page.evaluate((n) => { window.__hv.sim().S.nature = n; }, Number(opts.god));
+    await look(c.x, c.z, Number(opts.zoom ?? 0.06), Number(opts.yaw ?? 0.6));
+    // on somebody's chest
+    const p = await page.evaluate(([x, z]) => {
+      const hv = window.__hv, S = hv.sim().S, v = S.vills.filter((o) => o.id >= 5000).sort((a, b) => Math.hypot(a.x - x, a.y - z) - Math.hypot(b.x - x, b.y - z))[0];
+      return { x: v.x, z: v.y };
+    }, [c.x, c.z]).then((v) => at(v.x, v.z, 0.22));
+    await move(p);
+    await settle(3);
+    await page.mouse.down();
+    await settle(8);
+    await shot('crowd-0one');
+    await page.evaluate(() => { const P = window.__hv.renderer.particles, e = P.emit; window.__n = {}; P.emit = function (k, x, y, z, n) { if (n > 0) __n[k] = (__n[k] ?? 0) + n; return e.apply(this, arguments); }; });
+    for (let i = 1; i <= 5; i++) { await settle(7); await shot(`crowd-${i}up`); }
+    await settle(20);
+    await page.mouse.up();
+    await settle(30);
+    await shot('crowd-6held');
+    await move({ x: p.x + 160, y: p.y - 30 });
+    await settle(30);
+    await shot('crowd-7held');
+    console.log('in the hand', await page.evaluate(() => 1 + (window.__hv.sim().S.held?.more?.length ?? -1)));
+    await page.mouse.down();
+    await settle(14);
+    await shot('crowd-8off');
+    await settle(10);
+    await shot('crowd-9off');
+    console.log(await page.evaluate(() => JSON.stringify(window.__n)));
+    await page.mouse.up();
+    await settle(20);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i++) { await move({ x: p.x + 160 - i * 45, y: p.y - 30 - i * 8 }); await settle(1); }
+    await page.mouse.up();
+    for (let i = 0; i < 4; i++) { await settle(3); await shot(`crowd-a${i}flung`); }
+    await settle(70);
+    await shot('crowd-blanded');
+    console.log('left', await page.evaluate(() => [window.__hv.sim().S.held ? 1 : 0, window.__hv.sim().S.flying.length].join()));
+  },
+  // carrying something far beyond the border: the painted sun runs out, the hand turns to glass, and lets go
+  async reach() {
+    await page.evaluate(() => { window.__hv.sim().sandbox = false; });
+    const t = await page.evaluate(() => {
+      const S = window.__hv.sim().S; let b = null, d = 1e9;
+      S.rock.forEach((k, i) => { const x = (i % 128) + 0.5, z = ((i / 128) | 0) + 0.5, e = Math.abs(Math.hypot(x - S.start[0], z - S.start[1]) - 20); if (k && e < d) { d = e; b = { x, z }; } });
+      return b;
+    });
+    await look(t.x, t.z, Number(opts.zoom ?? 0.05), 0.6);
+    const p = await at(t.x, t.z, 0.2);
+    await move(p);
+    await settle(8);
+    await page.mouse.down();
+    await settle(3);
+    await page.mouse.up();
+    for (let i = 0; i < 6; i++) { await settle(i ? 38 : 14); await shot(`reach-${i}`); }
+    await settle(60);
+    await shot('reach-gone');
+    console.log('held', await page.evaluate(() => !!window.__hv.sim().S.held));
+    await page.evaluate(() => { window.__hv.sim().sandbox = true; });
+  },
+
   async stroke() {
     const P = await petAt('dance');
     await look(P.x, P.z, 0.03, 0.5);
@@ -178,7 +316,7 @@ const SCENES = {
       await settle(30);
     }
   },
-  // hold to gather: --what tree,rock,grain,wood  --day 8 (1 spring, 4 summer, 7 autumn, 10 winter)  --best 200 (how many people you've had)  --zoom
+  // hold to gather: --what tree,rock,grain,wood  --day 8 (1 spring, 4 summer, 7 autumn, 10 winter)  --belief 200 (how much your people believe in you: the hand's power)  --zoom
   async gather() {
     await page.evaluate((day) => {
       const hv = window.__hv, sim = hv.sim(), [sx, sy] = sim.S.start;
@@ -190,7 +328,7 @@ const SCENES = {
       sim.S.t = (day - 0.58) * 150; // early autumn, when the wheat is ripe
     }, Number(opts.day ?? 8));
     for (const what of (opts.what ?? 'tree,rock,grain,wood').split(',')) {
-      await page.evaluate((b) => { window.__hv.sim().S.best = b; }, Number(opts.best ?? 250));
+      await believe();
       const t = await page.evaluate((what) => {
         const hv = window.__hv, sim = hv.sim(), S = sim.S;
         if (what === 'wood' || what === 'food') { const s = hv.stores().find((o) => o.k === what); return { x: s.x, z: s.y }; }
@@ -238,7 +376,7 @@ const SCENES = {
   },
   // back-to-back frames of a gather, a carry across the screen and a pour, close to: --what as above
   async gatherfilm() {
-    await page.evaluate(() => { window.__hv.sim().S.best = 250; });
+    await believe();
     const t = await page.evaluate((k) => { const s = window.__hv.stores().find((o) => o.k === k); return { x: s.x, z: s.y }; }, opts.what ?? 'wood');
     await look(t.x, t.z, Number(opts.zoom ?? 0.03), Number(opts.yaw ?? 2.2));
     const p = await at(t.x, t.z, 0.15);

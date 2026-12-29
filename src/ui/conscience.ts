@@ -3,7 +3,7 @@
  * and Pocket, a magpie who hopes you won't. They speak now and then, one at a time, and never nag.
  */
 export type Voice = 'glim' | 'pocket';
-export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full';
+export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway';
 
 const LINES: Record<Moment, [Voice, string][]> = {
   throw: [['pocket', 'Ha! Look at them go. Further next time.'], ['glim', 'Oh! They landed softly… but do ask first.'], ['pocket', 'Mine would have cleared the roof.'], ['glim', 'I shut my eyes for that one.']],
@@ -19,6 +19,13 @@ const LINES: Record<Moment, [Voice, string][]> = {
   scrawl: [['pocket', 'And what was that? A squashed spider?'], ['glim', 'The land did not know that word. The shapes are in Help.']],
   armful: [['glim', 'Gently, gently. Every one of them had roots.'], ['pocket', 'Now you are getting the hang of it. More!']],
   full: [['glim', 'Even a god has only so many fingers.'], ['pocket', 'Full? Then grow a bigger hand.']],
+  crowd: [['glim', 'They asked to be lifted. Not all of them expected to be lifted together.'], ['pocket', 'A whole handful! Do they rattle?']],
+  herd: [['glim', 'Gently. Like that. They think it is the breeze.'], ['pocket', 'Shoo. Shoo. Oh, this is easy.']],
+  tumble: [['pocket', 'Skittles!'], ['glim', 'Oh! Everyone up? Everyone laughing? … Nearly everyone.'], ['pocket', 'Set them up again. I was not looking.']],
+  knock: [['glim', 'You could have lifted the roof. You knocked. They will talk about that.'], ['pocket', 'Knock and run away. Go on. Nobody will know.']],
+  nightknock: [['pocket', 'Something very large wishes to know if you are awake.'], ['glim', 'Shh. They were dreaming about you.']],
+  drum: [['glim', 'Three beats, and every door in the valley opened.'], ['pocket', 'Now they are all looking at you. Say something clever.']],
+  faraway: [['glim', 'We are far from anyone who knows you. Your hand is growing thin.'], ['pocket', 'Out here you are only weather. Turn back.']],
   kindly: [['glim', 'Your hand is starting to shine. Had you noticed?']],
   cheekily: [['pocket', 'Your fingertips have gone a lovely scorched black.']],
   hungry: [['glim', 'Your friend is hungry. Bring it a basket from the store.'], ['pocket', 'That stomach. I can hear it from here.']],

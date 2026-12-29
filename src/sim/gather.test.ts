@@ -9,16 +9,16 @@ import { DAY, idx } from './world';
 
 const G = BALANCE.gather;
 /** Flat land, our Hearth, a farm with ripe fields, and a block of trees and rocks far from both. */
-function land(best = 0): Sim {
+function land(belief = 0): Sim {
   const S = emptyState(4);
   S.h.fill(2);
   const sim = new Sim(S);
   placeStruct(sim, 'hearth', 60, 60, 1);
   placeStruct(sim, 'farm', 30, 30, 1);
   S.food = S.wood = 100;
-  S.best = best;
   for (let y = 90; y < 100; y++) for (let x = 90; x < 100; x++) (x < 95 ? S.tree : S.rock)[idx(x, y)] = 1 + ((x + y) % 2);
   sim.tick(); // lays the fields out
+  S.belief = belief;
   sim.drain();
   return sim;
 }

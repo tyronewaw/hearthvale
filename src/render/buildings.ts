@@ -19,7 +19,7 @@ import type { Particles } from './particles';
 import { surfaceY } from './scale';
 import { builtDepth, loadSurfaces, surfaced, uLit } from './surfaces';
 
-const m4 = new Matrix4(), l4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0);
+const m4 = new Matrix4(), l4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), v3b = new Vector3(), up = new Vector3(0, 1, 0);
 const BLUE_CRYSTAL = new Color('#86dcff'), RED_CRYSTAL = new Color('#ff8a5c');
 const tmpC = new Color(), own = new Color(), BLUE_C = new Color(TRIBE_BLUE[0]), RED_C = new Color(TRIBE_RED[0]);
 /** Crystal lit from within: brighter where faces turn away, with a slow shimmer running up it. */
@@ -146,6 +146,8 @@ export class Buildings {
   private ghost: Mesh;
   private ghostMat: MeshLambertMaterial;
   private ghostKind: StructKind | null = null;
+  /** The Hearth's fire leaping up when it is drummed on, 1 fading to 0. */
+  leap = 0;
   private fireLight = new PointLight('#ff8f4a', 0, 7, 1.6);
   private emberT = 0;
   private smokeT = new Map<number, number>();
@@ -309,7 +311,7 @@ export class Buildings {
         this.pools.setMatrixAt(np++, l4);
       }
       if (model.fire) {
-        l4.compose(v3.set(...model.fire), q4.identity(), s3.setScalar(model.fireSize ?? 1)).premultiply(base);
+        l4.compose(v3.set(...model.fire), q4.identity(), s3.setScalar(model.fireSize ?? 1).multiply(v3b.set(1 + this.leap * 0.25, 1 + this.leap * 1.1, 1 + this.leap * 0.25))).premultiply(base);
         if ((this.emberT -= dt) <= 0 && tdist(s.x, s.y, fx, fz) < 40) {
           this.emberT = 0.22;
           v3.setFromMatrixPosition(l4);
@@ -348,7 +350,7 @@ export class Buildings {
     this.poolMat.opacity = night * 0.55;
     if (nearHearth) {
       this.fireLight.position.set(nearHearth.x, nearHearth.y + 0.6, nearHearth.z);
-      this.fireLight.intensity = (0.3 + night * 3.2) * (1 + Math.sin(time * 11) * 0.08);
+      this.fireLight.intensity = (0.3 + night * 3.2 + this.leap * 4) * (1 + Math.sin(time * 11) * 0.08);
     } else this.fireLight.intensity = 0;
 
     this.crops.update(S, crops, fx, fz, season, camX, camZ);

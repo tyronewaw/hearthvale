@@ -338,7 +338,7 @@ const sections = {
     // look at the thickest wood near home, with a god of some power
     const at = await pg.evaluate(() => {
       const hv = window.__hv, S = hv.sim().S, N = 128, has = (x, y) => S.tree[((y + N) % N) * N + ((x + N) % N)] > 0;
-      S.best = 400;
+      Object.defineProperty(S, 'belief', { get: () => 160, set() {}, configurable: true, enumerable: true });
       let best = [0, 0], bs = -1;
       for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
         const d = Math.hypot(x - S.start[0], y - S.start[1]);
@@ -392,6 +392,98 @@ const sections = {
     const after = await load();
     console.log('gathered', held.n, 'trees; standing before / while held / after:', before.trees, held.trees, after.trees);
     if (after.trees < before.trees - 3) errors.push(`gather: ${before.trees - after.trees} trees were lost`);
+    await pg.close();
+  },
+
+  // ---------- the hand on the land, knocking, a handful of people, and a reach that fades ----------
+  palm: async () => {
+    const pg = await newPage('palm');
+    await open(pg, '&seed=42&nohelp&nopet&nosave&sandbox');
+    await pg.waitForFunction(() => window.__hv.physicsReady(), null, { timeout: 30000 });
+    // a dozen people on open ground beside the Hearth
+    const mid = await pg.evaluate(() => {
+      const hv = window.__hv, S = hv.sim().S, N = 128, H = S.structs.find((s) => s.k === 'hearth' && !s.tribe);
+      Object.defineProperty(S, 'belief', { get: () => 160, set() {}, configurable: true, enumerable: true });
+      let best = null, bs = 1e9;
+      for (let y = H.y - 12; y <= H.y + 12; y++) for (let x = H.x - 12; x <= H.x + 12; x++) {
+        const d = Math.hypot(x - H.x, y - H.y);
+        if (d < 5) continue;
+        let bad = d * 0.1;
+        for (let j = -3; j <= 3; j++) for (let i = -4; i <= 4; i++) {
+          const k = ((y + j + N) % N) * N + ((x + i + N) % N);
+          bad += Math.abs(S.h[k] - S.h[((y + N) % N) * N + ((x + N) % N)]) + (S.h[k] < 1 ? 50 : 0) + (S.tree[k] || S.rock[k] ? 0.3 : 0);
+        }
+        if (bad < bs) { bs = bad; best = [x + 0.5, y + 0.5]; }
+      }
+      for (let j = -3; j <= 3; j++) for (let i = -4; i <= 4; i++) { const k = (((best[1] | 0) + j + N) % N) * N + (((best[0] | 0) + i + N) % N); S.tree[k] = S.rock[k] = 0; }
+      hv.renderer.onEvent({ k: 'flora', tiles: [] });
+      for (let i = 0; i < 12; i++) {
+        const a = i * 2.4, r = 0.35 * Math.sqrt(i), x = best[0] + Math.cos(a) * r, y = best[1] + Math.sin(a) * r;
+        S.vills.push({ ...S.vills[i % 6], id: 5000 + i, mate: null, ma: null, pa: null, home: null, job: null, type: 'settler', role: 'settler', in: false, x, y, px: x, py: y, tx: x, ty: y, think: 60 });
+      }
+      const r = hv.rig; r.still(); [r.fx, r.fz] = best; r.zoom = 0.12; r.apply();
+      return best;
+    });
+    await frames(pg, 6);
+    const at = (x, z, up = 0) => pg.evaluate(([x, z, up]) => {
+      const hv = window.__hv, V = hv.rig.camera.position.clone();
+      V.set(x, hv.groundAt(x, z) + up, z).project(hv.rig.camera);
+      return { x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
+    }, [x, z, up]);
+    const to = async (x, z, up) => { const p = await at(x, z, up); await pg.mouse.move(p.x, p.y); };
+    // a handful: hold still on one of them
+    const who = await pg.evaluate(([x, z]) => { const v = window.__hv.sim().S.vills.filter((o) => o.id >= 5000).sort((a, b) => Math.hypot(a.x - x, a.y - z) - Math.hypot(b.x - x, b.y - z))[0]; return [v.x, v.y]; }, mid);
+    const people = () => pg.evaluate(() => { const S = window.__hv.sim().S, h = S.held; return { n: h?.k === 'v' ? 1 + (h.more?.length ?? 0) : 0, all: S.vills.length + S.flying.filter((o) => o.k === 'v').length }; });
+    const were = await people();
+    await to(who[0], who[1], 0.25);
+    await frames(pg, 3);
+    await pg.mouse.down();
+    await pg.waitForFunction(() => (window.__hv.sim().S.held?.more?.length ?? 0) >= 3, null, { timeout: 20000, polling: 50 }).catch(() => errors.push('palm: holding on a villager gathered nobody else'));
+    await pg.mouse.up();
+    await frames(pg, 8);
+    await snap(pg, 'handful');
+    const got = await people();
+    await pg.mouse.down();
+    await pg.mouse.up();
+    await pg.waitForFunction(() => !window.__hv.sim().S.held && !window.__hv.sim().S.flying.length, null, { timeout: 30000 }).catch(() => errors.push('palm: a click did not put the people down'));
+    const back = await people();
+    console.log('a handful of', got.n, 'people; in all before / after:', were.all, back.all);
+    if (back.all < were.all) errors.push(`palm: ${were.all - back.all} people were lost`);
+    // sweep the hand through them, slowly and then hard
+    await pg.keyboard.down('Shift');
+    let herded = 0;
+    for (let i = 0; i <= 24; i++) {
+      await to(mid[0] - 3 + i * 0.2, mid[1]);
+      await frames(pg, 2);
+      herded = Math.max(herded, await pg.evaluate(() => window.__hv.sim().S.vills.filter((v) => v.herd).length));
+      if (i === 14) await snap(pg, 'herding');
+    }
+    if (!herded) errors.push('palm: the hand on the land herded nobody');
+    // knock on the Hearth
+    const H = await pg.evaluate(() => { const S = window.__hv.sim().S, h = S.structs.find((s) => s.k === 'hearth' && !s.tribe), r = window.__hv.rig, c = (h.sz ?? 1) / 2; r.still(); r.fx = h.x + c; r.fz = h.y + c; r.apply(); return [h.x + c, h.y + c]; });
+    await frames(pg, 4);
+    await to(H[0], H[1], 0.15);
+    await frames(pg, 4);
+    await pg.mouse.down();
+    await pg.mouse.up();
+    await pg.waitForFunction(() => window.__hv.sim().S.vills.filter((v) => v.call?.why === 'fire').length >= 3, null, { timeout: 20000, polling: 50 }).catch(() => errors.push('palm: three knocks at the Hearth called nobody'));
+    await snap(pg, 'called');
+    await pg.keyboard.up('Shift');
+    console.log('herded', herded);
+    // past the border, away from the sandbox, the hand loses its hold and sets down what it has
+    await pg.evaluate(() => {
+      const hv = window.__hv, sim = hv.sim(), S = sim.S, N = 128;
+      sim.sandbox = false;
+      let best = null, bs = 1e9;
+      S.tree.forEach((t, k) => {
+        const x = k % N, y = (k / N) | 0, d = Math.hypot(x - S.start[0], y - S.start[1]);
+        if (t && Math.abs(d - 24) < bs && hv.groundAt(x + 0.5, y + 0.5) > 0.8) { bs = Math.abs(d - 24); best = [x + 0.5, y + 0.5]; }
+      });
+      const r = hv.rig; r.still(); [r.fx, r.fz] = best; r.apply();
+      sim.grabTree(best[0] | 0, best[1] | 0);
+    });
+    await pg.mouse.move(640, 400);
+    await pg.waitForFunction(() => !window.__hv.sim().S.held, null, { timeout: 60000, polling: 100 }).catch(() => errors.push('palm: the hand never lost its hold far from home'));
     await pg.close();
   },
 
