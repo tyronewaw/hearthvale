@@ -36,6 +36,12 @@ float cursorMark(vec2 p, float soft) {
   // light wells up just inside the edge, and motes of it travel round
   float halo = inside * pow(smoothstep(uCursor.z * 0.45, uCursor.z, r), 3.0) * (0.24 + 0.05 * sin(uTime * 3.0));
   float turn = 0.75 + 0.25 * sin(atan(d.y, d.x) * 10.0 - uTime * 2.5);
+  // while the hand gathers: no drawn line, but wisps of light blowing round the edge
+  if (uCursor.w < 0.9) {
+    float a = atan(d.y, d.x), wisp = sin(a * 3.0 - uTime * 2.3) * 0.5 + sin(a * 7.0 - uTime * 3.7) * 0.3, off = 0.07 * sin(a * 5.0 - uTime * 1.9);
+    rim = smoothstep(0.16 + e, 0.0, abs(r - uCursor.z + 0.1 + off)) * (0.22 + 0.78 * smoothstep(-0.45, 0.5, wisp));
+    return max(rim * 0.85, halo * 0.55);
+  }
   return max(rim * 0.9 * turn, halo);
 }`;
 
@@ -137,13 +143,13 @@ export class Border {
   }
 
   /** Show the area a blessing will touch: a ring of radius r, or Level's 4×4 square. */
-  cursor(at: { vx: number; vz: number } | null, r: number, square: boolean, ok: boolean): void {
+  cursor(at: { vx: number; vz: number } | null, r: number, square: boolean, ok: boolean, wisps = false): void {
     const c = markUniforms.uCursor.value;
     if (!at || (!square && r <= 0)) {
       c.w = 0;
       return;
     }
-    c.set(at.vx, at.vz, square ? 2 : r, square ? 2 : 1);
+    c.set(at.vx, at.vz, square ? 2 : r, square ? 2 : wisps ? 0.75 : 1);
     markUniforms.uCursorCol.value.set(ok ? '#ffd873' : '#ff6a4a');
   }
 }

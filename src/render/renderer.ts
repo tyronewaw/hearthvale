@@ -6,13 +6,16 @@ import type { FlyerPose } from '../physics/physics';
 import { Hand, type HandPose } from './hand';
 import type { StructKind, ToolId } from '../sim/defs';
 import type { SimEvent } from '../sim/events';
-import { CHUNK, CHUNKS, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
+import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
+import { hash2 } from '../sim/rng';
+import { CHUNK, CHUNKS, N, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
 import { Buildings } from './buildings';
 import type { CameraRig } from './camera-rig';
 import { Clouds } from './clouds';
-import { Flora } from './flora';
+import { turnLeaves } from './particles';
+import { Flora, crownColour, rockColour } from './flora';
 import { Grass } from './grass';
 import { GroundMaps } from './ground';
 import { setClearView, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
@@ -33,6 +36,7 @@ import { Swing } from './swing';
 import { TerrainMesh } from './terrain-mesh';
 import { Villagers, type Figure } from './villagers';
 import { Water } from './water';
+import { SHEAVES, Whirl } from './whirl';
 
 /** Per-frame UI state the renderer needs (what the player is pointing at and doing). */
 export interface ViewState {
@@ -57,6 +61,8 @@ export interface ViewState {
   /** Things in the air (from physics). */
   flyers: FlyerPose[];
   crops: Set<number>;
+  /** The circle the hand is gathering from, while it is. */
+  whirl?: { x: number; z: number; r: number } | null;
   ghost: { kind: StructKind; tile: [number, number]; ok: boolean } | null;
   /** The blessing area under the cursor. */
   bless: { at: { vx: number; vz: number }; r: number; square: boolean; ok: boolean } | null;
@@ -67,7 +73,8 @@ const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Ve
 const heldFrom = new Vector3(), heldTurn = new Quaternion(), q4a = new Vector3(), rope = new Vector3(), LAMP = new Color('#ffd9a0');
 /** The hand keeps a steady size on screen, whatever the zoom. */
 export const handSize = (dist: number): number => Math.min(6, Math.max(1.05, dist * 0.13));
-const HELD_LEAF = [new Color('#6c933a'), new Color('#41703f')], HELD_ROCK = new Color('#a29a8b');
+/** Most trees, or rocks, drawn in the hand and the air at once. */
+const HELD_CAP = 110;
 
 export class GameRenderer {
   readonly gl: WebGLRenderer;
@@ -94,9 +101,15 @@ export class GameRenderer {
   readonly miracles: Miracles;
   /** The line of light left by the finger when a miracle is being drawn. */
   readonly stroke: LightStroke;
+  /** The wind that gathers things into the hand, and the heap they make there. */
+  readonly whirl: Whirl;
+  /** Things that left a heap in the hand, growing back to their own size: seconds since, and how small they were. */
+  private shrunk = new WeakMap<object, { t: number; s: number }>();
   private goods: Goods;
   private leash: Leash;
   private stake: Mesh;
+  /** The season the loose leaves were last coloured for. */
+  private leaves = -1;
   private swing = new Swing();
   /** The held thing's place (its foot, unwrapped near the focus) and turn, for letting go without a jump. */
   readonly heldAt = { p: new Vector3(), q: new Quaternion() };
@@ -159,14 +172,14 @@ export class GameRenderer {
     // without multisampling, soft leaf edges would leave holes in the canvas: cut them hard instead
     if (!q.antialias) for (const m of [F.leaf, F.pine, F.held.leaf, F.held.pine]) m.alphaToCoverage = false;
     this.trees = treeShapes().map(([t]) => {
-      const crown = new InstancedMesh(t!.crown, t!.pine ? F.held.pine : F.held.leaf, 48), trunk = new InstancedMesh(t!.trunk, F.held.bark, 48);
+      const crown = new InstancedMesh(t!.crown, t!.pine ? F.held.pine : F.held.leaf, HELD_CAP), trunk = new InstancedMesh(t!.trunk, F.held.bark, HELD_CAP);
       castsLeafShadow(crown, t!.pine);
       castsShadow(trunk);
-      for (let i = 0; i < 48; i++) crown.setColorAt(i, HELD_LEAF[t!.pine ? 1 : 0]!);
+      for (let i = 0; i < HELD_CAP; i++) crown.setColorAt(i, crownColour(t!.pine ? 2 : 1, 0, 1));
       return { crown, trunk };
     });
-    this.rocks = new InstancedMesh(boulderGeo(3), F.rock, 48);
-    for (let i = 0; i < 48; i++) this.rocks.setColorAt(i, HELD_ROCK);
+    this.rocks = new InstancedMesh(boulderGeo(3), F.rock, HELD_CAP);
+    for (let i = 0; i < HELD_CAP; i++) this.rocks.setColorAt(i, rockColour(0));
     castsShadow(this.rocks);
     for (const m of [...this.trees.flatMap((t) => [t.crown, t.trunk]), this.rocks]) {
       m.frustumCulled = false;
@@ -179,6 +192,7 @@ export class GameRenderer {
     this.effects = new Effects(this.scene);
     this.miracles = new Miracles(this.scene);
     this.stroke = new LightStroke(this.scene);
+    this.whirl = new Whirl(this.scene);
     this.goods = new Goods(this.scene);
     this.leash = new Leash(this.scene);
     const post = new CylinderGeometry(0.045, 0.03, 0.62, 8), wood = snowy(worldMat(new MeshLambertMaterial({ color: '#7a5634' })), 0.6);
@@ -193,7 +207,7 @@ export class GameRenderer {
       P.setXYZ(i, v3.x * k, v3.y * k * (v3.y > 0 ? 0.35 : 0.85), v3.z * k);
     }
     lump.computeVertexNormals();
-    this.clods = new InstancedMesh(lump, worldMat(new MeshLambertMaterial({ color: '#5d432c', flatShading: true })), 48);
+    this.clods = new InstancedMesh(lump, worldMat(new MeshLambertMaterial({ color: '#5d432c', flatShading: true })), HELD_CAP);
     castsShadow(this.clods);
     this.clods.frustumCulled = false;
     this.scene.add(this.clods);
@@ -203,6 +217,16 @@ export class GameRenderer {
   /** The hand has just taken a tree or rock out of the ground here: show the tug, and the hole it leaves. */
   uproot(x: number, z: number, tree: boolean): void {
     this.pull = { x, y: surfaceY(this.S, x, z), z, t: 0, tree };
+  }
+
+  /** Something is on its way up into the hand. */
+  gathered(o: Taken): void {
+    this.whirl.lift(o, surfaceY(this.S, o.x, o.y), this.hand.root.scale.x);
+  }
+
+  /** Something has left the heap in the hand for the air. */
+  sent(o: object): void {
+    this.shrunk.set(o, { t: 0, s: Math.min(1, 0.5 * this.hand.root.scale.x) });
   }
 
   /** A foot of the pet comes down: a grand one raises dust and is felt. */
@@ -218,8 +242,19 @@ export class GameRenderer {
     const heavy = k === 'rock' ? 1 : k === 'tree' ? 0.7 : 0.25, a = Math.min(1, force / 9) * heavy;
     this.particles.emit('puff', x, y, z, Math.ceil(a * 14) + 1);
     if (heavy > 0.5) this.particles.emit('dirt', x, y, z, Math.ceil(a * 16));
+    if (k === 'tree') this.particles.emit('leaf', x, y + 0.5, z, Math.ceil(a * 14));
+    if (k === 'grain') this.particles.emit('chaff', x, y + 0.1, z, 12);
     const d = Math.hypot(wd(this.rig.fx, x), wd(this.rig.fz, z));
     if (a > 0.2 && d < 26) this.rig.shake(a * 0.8 * (1 - d / 26));
+  }
+
+  /** What a thing leaves behind as it is torn from the ground: earth, leaves, chaff. */
+  private torn(k: LoadKind, x: number, y: number, z: number): void {
+    const P = this.particles;
+    if (k === 'tree' || k === 'rock') P.emit('dirt', x, y + 0.08, z, k === 'tree' ? 9 : 6);
+    P.emit('puff', x, y + 0.08, z, k === 'tree' ? 3 : 2);
+    if (k === 'tree') P.emit('leaf', x, y + 0.8, z, 4);
+    if (k === 'grain') P.emit('chaff', x, y + 0.2, z, 5);
   }
 
   /** Water splash at torus (x, z). */
@@ -278,6 +313,7 @@ export class GameRenderer {
 
   render(time: number, view: ViewState): void {
     const S = this.S, se = season(S.t);
+    if (se !== this.leaves) turnLeaves((this.leaves = se));
     this.maps.setSeason(se);
     this.flora.setSeason(se);
     for (const c of this.dirty) this.maps.sample(c);
@@ -305,18 +341,27 @@ export class GameRenderer {
     const extra: Figure[] = [];
     const nt = [0, 0, 0];
     let nr = 0;
-    const putTree = (kind: number, x: number, y: number, z: number, q: Quaternion) => {
+    // (what the hand takes keeps the colours it had where it stood)
+    const tint = (at = 0) => hash2(at % N, (at / N) | 0);
+    const putTree = (kind: number, at: number | undefined, x: number, y: number, z: number, q: Quaternion, sc = 1) => {
+      if (nt[kind - 1]! >= HELD_CAP) return;
       const T = this.trees[kind - 1] ?? this.trees[0]!, i = nt[kind - 1]!++;
-      put(T.crown, i, x, y, z, q);
-      put(T.trunk, i, x, y, z, q);
+      put(T.crown, i, x, y, z, q, sc);
+      T.crown.setColorAt(i, crownColour(kind, tint(at), se));
+      put(T.trunk, i, x, y, z, q, sc);
     };
     const put = (mesh: InstancedMesh, i: number, x: number, y: number, z: number, q: Quaternion, sc = 1) => {
       mesh.setMatrixAt(i, m4.compose(v3.set(fx + wd(fx, x), y, fz + wd(fz, z)), q, s3.setScalar(sc)));
     };
     let ncl = 0;
-    const clod = (x: number, y: number, z: number, q: Quaternion) => put(this.clods, ncl++, x, y, z, q);
+    const clod = (x: number, y: number, z: number, q: Quaternion, sc = 1) => void (ncl < HELD_CAP && put(this.clods, ncl++, x, y, z, q, sc));
+    const putRock = (size: number, at: number | undefined, x: number, y: number, z: number, q: Quaternion, sc = 1) => {
+      if (nr >= HELD_CAP) return;
+      this.rocks.setColorAt(nr, rockColour(tint(at)));
+      put(this.rocks, nr++, x, y, z, q, (0.7 + size * 0.25) * sc);
+    };
     this.goods.begin(S, fx, fz);
-    const h = S.held;
+    const h = S.held, load = isLoad(h) ? h : null, heap = load && (loadSize(load) > (load.k === 'food' || load.k === 'wood' ? 20 : load.k === 'grain' ? 0 : 1) || !!view.whirl) ? load : null;
     if (h && view.handTarget) {
       const g = this.hand.grip, gx = wrap(g.x), gz = wrap(g.z);
       // it hangs from the grip with its own weight
@@ -347,13 +392,15 @@ export class GameRenderer {
         if (u >= 1) this.pull = null;
       }
       const p = at.p;
-      if (h.k === 'v') extra.push({ v: h.v, x: wrap(p.x), z: wrap(p.z), y: p.y, pose: 'held', q: at.q });
+      if (heap) {
+        /* drawn below */
+      } else if (h.k === 'v') extra.push({ v: h.v, x: wrap(p.x), z: wrap(p.z), y: p.y, pose: 'held', q: at.q });
       else if (h.k === 'tree') {
-        putTree(h.tree, p.x, p.y, p.z, at.q);
+        putTree(h.tree, h.at, p.x, p.y, p.z, at.q);
         clod(p.x, p.y, p.z, at.q);
         // earth keeps crumbling from the roots
         if (Math.random() < view.dt * 7) this.particles.emit('crumb', wrap(p.x), p.y - 0.1, wrap(p.z), 1);
-      } else if (h.k === 'rock') put(this.rocks, nr++, p.x, p.y, p.z, at.q, 0.7 + h.rock * 0.25);
+      } else if (h.k === 'rock') putRock(h.rock, h.at, p.x, p.y, p.z, at.q);
       else this.goods.armful(h.k, p.x, p.y, p.z, at.q);
       void gx;
       void gz;
@@ -361,21 +408,45 @@ export class GameRenderer {
       this.swing.drop();
       this.pull = null;
     }
+    // an armful: a heap round the palm, and whatever is still winding its way up to it
+    const kinds = !heap ? [] : heap.k === 'tree' || heap.k === 'rock' ? [{ v: heap.k === 'tree' ? heap.tree : heap.rock, at: heap.at }, ...(heap.more ?? [])]
+      : Array.from({ length: heap.k === 'grain' ? Math.min(45, heap.n * SHEAVES) : Math.ceil(heap.n / 10) }, () => ({ v: 1 }));
+    this.whirl.update(view.dt, time, fx, fz, cam, this.hand.palm, this.hand.root.scale.x, view.handTarget ? (heap?.k ?? null) : null, kinds, view.handTarget ? (view.whirl ?? null) : null, (x, z) => surfaceY(S, wrap(x), wrap(z)),
+      heap && h?.k !== 'grain' ? this.heldAt : null, 1 - this.sky.night, S.nature, (f, y) => this.torn(f.k, f.x, y, f.y));
+    const wind = this.whirl.last;
+    if (wind) this.grass.whirl(wind.x, wind.z, wind.r, this.whirl.power);
+    for (const o of this.whirl.pieces) {
+      const { x, y, z } = o.p;
+      if (o.k === 'tree') {
+        putTree(o.v, o.at, x, y, z, o.q, o.s);
+        clod(x, y, z, o.q, o.s);
+      } else if (o.k === 'rock') putRock(o.v, o.at, x, y, z, o.q, o.s);
+      else this.goods.piece(o.k, x, y, z, o.q, o.s, o.u);
+    }
     for (const f of view.flyers) {
       q4.set(f.q.x, f.q.y, f.q.z, f.q.w);
+      // out of a heap, it swells back to its own size
+      const W = this.shrunk.get(f.obj), sc = W ? W.s + (1 - W.s) * Math.min(1, (W.t += view.dt) / 0.6) : 1;
+      if (W && W.t < 1.4 && Math.random() < view.dt * 14) this.particles.emit(f.obj.k === 'tree' ? 'leaf' : f.obj.k === 'grain' ? 'chaff' : f.obj.k === 'rock' ? 'dirt' : 'puff', wrap(f.x), f.y + 0.2, wrap(f.z), 1);
       if (f.obj.k === 'v') extra.push({ v: f.obj.v, x: f.x, z: f.z, y: f.y, pose: 'fly', q: f.q });
       else if (f.obj.k === 'tree') {
-        putTree(f.obj.tree, f.x, f.y, f.z, q4);
-        clod(f.x, f.y, f.z, q4);
-      } else if (f.obj.k !== 'rock') this.goods.armful(f.obj.k, fx + wd(fx, f.x), f.y, fz + wd(fz, f.z), q4);
-      else put(this.rocks, nr++, f.x, f.y, f.z, q4, 0.7 + f.obj.rock * 0.25);
+        putTree(f.obj.tree, f.obj.at, f.x, f.y, f.z, q4, sc);
+        clod(f.x, f.y, f.z, q4, sc);
+      } else if (W && f.obj.k !== 'rock') this.goods.piece(f.obj.k, fx + wd(fx, f.x), f.y - 0.1, fz + wd(fz, f.z), q4, sc);
+      else if (f.obj.k !== 'rock') this.goods.armful(f.obj.k, fx + wd(fx, f.x), f.y, fz + wd(fz, f.z), q4);
+      else putRock(f.obj.rock, f.obj.at, f.x, f.y, f.z, q4, sc);
     }
+    // in an armful the crowns' shadows hide those of the trunks and the earth on their roots
+    const few = nt[0]! + nt[1]! + nt[2]! <= 2;
+    this.clods.castShadow = few;
     this.trees.forEach((T, i) => {
+      T.trunk.castShadow = few;
       for (const m of [T.crown, T.trunk]) {
         m.count = nt[i]!;
         m.visible = nt[i]! > 0;
         m.instanceMatrix.needsUpdate = true;
       }
+      T.crown.instanceColor!.needsUpdate = true;
     });
     this.goods.end();
     this.clods.count = ncl;
@@ -397,6 +468,7 @@ export class GameRenderer {
     this.rocks.count = nr;
     this.rocks.visible = nr > 0;
     this.rocks.instanceMatrix.needsUpdate = true;
+    this.rocks.instanceColor!.needsUpdate = true;
     const T = view.handTarget, over = T ? T.y - surfaceY(S, wrap(T.x), wrap(T.z)) : 99;
     const god = T && this.rig.dist < 26 && over < 2.4 ? { x: wrap(T.x), z: wrap(T.z), near: 1 - over / 2.4, miracle: !!view.miracle || this.stroke.phase === 'draw' } : null;
     this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god);
@@ -415,7 +487,8 @@ export class GameRenderer {
     this.effects.update(S, fx, fz, time, this.sky.night);
     this.border.strong = view.tool === 'build' || !!view.bless;
     this.border.update(S, time, view.dt, Math.max(this.sky.night, this.sky.low * 0.6));
-    this.border.cursor(view.bless?.at ?? null, view.bless?.r ?? 0, view.bless?.square ?? false, view.bless?.ok ?? true);
+    const G = view.whirl;
+    this.border.cursor(G ? { vx: wrap(G.x), vz: wrap(G.z) } : (view.bless?.at ?? null), G ? G.r * (0.6 + 0.4 * this.whirl.power) : (view.bless?.r ?? 0), !G && (view.bless?.square ?? false), view.bless?.ok ?? true, !!G);
     // festival music: notes rise from people dancing in the streets
     const redFest = !!S.rival && S.rival.fest > 0;
     if ((S.fest > 0 || redFest) && S.vills.length && Math.random() < view.dt * 6) {

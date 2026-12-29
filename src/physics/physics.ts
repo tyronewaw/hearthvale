@@ -157,6 +157,7 @@ export class Physics {
     } else if (obj.k === 'tree') {
       this.world.createCollider(R.ColliderDesc.cylinder(0.25, 0.07).setTranslation(0, 0.25, 0).setDensity(2), body);
       this.world.createCollider(R.ColliderDesc.ball(0.36).setTranslation(0, 0.78, 0).setDensity(0.4).setFriction(0.9), body);
+      if (spin) body.setAngvel({ x: (vz * 0.35 + 0.4) * spin, y: spin, z: -(vx * 0.35 + 0.4) * spin }, true);
     } else {
       const s = obj.k === 'rock' ? 0.18 + obj.rock * 0.06 : 0.17;
       this.world.createCollider(R.ColliderDesc.ball(s).setDensity(2.5).setFriction(0.7).setRestitution(obj.k === 'rock' ? 0.38 : 0.1), body);

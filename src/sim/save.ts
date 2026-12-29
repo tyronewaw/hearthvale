@@ -1,6 +1,10 @@
+import { BALANCE } from './balance';
 import { QUEST_VERSION } from './defs';
+import { freeTile } from './gather';
 import { remapQuest } from './quests';
-import { N, type State } from './world';
+import { isWater } from './terrain';
+import { footprint } from './village';
+import { N, idx, type Held, type State } from './world';
 import { emptyState } from './worldgen';
 
 /** localStorage key for the 3D game (the prototype used hearthvale-v2, which is left alone). */
@@ -28,21 +32,31 @@ export function serialize(S: State): string {
   // Anyone mid-air is put back where they were picked up.
   for (const f of S.flying) if (f.k === 'v') vills.push({ ...f.v, type: f.v.job !== null ? 'worker' : 'settler' });
   // Food and wood in the hand or the air go back in the store.
-  const loose = (k: 'food' | 'wood') => [S.held, ...S.flying].reduce((n, o) => n + (o?.k === k ? o.n : 0), 0);
+  const hand = [S.held, ...S.flying], loose = (k: Held['k']) => hand.reduce((n, o) => n + (o?.k === k && 'n' in o ? o.n : 0), 0);
   const { h, tree, flower, rock, held, flying, ...rest } = S;
   void held;
   void flying;
+  // Trees and rocks go back where they stood, or beside it if something has been built or grown there since.
+  const built = new Set([...S.homes.map((b) => idx(b.x, b.y)), ...S.structs.flatMap((s) => footprint(s).map(([x, y]) => idx(x, y)))]);
+  const stand = { tree: tree.slice(), rock: rock.slice() };
+  for (const o of hand)
+    if (o?.k === 'tree' || o?.k === 'rock')
+      for (const e of [{ v: o.k === 'tree' ? o.tree : o.rock, at: o.at }, ...(o.more ?? [])])
+        if (e.at !== undefined) {
+          const t = freeTile((e.at % N) + 0.5, ((e.at / N) | 0) + 0.5, (i, x, y) => !stand.tree[i] && !stand.rock[i] && !built.has(i) && (i === e.at || !isWater(S, x, y)));
+          if (t !== null) stand[o.k][t] = e.v;
+        }
   return JSON.stringify({
     ...rest,
-    food: S.food + loose('food'),
+    food: S.food + loose('food') + loose('grain') * BALANCE.gather.grainFood,
     wood: S.wood + loose('wood'),
     vills,
     held: null,
     n: N,
     h: b64(h),
-    tree: b64(tree),
+    tree: b64(stand.tree),
     flower: b64(flower),
-    rock: b64(rock),
+    rock: b64(stand.rock),
   });
 }
 

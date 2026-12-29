@@ -135,6 +135,41 @@ export class Audio {
     this.note(f * 2.01, ac.currentTime, 0.25, 'sine', 0.012);
   }
 
+  private gale: { g: GainNode; f: BiquadFilterNode } | null = null;
+  /** The wind that draws things into the hand, 0..1: a rush of air whose pitch rises and wavers. */
+  wind(k: number): void {
+    if (k < 0.01 && !this.gale) return;
+    const ac = this.ready();
+    if (!ac) return;
+    if (!this.gale) {
+      const n = ac.sampleRate * 2, buf = ac.createBuffer(1, n, ac.sampleRate), ch = buf.getChannelData(0), src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
+      src.buffer = buf;
+      src.loop = true;
+      f.type = 'bandpass';
+      f.Q.value = 1.4;
+      g.gain.value = 0;
+      src.connect(f).connect(g).connect(this.master!);
+      src.start();
+      this.gale = { g, f };
+    }
+    const t = ac.currentTime;
+    this.gale.g.gain.setTargetAtTime(k < 0.01 ? 0 : 0.11 * k, t, 0.08);
+    this.gale.f.frequency.setTargetAtTime(330 + 420 * k + 110 * Math.sin(t * 3.1) + 60 * Math.sin(t * 7.3), t, 0.12);
+  }
+
+  /** One more thing arrives in the hand: each kind has its own sound, and the notes climb as the armful grows. */
+  pluck(kind: string, step: number): void {
+    const ac = this.ready();
+    if (!ac) return;
+    const t = ac.currentTime + 0.32, f = 392 * Math.pow(2, [0, 2, 4, 7, 9][step % 5]! / 12 + Math.min(2, Math.floor(step / 5) * 0.5));
+    if (kind === 'rock') {
+      this.slide(210 + (step % 4) * 25, 120, t, 0.09, 'sine', 0.14);
+      this.noise(t, 0.05, 1300 + (step % 3) * 300, 0.1);
+    } else this.noise(t, kind === 'tree' ? 0.16 : 0.09, kind === 'tree' ? 2300 : kind === 'grain' ? 4200 : 800, 0.07);
+    this.note(f, t, 0.35, 'sine', 0.03);
+  }
+
   sfx(k: string): void {
     const ac = this.ready();
     if (!ac) return;
@@ -159,6 +194,7 @@ export class Audio {
     } else if (k === 'uproot') this.uproot(t);
     else if (k === 'charm') [392, 523, 784].forEach((f, i) => this.slide(f, f * 1.5, t + i * 0.05, 0.5, 'sine', 0.035));
     else if (k === 'grab') this.note(880, t, 0.08, 'triangle', 0.08);
+    else if (k === 'full') [523, 784].forEach((f, i) => this.note(f, t + 0.35 + i * 0.09, 0.5, 'triangle', 0.06));
     else if (k === 'throw') this.slide(300, 900, t, 0.25, 'triangle', 0.08);
     else if (k === 'land') this.note(150, t, 0.15, 'sine', 0.12);
     else if (k === 'splash') this.noise(t, 0.35, 900, 0.25);

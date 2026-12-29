@@ -1,5 +1,6 @@
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type Material, type Scene } from 'three';
 import { Rng, hash2 } from '../sim/rng';
+import { ripeness } from '../sim/gather';
 import { N, wd, type State } from '../sim/world';
 import { snowy } from './foliage';
 import { groundUniforms } from './ground';
@@ -15,7 +16,9 @@ const STAND = [
   { col: '#a98d58', h: 0.24, ear: 0 }, // winter: stubble
 ] as const;
 const SOIL = ['#7a5a3c', '#7a5a3c', '#75553a', '#75604a'];
-const NEAR = 20, m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0), col = new Color();
+const NEAR = 20, m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0), col = new Color(), YOUNG = new Color('#7fae3c'), CUT = new Color('#b59a5c');
+/** The wheat's colour at each season. */
+export const wheatColour = (season: number): string => STAND[season]!.col;
 
 /** A clump of wheat: stalks leaning apart, a few long leaves, and heavy bearded ears. `ear` marks the ears for the shader. */
 function wheatGeo(stalks: number, fine: boolean): BufferGeometry {
@@ -64,6 +67,46 @@ function wheatGeo(stalks: number, fine: boolean): BufferGeometry {
   g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
   g.setAttribute('color', new Float32BufferAttribute(shade, 3));
   g.setAttribute('ear', new Float32BufferAttribute(ear, 1));
+  return g;
+}
+
+/** A sheaf: a tile's worth of wheat cut and tied, standing on its cut ends. */
+export function sheafGeo(): BufferGeometry {
+  const pos: number[] = [], shade: number[] = [], nor: number[] = [], R = new Rng(83);
+  const tri = (a: number[], b: number[], c: number[], ca: number[], cb: number[], cc: number[], n: number[]): void => {
+    pos.push(...a, ...b, ...c);
+    shade.push(...ca, ...cb, ...cc);
+    nor.push(...n, ...n, ...n);
+  };
+  const tone = (k: number, ear = 0): number[] => [k, k * (1 - ear * 0.1), k * (0.96 - ear * 0.3)];
+  // pinched at the tie, flaring above it into the ears
+  const wide = (t: number) => 0.036 + 0.05 * Math.pow(Math.abs(t - 0.4) / 0.6, 1.5) * (t > 0.4 ? 1.9 : 0.75), H = 0.4, STEPS = [0, 0.4, 0.72, 1];
+  for (let i = 0; i < 46; i++) {
+    const a = i * 2.39996, r = Math.sqrt((i + 0.5) / 46), h = H * (0.9 + R.next() * 0.16), w = 0.0065, cx = Math.cos(a), cz = Math.sin(a), n = [cx * 0.8, 0.55, cz * 0.8], tx = -cz, tz = cx, dark = 0.45 + 0.4 * r;
+    const at = (t: number, s: number): number[] => [cx * r * wide(t) + tx * s, h * t, cz * r * wide(t) + tz * s];
+    for (let k = 0; k < 3; k++) {
+      const t0 = STEPS[k]!, t1 = STEPS[k + 1]!, c0 = tone(dark * (0.72 + t0 * 0.3)), c1 = tone(dark * (0.72 + t1 * 0.35));
+      tri(at(t0, -w), at(t0, w), at(t1, w), c0, c0, c1, n);
+      tri(at(t0, -w), at(t1, w), at(t1, -w), c0, c1, c1, n);
+    }
+    // the ear, nodding outwards
+    const [ex, ey, ez] = at(1, 0) as [number, number, number], L = 0.1, W = 0.016, mid = (k: number): number[] => [ex + cx * 0.02 + Math.cos(k) * W, ey + L * 0.4, ez + cz * 0.02 + Math.sin(k) * W], tip = [ex + cx * 0.06, ey + L * 0.95, ez + cz * 0.06];
+    for (let k = 0; k < 4; k++) {
+      const k0 = k * 1.5708 + a, k1 = k0 + 1.5708, nn = [Math.cos(k0 + 0.8) * 0.7, 0.6, Math.sin(k0 + 0.8) * 0.7], s = 0.95 + (k % 2) * 0.2;
+      tri([ex, ey, ez], mid(k1), mid(k0), tone(s * 0.8, 1), tone(s, 1), tone(s, 1), nn);
+      tri(mid(k0), mid(k1), tip, tone(s, 1), tone(s, 1), tone(s * 1.15, 1), nn);
+    }
+  }
+  // the tie: a twist of straw
+  for (let k = 0; k < 12; k++) {
+    const k0 = (k / 12) * 6.2832, k1 = ((k + 1) / 12) * 6.2832, B = (a: number, y: number, r: number): number[] => [Math.cos(a) * r, y, Math.sin(a) * r], n = [Math.cos(k0), 0.2, Math.sin(k0)], c = [0.62, 0.42, 0.26], d = [0.42, 0.28, 0.17];
+    tri(B(k0, 0.14, 0.043), B(k0, 0.175, 0.045), B(k1, 0.175, 0.045), d, c, c, n);
+    tri(B(k0, 0.14, 0.043), B(k1, 0.175, 0.045), B(k1, 0.14, 0.043), d, c, d, n);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new Float32BufferAttribute(shade, 3));
   return g;
 }
 
@@ -150,12 +193,16 @@ export class Crops {
       this.soil.setColorAt(ns++, col.set(SOIL[season]!));
       const d = Math.hypot(wx - camX, wz - camZ), lod = d < NEAR && n[0]! < this.wheat[0]!.instanceMatrix.count - 24 ? 0 : 1, M = this.wheat[lod]!;
       if (d > 60 || (lod === 1 && n[1]! > M.instanceMatrix.count - 24)) continue;
+      // where the hand has reaped there is stubble, then green shoots, then ripe wheat again
+      const grown = ripeness(S, t), tall = grown >= 1 ? 1 : 0.16 + 0.84 * grown * grown;
       for (let r = 0; r < 4; r++)
         for (let k = 0; k < 6; k++) {
           const h = hash2(t, r * 6 + k), sz = 0.86 + (h % 9) / 30;
-          m4.compose(v3.set(wx - 0.4 + k * 0.16 + (((h >>> 4) % 20) - 10) / 300, gy + 0.03, wz - 0.375 + r * 0.25 + (((h >>> 9) % 20) - 10) / 420), q4.setFromAxisAngle(up, h % 7), s3.set(sz, sz * now.h, sz));
+          m4.compose(v3.set(wx - 0.4 + k * 0.16 + (((h >>> 4) % 20) - 10) / 300, gy + 0.03, wz - 0.375 + r * 0.25 + (((h >>> 9) % 20) - 10) / 420), q4.setFromAxisAngle(up, h % 7), s3.set(sz, sz * now.h * tall, sz));
           M.setMatrixAt(n[lod]!, m4);
-          M.setColorAt(n[lod]!++, col.set(now.col).multiplyScalar(0.92 + ((h >>> 14) % 9) / 50));
+          col.set(now.col);
+          if (grown < 1) col.lerp(YOUNG, Math.min(1, (1 - grown) * 2)).lerp(CUT, Math.max(0, 1 - grown * 5));
+          M.setColorAt(n[lod]!++, col.multiplyScalar(0.92 + ((h >>> 14) % 9) / 50));
         }
     }
     for (const [m, c] of [[this.soil, ns], [this.wheat[0]!, n[0]!], [this.wheat[1]!, n[1]!]] as const) {

@@ -107,6 +107,16 @@ export const BALANCE = {
   // --- the hand's gifts, and what kind of god you are (new in phase 20)
   /** Most food or wood the hand scoops from the store at once. */
   scoop: 20,
+  /**
+   * Gathering with the hand. Pairs run from a handful of followers to `full` of them (see handPower).
+   * `most` is the armful, `every` the seconds between one thing and the next, `regrow` how long cut wheat
+   * takes to ripen, `grainFood` the food in a tile of it, `pour` how much leaves the hand at a time.
+   */
+  gather: {
+    full: 1000, radius: [1.4, 4.6], every: [0.11, 0.03],
+    most: { tree: [6, 24], rock: [4, 16], grain: [8, 48], food: [40, 200], wood: [40, 200] },
+    scoop: 10, regrow: 120, grainFood: 2, pour: { grain: 1, food: 10, wood: 10 },
+  },
   /** Progress a handful of wood or a dropped tree gives a building site, per wood. */
   woodBuild: 0.025,
   /** Villagers a home gains per food dropped on it. */
