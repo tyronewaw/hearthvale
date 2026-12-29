@@ -22,7 +22,7 @@ export const LOOK: Partial<Record<ToolId, Look>> = {
   heal: look('#c07420', '#fff0b8', 0, CELL.glint, ['#fff3c4', '#ffd0a8', '#ffc2c8'], 2.2),
   shield: look('#5c62c4', '#f2f0ff', 2, CELL.star, ['#dfe0ff', '#fff6da'], 1.6),
   verdant: look('#1f7a2c', '#d8ff8a', 0, CELL.leaf, ['#ff9ec4', '#fff0b0', '#9be36a'], 1.1),
-  fire: look('#a01c00', '#ffc040', 1, CELL.puff, ['#ff7a1e', '#ffb43c', '#e0420c'], 2.2),
+  fire: look('#a01c00', '#ffc040', 1, CELL.puff, ['#ff7a1e', '#ffb43c', '#e0420c'], 1.1),
   bolt: look('#2a1c78', '#dce6ff', 3, CELL.star, ['#cfdcff', '#a996ff'], 2.8),
   meteor: look('#23100a', '#ff7a22', 4, CELL.puff, ['#ff7a22', '#5a3a30', '#3a2822'], 1.2),
   flat: look('#8a5410', '#ffe08a', 0, CELL.star, ['#ffd070'], 2),
@@ -179,13 +179,12 @@ export class Miracles {
       s.z = wrap(s.z + s.vz * dt);
       const x = fx + wd(fx, s.x), z = fz + wd(fz, s.z), g = ground(s.x, s.z);
       if (s.y <= g + 0.15) {
-        this.burst(s.id, s.x, g, s.z);
         landed.push({ id: s.id, x: s.x, z: s.z, vx: s.vx, vz: s.vz });
         s.y = -1e9;
         continue;
       }
       show(s.id, x, s.y, z, 0.24);
-      for (let i = 0; i < 3; i++) this.mote(s.id, s.x, s.y, s.z, s.vx * 0.15 + (Math.random() - 0.5), s.vy * 0.15 + (Math.random() - 0.5), s.vz * 0.15 + (Math.random() - 0.5), 0.5 + Math.random() * 0.4, 0.05 + Math.random() * 0.05, 1);
+      for (let i = 0; i < 5; i++) this.mote(s.id, s.x, s.y, s.z, s.vx * 0.15 + (Math.random() - 0.5), s.vy * 0.15 + (Math.random() - 0.5), s.vz * 0.15 + (Math.random() - 0.5), 0.4 + Math.random() * 0.4, (0.022 + Math.random() * 0.03) * (LOOK[s.id]!.cell === CELL.puff ? 1.9 : 1), 1);
     }
     this.shots = this.shots.filter((s) => s.y > -1e8);
     if (held && LOOK[held]) {

@@ -77,6 +77,9 @@ function wild(c: Ctx): (t: number) => boolean {
   return (t) => !kept.has(t) && !S.tree[t] && !S.rock[t] && !c.bmap[t] && !c.crops.has(t) && c.net.dist[t]! > ROAD.verge && !isWater(S, t % N, (t / N) | 0);
 }
 
+/** The wheat here stands ripe for a while. (What is ripe already stays up: the pictures tell from the time left when it shot up.) */
+const ripen = (S: State, t: number): void => void (S.ripe[t] = S.t + M.water.ripe - ((S.ripe[t] ?? 0) > S.t ? 5 : 0));
+
 /** Water on one tile: burnt things come back, wheat stands up ripe, flowers open and saplings sprout. */
 function soak(c: Ctx, x: number, y: number, t: number, free: (t: number) => boolean, plants: number): boolean {
   const S = c.S;
@@ -86,7 +89,7 @@ function soak(c: Ctx, x: number, y: number, t: number, free: (t: number) => bool
   delete S.burnt[t];
   if (c.crops.has(t)) {
     delete S.cut[t];
-    S.ripe[t] = S.t + M.water.ripe;
+    ripen(S, t);
     return was;
   }
   let ch = was;
@@ -109,7 +112,7 @@ function water(c: Ctx, x: number, y: number, r: number, plants: number): void {
   const near = S.zones.find((z) => z.k === 'wet' && z.r >= r && tdist(z.x, z.y, x, y) < z.r * 0.5);
   if (near) near.t = near.d;
   else S.zones.push({ k: 'wet', x: wrap(x), y: wrap(y), r: r + 0.6, t: M.water.seconds, d: M.water.seconds });
-  if (changed.length) c.emit({ k: 'flora', tiles: changed });
+  if (changed.length) c.emit({ k: 'flora', tiles: changed, from: [x, y] });
 }
 
 /** Green comes up all over: flowers, trees, and the scorched places mended. */
@@ -121,11 +124,11 @@ function verdant(c: Ctx, x: number, y: number, r: number, trees: number): void {
     if (S.land[t]! < 0) S.land[t] = Math.min(0, S.land[t]! + 60);
     if (free(t) && c.rng.next() < trees * (1.15 - d * 0.6)) S.tree[t] = 1 + c.rng.int(3);
     else if (!c.crops.has(t) && !c.bmap[t] && c.net.dist[t]! > ROAD.half) S.flower[t] = 1 + c.rng.int(4);
-    else if (c.crops.has(t)) (S.ripe[t] = S.t + M.water.ripe), delete S.cut[t];
+    else if (c.crops.has(t)) ripen(S, t), delete S.cut[t];
     changed.push(t);
   }
   douse(c, x, y, r);
-  if (changed.length) c.emit({ k: 'flora', tiles: changed });
+  if (changed.length) c.emit({ k: 'flora', tiles: changed, from: [x, y] });
 }
 
 const flames = (S: State): Zone[] => S.zones.filter((z) => z.k === 'flame');
@@ -365,7 +368,10 @@ export function startPour(c: PetCtx, id: MiracleId, x: number, y: number, pay: (
   if (!pay(cost * first)) return null;
   const P: Pour = { id, x: wrap(x), y: wrap(y), lx: wrap(x), ly: wrap(y), spent: 0, cost, paid: first, t: 0, n: 0, tell: 0 };
   marvel(c, x, y, 7);
-  if (id === 'fest') celebrate(c);
+  if (id === 'fest') {
+    celebrate(c);
+    strike(c, 'cheer', x, y, 4);
+  }
   return P;
 }
 

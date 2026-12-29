@@ -5,14 +5,15 @@ import type { Held } from './world';
 export type SparkKind = 'heart' | 'spark' | 'leaf' | 'puff' | 'star' | 'note' | 'zzz' | 'bang' | 'splash' | 'faith';
 
 /** What a miracle does at one place: see sim/miracles.ts, and render/wonders.ts for how each looks. */
-export type Strike = 'splash' | 'heal' | 'gust' | 'blaze' | 'bolt' | 'link' | 'crackle' | 'meteor' | 'wood' | 'firework' | 'douse' | 'fizzle';
+export type Strike = 'splash' | 'heal' | 'gust' | 'blaze' | 'bolt' | 'link' | 'crackle' | 'meteor' | 'wood' | 'firework' | 'douse' | 'fizzle' | 'cheer';
 
 export type SimEvent =
   /** A miracle strikes: how wide, and where it leapt from. */
   | { k: 'strike'; what: Strike; x: number; y: number; r: number; fx?: number; fy?: number }
   | { k: 'terrain'; tiles: number[] }
   /** Trees, flowers or rocks changed on these tiles (without the ground changing). */
-  | { k: 'flora'; tiles: number[] }
+  /** `from`: a miracle called new trees up here, and they spring up outwards from this place. */
+  | { k: 'flora'; tiles: number[]; from?: [number, number] }
   /** How the land feels about you changed somewhere (sim/land.ts). */
   | { k: 'land' }
   /** A road was laid or taken up. */

@@ -37,3 +37,39 @@ export function flameMaterial(): MeshBasicMaterial {
   diffuseColor = vec4(fire * (0.9 + 0.4 * hot), f * 0.85);`);
   });
 }
+
+/** A stretch of wildfire: a wide card whose tongues part, tear off and climb. It always turns to face the camera. */
+export function blazeGeo(): BufferGeometry {
+  return new PlaneGeometry(1, 1).translate(0, 0.5, 0);
+}
+
+export function blazeMaterial(): MeshBasicMaterial {
+  return extendShader(bent(new MeshBasicMaterial({ color: new Color('#ffffff'), transparent: true, depthWrite: false, fog: false })), 'blaze', (sh) => {
+    sh.uniforms.uNoise = groundUniforms.uNoise;
+    sh.uniforms.uTime = groundUniforms.uTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vF;\nvarying float vSeed;')
+      .replace('#include <begin_vertex>', `
+  vF = vec2(position.x * 2.0, position.y);
+  vSeed = fract(dot(instanceMatrix[3].xz, vec2(1.37, 2.71)));
+  vec2 fX = normalize(instanceMatrix[0].xz), fR = normalize(vec2(viewMatrix[0][0], viewMatrix[2][0]));
+  vec2 fL = vec2(dot(fR, fX), dot(fR, vec2(-fX.y, fX.x)));
+  vec3 transformed = vec3(fL.x * position.x, position.y, fL.y * position.x);`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vF;\nvarying float vSeed;\nuniform sampler2D uNoise;\nuniform float uTime;')
+      .replace('#include <color_fragment>', `
+  float h = clamp(vF.y, 0.0, 1.0), t = uTime * (0.9 + 0.2 * vSeed) + vSeed * 40.0;
+  // the air shoves it about, more the higher it climbs
+  float sway = (texture2D(uNoise, vec2(vSeed, t * 0.06)).r - 0.5) * 1.1 * h * h;
+  float x = vF.x + sway + (texture2D(uNoise, vec2(vF.x * 0.05 + vSeed * 3.0, h * 0.10 - t * 0.17)).g - 0.5) * 0.9 * h;
+  float big = texture2D(uNoise, vec2(x * 0.115 + vSeed * 7.0, h * 0.055 - t * 0.105)).g, small = texture2D(uNoise, vec2(x * 0.21 - vSeed * 5.0, h * 0.13 - t * 0.27)).b;
+  float round = 1.0 - x * x * 1.25;
+  float d = round * 1.05 - h * 1.28 + (big - 0.5) * 2.1 * (0.25 + h) + (small - 0.5) * 0.9 * (0.15 + h);
+  float f = smoothstep(0.02, 0.20, d) * smoothstep(0.0, 0.07, vF.y - 0.20 * vF.x * vF.x) * smoothstep(1.0, 0.86, h) * smoothstep(1.0, 0.8, abs(vF.x));
+  // deep red at the ragged edge, orange within, yellow only low in the heart
+  vec3 fire = mix(vec3(0.40, 0.022, 0.003), vec3(0.88, 0.125, 0.008), smoothstep(0.03, 0.34, d));
+  fire = mix(fire, vec3(1.02, 0.36, 0.030), smoothstep(0.34, 0.80, d));
+  fire = mix(fire, vec3(1.25, 0.78, 0.17), smoothstep(0.62, 1.15, d));
+  diffuseColor = vec4(fire, f * 0.94);`);
+  });
+}

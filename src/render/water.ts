@@ -116,6 +116,8 @@ float swell(vec2 p) {
     vec4 marks = groundMarks(vW, wDist, 0.1);
     outgoingLight = mix(outgoingLight, marks.rgb, marks.a);
     diffuseColor.a = max(diffuseColor.a, marks.a * step(0.0, wDepth));
+    vec4 won = gWonder(vW);
+    outgoingLight += ringLight(vW) * 0.6 + vec3(1.0, 0.42, 0.12) * won.b * won.b * 0.5 + vec3(1.0, 0.86, 0.55) * won.a * 0.35;
   }
   #include <opaque_fragment>`);
     });

@@ -311,6 +311,13 @@ export class Sky {
     sight.look(this.rig.camera, this.dir);
   }
 
+  /** Lightning's white sheet over everything, 0..1 (after `update`). */
+  lit(k: number): void {
+    if (k <= 0) return;
+    this.hemi.intensity += k * (1.6 + 1.8 * this.night);
+    this.hemi.color.lerp(tmpB.set('#dfe4ff'), Math.min(1, k));
+  }
+
   /** Call when the camera's projection changes size. */
   resize(): void {
     this.csm?.updateFrustums();
