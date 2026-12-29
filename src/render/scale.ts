@@ -72,3 +72,9 @@ export function surfaceY(S: State, x: number, z: number): number {
 export function standY(S: State, x: number, z: number): number {
   return Math.max(surfaceY(S, x, z), WATER_Y);
 }
+
+/**
+ * How big the hand is, seen from that far off. Measured from pictures of Black & White 2: close to, it is little longer than a
+ * villager is tall (a seventh of the screen's height); over a street a tenth; and from high up it dwindles, though never to a speck.
+ */
+export const handSize = (dist: number): number => Math.min(5.6, 0.3 + dist * 0.095);

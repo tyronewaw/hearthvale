@@ -1,6 +1,6 @@
 import {
-  BackSide, Bone, BufferAttribute, Group, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshBasicMaterial, MeshDepthMaterial, MeshStandardMaterial, Quaternion, Skeleton,
-  SkinnedMesh, TextureLoader, Vector3, type BufferGeometry, type Material, type Scene, type Texture,
+  Bone, BufferAttribute, Group, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, MeshStandardMaterial, Quaternion, Skeleton,
+  SkinnedMesh, SphereGeometry, TextureLoader, Vector3, type BufferGeometry, type Material, type Scene, type Texture,
 } from 'three';
 import handBin from '../assets/hand/hand.bin?url';
 import handMap from '../assets/hand/hand.webp?url';
@@ -67,8 +67,10 @@ export interface Under {
   eye: Vector3;
   top(x: number, z: number): number;
 }
+/** The arm ends a little way past the wrist, as the hand in Black & White 2 does: where it starts to fade, and where it has gone. */
+const CUFF = [0.48, 0.72] as const, FADE = `smoothstep(${CUFF[0]}, ${CUFF[1]}, `;
 /** Round lumps of the hand and arm (in the wrist's space): x, y, z, radius. */
-const BULK = [[0.1, 0, -0.05, 0.1], [-0.1, 0, -0.05, 0.1], [0, 0, -0.3, 0.1], [0, 0, 0.2, 0.12], [0, 0, 0.45, 0.13], [0, 0, 0.7, 0.13], [0, 0, 0.88, 0.12]] as const;
+const BULK = [[0.1, 0, -0.05, 0.1], [-0.1, 0, -0.05, 0.1], [0, 0, -0.3, 0.1], [0, 0, 0.2, 0.12], [0, 0, 0.42, 0.13], [0, 0, 0.58, 0.12]] as const;
 /** Poses with something in the hand, or a blessing above it. */
 const LADEN: ReadonlySet<HandPose> = new Set<HandPose>(['hold', 'pinch', 'club', 'cup', 'tip', 'offer']);
 /** Poses that touch what is below: main has worked out where they go, roofs and all. */
@@ -171,7 +173,7 @@ float sunInk(vec2 s) {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.115, 0.40), gInk * (0.9 - 0.35 * gCrease));
     // the arm breaks up into rising streaks of light
     float wisp = 0.5 + 0.28 * sin(p.x * 34.0 + p.z * 9.0 - uTime * 2.2) + 0.22 * sin(p.x * 61.0 + p.y * 40.0 + uTime * 3.1);
-    diffuseColor.a = pow(1.0 - smoothstep(0.46, 1.0, p.z + (wisp - 0.5) * 0.07), 1.5);
+    diffuseColor.a = pow(1.0 - ${FADE}p.z + (wisp - 0.5) * 0.07), 1.5);
     diffuseColor.a *= mix(0.42, 1.0, smoothstep(0.0, 0.6, uGrip));
     if (${end ? 'diffuseColor.a < 0.004 || diffuseColor.a >= 0.2' : 'diffuseColor.a < 0.2'}) discard;
   }`)
@@ -180,7 +182,7 @@ float sunInk(vec2 s) {
   normal = normalize(normal - (normalize(vAxisX) * gRelief.x + normalize(vAxisZ) * gRelief.y) * 1.0);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   float rim = max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition))));
-  totalEmissiveRadiance += vec3(1.0, 0.72, 0.32) * pow(smoothstep(0.42, 1.0, vRest.z), 1.2) * uArm;
+  totalEmissiveRadiance += vec3(1.0, 0.72, 0.32) * pow(${FADE}vRest.z), 1.2) * uArm;
   totalEmissiveRadiance += vec3(1.0, 0.78, 0.42) * max(uGod, 0.0) * pow(rim, 2.2) * 0.55;
   totalEmissiveRadiance += vec3(0.25, 0.55, 1.0) * gInk * uPower * (1.1 + 0.35 * sin(uTime * 3.0 - length(vRest.xz - vec2(0.004, 0.022)) * 40.0));
   {
@@ -197,13 +199,15 @@ float sunInk(vec2 s) {
   });
 }
 
-/** Looking up the arm from its far end you see into light, not into an empty sleeve. */
-function innerMaterial(): MeshBasicMaterial {
-  return extendShader(worldMat(new MeshBasicMaterial({ color: 0xffffff, transparent: true, side: BackSide, fog: false, depthWrite: false })), 'godhand-inner', (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vAlong;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vAlong = position.z;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAlong;').replace('#include <color_fragment>', `#include <color_fragment>
-  diffuseColor.rgb = mix(vec3(0.62, 0.30, 0.16), vec3(1.0, 0.74, 0.42), smoothstep(0.2, 0.8, vAlong));
-  diffuseColor.a = pow(1.0 - smoothstep(0.46, 1.0, vAlong), 1.5);`);
+/** The light the hand ends in: a glowing heart that closes the wrist, so from behind you look into light, not up an empty sleeve. */
+function heartMaterial(): MeshBasicMaterial {
+  return extendShader(worldMat(new MeshBasicMaterial({ color: 0xffffff, fog: false })), 'godhand-heart', (sh) => {
+    Object.assign(sh.uniforms, { uArm, uGod });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFace, vLook;').replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n  vFace = normalMatrix * normal;\n  vLook = -mvPosition.xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFace, vLook;\nuniform float uArm, uGod;').replace('#include <color_fragment>', `#include <color_fragment>
+  float deep = max(dot(normalize(vFace), normalize(vLook)), 0.0);
+  diffuseColor.rgb = mix(vec3(0.60, 0.25, 0.10), vec3(1.0, 0.72, 0.36), smoothstep(0.1, 0.95, deep));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.16, 0.04) * (0.4 + deep), max(-uGod, 0.0) * 0.8) * (0.55 + 0.45 * uArm);`);
   });
 }
 
@@ -318,16 +322,20 @@ export class Hand {
     skin.setAttribute('color', skin.getAttribute('color') as BufferAttribute);
     // after the water, as the arm fades away: its far end first, seen from inside and out
     const end = skin.clone(), at = skin.getAttribute('position'), ix = Array.from(skin.getIndex()!.array), far: number[] = [];
-    for (let i = 0; i < ix.length; i += 3) if (Math.max(at.getZ(ix[i]!), at.getZ(ix[i + 1]!), at.getZ(ix[i + 2]!)) > 0.42) far.push(ix[i]!, ix[i + 1]!, ix[i + 2]!);
+    for (let i = 0; i < ix.length; i += 3) if (Math.max(at.getZ(ix[i]!), at.getZ(ix[i + 1]!), at.getZ(ix[i + 2]!)) > CUFF[0] - 0.04) far.push(ix[i]!, ix[i + 1]!, ix[i + 2]!);
     end.setIndex(far);
-    // (up the arm from its open end you see all the way to the wrist)
-    const inner = skin.clone();
-    inner.setIndex(ix.filter((_, i) => Math.max(at.getZ(ix[i - (i % 3)]!), at.getZ(ix[i - (i % 3) + 1]!), at.getZ(ix[i - (i % 3) + 2]!)) > 0.12));
-    add(inner, clear(innerMaterial())).renderOrder = 2.8;
+    const heart = new Mesh(new SphereGeometry(1, 28, 20), clear(heartMaterial()));
+    heart.scale.set(0.1, 0.058, 0.11);
+    heart.position.set(0, 0.0405, 0.455);
+    heart.renderOrder = 2.8;
+    heart.frustumCulled = false;
+    this.wrist.add(heart);
     add(end, clear(skinMaterial(map, true))).renderOrder = 2.9;
     add(skin, clear(skinMaterial(map, false))).renderOrder = 3;
     add(dress, clear(dressMaterial())).receiveShadow = true;
     // a light copy that only casts the shadow
+    const sx = shade.getIndex()!.array, sz = shade.getAttribute('position');
+    shade.setIndex(Array.from(sx).filter((_, i) => Math.max(sz.getZ(sx[i - (i % 3)]!), sz.getZ(sx[i - (i % 3) + 1]!), sz.getZ(sx[i - (i % 3) + 2]!)) < CUFF[1]));
     const caster = add(shade, worldMat(new MeshBasicMaterial({ colorWrite: false, depthWrite: false })));
     caster.castShadow = true;
     caster.customDepthMaterial = bent(new MeshDepthMaterial());
@@ -492,7 +500,7 @@ export class Hand {
     }
     this.palm.set(0, -0.27, -0.14).applyMatrix4(this.wrist.matrixWorld);
     this.joints[1]![1]!.whole.getWorldPosition(this.knuckle);
-    this.elbow.set(0, 0, 0.95).applyMatrix4(this.wrist.matrixWorld);
+    this.elbow.set(0, 0, CUFF[1]).applyMatrix4(this.wrist.matrixWorld);
     this.edge.set(0, -0.12, -0.66).applyMatrix4(this.wrist.matrixWorld);
     this.fist.set(0.02, -0.1, -0.24).applyMatrix4(this.wrist.matrixWorld);
   }
