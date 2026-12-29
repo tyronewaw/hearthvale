@@ -99,7 +99,8 @@ float swell(vec2 p) {
     outgoingLight = mix(outgoingLight, mirror, clamp(fres * 1.15, 0.0, 0.92) * (1.0 - wFoam));
     outgoingLight += uSunCol * min(glint * 3.2, 2.6) * (1.0 - wFoam);
     // the moon lays a path of broken silver on the water
-    float mg = pow(max(dot(reflect(-toEye, gn), uMoon), 0.0), 500.0) * seen * 0.55 + pow(max(dot(normalize(r), uMoon), 0.0), 60.0) * 0.10;
+    vec3 moonAt = normalize(vec3(uMoon.x, max(uMoon.y, 0.07), uMoon.z));
+    float mg = pow(max(dot(reflect(-toEye, gn), moonAt), 0.0), 500.0) * seen * 0.55 + pow(max(dot(normalize(r), moonAt), 0.0), 60.0) * 0.10;
     outgoingLight += vec3(0.72, 0.80, 1.0) * uMoonUp * min(mg * 2.0, 1.4) * (1.0 - wFoam);
     // how clear the water looks follows the lie of the sea bed, not each crease in it
     float wBed = 0.25 * (gHeight(vW + vec2(0.45, 0.2)).r + gHeight(vW + vec2(-0.2, 0.45)).r + gHeight(vW + vec2(-0.45, -0.2)).r + gHeight(vW + vec2(0.2, -0.45)).r);

@@ -13,16 +13,17 @@ import { MOON_R, SKY_GLSL, skyNoise, skyUniforms } from './skycolour';
 type Key = readonly [number, string];
 /** Sky (background and fog) through the day; timing follows the prototype's SKY table. */
 const SKY: readonly Key[] = [
-  [0, '#2a3a68'], [0.2, '#2a3a68'], [0.255, '#d99a8c'], [0.32, '#a9d8f2'],
-  [0.67, '#a9d8f2'], [0.72, '#f0c79a'], [0.75, '#e2a08c'], [0.81, '#2a3a68'], [1, '#2a3a68'],
+  [0, '#2a3a68'], [0.165, '#2a3a68'], [0.205, '#66597f'], [0.255, '#d99a8c'], [0.32, '#a9d8f2'],
+  [0.67, '#a9d8f2'], [0.72, '#f0c79a'], [0.75, '#e2a08c'], [0.8, '#7a5d80'], [0.87, '#2a3a68'], [1, '#2a3a68'],
 ];
 /** The sky overhead through the day: deeper than the haze at the horizon. */
 const ZENITH: readonly Key[] = [
-  [0, '#0a1230'], [0.2, '#0a1230'], [0.255, '#6f7fb8'], [0.32, '#5a9ad6'],
-  [0.69, '#5a9ad6'], [0.75, '#7d6fa8'], [0.81, '#0a1230'], [1, '#0a1230'],
+  [0, '#0a1230'], [0.165, '#0a1230'], [0.205, '#232a58'], [0.255, '#6f7fb8'], [0.32, '#5a9ad6'],
+  [0.69, '#5a9ad6'], [0.75, '#7d6fa8'], [0.8, '#2f2f60'], [0.87, '#0a1230'], [1, '#0a1230'],
 ];
 /** Nights from one full moon to the next. */
 const MONTH = 8;
+const DEG = Math.PI / 180;
 const SUNRISE = 0.245, SUNSET = 0.765;
 
 /** A dome round the camera, painted by skyColour(): haze, zenith, sun and high clouds. */
@@ -230,21 +231,25 @@ export class Sky {
     this.hemi.color.set('#5a72b8').lerp(tmpB.set('#d3e2ff'), day).lerp(tmpB.set('#c79ab4'), low * 0.6);
     this.hemi.groundColor.set('#232a48').lerp(tmpB.set('#64694a'), day);
     // what you see in the sky: the sun really goes down, a while after its light has faded from the land
-    const ps = (d - SUNRISE) / (SUNSET - SUNRISE), pm = ((d - SUNSET + 1) % 1) / (1 - SUNSET + SUNRISE);
+    const ps = (d - SUNRISE) / (SUNSET - SUNRISE), pm = ((d < 0.5 ? d + 1 : d) - SUNSET) / (1 - SUNSET + SUNRISE);
     arc(MathUtils.clamp(ps, -0.12, 1.12), MathUtils.degToRad(62), du.uSun.value);
     const el = du.uSun.value.y, sink = (hi: number, lo: number): number => 1 - MathUtils.smoothstep(el, lo, hi), down = sink(0.42, 0.02);
     du.uSunCol.value.set('#fff0da').lerp(tmpB.set('#ff8a3c'), down).lerp(tmpB.set('#ff4a1c'), sink(0.05, -0.1) * 0.7)
       .multiplyScalar(MathUtils.smoothstep(el, -0.27, -0.19));
-    du.uDusk.value.set(sink(0.36, 0.08) * MathUtils.smoothstep(el, -0.32, -0.08), sink(0.05, -0.12));
+    // how far into the night we are, by the clock: the glow lingers after the sun has gone, and only then do the stars come out
+    const gone = d > 0.5 ? MathUtils.smoothstep(d, 0.79, 0.875) : 1 - MathUtils.smoothstep(d, 0.155, 0.215);
+    du.uDusk.value.set(sink(0.36, 0.08) * (1 - gone), sink(0.05, -0.2));
     du.uDisc.value.set('#fff6e2').multiplyScalar(6).lerp(tmpB.set('#ffe7a8').multiplyScalar(1.5), down).lerp(tmpB.set('#ffc46a').multiplyScalar(1.6), sink(0.02, -0.14));
-    // the moon: a day further through its month each night, never quite dark
-    // (low, because from above the village you only ever see the bottom of the sky)
-    arc(pm, MathUtils.degToRad(5.5), du.uMoon.value);
-    du.uMoonUp.value = this.night * MathUtils.smoothstep(du.uMoon.value.y, -0.1, 0.04);
-    const month = (Math.floor(t / DAY + 0.5) % MONTH) / MONTH, w = Math.cos(month * Math.PI * 2) * 0.95;
-    du.uMoonLit.value.set(Math.sin(w * 1.75) * 0.95, 0.3 * Math.sin(w), Math.cos(w * 1.75)).normalize();
-    du.uSpread.value = MathUtils.lerp(0.7, 0.34, Math.max(low, this.night));
-    du.uStars.value = MathUtils.smoothstep(this.night, 0.5, 1);
+    // the moon comes up out of the sea as the sun goes, and rides low, because from above the village
+    // you only ever see the bottom of the sky
+    const mp = MathUtils.clamp(pm, -0.15, 1.15), az = Math.PI * mp, up = (-10 + 15.5 * Math.sin(az)) * DEG, m = du.uMoon.value;
+    m.set(Math.cos(az) * Math.cos(up), Math.sin(up), 0.42 * Math.cos(up)).normalize();
+    du.uMoonUp.value = MathUtils.smoothstep(this.night, 0.2, 0.9) * MathUtils.smoothstep(m.y, -0.2, -0.12);
+    // from a young crescent through full to an old one, a step each night; the dark of the moon is passed over
+    const a = (((Math.floor(t / DAY + 0.5) + 3) % MONTH + 0.5) / MONTH * 2 - 1) * Math.PI * 0.8;
+    du.uMoonLit.value.set(-Math.sin(a), 0.22, Math.cos(a)).normalize();
+    du.uSpread.value = MathUtils.lerp(0.7, 0.34, Math.max(low, this.night, du.uDusk.value.x));
+    du.uStars.value = gone;
     // high clouds: white by day, lit from below at dusk and dawn, faint in the moonlight
     du.uCloudHi.value.set('#3f4a74').lerp(tmpB.set('#ffffff'), day).lerp(tmpB.set('#ffc79a'), low * 0.9);
     du.uCloudLo.value.set('#1c2342').lerp(tmpB.set('#c3d3e6'), day).lerp(tmpB.set('#a3668a'), low * 0.85);

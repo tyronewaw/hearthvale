@@ -46,14 +46,14 @@ vec2 skyCloud(vec3 d, float soft) {
 }
 vec3 skyColour(vec3 d, float detail) {
   // at dusk and by night the sky deepens faster, so the little of it you see over the hills has a slope of colour
-  vec3 c = mix(uHorizon, uTop, pow(smoothstep(-0.02, uSpread, d.y), 0.65));
+  vec3 c = mix(uHorizon, uTop, pow(smoothstep(mix(-0.13, -0.02, smoothstep(0.34, 0.7, uSpread)), uSpread, d.y), 0.65));
   float s = max(dot(d, uSun), 0.0);
   c += uSunCol * (pow(s, 6.0) * 0.16 + pow(s, 48.0) * 0.3);
   // sunset: a fire along the horizon under the sun, spreading wide and staying low
   float along = max(dot(d.xz, normalize(uSun.xz + 1e-5)), 0.0);
-  float low = exp(-max(d.y + 0.02, 0.0) * 6.0), h = max(d.y + 0.03, 0.0);
-  vec3 fire = mix(mix(vec3(1.0, 0.60, 0.21), vec3(0.90, 0.31, 0.10), uDusk.y), mix(vec3(0.90, 0.33, 0.16), vec3(0.50, 0.16, 0.17), uDusk.y), smoothstep(0.0, 0.13, h));
-  fire = mix(fire, mix(vec3(0.52, 0.27, 0.36), vec3(0.19, 0.12, 0.27), uDusk.y), smoothstep(0.05, 0.30, h));
+  float low = exp(-max(d.y + 0.12, 0.0) * 4.2), h = max(d.y + 0.13, 0.0); // measured from the planet's edge, about 7 degrees down
+  vec3 fire = mix(mix(vec3(1.0, 0.60, 0.21), vec3(0.90, 0.31, 0.10), uDusk.y), mix(vec3(0.90, 0.33, 0.16), vec3(0.50, 0.16, 0.17), uDusk.y), smoothstep(0.0, 0.22, h));
+  fire = mix(fire, mix(vec3(0.52, 0.27, 0.36), vec3(0.19, 0.12, 0.27), uDusk.y), smoothstep(0.10, 0.44, h));
   c = mix(c, fire, clamp((pow(along, 2.5) * 0.72 + pow(along, 24.0) * 0.28) * low * uDusk.x * 1.1, 0.0, 0.94));
   vec2 cl = skyCloud(d, (1.0 - detail) * 3.5);
   float cover = cl.x;
@@ -77,7 +77,7 @@ vec3 skyColour(vec3 d, float detail) {
       float pits = textureLod(uNoise, g * 0.42 + 0.7, 0.0).g - 0.5;
       vec3 face = mix(vec3(1.0, 0.97, 0.88), vec3(0.60, 0.64, 0.72), seas * 0.75) * (1.0 + pits * 0.45) * (0.72 + 0.28 * n.z);
       float disc = smoothstep(1.0, 0.95, length(f)) * min(uMoonUp * 1.6, 1.0);
-      c = mix(c, mix(c * 0.8 + vec3(0.014, 0.018, 0.03), face * 1.25, lit), disc);
+      c = mix(c, mix(mix(c, c * 0.8 + vec3(0.014, 0.018, 0.03), smoothstep(0.8, 1.0, uMoonUp)), face * 1.25, lit), disc);
     }
   }
   float shine = pow(s, 4.0) * 0.5 + pow(m, 24.0) * uMoonUp * 0.7;
