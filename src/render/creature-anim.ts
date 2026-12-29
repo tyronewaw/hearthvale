@@ -424,14 +424,19 @@ export class Animator {
         bone['ear' + s]!.quaternion.multiply(q1.setFromEuler(e1.set(back * 0.5 + fx * 0.6, g * (flick + back * 0.5), g * (-back * 0.4 + fx * 0.5) + fz)));
       }
     }
-    // a cock's comb and wattles swing with every move of his head, a little after it
-    if (bone.wattL) {
+    // a cock's comb and wattles, and an old ram's beard, swing with every move of the head, a little after it
+    if (bone.wattL || bone.beard) {
       const x = (this.wobble.x += this.wobble.v * m.dt), now = this.lookYaw + sum.head![1]! * 1.2 + sin(this.phase * PI * 4) * 0.35 * min(1, m.speed), k = 90;
       this.wobble.v += ((now - this.wobble.at) / max(m.dt, 0.004) * 1.0 - x * k - this.wobble.v * 5) * min(m.dt, 0.03);
       this.wobble.at = now;
       const w = max(-0.7, min(0.7, x * 1.6));
-      bone.comb!.quaternion.multiply(q1.setFromAxisAngle(ZAX, w * 0.28));
-      for (const s of ['L', 'R'] as const) bone['watt' + s]!.quaternion.multiply(q1.setFromEuler(e1.set(-(sum.head![0] ?? 0) * 0.6 - this.lookPitch * 0.4, 0, w)));
+      bone.comb?.quaternion.multiply(q1.setFromAxisAngle(ZAX, w * 0.28));
+      if (bone.beard) {
+        // it hangs straight down whichever way the head is tipped, and lies on the chest rather than going into it
+        const nod = (sum.head![0] ?? 0) + (sum.neck![0] ?? 0) + this.lookPitch * 0.6, tip = (sum.head![2] ?? 0) + (sum.neck![2] ?? 0);
+        bone.beard.quaternion.multiply(q1.setFromEuler(e1.set(-nod * 0.5, 0, w * 0.35 - tip * 0.4)));
+        bone.beard1!.quaternion.multiply(q1.setFromEuler(e1.set(-nod * 0.35, 0, w * 0.5 - tip * 0.3)));
+      } else for (const s of ['L', 'R'] as const) bone['watt' + s]!.quaternion.multiply(q1.setFromEuler(e1.set(-(sum.head![0] ?? 0) * 0.6 - this.lookPitch * 0.4, 0, w)));
     }
     // fingers close
     for (const s of ['L', 'R'] as const) {
@@ -519,7 +524,7 @@ export class Animator {
       e.rotation.set(-lp, base + ly, 0, 'YXZ');
       const up = this.c.lids[i * 2]!, low = this.c.lids[i * 2 + 1]!, H = rest.head!;
       // a shut eye sinks back a little under its lids
-      const sunk = E.r * (this.kind === 'monkey' && this.stage < 2 ? 0.3 : this.kind === 'chicken' || this.stage === 0 ? 0.68 : 0.40) * smooth(0.45, 1, shut);
+      const sunk = E.r * (this.stage < 2 && this.kind === 'monkey' ? 0.3 : this.kind === 'chicken' ? [0.20, 0.68, 0.68][this.stage]! : this.stage === 0 ? 0.68 : 0.40) * smooth(0.45, 1, shut);
       for (const o of [e, up, low]) {
         o.position.x = s * E.at[0]! - H.x - sin(base) * sunk;
         o.position.z = E.at[2]! - H.z - cos(base) * sunk;
@@ -528,6 +533,7 @@ export class Animator {
       // a cheek pushes the lower one up past the middle of the eye, and then they meet in an arch: a smile, not a doze
       const under = mix(mix(0.95, 0.35, shut * 0.8), -0.24, this.squint);
       const tilt = s * E.tilt * (1 - this.squint * 0.7), closed = smooth(0.55, 1, shut);
+      if (this.kind === 'chicken' && !this.stage) for (const o of [up, low]) o.scale.setScalar(1 + 0.17 * closed); // its lids fill the socket, or there is a ditch round them
       low.rotation.set(under - closed * 0.06, base, tilt * closed);
       up.rotation.set(min(mix(-1.08, mix(0.5, -0.2, this.squint), shut) - lp * 0.6 * (1 - closed), under + 0.1), base, tilt);
     });
@@ -714,7 +720,7 @@ function stance(m: Mood, a: Animator, shifts = 1): Pose {
     p.hip = [sway * 0.03 + (proud || chick ? 0 : -0.1), -0.03 - tired * 0.08, 0.02];
     p.hipR = [chick ? 0.04 : -0.02 - proud * 0.1, sway * 0.03, proud || chick ? 0 : 0.05];
     p.set('spine', -0.02 - proud * 0.05 + tired * 0.1).set('chest', -0.02 - proud * 0.15 - br * 0.02, 0, proud || chick ? 0 : -0.04).set('neck', 0.05 - proud * 0.1 + o * 0.12, y * 0.2).set('head', 0.02 + proud * 0.2 - o * 0.12 + tired * 0.25, y * 0.4, n * (chick ? 0.36 : 0.22));
-    const hen = 1 - proud - chick; // (her wings hang like sleeves, a cock tucks his up)
+    const hen = 1 - chick; // (their wings hang like sleeves)
     p.both('arm', 0.62 - chick * 0.58 - hen * 0.42, 0, -0.26 + proud * 0.03 + br * 0.015 + chick * 0.22 + hen * 0.12).both('fore', -0.92 + chick * 0.8 + hen * 0.62, 0, -0.06)
       .both('hand', 0.62 - chick * 0.5 - hen * 0.5, 0, -0.05);
     // a chick can't keep its wings still

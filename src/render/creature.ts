@@ -33,6 +33,8 @@ export interface Rig {
   warm?: number;
   /** How much its dark feathers shimmer green and violet (1 for a cock, little for a hen). */
   iris?: number;
+  /** 1 if its round feathers are only thinly edged with their second colour. */
+  trim?: number;
   /** How far its hair gathers into broad pointed clumps, like leaves, 0..1. */
   clump?: number;
   /** How dark its hair is at the roots, 0..1 (1: no darker than the rest). */
@@ -192,7 +194,7 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
     }
   } else if (kind < 2.5) {
     // rings of growth round a horn (way.x: how far along it, way.y: the rest of that number), close at the root, wide in the long middle
-    float on = smoothstep(0.2, 0.36, way.z), u = clamp((way.x + way.y / 76.2 + 0.7) / 1.4, 0.0, 1.0), at = (u * 24.0 - 5.0 * u * u + 1.6 * sin(u * 13.0)) * uRings + 0.5; // (the root starts on a ridge)
+    float on = smoothstep(0.2, 0.36, way.z), u = clamp((way.x + way.y / 76.2 + 0.7) / 1.4, 0.0, 1.0), at = (u * 24.0 - 5.0 * u * u + min(1.6, 3.1 - 1.7 * uRings) * sin(u * 13.0)) * uRings + 0.5; // (the root starts on a ridge)
     at += (crNoise(p * 30.0) - 0.5) * 0.24 + (crNoise(p * 110.0) - 0.5) * 0.05;
     float g = abs(fract(at) - 0.5) * 2.0, k = on * (1.0 - smoothstep(0.18, 0.5, clamp(run * 14.0 * uRings, 0.0, 1.0))) * (1.0 - smoothstep(0.86, 1.0, u));
     fold = smoothstep(0.42, 0.98, g) * k * (0.55 + 0.45 * crHash(vec3(floor(at + 0.5), 2.0, 5.0)).x); // (its number changes at the top of a ridge, where there is no groove)
@@ -285,6 +287,8 @@ const shared = {
   uWarm: { value: 0 },
   /** How green and violet dark feathers turn in the light. */
   uIris: { value: 1 },
+  /** How thin the coloured edge of a round feather is, 0..1. */
+  uTrim: { value: 0 },
   /** How closely a horn is ringed. */
   uRings: { value: 1 },
   /** The row of teeth: how wide and how deep its arch is, where its middle lies, and the angle from one to the next. */
@@ -485,11 +489,13 @@ function lidMaterial(color: string, r: number, grain: number): MeshStandardMater
   return extendShader(worldMat(new MeshStandardMaterial({ color, roughness: 0.6 })), 'creature-lid', (sh) => {
     sh.uniforms.uLid = { value: new Vector2(r, grain) };
     sh.uniforms.uCrScale = shared.uCrScale;
+    sh.uniforms.uWarm = shared.uWarm;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLid;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLid = position;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vLid;
 uniform vec2 uLid;
 uniform float uCrScale;
+uniform float uWarm;
 ${HASH}
 /** How deep the folds are here, 0..1: they follow the rim, and one deep one marks where the lid tucks in. */
 float ldFold(vec3 q) {
@@ -506,7 +512,7 @@ float ldRelief(vec3 q) { return crNoise(q * vec3(9.0, 26.0, 9.0)) * 0.10 * uLid.
     diffuseColor.rgb *= (0.88 + 0.24 * n) * (0.94 + 0.12 * fine) * mix(vec3(1.0), vec3(0.42, 0.34, 0.36), fold * 0.75);
     // the rim: a dark line of lashes over a wet pink edge
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.20, 0.14, 0.14), ldRim);
-  }`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.25, ldRim);').replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  }`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.25, ldRim);').replace('#include <lights_fragment_end>', WARM).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   {
     vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition), r1 = cross(dpy, normal), r2 = cross(normal, dpx);
     float det = dot(dpx, r1), h0 = ldRelief(ldQ), near = 1.0 - smoothstep(0.05, 0.16, length(fwidth(ldQ)));
@@ -633,6 +639,7 @@ export class Creature {
     shared.uGrain.value = this.rig.grain ?? 1;
     shared.uWarm.value = this.rig.warm ?? 0;
     shared.uIris.value = this.rig.iris ?? 1;
+    shared.uTrim.value = this.rig.trim ?? 0;
     shared.uRings.value = this.rig.rings ?? 1;
     if (this.rig.teeth) shared.uTeeth.value = this.rig.teeth;
     shared.crLight.value = 0.12 + 0.88 * day;

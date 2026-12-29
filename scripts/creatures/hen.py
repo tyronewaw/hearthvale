@@ -38,8 +38,9 @@ class Plumes:
     def __init__(self, S):
         self.names, self.out = list(S.joints), []
 
-    def add(self, s, base, d, face, L, wide, col, tip, bones, point=0.0, bow=0.0, back=0.0, rows=9, edge=None):
-        """`face` is the way it looks, `bow` bends it towards that and `back` sideways. `bones`: (how far along, bone) pairs."""
+    def add(self, s, base, d, face, L, wide, col, tip, bones, point=0.0, bow=0.0, back=0.0, rows=9, edge=None, arc=0.0):
+        """`face` is the way it looks, `bow` bends it towards that and `back` sideways. `arc` curls it round
+        in its own plane, by so many radians by its tip. `bones`: (how far along, bone) pairs."""
         M = np.array([s, 1, 1.0])
         d, nn = unit(d), unit(face)
         nn = unit(nn - d * (nn @ d))
@@ -47,7 +48,7 @@ class Plumes:
         q, P, N, C, A_, B = np.array(base, float), [], [], [], [], []
         us = np.linspace(0, 1, rows)
         for j, u in enumerate(us):
-            dd = unit(d - nn * bow * u + side * back * u)
+            dd = unit(d * math.cos(arc * u ** 1.6) + side * math.sin(arc * u ** 1.6) - nn * bow * u + side * back * u)
             if j:
                 q = q + dd * L / (rows - 1)
             sd = unit(np.cross(dd, nn))
@@ -80,7 +81,7 @@ class Plumes:
                              bi=np.stack([ids[lo], ids[hi], lo * 0, lo * 0], 1), bw=np.stack([1 - up, up, up * 0, up * 0], 1)))
 
 
-def feet(S, an, to, sk, fl):
+def feet(S, an, to, sk, fl, spur=1.0):
     """Scaly shanks and three long toes before, a short one behind, a small spur, dark hooked claws."""
     floor = lambda p: 0.0012 - p[..., 1]
     S.limb(add(an, (0, 0.02, 0.004)), an, sk * 0.98, sk * 1.12, "foot", 0.012, sym=True)
@@ -102,10 +103,129 @@ def feet(S, an, to, sk, fl):
         with S.tagged("claw"):
             S.path([b(0.90, 0.78), b(1.06, 1.02), b(1.22, 0.80), b(1.34, 0.12)], [sk * q * 0.56, sk * q * 0.50, sk * q * 0.33, 0.0016], bone, 0.003, sym=True)
         ways.append((d, P[0], P[3]))
+    if not spur:
+        return ways
     o = lerp(an, to, 0.30)
     with S.tagged("claw"):
-        S.path([add(o, (-sk * 0.4, 0, -sk * 0.4)), add(o, (-sk * 0.7, 0.002, -sk * 1.2)), add(o, (-sk * 0.7, sk * 0.5, -sk * 1.8))], [sk * 0.48, sk * 0.36, 0.0020], "foot", 0.006, sym=True)
+        S.path([add(o, (-sk * 0.4, 0, -sk * 0.4)), add(o, (-sk * 0.7, 0.002, -sk * 1.2 * spur)), add(o, (-sk * 0.7, sk * 0.5 * spur, -sk * 1.8 * spur))], [sk * 0.48, sk * 0.36, 0.0020], "foot", 0.006, sym=True)
     return ways
+
+
+class Beak:
+    """A broad, soft beak that can smile: lofted along its length, hinged at the jaw, its corners run up into the cheeks.
+    Sizes are in heads: where it starts, its tip and its corners (from the joint, forwards), its height, how wide and how deep it is."""
+
+    def __init__(self, hd, hs, zr, zt, zc, by, bw, deep=1.0, hook=1.0, cheek=0.0395, smile=0.0078):
+        self.hd, self.hs, self.zr, self.zt, self.zc, self.by, self.bw, self.deep, self.hook, self.cheek, self.smile = hd, hs, zr, zt, zc, by, bw, deep, hook, cheek, smile
+        self.bl = zt - zr
+        self.nost = [self.on(0.14, 0.66), self.on(0.27, 0.58)]
+
+    def P_(self, x, y, z):
+        return tuple(h + c * self.hs for h, c in zip(self.hd, (x, y, z)))
+
+    def ly(self, z):  # the line of the mouth: a smile that turns up into the cheeks
+        zr, bl, zc = self.zr, self.bl, self.zc
+        return self.by - 0.008 * self.deep + self.smile * np.clip((zr + bl * 0.55 - z) / (bl * 0.55 + zr - zc), 0, 1.5) ** 2 - 0.0035 * np.clip((z - zr - bl * 0.55) / (bl * 0.45), 0, 1.3) ** 2
+
+    def edge(self, t):
+        return self.ly(self.zr + self.bl * np.minimum(t, 0.8)) - 0.0140 * self.hook * np.clip((t - 0.62) / 0.38, 0, 1) ** 2
+
+    def crest(self, t):
+        return self.by + self.deep * np.interp(t, (-0.45, 0.0, 0.25, 0.5, 0.72, 0.88, 1.0), (0.0280, 0.0275, 0.0245, 0.0175, 0.0060, -0.0078, -0.0092 - 0.0140 * self.hook))
+
+    def half(self, t):
+        return self.bw * np.interp(t, (-0.45, 0.0, 0.25, 0.5, 0.72, 0.88, 1.0), (0.0300, 0.0275, 0.0235, 0.0175, 0.0114, 0.0066, 0.0026))
+
+    def keel(self, t):
+        return self.deep * np.interp(t, (-0.45, 0.0, 0.3, 0.55, 0.74, 0.86), (0.0180, 0.0165, 0.0130, 0.0090, 0.0050, 0.0020))
+
+    def loft(self, p, up):
+        zr, bl = self.zr, self.bl
+        q = (p - A3(self.hd)) / self.hs
+        t = np.clip((q[..., 2] - zr) / bl, -0.45, 1.0)
+        line = self.edge(t) if up else self.ly(zr + bl * t) - 0.0006
+        h = np.maximum(self.crest(t) - line, 0.0030) if up else self.keel(np.minimum(t, 0.86))
+        w = self.half(t) * (1 if up else 0.90)
+        x, y = np.abs(q[..., 0]), (q[..., 1] - line) * (1 if up else -1)
+        u, v = x / w, np.maximum(y, 0) / h
+        e = 1.8 if up else 2.0
+        k = (u ** e + v ** e + 1e-9) ** (1 / e)
+        a, b, r = (k - 1) * np.minimum(w, h), -y - 0.0004, 0.0026  # its edge is rounded: a knife edge comes out torn
+        d = np.minimum(np.maximum(a, b), -r) + np.hypot(np.maximum(a + r, 0), np.maximum(b + r, 0))
+        end = zr + bl * (1.0 if up else 0.86)
+        return np.maximum(np.maximum(d, q[..., 2] - end), zr - bl * 0.42 - q[..., 2]) * self.hs
+
+    def on(self, t, y):  # a point on its flank
+        h = float(self.crest(t) - self.edge(t))
+        return self.P_(float(self.half(t)) * (1 - y ** 1.8) ** (1 / 1.8), float(self.edge(t)) + h * y, self.zr + self.bl * t)
+
+    def shape(self, S):
+        P_, hs, zr, zt, zc, by, bw, bl, ly = self.P_, self.hs, self.zr, self.zt, self.zc, self.by, self.bw, self.bl, self.ly
+        R = lambda *r: tuple(x * hs for x in r)
+        with S.tagged("beak"):
+            for up in (True, False):
+                S._add(lambda p, up=up: self.loft(p, up), A3(P_(-0.034 * bw, by - 0.046, zr - bl * 0.42)), A3(P_(0.034 * bw, by + 0.036, zt + 0.002)), "head" if up else "jaw", 0.006, "+")
+        cor = self.cor = P_(self.cheek, float(ly(zc)), zc)
+        face_joints(S, P_(self.cheek - 0.0015, 0.004, zc - 0.006), cor)
+        S.ball(P_(self.cheek - 0.0035, 0.002, zc - 0.010), R(0.024, 0.024, 0.024), "cheek", 0.020, sym=True)
+        for bone, dy, d in (("head", 0.0045, 0.0), ("jaw", -0.0055, 1.0)):
+            S.seam([P_(0.0268 * bw, float(ly(zr)) + dy, zr + 0.002), P_(self.cheek - 0.003, float(ly((zr + zc) / 2)) + dy * 0.6, (zr + zc) / 2), cor], [0.0052 * hs, 0.0044 * hs, 0.0034 * hs], [d, 0.25 + d * 0.5, 0.5], [bone, "grin"], 0.008)
+        S.ball(tuple(A3(cor) - A3(R(0.004, 0.002, 0.012))), R(0.010, 0.014, 0.014), "grin", 0.012, sym=True)
+        for s in (1, -1):
+            S.crisp.append((A3(P_(0.030, float(ly(zr)), zr)) * [s, 1, 1], 0.032 * hs, 0.009))
+        for t in (0.15, 0.6):  # the two halves of the beak are quite separate
+            S.crisp.append((A3(P_(0, float(ly(zr + bl * t)), zr + bl * t)), 0.036 * hs, 0.003))
+        k = self.deep
+        with S.tagged("mouth"):
+            S.ball(P_(0, by - 0.002 * k, zr + bl * 0.00), R(0.0138 * bw, 0.0088 * k, bl * 0.44), "head", 0.004, "-")
+            S.ball(P_(0, by - 0.0055 * k, zr - bl * 0.02), R(0.0124 * bw, 0.0060 * k, bl * 0.46), "jaw", 0.004, "-")
+        with S.tagged("tongue"):
+            S.path([P_(0, by - 0.0135 * k, zr - bl * 0.34), P_(0, by - 0.0105 * k, zr + bl * 0.10), P_(0, by - 0.0085 * k, zr + bl * 0.42)], [0.0088 * hs * k, 0.0084 * hs * k, 0.0046 * hs * k], "jaw", 0.004)
+        S.path(self.nost, [0.0026 * hs * k, 0.0019 * hs * k], "head", 0.002, "-", sym=True)
+
+
+def paint_feet(P, S, p, n, shank, claw, toes, an, to, sk, cols):
+    """Scales, plated down the front of the shank and along every toe, pale soles and claws of horn. Colours: scale, blotch, sole, claw, its grain."""
+    base, blotch, sole, horn, grain = cols
+    q, sx = np.abs(p) * [1, 0, 0] + p * [0, 1, 1], np.sign(p[:, 0])
+    P.colour(shank, base)
+    P.colour(shank * P.noise(20, 3) * 0.5, blotch)
+    P.hair(shank, 0)
+    P.locks(shank > 0.3, 0)
+    P.made(shank > 0.5, "scale")
+    P.lie(shank, np.zeros(3))
+    P.lie((shank > 0.5) & (n[:, 2] > 0.1) & (p[:, 1] > to[1] + sk * 0.9), unit(A3(to) - A3(an)) * 0.95)
+    near = np.full(len(p), 9.0)
+    for d, a, b in toes:
+        dist = d_limb(q, A3(a), A3(b), sk, sk * 0.8)
+        hit = (dist < near) & (P.of("toes", "foot") > 0.5) & (p[:, 1] < to[1] + sk * 0.9)
+        near = np.where(hit, dist, near)
+        P.lie(hit & (n[:, 1] > 0.15), d * 0.95)
+    P.colour(np.clip(-n[:, 1] * 1.5, 0, 1) * (P.of("toes", "foot") > 0.5) * shank * 0.7, sole)
+    P.comb = P.comb * np.where((shank > 0.5)[:, None], np.stack([sx, np.ones(len(p)), np.ones(len(p))], 1), 1)
+    P.colour(claw, horn)
+    P.colour(claw * P.noise(40, 6) * 0.5, grain)
+    P.made(claw > 0.5, "horn")
+    P.lie(claw, np.zeros(3))
+    P.hair(claw, 0)
+    P.locks(claw, 0)
+
+
+def paint_mouth(P, S, K, beak, hold, clear, nostril, inside, tongue):
+    """What every beak has: nostrils, a wet mouth, and no feathers growing into either (`hold`: no down, `clear`: no loose ones)."""
+    P.colour(P.path(K.nost, 0.0030 * K.hs * K.deep, 0.0010), nostril)
+    P.hair(np.maximum(beak, hold), 0)
+    P.locks(np.maximum(beak, clear) > 0.2, 0)
+    P.made(beak > 0.5, "horn")
+    P.lie(beak, np.zeros(3))
+    with P.lay():
+        inner, tong = P.on(S, "mouth", soft=0.0024, off=0.0008), P.on(S, "tongue", soft=0.002, off=0.001)
+    P.colour(inner, inside)
+    P.colour(tong, tongue)
+    wet = np.maximum(inner, tong)
+    P.hair(wet, 0)
+    P.locks(wet, 0)
+    P.made(wet > 0.5, "wet")
 
 
 def hen(stage=1):
@@ -183,56 +303,9 @@ def hen(stage=1):
     S.ball(P_(0, 0.036, -0.004), R(0.066, 0.062, 0.066), "head", 0.025)
     S.ball(P_(0.030, 0.004, 0.020), R(0.040, 0.036, 0.040), "head", 0.025, sym=True)
     S.ball(P_(0, -0.012, 0.010), R(0.060, 0.044, 0.056), "head", 0.03)
-    zr, zt, zc, by, bw = 0.052, 0.112, 0.040, 0.004, 1.26  # root, tip, corner; height; width
-    bl = zt - zr
-    # the line of the mouth: a smile that turns up into the cheeks
-    ly = lambda z: by - 0.008 + 0.0078 * np.clip((zr + bl * 0.55 - z) / (bl * 0.55 + zr - zc), 0, 1.5) ** 2 - 0.0035 * np.clip((z - zr - bl * 0.55) / (bl * 0.45), 0, 1.3) ** 2
-    long_ = lambda z: np.clip((z - zr) / bl, -0.45, 1.0)
-    edge_ = lambda t: ly(zr + bl * np.minimum(t, 0.8)) - 0.0140 * np.clip((t - 0.62) / 0.38, 0, 1) ** 2
-    crest = lambda t: by + np.interp(t, (-0.45, 0.0, 0.25, 0.5, 0.72, 0.88, 1.0), (0.0280, 0.0275, 0.0245, 0.0175, 0.0060, -0.0078, -0.0232))
-    half = lambda t: bw * np.interp(t, (-0.45, 0.0, 0.25, 0.5, 0.72, 0.88, 1.0), (0.0300, 0.0275, 0.0235, 0.0175, 0.0114, 0.0066, 0.0026))
-    keel = lambda t: np.interp(t, (-0.45, 0.0, 0.3, 0.55, 0.74, 0.86), (0.0180, 0.0165, 0.0130, 0.0090, 0.0050, 0.0020))
-
-    def loft(p, up):
-        q = (p - A3(hd)) / hs
-        t = long_(q[..., 2])
-        line = edge_(t) if up else ly(zr + bl * t) - 0.0006
-        h = np.maximum(crest(t) - line, 0.0030) if up else keel(np.minimum(t, 0.86))
-        w = half(t) * (1 if up else 0.90)
-        x, y = np.abs(q[..., 0]), (q[..., 1] - line) * (1 if up else -1)
-        u, v = x / w, np.maximum(y, 0) / h
-        e = 1.8 if up else 2.0
-        k = (u ** e + v ** e + 1e-9) ** (1 / e)
-        a, b, r = (k - 1) * np.minimum(w, h), -y - 0.0004, 0.0026  # its edge is rounded: a knife edge comes out torn
-        d = np.minimum(np.maximum(a, b), -r) + np.hypot(np.maximum(a + r, 0), np.maximum(b + r, 0))
-        end = zr + bl * (1.0 if up else 0.86)
-        return np.maximum(np.maximum(d, q[..., 2] - end), zr - bl * 0.42 - q[..., 2]) * hs
-
-    with S.tagged("beak"):
-        for up in (True, False):
-            S._add(lambda p, up=up: loft(p, up), A3(P_(-0.042, by - 0.046, zr - bl * 0.42)), A3(P_(0.042, by + 0.036, zt + 0.002)), "head" if up else "jaw", 0.006, "+")
-    cor = P_(0.0395, float(ly(zc)), zc)
-    face_joints(S, P_(0.038, 0.004, 0.034), cor)
-    S.ball(P_(0.036, 0.002, 0.030), R(0.024, 0.024, 0.024), "cheek", 0.020, sym=True)
-    for bone, dy, d in (("head", 0.0045, 0.0), ("jaw", -0.0055, 1.0)):
-        S.seam([P_(0.0268 * bw, float(ly(zr)) + dy, zr + 0.002), P_(0.0365, float(ly((zr + zc) / 2)) + dy * 0.6, (zr + zc) / 2), cor], [0.0052 * hs, 0.0044 * hs, 0.0034 * hs], [d, 0.25 + d * 0.5, 0.5], [bone, "grin"], 0.008)
-    S.ball(tuple(A3(cor) - A3(R(0.004, 0.002, 0.012))), R(0.010, 0.014, 0.014), "grin", 0.012, sym=True)
-    for s in (1, -1):
-        S.crisp.append((A3(P_(0.030, float(ly(zr)), zr)) * [s, 1, 1], 0.032 * hs, 0.009))
-    for t in (0.15, 0.6):  # the two halves of the beak are quite separate
-        S.crisp.append((A3(P_(0, float(ly(zr + bl * t)), zr + bl * t)), 0.036 * hs, 0.003))
-    with S.tagged("mouth"):
-        S.ball(P_(0, by - 0.002, zr + bl * 0.00), R(0.0138 * bw, 0.0088, bl * 0.44), "head", 0.004, "-")
-        S.ball(P_(0, by - 0.0055, zr - bl * 0.02), R(0.0124 * bw, 0.0060, bl * 0.46), "jaw", 0.004, "-")
-    with S.tagged("tongue"):
-        S.path([P_(0, by - 0.0135, zr - bl * 0.34), P_(0, by - 0.0105, zr + bl * 0.10), P_(0, by - 0.0085, zr + bl * 0.42)], [0.0088 * hs, 0.0084 * hs, 0.0046 * hs], "jaw", 0.004)
-
-    def on_beak(t, y):  # a point on its flank
-        h = float(crest(t) - edge_(t))
-        return P_(float(half(t)) * (1 - y ** 1.8) ** (1 / 1.8), float(edge_(t)) + h * y, zr + bl * t)
-
-    nost = [on_beak(0.14, 0.66), on_beak(0.27, 0.58)]
-    S.path(nost, [0.0026 * hs, 0.0019 * hs], "head", 0.002, "-", sym=True)
+    K = Beak(hd, hs, 0.052, 0.112, 0.040, 0.004, 1.26)
+    K.shape(S)
+    zr, by, bl, ly = K.zr, K.by, K.bl, K.ly
     # wide open eyes in shallow sockets, and thick soft brows
     S.path([P_(ex - 0.020, ey + er * 1.52, ez + 0.016), P_(ex + 0.000, ey + er * 1.84, ez + 0.010), P_(ex + 0.022, ey + er * 1.38, ez - 0.012)], [0.0056 * hs, 0.0074 * hs, 0.0044 * hs], "brow", 0.010, sym=True)
     S.ball(P_(ex + 0.004, ey, ez + 0.009), R(er * 1.08, er * 1.06, er * 1.02), "head", 0.007, "-", sym=True, turn=(0, turn, 0))
@@ -377,27 +450,7 @@ def hen(stage=1):
         P.hair(rim, 0)
         P.locks(rim, 0)
         # yellow scales, plated down the front of the shank and along every toe
-        P.colour(shank, "#eca93c")
-        P.colour(shank * P.noise(20, 3) * 0.5, "#c47a26")
-        P.hair(shank, 0)
-        P.locks(shank > 0.3, 0)
-        P.made(shank > 0.5, "scale")
-        P.lie(shank, np.zeros(3))
-        P.lie((shank > 0.5) & (n[:, 2] > 0.1) & (p[:, 1] > to[1] + sk * 0.9), unit(A3(to) - A3(an)) * 0.95)
-        near = full(9)
-        for d, a, b in toes:
-            dist = d_limb(q, A3(a), A3(b), sk, sk * 0.8)
-            hit = (dist < near) & (P.of("toes", "foot") > 0.5) & (p[:, 1] < to[1] + sk * 0.9)
-            near = np.where(hit, dist, near)
-            P.lie(hit & (n[:, 1] > 0.15), d * 0.95)
-        P.colour(np.clip(-n[:, 1] * 1.5, 0, 1) * (P.of("toes", "foot") > 0.5) * shank * 0.7, "#f0cc7e")
-        P.comb = P.comb * np.where((shank > 0.5)[:, None], np.stack([sx, np.ones(len(p)), np.ones(len(p))], 1), 1)
-        P.colour(claw, "#4c4038")
-        P.colour(claw * P.noise(40, 6) * 0.5, "#2a2220")
-        P.made(claw > 0.5, "horn")
-        P.lie(claw, np.zeros(3))
-        P.hair(claw, 0)
-        P.locks(claw, 0)
+        paint_feet(P, S, p, n, shank, claw, toes, an, to, sk, ("#eca93c", "#c47a26", "#f0cc7e", "#4c4038", "#2a2220"))
         # the beak
         P.colour(beak, "#fbb440")
         P.colour(beak * (z[:, 1] < ly(z[:, 2])), "#ffc666")
@@ -406,21 +459,8 @@ def hen(stage=1):
         P.colour(beak * np.clip(t * 1.5 - 0.8, 0, 1) * 0.45, "#c07c28")
         P.colour(beak * P.mask(np.abs(z[:, 1] - ly(z[:, 2])) - 0.0025, 0.002) * 0.5, "#b06a24")
         P.colour(beak * P.noise(26, 9) * 0.2, "#c98a34")
-        P.colour(P.path(nost, 0.0030 * hs, 0.0010), "#6a3a18")
-        hold = np.maximum(beak, P.ball(P_(0, 0, zr), R(0.044, 0.028, 0.022), 0.006))
-        P.hair(hold, 0)
-        P.locks(np.maximum(beak, P.ball(P_(0, 0, zr), R(0.046, 0.036, 0.030), 0.008)) > 0.2, 0)
         P.locks((z[:, 2] > zr) & (np.abs(z[:, 1]) < 0.06), 0)
-        P.made(beak > 0.5, "horn")
-        P.lie(beak, np.zeros(3))
-        with P.lay():
-            inner, tong = P.on(S, "mouth", soft=0.0024, off=0.0008), P.on(S, "tongue", soft=0.002, off=0.001)
-        P.colour(inner, "#9a3f38")
-        P.colour(tong, "#df8078")
-        wet = np.maximum(inner, tong)
-        P.hair(wet, 0)
-        P.locks(wet, 0)
-        P.made(wet > 0.5, "wet")
+        paint_mouth(P, S, K, beak, P.ball(P_(0, 0, zr), R(0.044, 0.028, 0.022), 0.006), P.ball(P_(0, 0, zr), R(0.046, 0.036, 0.030), 0.008), "#6a3a18", "#9a3f38", "#df8078")
 
     def plumes(S, W):
         """The long feathers: fingers, the sleeve of the wing, and the fan of the tail."""
