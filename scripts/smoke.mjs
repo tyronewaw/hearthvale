@@ -431,7 +431,7 @@ const sections = {
           await pg.mouse.up();
           threw = await pg.evaluate(() => window.__hv.renderer.miracles.flying);
           // (until it has landed and done what it does)
-          for (let i = 0; i < 90; i++) { await pg.waitForTimeout(100); mid = await at(); if (mid.strikes || await pg.evaluate(() => Object.keys(window.__struck).length) || mid.burnt !== was.burnt || mid.wet > was.wet || mid.trees > was.trees || mid.fest > was.fest || mid.zones.length || mid.strikes) break; }
+          for (let i = 0; i < 90; i++) { await pg.waitForTimeout(100); mid = await at(); if (mid.strikes || await pg.evaluate(() => Object.keys(window.__struck).length) || mid.burnt !== was.burnt || mid.wet > was.wet || (id === 'verdant' && mid.trees > was.trees) || mid.fest > was.fest || mid.zones.length || mid.strikes) break; }
           await pg.waitForTimeout(250);
           await snap(pg, `miracle-${id}-throw`);
         }
@@ -1377,12 +1377,18 @@ const sections = {
     const w0 = await pg.evaluate(() => window.__hv.sim().S.pet.w.dance);
     await pg.mouse.move(at.x, at.y);
     await frames(pg, 3);
+    // (a bare click is only a pat, and teaches nothing)
     await pg.mouse.down();
+    await pg.mouse.up();
+    await frames(pg, 2);
+    if (await pg.evaluate(() => window.__hv.sim().S.pet.w.dance) !== w0) errors.push('pet: a bare click taught it something');
+    await pg.mouse.down();
+    for (let i = 1; i <= 12; i++) { await pg.mouse.move(at.x + Math.sin(i * 1.3) * 26, at.y + 4); await frames(pg, 1); }
     await pg.mouse.up();
     await frames(pg, 4);
     await snap(pg, 'pet-stroke');
     const after = await pg.evaluate(() => ({ w: window.__hv.sim().S.pet.w.dance, strokes: window.__hv.sim().S.stat.strokes }));
-    if (!(after.w > w0 && after.strokes === 1)) errors.push(`pet: stroke did not teach (${w0} -> ${after.w}, strokes ${after.strokes})`);
+    if (!(after.w > w0 && after.strokes >= 1)) errors.push(`pet: stroke did not teach (${w0} -> ${after.w}, strokes ${after.strokes})`);
     // scold it with a hard swipe
     at = await where();
     await pg.mouse.move(at.x, at.y);
@@ -1394,6 +1400,17 @@ const sections = {
     await frames(pg, 3);
     await snap(pg, 'pet-scold');
     if (!(await pg.evaluate((l) => window.__hv.sim().S.pet.love < l, love0))) errors.push('pet: scold did nothing');
+    // a swipe at an ordinary speed, off its body, is a slap too, never praise
+    at = await where();
+    const mis0 = await pg.evaluate(() => { const S = window.__hv.sim().S, P = S.pet; P.last = { id: 'mischief', t: S.t }; P.told = undefined; P.w.mischief = 2; return P.w.mischief; });
+    await pg.evaluate(([x, y]) => { // (sent all together with their own times: software GL can't keep up with a real half second)
+      const cv = document.getElementById('cv'), t0 = performance.now() - 460, real = performance.now.bind(performance);
+      const at = (type, x, t) => { const e = new PointerEvent(type, { clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, pointerType: 'mouse', bubbles: true }); Object.defineProperty(e, 'timeStamp', { value: t }); performance.now = () => Math.max(t, 0); cv.dispatchEvent(e); };
+      at('pointerdown', x, t0); for (let i = 1; i <= 10; i++) at('pointermove', x + i * 30, t0 + i * 45); at('pointerup', x + 300, t0 + 455);
+      performance.now = real; }, [at.x, at.y]);
+    await frames(pg, 3);
+    const mis1 = await pg.evaluate(() => window.__hv.sim().S.pet.w.mischief);
+    if (!(mis1 < mis0)) errors.push(`pet: a slap at ordinary speed did not scold (mischief ${mis0} -> ${mis1})`);
     // down at its nose, a hand that points at the sky beside it is still there
     await pg.evaluate(() => { const r = window.__hv.rig; r.zoom = 0; r.apply(); });
     await pg.mouse.move(420, 150);

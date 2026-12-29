@@ -101,6 +101,43 @@ describe('households', () => {
   });
 });
 
+describe('put down by the hand on another home', () => {
+  const family = (room: number) => {
+    const sim = village(), S = sim.S, { b, ma, pa } = couple(sim);
+    const kid = mkV(sim, 'resident', b.x + 0.5, b.y + 0.5, { ma: ma.id, pa: pa.id, born: bornAgo(S, 6) });
+    S.vills.push(kid);
+    moveIn(sim, kid, b);
+    const to = newHome(sim, 80, 60, 1);
+    to.lv = to.land = room;
+    sim.drain();
+    return { sim, S, b, ma, pa, kid, to };
+  };
+  const put = (sim: Sim, v: Vill, to: Home) => {
+    expect(grabVillager(sim, v)).toBe(true);
+    const held = sim.S.held!;
+    sim.S.held = null;
+    land(sim, held, to.x + 0.5, to.y + 0.5, false);
+  };
+  it('someone married brings the family along, and they stay', () => {
+    const { sim, ma, pa, kid, to } = family(4);
+    put(sim, ma, to);
+    expect([ma, pa, kid].map((v) => v.home)).toEqual([to.id, to.id, to.id]);
+    run(sim, 30);
+    expect([ma, pa, kid].map((v) => v.home)).toEqual([to.id, to.id, to.id]);
+  });
+  it('a child brings mother and father', () => {
+    const { sim, ma, pa, kid, to } = family(4);
+    put(sim, kid, to);
+    expect([ma, pa, kid].map((v) => v.home)).toEqual([to.id, to.id, to.id]);
+  });
+  it('with no room for them all nobody moves, and you are told why', () => {
+    const { sim, b, ma, pa, kid, to } = family(1);
+    put(sim, ma, to);
+    expect([ma, pa, kid].map((v) => v.home)).toEqual([b.id, b.id, b.id]);
+    expect(sim.drain().find((e) => e.k === 'toast')).toMatchObject({ msg: `${nameOf(ma)} won't leave the family behind, and there is no room here for all 3` });
+  });
+});
+
 describe('love and children', () => {
   it('a couple with room at home has children, who carry both their names', () => {
     const sim = village(), S = sim.S, { b, ma, pa } = couple(sim);

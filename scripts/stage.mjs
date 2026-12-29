@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 export async function openStage({ width = 1280, height = 800, scale = 1, query = '&seed=42&q=high', save = null, init = null, sandbox = true, port = 4190 + Math.floor(Math.random() * 700) } = {}) {
   const { chromium } = require('playwright');
   mkdirSync('shots', { recursive: true });
-  const server = await createServer({ server: { port, strictPort: true, hmr: false }, logLevel: 'error' });
+  const server = await createServer({ server: { port, strictPort: true, hmr: false, fs: { strict: false } }, logLevel: 'error' });
   await server.listen();
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const errors = [];

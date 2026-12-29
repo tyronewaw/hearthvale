@@ -13,7 +13,7 @@ import type { SimEvent, SparkKind } from './events';
 import { awe, feeling, gainPower, harm } from './belief';
 import { mark } from './land';
 import { canGrow, faceHome, homeAtWork, workOn, workside } from './homes';
-import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, passAway, reborn, restingPlace, reunion, years } from './people';
+import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, passAway, reborn, restingPlace, reunion, settleIn, years } from './people';
 import { freeTile } from './gather';
 import { stepCall, stepHerd, underPalm, type HandOnLand } from './palm';
 import { hash2, type Rng } from './rng';
@@ -1379,8 +1379,8 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
     } else say(`${def.name} is full (${def.cap} workers)`);
   } else {
     const b = c.bmap[t];
-    if (b && b.kind === 'home' && b.tribe === v.tribe && !thrown && (b.id === v.home || b.pop + 1 <= BMAX[b.lv]!)) {
-      moveIn(c, v, b);
+    const there = b && b.kind === 'home' && b.tribe === v.tribe && !thrown ? settleIn(c, v, b) : 'full';
+    if (there === 'in') {
       v.in = v.type === 'resident';
       v.dizzy = 0;
       spark(c, x, y, 'heart', 1);
@@ -1389,7 +1389,7 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
     }
     // carried a long way from home, a grown-up takes it that you want them to settle there
     const own = homeById(S, v.home);
-    if (own && !thrown && v.type === 'resident' && isGrown(S, v) && tdist(own.x, own.y, x, y) > BALANCE.moveFar && canFound(c, v, tx, ty)) {
+    if (own && !thrown && there !== 'family' && v.type === 'resident' && isGrown(S, v) && tdist(own.x, own.y, x, y) > BALANCE.moveFar && canFound(c, v, tx, ty)) {
       moveOut(c, v);
       const mate = c.who.get(v.mate);
       if (mate && mate.type === 'resident' && mate.tribe === v.tribe && S.vills.includes(mate)) {
