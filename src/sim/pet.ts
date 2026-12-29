@@ -406,7 +406,7 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
     voice(c, 'petplay', P.x, P.y, a.v ?? 0);
     petVoice(c, 'play');
     givePower(S, 2);
-    awe(c, 'petplay', P.x, P.y, 6, BALANCE.awe.pet);
+    awe(c, 'petplay', P.x, P.y, 6, BALANCE.awe.pet, 1);
     for (const v of S.vills)
       if (!v.in && tdist(v.x, v.y, P.x, P.y) < 2) {
         v.wave = 1.5;
@@ -500,7 +500,7 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
     S.cheers.push({ x: tx, y: ty, t: 25 });
     petVoice(c, 'play');
     givePower(S, 3);
-    awe(c, 'petdance', P.x, P.y, 9, BALANCE.awe.pet);
+    awe(c, 'petdance', P.x, P.y, 9, BALANCE.awe.pet, 1);
     msg = `${P.name} danced for the village`;
   } else if (a.id === 'mischief') {
     if (k === 'sheep') {
@@ -534,8 +534,8 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
     spark(c, P.x, P.y, 'bang', 1);
   } else if (a.id === 'poop') S.poos.push({ x: P.x, y: P.y, t: 30 });
   P.xp += a.id === 'eat' ? 3 : 2;
-  if (a.id === 'trick' && P.trickCD === BALANCE.trickCooldown) awe(c, 'trick', P.x, P.y, 10, BALANCE.awe.trick);
-  else if (a.id === 'help' || a.id === 'mischief') awe(c, 'pet' + a.id, P.x, P.y, 6, BALANCE.awe.pet * 0.7);
+  if (a.id === 'trick' && P.trickCD === BALANCE.trickCooldown) awe(c, 'trick', P.x, P.y, 10, BALANCE.awe.trick, 1);
+  else if (a.id === 'help' || a.id === 'mischief') awe(c, 'pet' + a.id, P.x, P.y, 6, BALANCE.awe.pet * 0.7, a.id === 'help' ? 1 : -1);
   // the Red tribe notice: a kind pet impresses them, a naughty one puts them off
   if (a.id === 'dance' || a.id === 'play' || (a.id === 'trick' && P.trickCD === BALANCE.trickCooldown)) impress(c, P.x, P.y, 6, BALANCE.impressPet);
   else if (a.id === 'mischief') impress(c, P.x, P.y, 6, -BALANCE.impressPet);

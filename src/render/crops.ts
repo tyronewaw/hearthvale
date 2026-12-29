@@ -142,17 +142,28 @@ function windswept<T extends Material>(m: T): T {
     sh.uniforms.uNoise = groundUniforms.uNoise;
     sh.uniforms.uTime = groundUniforms.uTime;
     sh.uniforms.uEar = uEar;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float ear;\nuniform sampler2D uNoise;\nuniform float uTime, uEar;')
+    sh.uniforms.uLand = groundUniforms.uLand;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float ear;\nuniform sampler2D uNoise, uLand;\nuniform float uTime, uEar;')
       .replace('#include <color_vertex>', `#include <color_vertex>
-vColor.rgb *= mix(vec3(1.0), vec3(1.16, 1.02, 0.72), ear * min(1.0, uEar));`)
+vColor.rgb *= mix(vec3(1.0), vec3(1.16, 1.02, 0.72), ear * min(1.0, uEar));
+#ifdef USE_INSTANCING
+{ // a feared god's wheat is grey and dusty, a loved one's a little brighter
+  vec2 at = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+  float soul = textureLod(uLand, at / ${N}.0, 0.0).r * 2.55 - 1.28;
+  vColor.rgb = mix(vColor.rgb * (1.0 + 0.12 * clamp(soul, 0.0, 1.0)), dot(vColor.rgb, vec3(0.33)) * vec3(1.25, 0.93, 0.50), clamp(-soul * 1.3, 0.0, 1.0) * 0.85);
+}
+#endif`)
       .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
 #ifdef USE_INSTANCING
 {
   if (ear > 0.5 && uEar < 0.1) transformed.y = 0.0; // cut
   vec2 at = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+  // on feared ground it stands short and droops, and here and there it has failed
+  float poor = clamp(-(textureLod(uLand, at / ${N}.0, 0.0).r * 2.55 - 1.28) * 1.3 - 0.1, 0.0, 1.0), luck = fract(sin(dot(floor(at * 16.0), vec2(12.9898, 78.233))) * 43758.5);
+  transformed.y *= luck < poor * 0.34 ? 0.0 : 1.0 - poor * (0.25 + 0.3 * luck);
   float gust = textureLod(uNoise, at / 11.0 - vec2(uTime * 0.085, uTime * 0.05), 1.0).r;
   float h = max(position.y, 0.0) / 0.34;
-  float lean = (0.085 * smoothstep(0.32, 0.72, gust) + 0.012 * sin(uTime * 3.1 + at.x * 5.0 + at.y * 3.0)) * h * h;
+  float lean = poor * 0.10 * h * h + (0.085 * smoothstep(0.32, 0.72, gust) + 0.012 * sin(uTime * 3.1 + at.x * 5.0 + at.y * 3.0)) * h * h;
   vec2 x = normalize(instanceMatrix[0].xz);
   transformed.xz += vec2(dot(x, vec2(0.84, 0.54)), dot(vec2(-x.y, x.x), vec2(0.84, 0.54))) * lean;
   transformed.y -= lean * h * 0.35;
