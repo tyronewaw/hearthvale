@@ -20,6 +20,11 @@ export const skyUniforms = {
   uMoonLit: { value: new Vector3(0, 0, 1) },
   /** Sunrise and sunset: how strong the fire along the horizon is (x), and how far the sun has sunk below it (y). */
   uDusk: { value: new Vector2() },
+  /** The air at dawn and dusk: aglow on the sun's side of the sky, violet with the planet's own shadow on the other. */
+  uGlow: { value: new Color('#f7b56c') },
+  uShade: { value: new Color('#9a86b4') },
+  /** The horizon the way the camera is facing: what far-off things fade into. */
+  uHaze: { value: new Color() },
   /** The face of the sun: white-hot by day, a soft gold and then orange as it goes down. */
   uDisc: { value: new Color() },
   /** Turns the heavens: the way the band of faint stars runs across the sky. */
@@ -31,7 +36,7 @@ export const skyNoise = { uNoise: groundUniforms.uNoise, uTime: groundUniforms.u
 
 /** GLSL: the sky's colour in a direction. `detail` 0 leaves the clouds soft (for reflections). */
 export const SKY_GLSL = /* glsl */ `
-uniform vec3 uTop, uHorizon, uSunCol, uSun, uCloudHi, uCloudLo, uMoon, uMoonLit, uDisc, uBand;
+uniform vec3 uTop, uHorizon, uSunCol, uSun, uCloudHi, uCloudLo, uMoon, uMoonLit, uDisc, uBand, uGlow, uShade;
 uniform vec2 uDusk;
 uniform float uMoonUp, uStars, uSpread;
 /** How much high cloud lies in a direction (r), and how lit it is (g). */
@@ -44,9 +49,24 @@ vec2 skyCloud(vec3 d, float soft) {
   float n2 = textureLod(uNoise, q + normalize(uSun.xz + 1e-4) * 0.018, 1.5).r * 0.68 + 0.16;
   return vec2(smoothstep(0.52, 0.8, n) * smoothstep(0.0, 0.16, d.y), clamp(0.62 + (n - n2) * 3.0, 0.0, 1.0));
 }
+/** The sea of cloud the planet floats over, seen from high up: how much (r), and how lit (g). */
+vec2 skyBed(vec3 d) {
+  vec2 p = d.xz / (0.2 - d.y) + uTime * vec2(0.0016, 0.0007);
+  float w = textureLod(uNoise, p * 0.11, 1.0).r;
+  vec2 q = p * vec2(0.34, 0.44) + w * 0.2;
+  float n = textureLod(uNoise, q, 1.0).r * 0.56 + textureLod(uNoise, q * 2.7 + 0.21, 0.0).g * 0.27 + textureLod(uNoise, q * 7.3 + 0.6, 0.0).r * 0.17;
+  vec2 to = normalize(uSun.xz + 1e-4) * 0.03;
+  float n2 = textureLod(uNoise, q + to, 1.0).r * 0.56 + textureLod(uNoise, (q + to) * 2.7 + 0.21, 0.0).g * 0.27 + 0.085;
+  return vec2(smoothstep(0.38, 0.64, n) * smoothstep(-0.12, -0.42, d.y), clamp(0.45 + (n - n2) * 4.0, 0.0, 1.0));
+}
+/** The horizon's colour towards \`side\`: 1 where the sun is, -1 straight away from it. */
+vec3 skyRim(float side) {
+  return mix(mix(uHorizon, uGlow, smoothstep(0.1, 1.0, side) * uDusk.x * (1.0 - uDusk.y) * 0.7), uShade * dot(uHorizon, vec3(0.75)), smoothstep(0.35, -0.8, side) * uDusk.x * 0.75);
+}
 vec3 skyColour(vec3 d, float detail) {
   // at dusk and by night the sky deepens faster, so the little of it you see over the hills has a slope of colour
-  vec3 c = mix(uHorizon, uTop, pow(smoothstep(mix(-0.13, -0.02, smoothstep(0.34, 0.7, uSpread)), uSpread, d.y), 0.65));
+  float side = dot(normalize(d.xz + 1e-5), normalize(uSun.xz + 1e-5));
+  vec3 c = mix(skyRim(side), uTop, pow(smoothstep(mix(-0.13, -0.02, smoothstep(0.34, 0.7, uSpread)), uSpread, d.y), 0.65));
   float s = max(dot(d, uSun), 0.0);
   c += uSunCol * (pow(s, 6.0) * 0.16 + pow(s, 48.0) * 0.3);
   // sunset: a fire along the horizon under the sun, spreading wide and staying low
@@ -84,6 +104,12 @@ vec3 skyColour(vec3 d, float detail) {
   c = mix(c, mix(uCloudLo, uCloudHi, clamp(cl.y + shine, 0.0, 1.0)) * (1.0 + pow(m, 40.0) * uMoonUp * 0.9), cover * mix(0.22, 0.82, detail));
   // below the planet's edge the sky deepens, so the haze stands out as a rim of light
   c = mix(c, uTop, smoothstep(-0.04, -0.75, d.y) * 0.62 * (1.0 - low * uDusk.x * pow(along, 5.0)));
+  if (detail > 0.5 && d.y < -0.1) {
+    vec2 bed = skyBed(d);
+    // at dusk the tops catch fire on the sun's side, over undersides already in shadow
+    vec3 lit = mix(uCloudHi, uGlow * 1.25, smoothstep(-0.2, 0.9, side) * uDusk.x);
+    c = mix(c, mix(mix(uCloudLo, uTop, 0.35 + 0.3 * uDusk.x), lit, bed.y), bed.x * mix(0.58, 0.34, uStars));
+  }
   // the sun itself: a small fierce disc by day, a big soft-edged one as it goes down
   float sd = acos(clamp(dot(d, uSun), -1.0, 1.0)) / ${SUN_R.toFixed(4)};
   c += uDisc * pow(s, 260.0) * 0.16 * uDusk.x * min(uSunCol.r * 1.5, 1.0) * (1.0 - cover * 0.6);

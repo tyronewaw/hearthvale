@@ -161,6 +161,8 @@ export class Sprites {
 mvPosition.xy += mat2(sC, sS, -sS, sC) * position.xy * vec2(1.0, sLook.w) * (sLook.x > 7.5 ? min(sAt.w, -mvPosition.z * 0.024) : sAt.w); // glints stay small however near
 gl_Position = projectionMatrix * mvPosition;`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vTone;')
+        // cloud and smoke are pale already, so the haze takes them only a little
+        .replace('#include <fog_fragment>', '#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth) * 0.35);\n#endif')
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vTone.rgb;\ndiffuseColor.a *= vTone.a;');
     });
     this.mesh = new Mesh(this.geo, m);
