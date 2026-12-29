@@ -203,7 +203,8 @@ def hen(stage=1):
         u, v = x / w, np.maximum(y, 0) / h
         e = 1.8 if up else 2.0
         k = (u ** e + v ** e + 1e-9) ** (1 / e)
-        d = np.maximum((k - 1) * np.minimum(w, h), -y - 0.0004)
+        a, b, r = (k - 1) * np.minimum(w, h), -y - 0.0004, 0.0026  # its edge is rounded: a knife edge comes out torn
+        d = np.minimum(np.maximum(a, b), -r) + np.hypot(np.maximum(a + r, 0), np.maximum(b + r, 0))
         end = zr + bl * (1.0 if up else 0.86)
         return np.maximum(np.maximum(d, q[..., 2] - end), zr - bl * 0.42 - q[..., 2]) * hs
 
@@ -221,8 +222,8 @@ def hen(stage=1):
     for t in (0.15, 0.6):  # the two halves of the beak are quite separate
         S.crisp.append((A3(P_(0, float(ly(zr + bl * t)), zr + bl * t)), 0.036 * hs, 0.003))
     with S.tagged("mouth"):
-        S.ball(P_(0, by - 0.002, zr + bl * 0.00), R(0.0170 * bw, 0.0100, bl * 0.62), "head", 0.004, "-")
-        S.ball(P_(0, by - 0.0055, zr - bl * 0.02), R(0.0140 * bw, 0.0068, bl * 0.60), "jaw", 0.004, "-")
+        S.ball(P_(0, by - 0.002, zr + bl * 0.00), R(0.0138 * bw, 0.0088, bl * 0.44), "head", 0.004, "-")
+        S.ball(P_(0, by - 0.0055, zr - bl * 0.02), R(0.0124 * bw, 0.0060, bl * 0.46), "jaw", 0.004, "-")
     with S.tagged("tongue"):
         S.path([P_(0, by - 0.0135, zr - bl * 0.34), P_(0, by - 0.0105, zr + bl * 0.10), P_(0, by - 0.0085, zr + bl * 0.42)], [0.0088 * hs, 0.0084 * hs, 0.0046 * hs], "jaw", 0.004)
 

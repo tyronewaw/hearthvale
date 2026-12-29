@@ -296,7 +296,7 @@ export class Buildings {
       tmpC.copy(s.tribe === 1 ? RED_C : BLUE_C);
       ((s.clay && this.clayStructs[s.k]) || this.structs[s.k]).draw(base, lodAt(base.elements), building ? builtTo(tmpC, up01 * model.h) : tmpC);
       if (building) continue;
-      if (night > 0.05 && !model.fire && np < this.pools.instanceMatrix.count) {
+      if (night > 0.05 && (s.k === 'nursery' || s.k === 'fish') && np < this.pools.instanceMatrix.count) {
         l4.compose(v3.set(base.elements[12]!, base.elements[13]! + 0.03, base.elements[14]!), q4.setFromAxisAngle(up, s.id * 2.4), s3.set(model.r * 2.7 * k, 1, model.r * 2.5 * k));
         this.pools.setMatrixAt(np++, l4);
       }

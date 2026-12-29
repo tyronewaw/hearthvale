@@ -380,7 +380,10 @@ const doorstep = (b: Home): [number, number] => {
   return [wrap(b.x + 0.5 + dx * r), wrap(b.y + 0.5 + dy * r)];
 };
 
-/** Step round a building that is in the way instead of through its walls (unless they're going inside). */
+/** How far out people pass a boulder, and the trunk of a tree. */
+const ROCK_GIRTH = 0.44, TRUNK_GIRTH = 0.17;
+
+/** Step round a building, boulder or tree that is in the way instead of through its walls (unless they're going inside). */
 function roundabout(c: Ctx, w: Vill, nx: number, ny: number, step: number): [number, number] {
   const X = Math.floor(nx), Y = Math.floor(ny);
   let hit: Home | Struct | null = null, cx = 0, cy = 0, r = 0;
@@ -392,7 +395,17 @@ function roundabout(c: Ctx, w: Vill, nx: number, ny: number, step: number): [num
     if (hit) return [nx, ny]; // squeezed between two: slip through
     [hit, cx, cy, r] = [b, bx, by, R];
   }
-  if (!hit) return [nx, ny];
+  // boulders too, and the trunks of trees
+  for (let j = -1; !hit && j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const t = idx(X + i, Y + j), R = c.S.rock[t] ? ROCK_GIRTH : c.S.tree[t] ? TRUNK_GIRTH : 0, bx = X + i + 0.5, by = Y + j + 0.5;
+    if (c.S.rock[t] && tdist(w.tx, w.ty, bx, by) < R) { // nobody is going to stand inside a boulder: beside it will do
+      const a = Math.atan2(wd(by, w.y), wd(bx, w.x));
+      w.tx = wrap(bx + Math.cos(a) * (R + 0.06));
+      w.ty = wrap(by + Math.sin(a) * (R + 0.06));
+    }
+    if (R && tdist(nx, ny, bx, by) < R && tdist(w.tx, w.ty, bx, by) >= R + 0.05) [r, cx, cy] = [R, bx, by];
+  }
+  if (!r) return [nx, ny];
   const d = tdist(w.x, w.y, cx, cy), a = Math.atan2(wd(cy, w.y), wd(cx, w.x)), to = Math.atan2(wd(cy, w.ty), wd(cx, w.tx));
   const side = Math.sin(to - a) < 0 ? -1 : 1, rr = Math.min(r, Math.max(d, 0.1) + step), a2 = a + (side * step) / rr;
   return [cx + Math.cos(a2) * rr, cy + Math.sin(a2) * rr];

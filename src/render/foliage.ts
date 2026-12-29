@@ -140,8 +140,14 @@ function core(p: Part, g: BufferGeometry, shade: (y: number) => number): void {
 type Blob = readonly [x: number, y: number, z: number, r: number];
 
 /** A leafy crown over several round clumps. `n` cards in all, each `size` across (half-width). */
-export function leafyCrown(blobs: readonly Blob[], n: number, size: number, seed: number, round = 1): BufferGeometry {
+export function leafyCrown(clumps: readonly Blob[], n: number, size: number, seed: number, round = 1): BufferGeometry {
   const p = part(), R = new Rng(seed), mid = v();
+  // no clump is a ball: smaller sprays break out of each, most of them upwards and outwards, and leave the outline ragged
+  const blobs: Blob[] = clumps.map((b) => [...b] as Blob), way = new Rng(seed + 77);
+  for (const [x, y, z, r] of clumps) for (let i = 0; i < 3; i++) {
+    const a = Math.atan2(z, x) + (way.next() - 0.5) * 3.4 + i * 2.1, up = -0.25 + way.next() * 0.95, f = Math.sqrt(1 - Math.min(0.9, up * up)), far = r * (0.86 + way.next() * 0.3);
+    blobs.push([x + Math.cos(a) * f * far, y + up * far, z + Math.sin(a) * f * far, r * (0.30 + way.next() * 0.22)]);
+  }
   let area = 0, lo = 1e9, hi = -1e9;
   for (const [x, y, z, r] of blobs) {
     mid.add(v().set(x, y, z).multiplyScalar(r * r));
@@ -157,21 +163,21 @@ export function leafyCrown(blobs: readonly Blob[], n: number, size: number, seed
   };
   for (const [x, y, z, r] of blobs) {
     // a small dark heart: deep shade seen through the gaps, never a ball showing at the rim
-    const g = new IcosahedronGeometry(r * (round ? 0.62 : 0.72), round).translate(x, y, z);
-    core(p, g, (yy) => 0.16 + 0.2 * Math.max(0, (yy - lo) / (hi - lo)));
+    const g = new IcosahedronGeometry(r * (round ? 0.52 : 0.68), round).scale(1, 0.8, 1).translate(x, y, z);
+    if (r > 0.105) core(p, g, (yy) => 0.24 + 0.24 * Math.max(0, (yy - lo) / (hi - lo)));
   }
   for (const b of blobs) {
-    const [x, y, z, r] = b, c = v().set(x, y, z), k = Math.max(4, Math.round((n * r * r) / area)), turn = R.next() * 6.28;
+    const [x, y, z, r] = b, c = v().set(x, y, z), k = Math.max(4, Math.round((n * r * r) / area)), turn = R.next() * 6.28, wide = 0.9 + R.next() * 0.3, tall = 0.74 + R.next() * 0.3;
     for (let i = 0; i < k; i++) {
       // evenly spread directions (a golden spiral), jittered
       const h = 1 - (2 * (i + 0.5)) / k, a = i * 2.39996 + turn, s = Math.sqrt(1 - h * h);
       const d = v().set(Math.cos(a) * s + (R.next() - 0.5) * 0.3, h * 0.96 + 0.04, Math.sin(a) * s + (R.next() - 0.5) * 0.3).normalize();
-      const q = c.clone().addScaledVector(d, r * (0.68 + R.next() * 0.36));
+      const q = c.clone().addScaledVector(v().set(d.x * wide, d.y * tall, d.z * (2 - wide)), r * (R.next() < 0.14 ? 1.12 + R.next() * 0.22 : 0.64 + R.next() * 0.4));
       // skip cards buried inside another clump
       if (blobs.some((o) => o !== b && Math.hypot(q.x - o[0], q.y - o[1], q.z - o[2]) < o[3] * 0.72)) continue;
       const tip = d.clone().add(v().set(R.next() - 0.5, R.next() - 0.5, R.next() - 0.5).multiplyScalar(0.75)).normalize();
       const u = v().crossVectors(tip, Math.abs(tip.y) > 0.9 ? v().set(1, 0, 0) : v().set(0, 1, 0)).normalize(), w = v().crossVectors(tip, u), roll = R.next() * 6.28;
-      const uu = u.clone().multiplyScalar(Math.cos(roll)).addScaledVector(w, Math.sin(roll)), ww = v().crossVectors(tip, uu), sz = size * (0.82 + R.next() * 0.36);
+      const uu = u.clone().multiplyScalar(Math.cos(roll)).addScaledVector(w, Math.sin(roll)), ww = v().crossVectors(tip, uu), sz = size * (0.66 + 0.7 * Math.pow(R.next(), 1.4));
       card(p, q, uu.multiplyScalar(sz), ww.multiplyScalar(sz), (e) => e.clone().sub(mid).normalize().lerp(e.clone().sub(c).normalize(), 0.5).normalize(), ((lift) => (e: Vector3) => shade(e) * lift)(0.8 + 0.34 * R.next()));
     }
   }
@@ -236,7 +242,7 @@ export function trunkGeo(h: number, r: number, crown: readonly Blob[], seed: num
     out.push(g);
   };
   const top = v().set((R.next() - 0.5) * 0.1 * h, h, (R.next() - 0.5) * 0.1 * h);
-  limb(v().set(0, -0.12, 0), top, r, r * 0.62, 7, 1.1);
+  limb(v().set(0, -0.12, 0), top, r, r * 0.46, 7, 1.1);
   // a bough to the heart of every clump of leaves, forking off the trunk at different heights
   crown.forEach(([x, y, z], i) => {
     const s = top.clone().multiplyScalar(0.66 + ((i * 0.37) % 0.3)), e = v().set(x, y, z), mid = s.clone().lerp(e, 0.5).add(v().set(x * 0.18, -0.03, z * 0.18));

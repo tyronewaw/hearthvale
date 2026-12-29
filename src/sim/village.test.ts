@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import { BMAX } from './defs';
 import { Sim, growthMultiplier, homeGrowth } from './sim';
-import { calcCrops, fields, footprint, land, levelFor, mkV, newHome, placeStruct, popCount, rebuildMap, recheck, sizeOf, validSite } from './village';
+import { calcCrops, fields, footprint, land, levelFor, mkV, moveTo, newHome, placeStruct, popCount, rebuildMap, recheck, sizeOf, validSite } from './village';
 import { emptyState } from './worldgen';
 import { DAY, N, TICK, idx } from './world';
 
@@ -256,5 +256,21 @@ describe('bigger buildings (2×2)', () => {
     const v = mkV(sim, 'settler', 5, 5);
     land(sim, { k: 'v', v }, 21.8, 21.8, false); // the far corner tile
     expect(v.job).toBe(farm.id);
+  });
+});
+
+describe('walking', () => {
+  it('goes round a boulder, and stands beside one rather than in it', () => {
+    const sim = flatSim(), S = sim.S;
+    S.rock[idx(20, 20)] = 2;
+    const w = mkV(sim, 'settler', 17.5, 20.5);
+    [w.tx, w.ty] = [23.5, 20.55];
+    let near = 9;
+    for (let i = 0; i < 200 && !moveTo(sim, w, TICK, 1, false); i++) near = Math.min(near, Math.hypot(w.x - 20.5, w.y - 20.5));
+    expect(near).toBeGreaterThan(0.4);
+    expect(w.x).toBeCloseTo(23.5, 1);
+    [w.tx, w.ty] = [20.6, 20.5];
+    for (let i = 0; i < 200 && !moveTo(sim, w, TICK, 1, false); i++);
+    expect(Math.hypot(w.x - 20.5, w.y - 20.5)).toBeGreaterThan(0.4);
   });
 });
