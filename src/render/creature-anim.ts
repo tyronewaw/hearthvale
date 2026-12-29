@@ -510,7 +510,7 @@ export class Animator {
     // ---- eyes and lids ----
     if ((this.blink -= m.dt) < -0.16) this.blink = 1.6 + hash(Math.floor(m.time * 3)) * 4;
     const blinkShut = this.blink < 0 ? sin((-this.blink / 0.16) * PI) : 0;
-    const shut = max(blinkShut, min(1, lid + ({ monkey: [0, 0.03, 0.16], sheep: [-0.1, 0.12, 0.13], chicken: [-0.17, 0, 0] }[this.kind][this.stage]!) + m.sleepy * 0.3)), E = this.c.rig.eyes;
+    const shut = max(blinkShut, min(1, lid + ({ monkey: [0, 0.03, 0.16], sheep: [-0.1, 0.12, 0.13], chicken: [-0.17, -0.12, 0] }[this.kind][this.stage]!) + m.sleepy * 0.3)), E = this.c.rig.eyes;
     const dart = (hash(Math.floor(m.time * 0.7)) - 0.5) * 0.3 * (1 - this.lookW);
     const far = this.kind === 'sheep' && this.stage === 0 ? 0.27 : 0.42;
     this.c.eyes.forEach((e, i) => {
@@ -714,8 +714,9 @@ function stance(m: Mood, a: Animator, shifts = 1): Pose {
     p.hip = [sway * 0.03 + (proud || chick ? 0 : -0.1), -0.03 - tired * 0.08, 0.02];
     p.hipR = [chick ? 0.04 : -0.02 - proud * 0.1, sway * 0.03, proud || chick ? 0 : 0.05];
     p.set('spine', -0.02 - proud * 0.05 + tired * 0.1).set('chest', -0.02 - proud * 0.15 - br * 0.02, 0, proud || chick ? 0 : -0.04).set('neck', 0.05 - proud * 0.1 + o * 0.12, y * 0.2).set('head', 0.02 + proud * 0.2 - o * 0.12 + tired * 0.25, y * 0.4, n * (chick ? 0.36 : 0.22));
-    p.both('arm', 0.62 - chick * 0.58, 0, -0.26 + proud * 0.03 + br * 0.015 + chick * 0.22).both('fore', -0.92 + chick * 0.8, 0, -0.06)
-      .both('hand', 0.62 - chick * 0.5, 0, -0.05);
+    const hen = 1 - proud - chick; // (her wings hang like sleeves, a cock tucks his up)
+    p.both('arm', 0.62 - chick * 0.58 - hen * 0.42, 0, -0.26 + proud * 0.03 + br * 0.015 + chick * 0.22 + hen * 0.12).both('fore', -0.92 + chick * 0.8 + hen * 0.62, 0, -0.06)
+      .both('hand', 0.62 - chick * 0.5 - hen * 0.5, 0, -0.05);
     // a chick can't keep its wings still
     if (chick && !a.calm) p.both('arm', 0.04, 0, -0.04 + max(0, sin(t * 0.8) - 0.7) * (1.2 + sin(t * 40) * 1.0));
     p.foot.L = [-0.004, 0, 0.012];

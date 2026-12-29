@@ -72,7 +72,7 @@ export const lockUniforms = {
 export const IRIS = /* glsl */ `
   {
     float nv = abs(dot(normal, normalize(vViewPosition))), dark = (1.0 - smoothstep(0.05, 0.20, dot(diffuseColor.rgb, vec3(0.33)))) * smoothstep(0.9, 1.5, (diffuseColor.g + diffuseColor.b) / max(diffuseColor.r, 0.001));
-    totalEmissiveRadiance += mix(vec3(0.10, 0.05, 0.24), mix(vec3(0.02, 0.12, 0.24), vec3(0.03, 0.25, 0.15), smoothstep(0.6, 0.95, nv)), smoothstep(0.3, 0.7, nv)) * dark * 0.16 * crLight;
+    totalEmissiveRadiance += mix(vec3(0.10, 0.05, 0.24), mix(vec3(0.02, 0.12, 0.24), vec3(0.03, 0.25, 0.15), smoothstep(0.6, 0.95, nv)), smoothstep(0.3, 0.7, nv)) * dark * 0.16 * crLight * uIris;
   }`;
 
 /** What a feather looks like at t along it and x across it: cut to its outline, with a shaft, barbs and a coloured edge. */
@@ -174,6 +174,7 @@ uniform float uNature;
 uniform float uWet;
 uniform float crLight;
 uniform float uWarm;
+uniform float uIris;
 float lkHash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
   q += dot(q, q.yzx + 33.33);

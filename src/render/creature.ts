@@ -31,6 +31,8 @@ export interface Rig {
   grain?: number;
   /** How golden its shade is, 0..1. */
   warm?: number;
+  /** How much its dark feathers shimmer green and violet (1 for a cock, little for a hen). */
+  iris?: number;
   /** How far its hair gathers into broad pointed clumps, like leaves, 0..1. */
   clump?: number;
   /** How dark its hair is at the roots, 0..1 (1: no darker than the rest). */
@@ -264,10 +266,11 @@ float crShape(vec3 p, float kind, vec3 way, vec3 px, vec3 py, float run, out flo
   if (crKind > 6.5 && crKind < 7.5) ${IRIS}
   if (crKind > 7.5 || (crKind > 3.5 && crKind < 4.5)) totalEmissiveRadiance += diffuseColor.rgb * crLight * (crKind > 7.5 ? 0.22 : 0.07); // light finds its way into an open mouth
   if (crKind < 0.5) totalEmissiveRadiance += diffuseColor.rgb * vec3(0.55, 0.16, 0.10) * pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 2.5) * 0.4 * crLight;`)
-      .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float uRings;\nuniform float uTeeth[4];\nuniform float uGrain;\nuniform float uWarm;\nuniform float crLight;').replace('#include <lights_fragment_end>', WARM);
+      .replace('varying vec3 vMade;', 'varying vec3 vMade;\nuniform float uCrScale;\nuniform float uRings;\nuniform float uTeeth[4];\nuniform float uGrain;\nuniform float uWarm;\nuniform float uIris;\nuniform float crLight;').replace('#include <lights_fragment_end>', WARM);
     sh.uniforms.uCrScale = shared.uCrScale;
     sh.uniforms.uGrain = shared.uGrain;
     sh.uniforms.uWarm = shared.uWarm;
+    sh.uniforms.uIris = shared.uIris;
     sh.uniforms.uRings = shared.uRings;
     sh.uniforms.uTeeth = shared.uTeeth;
     sh.uniforms.crLight = shared.crLight;
@@ -280,6 +283,8 @@ const shared = {
   uGrain: { value: 1 },
   /** How golden the shade is, 0..1 (a chick's down). */
   uWarm: { value: 0 },
+  /** How green and violet dark feathers turn in the light. */
+  uIris: { value: 1 },
   /** How closely a horn is ringed. */
   uRings: { value: 1 },
   /** The row of teeth: how wide and how deep its arch is, where its middle lies, and the angle from one to the next. */
@@ -625,6 +630,7 @@ export class Creature {
     shared.uCrScale.value = scale;
     shared.uGrain.value = this.rig.grain ?? 1;
     shared.uWarm.value = this.rig.warm ?? 0;
+    shared.uIris.value = this.rig.iris ?? 1;
     shared.uRings.value = this.rig.rings ?? 1;
     if (this.rig.teeth) shared.uTeeth.value = this.rig.teeth;
     shared.crLight.value = 0.12 + 0.88 * day;
