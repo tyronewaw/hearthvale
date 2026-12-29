@@ -446,6 +446,8 @@ export function setTreeSwap(from: number, to: number, bloom: number): void {
  */
 function grove<T extends Material>(m: T, part: 'leaves' | 'wood' | 'woodshade' | 'nearshade' | 'farshade'): T {
   const shade = part.endsWith('shade'), cards = !part.startsWith('wood');
+  // (boughs above the cut draw in to the trunk, or they would lie flat across it like spokes)
+  const lopped = 'transformed.xz *= max(1.0 - max(transformed.y - top, 0.0) * 6.0, 0.0); transformed.y = min(transformed.y, top);';
   return extendShader(m, 'grove' + part, (sh) => {
     sh.uniforms.uClear = clearView;
     sh.uniforms.uEyeView = eyeView;
@@ -478,8 +480,12 @@ ${cards ? 'attribute vec4 card;' : ''}`).replace('#include <morphtarget_vertex>'
     float top = mix(1.75, -0.13, gone);
 ${cards ? `    bool light = card.w > 1.9;
     float t = light ? card.w - 2.0 : card.w, here = ${part === 'nearshade' ? 'step(w, 0.5)' : part === 'farshade' ? '1.0 - step(w, 0.5)' : 'light ? w : 1.0 - w'};
-    if (t > 1.2) { transformed *= step(0.5001, here); transformed.y = min(transformed.y, top); } // its dark heart, or its trunk: not a leaf
-    else transformed = mix(card.xyz, transformed, clamp((here * 1.25 - t) * 4.0, 0.0, 1.0) * clamp((top - card.y) * 5.0 + 1.0 - t * 0.8, 0.0, 1.0));` : '    transformed *= step(w, 0.5);\n    transformed.y = min(transformed.y, top);'}
+    if (t > 1.2) { // its dark heart, which goes just ahead of the leaves round it, or its trunk
+      transformed *= step(0.5001, here);
+      if (uv.x < 1.5) transformed = mix(card.xyz, transformed, clamp((top - card.y) * 7.0, 0.0, 1.0));
+      else { ${lopped} }
+    }
+    else transformed = mix(card.xyz, transformed, clamp((here * 1.25 - t) * 4.0, 0.0, 1.0) * clamp((top - card.y) * 5.0 + 1.0 - t * 0.8, 0.0, 1.0));` : `    transformed *= step(w, 0.5);\n    ${lopped}`}
     // one that a miracle has just called up springs out of the ground, a little too far, and settles
     float age = (uNowT - texelFetch(uBorn, ivec2(mod(instanceMatrix[3].xz, ${N}.0)), 0).r) / 2.4;
     if (age < 1.0) {
