@@ -1,30 +1,38 @@
 # Hearthvale
 
-A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and keyboard first; phones only need to keep working, with no new phone-specific work). It looks like Populous: The Beginning (a small curved planet, round thatched huts, little tribespeople) and plays like Black & White 2 (a physical god hand, a creature you raise and teach). The style is stylised low-poly with soft light. Villagers live, have families and, like Black & White 2's, die of old age (a switch: `RULES.death`); nothing else kills.
+**A cosy god game that plays and feels like Black & White 2, where your kindness or cruelty shapes your creature and your world.**
+(The user's direction, agreed 2026-12-29. Check every piece of work against this sentence.)
 
-- **Design reference:** `legacy/index.html` is the original 2D pixel prototype, unchanged and playable at `/legacy/`. When porting a rule, read it there first; it is the spec.
-- **Plan:** an 8-phase rebuild; each phase ends playable and gets its own branch and PR. Done so far: phase 1 (curved wrap-around terrain and land editing), phase 2 (water, sky, day/night, seasons, shadows, trees), phase 3 (huts, villagers, growth, economy, building, saves), phase 4 (the 3D god hand with Rapier physics throws), phase 5 (the god pet) and phase 6 (blessings, quests, sound, prototype save migration). Phase 7 (performance: chunk frustum culling with the bend, tree LOD) and phase 8 (installable PWA that plays offline) are done; all eight planned phases are merged to main. The user chose these and they were built after that:
-  - phase 9: pet pen and more tricks
-  - phase 10: the Red tribe, won over Black & White style
-  - phase 11: land borders on the ground, Red festivals and shrine
-  - phase 12: pets look different at each growth stage
-  - phase 13: detailed tribal buildings, tribe colours, construction stages
-  - phase 14: bigger buildings (2×2 work buildings, a compound for the great lodge)
-  - phase 15: villager voices (made-up language; 48 lines made with VoxCPM2 by Claude in the cloud, at the user's request)
-  - phase 16: pet sounds (cartoon sheep, monkey and hen; 42 clips made the same way, pitched by growth stage)
-  - phase 17: real sheep and hen sounds cut from public-domain recordings (the user asked for "royalty free noises… then change
-    pitch", then picked the mix: real sheep and hen, cartoon monkey)
-  - phase 18: the "vibe pass" towards Black & White / Populous (the user's ask): smooth, painted rolling terrain, warmer light,
-    a gradient sky, and models made in Blender by Claude in the cloud (villagers, huts, the god hand, trees, the pets).
-  - phase 19: the art pass (the user's ask: "go over each inch of the game", to a standard a professional would be impressed by):
-    painted ground with paths and snow, real grass, new trees, sea, sky, haze and soft shading, furry pets, mountains, a new
-    interface, festivals and rain rebuilt.
-  - phase 20: plays and feels like Black & White 2 (the user's ask: "keep reiterating until it plays and feels like black and white 2",
-    and "the models are lacking, they need looping until you can hold them against B&W2's pet models and say they're better"):
-    every model sculpted anew (pets, villagers, buildings, the hand), a hand you can feel, a leash, blessings you hold and throw,
-    a god with a nature and two voices to argue about it, and a village that lives.
-  - phase 21: the pets again ("looping until you can hold them against B&W2's pet models and say they're better"), this time judged beside
-    real pictures of that game: all nine sculpted anew with loose hair and feathers, muscle, great hands, and faces, mouths and dances of their own.
+**The focus right now: make what is already there work well.** In the user's words: "The systems need to work first, then maybe the story", and "this all needs checking over".
+Before starting something new, ask whether it makes an existing part of the game better to play. If it doesn't, it waits on the road map.
+
+It runs in the browser, **for PC** (the user's decision: mouse and keyboard first; phones only need to keep working, with no new phone-specific work). It looks like Populous: The Beginning
+(a small curved planet, round thatched huts, little tribespeople) and plays like Black & White 2 (a physical god hand, a creature you raise and teach). The style is stylised low-poly with soft light.
+Villagers live, have families and, like Black & White 2's, die of old age (a switch: `RULES.death`); in the live game nothing else kills.
+
+## The stages
+The user, 2026-12-29: "categorise and stage each part of the game … miracles and buildings should be story gated e.g. planet 1 has a enemy deity that has a miracle we dont have and if we win we get it".
+
+1. **Systems first (now).** Hand, creature, village, building, miracles, belief, nature, land, menu: each played through, checked and made to work well, with the models brought up to their drawings.
+2. **War and rivals.** Designed and partly built, held until the systems are sound. "Soldiers can die" is the user's choice: families mourn, children are never harmed, and a switch turns it off.
+3. **Story.** A planet at a time, each with a rival god. Some miracles and buildings are not there from the start: a rival holds them, and winning that planet wins them.
+   So don't assume that every miracle or building is open from the first minute; ask one place whether it is, as `inPlay(id)` does today.
+
+- **Old villages need not be kept** ("I dont mind losing village progress"). Don't hold back a better design for the sake of an old save. A save still has to open or be turned away
+  kindly, never crash, and nobody's world is wiped without need: `rescue` and the shelf of worlds stay.
+- **Where the detail is:** the design document and road map (`plan/hearthvale-game-design-document.md` in the project's files) say what each system should do, what comes next and when a piece is done.
+
+## What is built
+- **Design reference:** `legacy/index.html` is the original 2D pixel prototype, unchanged and playable at `/legacy/`. When porting a rule, read it there first; it is the spec for the rules that came from it.
+- **Live** (everything below is in the game): phases 1 to 8, the rebuild in 3D: the curved wrap-around planet, water, sky and seasons, huts and villagers, the god hand with thrown physics, the creature, blessings, quests,
+  sound, speed, and offline play. Then, all chosen by the user:
+  - phases 9 to 12: the creature's pen and tricks, the Red tribe won over Black & White style, land borders, a different look at each growth stage
+  - phases 13 and 14: detailed tribal buildings built in stages, and bigger ones (2×2 work buildings, a compound for the great lodge)
+  - phases 15 to 17: villager voices (a made-up language, made with VoxCPM2 by Claude), and creature sounds: real sheep and hen from public-domain recordings, a cartoon monkey
+  - phases 18 and 19: the look: painted rolling ground with paths and snow, real grass, new trees, sea, sky, haze and soft shading (the user's ask: "go over each inch of the game", to a
+    standard a professional would be impressed by)
+  - phases 20 and 21: plays and feels like Black & White 2 ("keep reiterating until it plays and feels like black and white 2"): a hand you can feel, a leash, a god with a nature and two voices to argue about it;
+    and every model sculpted anew, "looping until you can hold them against B&W2's pet models and say they're better"
   - phase 22: the people, their homes and the creatures, after Black & White 2 (the user's asks): villagers who age, marry, have children and die of old
     age; belief and prayer power as in that game; all new villager bodies and movement; homes that grow in seven steps from a one-person tent;
     creatures that move like animals, and a test rack to watch them on; and models based on 2D character sheets, drawn first ("use character
@@ -36,7 +44,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
   - phase 24: the first of sixteen pieces the user ticked on the studio team's work plan: a sun that sets into the sea, a moon with phases, stars.
 
   - phase 25: "Same village, two gods" (the user's ask: a loved or feared god "like in black and white 2", and land that shows it). The first slice of the
-    design in the project's docs; good and evil miracles and buildings come next. War with the Reds comes after the miracles (the user, 29 Dec: "Miracles need a rework, think black and white two. Wars need implementing too").
+    design in the project's docs; the good and evil miracles came in phase 28, good and evil buildings are still to come.
 
   - phase 26: building as in Black & White 2 (the user's ask: "the building mechanics from black and white two as well, but maybe a setting to allow villagers to build or a mix, roads etc").
     Roads, homes and workplaces put where you want them, timber carried to each site, and a switch for who builds.
@@ -47,7 +55,7 @@ A cosy 3D god game for the browser, **for PC** (the user's decision: mouse and k
 
   - phase 28: the miracles again ("Miracles need a rework, think black and white two"): eight of them, each poured or thrown to do clearly different things,
     three that only a kind god is given and three that only a cruel one is, and a nature that takes ages to earn ("getting super good or super evil takes ages
-    and takes even longer to go the other way"). War comes next.
+    and takes even longer to go the other way").
 
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
@@ -265,7 +273,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Always check `--act trick,mischief,sleep,joy --view front,mug` after a change: raised arms, the open mouth and shut eyes are where faults show.
       Build several pets with one command; two running at once overwrite each other's `rig.json`.
     - **From a drawing** (phase 22). Each model is held to a 2D character sheet with rotations (`design/sheets/`, compare with `npm run turnaround`).
-      Done: all nine creatures. Still to draw: villagers (always clothed), homes, work buildings, the Red tribe.
+      Done: all nine creatures. Being drawn: villagers (always clothed). Still to draw: homes, work buildings, the Red tribe.
       The last three sheets were drawn by FLUX.2 klein 4B (Apache-2.0, runs on a CPU): first one front view from words alone, then the turnaround with that picture as its *only* reference
       (a second reference for the layout gets copied into the side views).
       - The old ram's beard has two bones of its own (`beard`, `beard1`) on the head, not the jaw, so it hangs and swings, and `trim` in rig.json thins the coloured edge of round feathers.
@@ -580,7 +588,10 @@ legacy/       the 2D prototype (design reference; do not edit)
 - Write tests for every ported rule in `src/sim/*.test.ts`. After changing render or input, run `npm run smoke` and look at the screenshots.
 - **Each meaningful change gets a proper check with Playwright** (the user's rule, 2026-12-29): play it with a real mouse and keys in the browser, look at the pictures, and add it to `npm run smoke` when it can break.
 - Record every third-party asset and its licence in `ASSETS.md`. Only CC0, or licences that allow redistribution, after checking.
-- Branch per phase (`phase-N-…`) and a draft PR. **The user said "just auto merge"**: once `npm run check`, `npm run smoke` and CI are green, mark the PR ready and merge it yourself (merge commit), then tell the user it's live. Pushing to `main` deploys to GitHub Pages (`.github/workflows/deploy.yml`); CI runs on branches and PRs.
+- **Going live is the user's yes.** Pushing to `main` puts the game live (GitHub Pages, `.github/workflows/deploy.yml`), so work on a branch with a draft PR (CI runs there), and once `npm run check`, `npm run smoke` and CI are green,
+  ask for the go-ahead on that PR with a decision card. With the yes: mark it ready, merge it with a merge commit, and tell the user it's live.
+- **Models follow drawings:** a 2D character sheet with rotations first, then the model (see *From a drawing*). People are always drawn and shown clothed.
+- Keep this file true: when a piece goes live or the user decides something, change it here in the same pull request.
 
 ## Prototype map (where to find rules in legacy/index.html)
 - constants: `BMAX`/`BTH` (home sizes and field thresholds), `ROLES`, `STRUCTS`, `TOOLS`, `PETS`, `HABITS`, `QUESTS`
