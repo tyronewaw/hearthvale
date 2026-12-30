@@ -12,7 +12,7 @@ import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
 import { hash2 } from '../sim/rng';
 import { isWater } from '../sim/terrain';
 import { centreX, centreY, sizeOf } from '../sim/village';
-import { CHUNK, CHUNKS, N, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
+import { CHUNK, CHUNKS, N, SMALL, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
 import { Buildings, scaleFor, type Plan } from './buildings';
@@ -542,8 +542,8 @@ export class GameRenderer {
 
     const { fx, fz } = this.rig;
     this.cull(fx, fz);
-    this.terrain.place(fx, fz, this.vis, this.rig.dist > 40);
     const cam = this.rig.camera.position;
+    this.terrain.place(fx, fz, this.vis, cam);
     this.flora.update(fx, fz, this.near, cam);
     this.maps.update(time, view.dt, view.crops);
     setClearView(this.rig.dist < 24 ? this.rig.dist : 0, this.rig.camera);
@@ -757,7 +757,7 @@ export class GameRenderer {
 
     const dist = this.rig.dist, fog = this.scene.fog as Fog;
     fog.near = dist * 0.95;
-    fog.far = dist * 1.0 + 48;
+    fog.far = dist + (N > SMALL ? 72 + 26 * this.rig.height : 48); // (there is further to see on a big planet)
     hazeAt.value.set(fog.near, fog.far);
 
     const hover = view.hover, tool = view.tool;

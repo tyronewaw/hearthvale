@@ -1,12 +1,12 @@
 // Finds stutter: flies round a grown village and times what the main thread does in every frame, then names the frames that ran long and what they were busy with.
 // The graphics card is not timed (there is none here), but what is sent to it is counted. Times are this machine's: compare them with each other, not with a real PC.
-// Usage: npm run hitches -- [--save village.json] [--frames 1200] [--q high] [--still]      (make a village with: SAVE=/tmp/village.json DAYS=6 npm run balance)
+// Usage: npm run hitches -- [--save village.json] [--frames 1200] [--q high] [--still] [--out]      (make a village with: SAVE=/tmp/village.json DAYS=6 npm run balance)
 import { openStage } from './stage.mjs';
 
 const argv = process.argv.slice(2), opts = {};
 for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) opts[argv[i].slice(2)] = argv[i + 1]?.startsWith('--') || argv[i + 1] === undefined ? true : argv[++i];
 const { page, finish } = await openStage({
-  width: 640, height: 400, query: `&seed=42&res=0.1&q=${opts.q ?? 'high'}`, save: opts.save ?? null,
+  width: 640, height: 400, query: `&seed=42&res=0.1&q=${opts.q ?? "high"}${opts.n ? `&n=${opts.n}` : ""}`, save: opts.save ?? null,
   init: () => {
     window.__now = performance.now.bind(performance);
     // what goes to the graphics card
@@ -20,7 +20,7 @@ const { page, finish } = await openStage({
   },
 });
 try {
-  const res = await page.evaluate(async ({ frames, still }) => {
+  const res = await page.evaluate(async ({ frames, still, out }) => {
     const hv = window.__hv, sim = hv.sim(), S = sim.S, R = hv.renderer, r = hv.rig, now = window.__now, spent = {}, log = [];
     if (S.vills.length < 60) { hv.setTime(45); S.wood = 300; S.food = 400; hv.ff(400); }
     /** Time a method, whoever calls it. */
@@ -41,14 +41,14 @@ try {
     for (let i = 0; i < frames; i++) {
       for (const k in spent) delete spent[k];
       window.__sent = 0; window.__made = 0;
-      if (!still) { const a = i / 180; r.fx = S.start[0] + Math.sin(a) * 9; r.fz = S.start[1] + Math.sin(a * 1.7) * 9; r.yaw = a * 0.8; r.zoom = 0.2 + 0.14 * Math.sin(a * 1.3); r.apply(); }
+      if (!still) { const a = i / 180; r.fx = S.start[0] + Math.sin(a) * 9; r.fz = S.start[1] + Math.sin(a * 1.7) * 9; r.yaw = a * 0.8; r.zoom = out ? 0.2 + (r.top - 0.2) * (0.5 - 0.5 * Math.cos(a * 1.8)) : 0.2 + 0.14 * Math.sin(a * 1.3); r.apply(); }
       const t = now();
       window.__step(16.7);
       log.push({ i, ms: now() - t, sent: window.__sent, made: window.__made, spent: { ...spent } });
       if (i % 30 === 0) await new Promise((f) => setTimeout(f)); // (let the garbage and the draw queue go)
     }
     return { log, people: S.vills.length, homes: S.homes.length };
-  }, { frames: Number(opts.frames ?? 1200), still: !!opts.still });
+  }, { frames: Number(opts.frames ?? 1200), still: !!opts.still, out: !!opts.out });
   const { log } = res, sorted = log.map((f) => f.ms).sort((a, b) => a - b), at = (p) => sorted[Math.floor(p * (sorted.length - 1))].toFixed(1);
   console.log(`${res.people} people, ${res.homes} homes, ${log.length} frames. Main thread: middle ${at(0.5)} ms, 95th ${at(0.95)}, 99th ${at(0.99)}, worst ${at(1)}`);
   const names = [...new Set(log.flatMap((f) => Object.keys(f.spent)))], mid = (l) => l.sort((a, b) => a - b)[Math.floor(l.length / 2)] ?? 0;

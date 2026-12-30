@@ -63,6 +63,18 @@ export function shadowOnly(m: InstancedMesh, live: (slice: number) => number): v
   m.onBeforeShadow = (_r, _o, _c, cam) => void (m.count = live(sight.slices.findIndex((s) => s.camera === cam)));
 }
 
+/** All of a mesh stands between these two distances from the camera: leave it out of the shadow maps that only shade nearer or further than that. */
+export function shadeBetween(m: InstancedMesh, from: number, to: number): void {
+  let n = 0;
+  m.onBeforeShadow = (_r, _o, _c, cam) => {
+    const s = sight.slices.find((e) => e.camera === cam);
+    n = m.count;
+    // (things off to the side are less deep into the picture than they are far away, and shadows run on a little)
+    if (s && (s.hi < from * 0.72 - 6 || s.lo > to + 6)) m.count = 0;
+  };
+  m.onAfterShadow = () => void (m.count = n);
+}
+
 /**
  * The shadows of many copies of one model: a simpler shape stands in for it, and each shadow map is
  * only given the ones whose shadow falls in it.

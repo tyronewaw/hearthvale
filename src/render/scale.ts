@@ -1,4 +1,4 @@
-import { N, idx, type State } from '../sim/world';
+import { SMALL, idx, type State } from '../sim/world';
 
 /**
  * Mapping from sim units to world units. One tile is 1×1 world units (x = tile x,
@@ -34,7 +34,7 @@ function curve(a: number, b: number, c: number, d: number, t: number): number {
 
 /** Where the waterline crosses the last step down into the sea wanders in and out a little, so coasts don't follow the tiles. */
 function wander(x: number, z: number): number {
-  const a = (x * 2 * Math.PI) / N, b = (z * 2 * Math.PI) / N;
+  const a = (x * 2 * Math.PI) / SMALL, b = (z * 2 * Math.PI) / SMALL; // (it comes round again just as well on a big planet)
   return (Math.sin(a * 13 + b * 9) + Math.sin(b * 17 - a * 6 + 1.7) + Math.sin(a * 27 + b * 22 + 0.6) * 0.8 + Math.sin(b * 31 - a * 25 + 3.1) * 0.8) / 3.6;
 }
 

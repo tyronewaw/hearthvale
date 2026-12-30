@@ -13,7 +13,7 @@ for (let i = 0; i < argv.length; i++) {
 }
 /** zoom, yaw, time of day, day (season = day / 3), and an offset of the focus from the Hearth. */
 const VIEWS = {
-  village: [0.22, 0.7, 0.45, 4], close: [0.08, 1.1, 0.42, 4], wide: [0.6, 0.7, 0.4, 4], far: [1, 0.7, 0.45, 4],
+  globe: [1.7, 0.7, 0.45, 4],   village: [0.22, 0.7, 0.45, 4], close: [0.08, 1.1, 0.42, 4], wide: [0.6, 0.7, 0.4, 4], far: [1, 0.7, 0.45, 4],
   low: [0, 2.6, 0.36, 4], shore: [0.12, 0.6, 0.42, 4, 'beach'], sea: [0.02, 5.6, 0.66, 4, 'beach'], lagoon: [0.1, 3.4, 0.45, 4, 'beach'], coast: [0.45, 5.2, 0.4, 4, 4, 14],
   dawn: [0.2, 4.2, 0.262, 4], dusk: [0.2, 2.2, 0.735, 4], night: [0.22, 0.7, 0.93, 4], autumn: [0.3, 0.3, 0.45, 7], winter: [0.3, 0.3, 0.45, 10],
   field: [0.04, 0.9, 0.45, 4, 8, 0], harvest: [0.04, 0.9, 0.42, 7, 8, 0], stubble: [0.04, 0.9, 0.42, 10, 8, 0], sprout: [0.04, 0.9, 0.42, 1, 8, 0],
@@ -48,7 +48,7 @@ try {
     if (name === 'folk') await page.mouse.move(5, h - 5);
     if (['hand', 'grip', 'point', 'rain', 'ghost'].includes(name)) await page.mouse.move(w * 0.46, h * 0.52);
     await page.evaluate(({ zoom, yaw, tod, day, ox, oy, ui, kind, name }) => {
-      const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128;
+      const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = hv.N;
       let [x, y] = S.start;
       if (ox === 'peak') { let b = 0; S.h.forEach((v, i) => { if (v > b) { b = v; x = i % N; y = (i / N) | 0; } }); }
       else if (ox === 'woods') { // the thickest leafy wood near home

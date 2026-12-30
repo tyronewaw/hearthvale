@@ -57,6 +57,8 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
     three that only a kind god is given and three that only a cruel one is, and a nature that takes ages to earn ("getting super good or super evil takes ages
     and takes even longer to go the other way").
 
+  - phase 29: planets twice as wide ("the planet size hasnt scaled up either", "land doesnt need to be flat, just larger lands in scale"). See *Two sizes of planet*.
+
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
 ## Commands
@@ -64,8 +66,8 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (cards, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, menu, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
-  `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow.
+  It is split into independent sections (cards, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
+  `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow. Each section has a browser of its own: in one, they share one software graphics card and a page can wait two minutes for another's pictures.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
 - `npm run sparks` looks for broken pixels: all nine creatures and six views (about 3 minutes; name some to be quicker, `--q low`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
@@ -75,7 +77,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run uiart` renders the menus' pictures (buildings, every pet stage) from the game's own models into `src/assets/ui/*.webp`, then the app icons.
   Run it after changing a building or pet. `npm run uishots` photographs every panel and dialog.
 - `node scripts/icons.mjs` regenerates `public/icons/*.png` from `scripts/hut.webp` (made by `uiart`).
-- `npm run perf` checks draw calls and triangles against the budgets on every tier at three zooms (`--parts` breaks them down), with a grown village.
+- `npm run perf` checks draw calls and triangles against the budgets on every tier at three zooms (`--parts` breaks them down), with a grown village, and a wide planet from its furthest out too (`--small`, `--seed 7`).
   `--save crowd.json` measures a big village instead, against budgets of its own (make one with `SAVE=/tmp/crowd.json DAYS=14 npm run balance`).
 - `npm run wonderlook -- fire bolt [--how pour,throw] [--tod 0.93] [--zoom 0.2] [--every 5] [--save village.json] [--at open|fields|village|wood]` films miracles used with a
   real mouse, a contact sheet each: `shots/wonder-<name>-<pour|throw>.jpg`. Look at day *and* night after any change.
@@ -111,7 +113,7 @@ Vite 8, TypeScript 7 (strict), three 0.187 (WebGL2), @dimforge/rapier3d-compat 0
 ```
 src/sim/      pure game rules. No three, DOM, Math.random or imports from other src folders
               (enforced by src/sim/architecture.test.ts).
-  world.ts    constants (N=128, MAXH=9, CHUNK=16, DAY=150, TICK=0.1), torus helpers, State type
+  world.ts    constants (N, the planet's width: 256 or 128, `setSize`; MAXH=9, CHUNK=16, DAY=150, TICK=0.1), torus helpers, State type
   rng.ts      seeded xorshift Rng and hash2. All randomness goes through sim.rng.
   terrain.ts  tileFlat, isWater, hAt, cascade, bump, setVertices, level, rise, slopeOk
   worldgen.ts tileable archipelago generator with wide plains, landmasses, start site (the one with most level room round it)
@@ -130,7 +132,7 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   homes.ts    homes worked up from one size to the next by the people in them
   roads.ts    roads as lines: `smoothLine`, the net people walk by (`buildNet`, `byRoad`, `wayTo`)
   building.ts laying and lifting roads, placing homes, why not (`whyNot`), what a place would mean (`outlook`), carrying timber (`raise`), and the village building for itself (`stepElders`)
-  save.ts     serialize/deserialize (localStorage hearthvale-v3; maps as base64), and the spare copies (`openSave`, `keepSave`, `lastGood`)
+  save.ts     serialize/deserialize (localStorage hearthvale-v3; maps as base64), and the spare copies (`openSave`, `keepSave`, `lastGood`); maps are run-length packed (`~`) when that is shorter
   pet.ts      the god pet (prototype mkPet/startAct/finishAct/stepPet/teach/watchLearn): needs,
               habit-weighted action choice, species help/mischief, tricks, stages, leash, droppings,
               petCatch (trees dropped on it are snacks, gently dropped villagers are playmates)
@@ -212,6 +214,7 @@ src/audio/    audio.ts  synthesised WebAudio sound effects and generative music 
   ambient.ts the sound of the place: wind, surf, leaves, birds, crickets, the fire (synthesised)
   voices.ts villager voice clips and pet sounds: per-villager pitch (pets by stage), distance and pan, gaps, Voices toggle
   voice-lines.json the voices, events and lines (one table for the recording sheet and the game)
+src/boot.ts     runs first: settles the planet's size (planet-size.ts), then loads main
 src/worlds.ts   the shelf of worlds not being played (IndexedDB), what the menu shows of one (`cardOf`), names; prefs.ts: small settings in localStorage
 src/ui/       menu.ts (the main menu and the menu in the game), settings.ts (what a setting is; the list itself is in main.ts), hud.ts (HUD, quest panel, toolbar, toasts, modals, win), icons.ts (drawn icons and pictures), styles.css,
               conscience.ts (Glim and Pocket, the two small voices), news.ts (lines waiting to be said; big news is never dropped), scale.ts (panels grow on big screens),
@@ -228,6 +231,14 @@ legacy/       the 2D prototype (design reference; do not edit)
 
 ### Key decisions
 - **The world is a torus.** It has N×N vertices and no border; tile (x,y) uses corners (x..x+1, y..y+1) wrapped. Always index through `idx()`. Measure distances with `wd()` / `tdist()`, never raw subtraction.
+- **Two sizes of planet** (phase 29). New worlds are 256 wide (`BIG`); every world saved before stays 128 (`SMALL`, save field `n`), its land untouched. `?n=128` makes a small new one.
+  - `N` and `CHUNKS` are live `let`s, set once by `boot.ts` before anything else loads. So code may use `N` freely, at module level and in shader text too, but the page must load again to change size:
+    opening a world of the other size goes through the menu's errand, which carries `size`. Scripts read `hv.N`; tests use `ofSize(n, fn)`.
+  - `worldgen.ts` has a recipe for each (`LITTLE`, `GREAT`): bigger lands, ranges, plains and woods, not more of the same. The small one gives the same worlds as before, seed for seed.
+  - You go higher to see all of it (`rig.top`, zoom about 1.61; 1 is the whole of a small one). Tuning by zoom still means the same height on both; `rig.height` is 0..1 of the way up.
+  - Far things are cheaper: a third, least tree model (`leastAt`), light ground far off. From high up, trees at the planet's edge draw in to the ground (`facing` in `grove`), or they fray its outline.
+  - Every wide world has a wood near the first homes (`homeWood`, its own Rng): with plains this wide, one start in several was bare.
+  - The Reds settle further off on a wide planet. Smoke section `sizes` swaps between both sizes, by shelf and by file.
 - **Rendering on a torus.** The camera focus stays in [0,N). Each frame, every chunk (and later every entity) is drawn at its nearest image to the focus: `focus + wd(focus, pos)`. Zoom limits, fog and the bend keep the view radius under N/2, so nothing is ever seen twice.
 - **The bend is visual only.** `y -= k·r²` around the focus, in a shared GLSL patch on every world material: use `bent(new Material())`. The patch also bends `worldPosition`, so shadows line up. CPU code (picking, screen positions) must subtract `bendDrop(x,z)` to match. Bent meshes set `frustumCulled = false`, because unbent bounds would cull geometry that bends down into view.
 - **Cascade is one-directional.** A two-way LIFO cascade is order-dependent: a stale vertex can pull a just-levelled one back down, and the 2D prototype had this latent bug. `cascade(S, q, touched, dir)` only raises (dir 1) or only lowers (dir -1). Mixed edits go through `setVertices`, which runs a raise pass and then a lower pass. A fuzz test guards this.
@@ -399,8 +410,8 @@ legacy/       the 2D prototype (design reference; do not edit)
     of the pointer: people, piles, trees, rocks, wheat. What is under the pointer always beats what is beside it (`better`, `pickThing`), and over a building only what is truly under it counts.
     `meets` must keep its distance from going below nothing: dead on the middle of a thing the sum came out as "not a number", and the click missed.
   - What it would take lights up: `glows()` in `materials.ts` compares each instance's place with `uAim` (wheat by the `patch`, the store's goods by the `heap`). A new kind of thing that can be picked up needs it on its material.
-  - With a tree or rock in the hand, a click on another adds it (`takeMore`); a click on anything else puts down, and one while the pointer is faster than `SWING` throws. (So in a wood, putting down or pouring needs open ground under the pointer.)
-  - Trees thinned out of the camera's way can't be picked (`thinned`, the same sum as the shader's `grove`: change both). Their boughs draw in to the trunk (`DRAWN`), so what is left is a stump, not a bare star.
+  - With a tree or rock in the hand, only trees and rocks are looked for (people among them don't get in the way), and a click on another adds it (`takeMore`); a click on anything else puts down, and one while the pointer is faster than `SWING` throws. (So in a wood, putting down or pouring needs open ground under the pointer.)
+  - Trees thinned out of the camera's way can't be picked (`thinned`, the same sum as the shader's `grove`: change both). Their boughs draw in to the trunk (`lopped`), so what is left is a stump, not a bare star.
   - `node scripts/picklook.mjs [--zoom 0.06,0.15]` measures how far the drawn hand is from the pointer, and how often aiming with it takes the right thing. Smoke section `gather` checks it too.
 - **The hand** picks what is *drawn* under the pointer: the pointer's ray against whole people, trees and rocks (`meets`, `tilesUnder` in `picking.ts`, `pickThing` in main), or passing near them. A building under the pointer beats a near miss, and hides what's behind it.
   It reaches as far off as the thing is (`reachFor`, `under()`), since the ground behind a tree on a ridge can be a long way past it. Held things hang from its grip point.
@@ -563,6 +574,7 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Budgets (`npm run perf`, 1280×800, village of about 80; it fails when over).** For the world alone; the god hand may add 8 calls / 50k and an armful
   of 24 trees 16 / 80k more. (Until phase 23 the probe never drew the hand, because the loading screen caught the mouse: older figures leave it out.) High 250 calls / 1.95M triangles, medium 180 / 1.2M,
   low 145 / 1.1M (raised in phase 19: grass, leaf-card trees and a finer terrain mesh; the game is PC-only and the user's GPU is an RX 7900 XTX).
+  - phase 29: a wide planet has more chunks in view, so it may use more calls (`WIDE`: +45 / +90 / +115) but no more triangles. At its furthest out: high 1.65M (301 calls), medium 1.08M (275), low 1.08M (265).
   - live fixes (29 Dec, overlapping tree models): high 1.21–1.78M (172–221 calls); medium 0.76–1.04M (136–146); low 0.65–0.77M (95–129).
   - phase 22: high 1.05M–1.50M (174–201 calls) of 250 / 1.95M; medium 0.68–0.88M (131–139) of 180 / 1.2M; low 0.57–0.77M (84–129) of 145 / 1.1M. Trees take their light shape by true distance from the camera, height included.
     A village of 1,939 people (`--save`): high 3.2–4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.

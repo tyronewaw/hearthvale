@@ -1,8 +1,9 @@
 import { Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
 import { sizeOf } from '../sim/village';
-import { CHUNK, CHUNKS, N, chunkOfTile, chunksRound, idx, wd, type State } from '../sim/world';
+import { CHUNK, CHUNKS, N, SMALL, chunkOfTile, chunksRound, idx, wd, type State } from '../sim/world';
 import { barkDepth, boulderGeo, castsLeafShadow, flowerGeo, foliageMaterials, setBare, setTreeSwap, treeShapes } from './foliage';
+import { shadeBetween } from './casters';
 import { castsShadow } from './materials';
 import type { Quality } from './quality';
 import type { GroundMaps } from './ground';
@@ -118,6 +119,9 @@ export interface TreeLook {
   leaf: Color;
 }
 
+/** Trees further off than the first change of model by this many times change again, into the least one. */
+const LEAST = 2.1;
+
 /** How far the camera moves before what is near and far is sorted again. The lists overlap by this much, so nothing shows. */
 const STRIDE = 2;
 
@@ -132,6 +136,8 @@ export class Flora {
   private picks: number[];
   private near: Rows[] = [];
   private far: Rows[] = [];
+  /** Trees so far off that they are only a few pixels high. */
+  private least: Rows[] = [];
   private flowers: Rows;
   /** Three shapes of boulder up close, and the same three made light. */
   private rocks: Rows[];
@@ -152,13 +158,14 @@ export class Flora {
 
   constructor(private S: State, scene: Scene, private q: Quality, private maps: GroundMaps) {
     const M = foliageMaterials();
-    setTreeSwap(q.trees - Math.min(5, q.trees * 0.28), q.trees, FLOWER_DIST);
-    const add = (m: InstancedMesh) => {
+    setTreeSwap(q.trees - Math.min(5, q.trees * 0.28), q.trees, FLOWER_DIST, [q.trees * LEAST - 8, q.trees * LEAST]);
+    const add = (m: InstancedMesh, from = 0, to = 1e9) => {
       m.frustumCulled = false;
       m.receiveShadow = true;
       m.count = 0;
       m.visible = false;
       scene.add(m);
+      shadeBetween(m, from, to);
       return m;
     };
     // Drawn as nothing in the picture, so only the shadow pass pays for it. (three gives the
@@ -175,21 +182,23 @@ export class Flora {
     this.picks = shapes.map((l) => l.length);
     for (const t of shapes.flat()) {
       const mat = t.pine ? M.pine : M.leaf;
-      const crown = add(new InstancedMesh(t.crown, mat, 1)), far = add(new InstancedMesh(t.far, mat, 1)), trunk = add(new InstancedMesh(t.trunk, M.bark, 1));
+      const crown = add(new InstancedMesh(t.crown, mat, 1)), far = add(new InstancedMesh(t.far, mat, 1), q.trees - 7, q.trees * LEAST + 2), least = add(new InstancedMesh(t.least, mat, 1), q.trees * LEAST - 10), trunk = add(new InstancedMesh(t.trunk, M.bark, 1), 0, q.trees + 2);
       // casts the near crowns' shadows with the light shape; never seen itself
-      const shade = add(new InstancedMesh(t.far, unseen[t.pine ? 1 : 0], 1));
+      const shade = add(new InstancedMesh(t.far, unseen[t.pine ? 1 : 0], 1), 0, q.trees + 2);
       castsLeafShadow(shade, t.pine, 'near');
       castsLeafShadow(far, t.pine, 'far');
+      castsLeafShadow(least, t.pine, 'far');
       castsShadow(trunk);
       trunk.customDepthMaterial = barkDepth();
       this.near.push(new Rows([crown, trunk, shade], 1800));
-      this.far.push(new Rows([far], (N * N) / 6));
+      this.far.push(new Rows([far], SMALL * SMALL / 6));
+      this.least.push(new Rows([least], (N * N) / 8));
     }
-    this.flowers = new Rows([add(new InstancedMesh(flowerGeo(), M.flower, 1))], N * N);
+    this.flowers = new Rows([add(new InstancedMesh(flowerGeo(), M.flower, 1))], SMALL * SMALL);
     this.rocks = [false, true].flatMap((light) => ROCK_SEEDS.map((seed) => {
-      const m = add(new InstancedMesh(boulderGeo(seed, light), M.rock, 1));
+      const m = add(new InstancedMesh(boulderGeo(seed, light), M.rock, 1), light ? q.trees - 2 : 0, light ? 1e9 : q.trees + 2);
       castsShadow(m);
-      return new Rows([m], N * N / 8);
+      return new Rows([m], SMALL * SMALL / 8);
     }));
   }
 
@@ -402,7 +411,7 @@ export class Flora {
   }
 
   private lay(fx: number, fz: number, vis: Uint8Array, cam: Vector3): void {
-    const half = CHUNK / 2, T = this.q.trees, from = T - Math.min(5, T * 0.28) - STRIDE, to = T + STRIDE;
+    const half = CHUNK / 2, T = this.q.trees, from = T - Math.min(5, T * 0.28) - STRIDE, to = T + STRIDE, least = T * LEAST;
     for (let c = 0; c < vis.length; c++) {
       if (!vis[c]) continue;
       const p = (this.patches[c] ??= this.grow(c));
@@ -413,7 +422,8 @@ export class Flora {
         for (let i = 0; i * 16 < l.at.length; i++) {
           const d = off(l, i);
           if (d < to) this.near[k]!.add(l, i, ox, oz);
-          if (d > from) this.far[k]!.add(l, i, ox, oz);
+          if (d > from && d < least + STRIDE) this.far[k]!.add(l, i, ox, oz);
+          if (d > least - 8 - STRIDE) this.least[k]!.add(l, i, ox, oz);
         }
       });
       p.rocks.forEach((l, k) => {
@@ -423,6 +433,6 @@ export class Flora {
       for (let i = 0; i * 16 < l.at.length; i++)
         if (Math.hypot(l.at[i * 16 + 12]! + ox - cam.x, l.at[i * 16 + 14]! + oz - cam.z) < FLOWER_DIST + STRIDE) this.flowers.add(l, i, ox, oz);
     }
-    for (const r of [...this.near, ...this.far, ...this.rocks, this.flowers]) r.done();
+    for (const r of [...this.near, ...this.far, ...this.least, ...this.rocks, this.flowers]) r.done();
   }
 }

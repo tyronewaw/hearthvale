@@ -26,7 +26,7 @@ const shot = async (name) => {
 };
 /** Screen point of a torus place, `up` above the ground. */
 const at = (x, z, up = 0) => page.evaluate(([x, z, up]) => {
-  const hv = window.__hv, r = hv.rig, c = r.camera, N = 128, wd = (a, b) => ((((b - a) % N) + N * 1.5) % N) - N / 2, wx = r.fx + wd(r.fx, x), wz = r.fz + wd(r.fz, z);
+  const hv = window.__hv, r = hv.rig, c = r.camera, N = hv.N, wd = (a, b) => ((((b - a) % N) + N * 1.5) % N) - N / 2, wx = r.fx + wd(r.fx, x), wz = r.fz + wd(r.fz, z);
   const V = r.camera.position.clone(), H = hv.groundAt(x, z);
   V.set(wx, H + up - hv.bendDrop(wx, wz), wz).project(c);
   return { x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
@@ -64,7 +64,7 @@ const petOn = () => page.evaluate(() => { const c = window.__hv.renderer.pet.hea
 const believe = () => page.evaluate((b) => { Object.defineProperty(window.__hv.sim().S, 'belief', { get: () => b, set() {}, configurable: true, enumerable: true }); }, Number(opts.belief ?? 125));
 /** The flattest open ground near the start, cleared, with `n` people of all ages standing about on it. Returns its middle. */
 const meadow = (n, wide = 3) => page.evaluate(([n, wide, sx, sy]) => {
-  const hv = window.__hv, S = hv.sim().S, N = 128, H = (x, z) => S.h[(((z % N) + N) % N) * N + (((x % N) + N) % N)];
+  const hv = window.__hv, S = hv.sim().S, N = hv.N, H = (x, z) => S.h[(((z % N) + N) % N) * N + (((x % N) + N) % N)];
   let best = [sx, sy], bs = 1e9;
   for (let dz = -14; dz <= 14; dz++) for (let dx = -14; dx <= 14; dx++) {
     const x = sx + dx, z = sy + dz, h0 = H(x, z);
@@ -182,7 +182,7 @@ const SCENES = {
     await page.evaluate(() => { window.__hv.sim().sandbox = false; });
     const t = await page.evaluate(() => {
       const S = window.__hv.sim().S; let b = null, d = 1e9;
-      S.rock.forEach((k, i) => { const x = (i % 128) + 0.5, z = ((i / 128) | 0) + 0.5, e = Math.abs(Math.hypot(x - S.start[0], z - S.start[1]) - 20); if (k && e < d) { d = e; b = { x, z }; } });
+      S.rock.forEach((k, i) => { const x = (i % window.__hv.N) + 0.5, z = ((i / window.__hv.N) | 0) + 0.5, e = Math.abs(Math.hypot(x - S.start[0], z - S.start[1]) - 20); if (k && e < d) { d = e; b = { x, z }; } });
       return b;
     });
     await look(t.x, t.z, Number(opts.zoom ?? 0.05), 0.6);
@@ -322,7 +322,7 @@ const SCENES = {
   async tree() {
     const t = await page.evaluate(() => {
       const S = window.__hv.sim().S; let b = null, d = 1e9;
-      S.tree.forEach((k, i) => { const x = (i % 128) + 0.5, z = ((i / 128) | 0) + 0.5, e = Math.hypot(x - S.start[0], z - S.start[1]); if (k && e > 3 && e < d) { d = e; b = { x, z }; } });
+      S.tree.forEach((k, i) => { const x = (i % window.__hv.N) + 0.5, z = ((i / window.__hv.N) | 0) + 0.5, e = Math.hypot(x - S.start[0], z - S.start[1]); if (k && e > 3 && e < d) { d = e; b = { x, z }; } });
       return b;
     });
     await look(t.x, t.z, 0.08, 0.7);
@@ -378,9 +378,9 @@ const SCENES = {
       const t = await page.evaluate((what) => {
         const hv = window.__hv, sim = hv.sim(), S = sim.S;
         if (what === 'wood' || what === 'food') { const s = hv.stores().find((o) => o.k === what); return { x: s.x, z: s.y }; }
-        const has = (x, y) => { const i = ((y + 128) % 128) * 128 + ((x + 128) % 128); return what === 'grain' ? sim.crops.has(i) : S[what][i] > 0; };
+        const has = (x, y) => { const i = ((y + window.__hv.N) % window.__hv.N) * window.__hv.N + ((x + window.__hv.N) % window.__hv.N); return what === 'grain' ? sim.crops.has(i) : S[what][i] > 0; };
         let best = null, bs = -1;
-        for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+        for (let y = 0; y < window.__hv.N; y++) for (let x = 0; x < window.__hv.N; x++) {
           if (!has(x, y)) continue;
           const d = Math.hypot(x - S.start[0], y - S.start[1]);
           if (d > 34) continue;
@@ -498,7 +498,7 @@ const SCENES = {
   async folk() {
     const clips = (opts.clips ?? 'idle,hips,talk,wave,cheer,sit,warm,awe,cower,bow,danceA,danceB,dazed').split(','), roles = (opts.roles ?? '').split(',').filter(Boolean);
     const c = await page.evaluate(([clips, roles, sx, sy, ids, C, turn, march]) => {
-      const hv = window.__hv, sim = hv.sim(), S = sim.S, V = hv.renderer.villagers, N = 128, H = (x, z) => S.h[(((z % N) + N) % N) * N + (((x % N) + N) % N)];
+      const hv = window.__hv, sim = hv.sim(), S = sim.S, V = hv.renderer.villagers, N = hv.N, H = (x, z) => S.h[(((z % N) + N) % N) * N + (((x % N) + N) % N)];
       // the flattest open ground near the start
       let best = [sx, sy], bs = 1e9;
       for (let dz = -14; dz <= 14; dz++) for (let dx = -14; dx <= 14; dx++) {
@@ -531,7 +531,7 @@ const SCENES = {
     await page.evaluate(([f, up]) => {
       const r = window.__hv.rig, c = r.camera, a = r.apply.bind(r);
       c.fov = f;
-      r.apply = () => { a(); c.lookAt(r.fx, window.__hv.groundAt(((r.fx % 128) + 128) % 128, ((r.fz % 128) + 128) % 128) + up, r.fz); c.updateProjectionMatrix(); c.updateMatrixWorld(); };
+      r.apply = () => { a(); c.lookAt(r.fx, window.__hv.groundAt(((r.fx % window.__hv.N) + window.__hv.N) % window.__hv.N, ((r.fz % window.__hv.N) + window.__hv.N) % window.__hv.N) + up, r.fz); c.updateProjectionMatrix(); c.updateMatrixWorld(); };
     }, [Number(opts.fov ?? 20), Number(opts.up ?? 0.3)]);
     await settle(12);
     const n = Number(opts.frames ?? 1);

@@ -27,15 +27,17 @@ const server = await preview({ preview: { port: PORT, strictPort: true }, logLev
 const errors = [];
 // (said at once as well as at the end, so a run that is cut short still tells)
 errors.push = (...e) => { for (const t of e) console.error('✗ ' + t); return Array.prototype.push.apply(errors, e); };
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+/** Each section has a browser of its own. In one browser they would share one (software) graphics card, and a page could wait two minutes for another's pictures. */
+const launch = () => chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const mine = new AsyncLocalStorage();
+const browser = { newContext: (...a) => mine.getStore().newContext(...a), newPage: (...a) => mine.getStore().newPage(...a) };
 
-// Whatever a section opens is shut when it ends, also when it fails: pages left playing slow down everything after them.
-const opened = new AsyncLocalStorage();
-for (const make of ['newPage', 'newContext']) {
-  const real = browser[make].bind(browser);
-  browser[make] = async (...a) => { const it = await real(...a); opened.getStore()?.push(it); return it; };
-}
-
+/** Waits for a world to be ready to play. If it never is, says where it stuck. */
+const loaded = (pg) => pg.waitForFunction(() => window.__hv?.ready && document.querySelector('#loading.done'), null, { timeout: 90000 }).catch(async (e) => {
+  const frames = await pg.evaluate(() => new Promise((done) => { let n = 0; const f = () => { n++; requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(() => done(n), 5000); })).catch(() => -1);
+  const at = await pg.evaluate((frames) => ({ frames, hidden: document.hidden, focus: document.hasFocus(), url: location.search, state: document.readyState, hv: !!window.__hv, ready: window.__hv?.ready, loading: document.querySelector('#loading')?.className, says: document.body.innerText.slice(0, 200), errand: sessionStorage.getItem('hearthvale-go')?.slice(0, 120) }), frames).catch((x) => String(x));
+  throw new Error(`${e.message.split('\n')[0]} The page: ${JSON.stringify(at)}`);
+});
 function watch(page, label, ignore = () => false) {
   page.on('console', (m) => {
     if (m.type() === 'error' && !ignore(m.text())) errors.push(`${label}: ${m.text()}`);
@@ -133,7 +135,7 @@ const sections = {
     await open(desk, '&seed=42&nohelp&nopet&fresh&nosave');
     // a flat, bare patch in front of the camera, a little way from the Hearth
     const [cx, cy] = await desk.evaluate(() => {
-      const hv = window.__hv, m = hv.sim(), S = m.S, r = hv.rig, I = (x, y) => (((y % 128) + 128) % 128) * 128 + (((x % 128) + 128) % 128);
+      const hv = window.__hv, m = hv.sim(), S = m.S, r = hv.rig, I = (x, y) => (((y % window.__hv.N) + window.__hv.N) % window.__hv.N) * window.__hv.N + (((x % window.__hv.N) + window.__hv.N) % window.__hv.N);
       const [x0, y0] = S.start, x = x0 + 9, y = y0, h = 2, T = [];
       for (let j = -6; j <= 6; j++) for (let i = -6; i <= 7; i++) { const t = I(x + i, y + j); S.h[t] = h; S.tree[t] = S.rock[t] = 0; T.push(t); }
       m.emit({ k: 'terrain', tiles: T }); m.emit({ k: 'flora', tiles: T });
@@ -320,7 +322,7 @@ const sections = {
         const moved = await desk.evaluate((t) => {
           const S = window.__hv.sim().S, v = S.vills.find((o) => o.id === t.id);
           if (!v) return -1;
-          const dx = ((v.x - t.vx + 192) % 128) - 64, dz = ((v.y - t.vz + 192) % 128) - 64;
+          const dx = ((v.x - t.vx + window.__hv.N * 1.5) % window.__hv.N) - window.__hv.N / 2, dz = ((v.y - t.vz + window.__hv.N * 1.5) % window.__hv.N) - window.__hv.N / 2;
           return Math.hypot(dx, dz);
         }, target);
         if (moved < 0) console.log('thrown villager landed on a home and moved in');
@@ -366,7 +368,7 @@ const sections = {
     await open(pg, '&seed=42&nohelp&sandbox&nopet&nosave');
     await pg.waitForFunction(() => window.__hv.physicsReady(), null, { timeout: 30000 });
     const G = await pg.evaluate(() => {
-      const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start, N = 128, k = (a, b) => ((b + N) % N) * N + ((a + N) % N);
+      const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start, N = window.__hv.N, k = (a, b) => ((b + N) % N) * N + ((a + N) % N);
       hv.ff(150 * 1.4);
       const say = sim.emit.bind(sim);
       window.__struck = {};
@@ -385,7 +387,7 @@ const sections = {
     });
     if (!G) return void errors.push('miracles: no open ground to try them on');
     const px = (x, z) => pg.evaluate(([x, z]) => {
-      const hv = window.__hv, r = hv.rig, V = r.camera.position.clone(), N = 128, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2, X = near(x, r.fx), Z = near(z, r.fz);
+      const hv = window.__hv, r = hv.rig, V = r.camera.position.clone(), N = window.__hv.N, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2, X = near(x, r.fx), Z = near(z, r.fz);
       V.set(X, hv.groundAt(x, z) - hv.bendDrop(X, Z), Z).project(r.camera);
       return { x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
     }, [x, z]);
@@ -393,7 +395,7 @@ const sections = {
     for (const id of ['water', 'fest', 'heal', 'shield', 'verdant', 'fire', 'bolt', 'meteor']) {
       for (const how of ['pour', 'throw']) {
         await pg.evaluate(([id, x, y]) => {
-          const hv = window.__hv, S = hv.sim().S, N = 128, r = hv.rig, side = { heal: 1, shield: 1, verdant: 1, fire: -1, bolt: -1, meteor: -1 }[id] ?? 0;
+          const hv = window.__hv, S = hv.sim().S, N = window.__hv.N, r = hv.rig, side = { heal: 1, shield: 1, verdant: 1, fire: -1, bolt: -1, meteor: -1 }[id] ?? 0;
           hv.setTool('hand');
           S.nature = side * 0.95; S.tier = side * 2; S.rest = {};
           S.zones.length = S.strikes.length = S.flying.length = 0;
@@ -491,7 +493,7 @@ const sections = {
     await pg.waitForFunction(() => window.__hv.physicsReady(), null, { timeout: 30000 });
     // look at the thickest wood near home, with a god of some power
     const at = await pg.evaluate(() => {
-      const hv = window.__hv, S = hv.sim().S, N = 128, has = (x, y) => S.tree[((y + N) % N) * N + ((x + N) % N)] > 0;
+      const hv = window.__hv, S = hv.sim().S, N = hv.N, has = (x, y) => S.tree[((y + N) % N) * N + ((x + N) % N)] > 0;
       Object.defineProperty(S, 'belief', { get: () => 160, set() {}, configurable: true, enumerable: true });
       let best = [0, 0], bs = -1;
       for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -534,7 +536,7 @@ const sections = {
     if (held.trees > before.trees - 4 || held.trees < before.trees - held.n - 3) errors.push(`gather: ${before.trees} trees became ${held.trees} with ${held.n} in the hand`);
     // over open ground (on another tree, it would join the rest) a quick move, then holding still, pours some out; letting go keeps what's left
     const open_ = await pg.evaluate(() => {
-      const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2, trees = [];
+      const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = window.__hv.N, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2, trees = [];
       S.tree.forEach((k, i) => {
         if (!k) return;
         const L = hv.renderer.treeOn(i % N, (i / N) | 0), X = near(L.px, r.fx), Z = near(L.pz, r.fz);
@@ -542,7 +544,8 @@ const sections = {
       });
       let best = null, bs = -1;
       for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
-        const X = r.fx + i, Z = r.fz + j, V = r.camera.position.clone().set(X, hv.groundAt(X, Z) - hv.bendDrop(X, Z), Z).project(r.camera), x = ((V.x + 1) / 2) * innerWidth, y = ((1 - V.y) / 2) * innerHeight;
+        const X = r.fx + i, Z = r.fz + j, V = r.camera.position.clone().set(X, hv.groundAt(X, Z) - hv.bendDrop(X, Z), Z).project(r.camera);
+            const x = ((V.x + 1) / 2) * innerWidth, y = ((1 - V.y) / 2) * innerHeight;
         const d = Math.min(...trees.map((t) => Math.hypot(t[0] - x, t[1] - y)));
         if (x > 300 && x < 1000 && y > 90 && y < 600 && d > bs) { bs = d; best = [x, y]; }
       }
@@ -586,11 +589,15 @@ const sections = {
       let want = 0;
       for (let i = 0; i < 3; i++) {
         const t = await pg.evaluate(() => {
-          const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2;
+          const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = window.__hv.N, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2;
           let best = null, bd = 1e9;
           S.tree.forEach((k, i) => {
             if (!k) return;
-            const L = hv.renderer.treeOn(i % N, (i / N) | 0), X = near(L.px, r.fx), Z = near(L.pz, r.fz), V = r.camera.position.clone().set(X, L.y + L.tall * [0.75, 0.8, 0.15][L.k] - hv.bendDrop(X, Z), Z).project(r.camera), x = ((V.x + 1) / 2) * innerWidth, y = ((1 - V.y) / 2) * innerHeight, d = Math.hypot(x - innerWidth / 2, y - innerHeight * 0.45);
+            const L = hv.renderer.treeOn(i % N, (i / N) | 0), X = near(L.px, r.fx), Z = near(L.pz, r.fz), V = r.camera.position.clone();
+            // (one nearer than what you're looking at thins out of the way, and can't be picked)
+            if (Math.hypot(X - V.x, L.y - hv.bendDrop(X, Z) - V.y, Z - V.z) < r.dist * 0.85) return;
+            V.set(X, L.y + L.tall * [0.75, 0.8, 0.15][L.k] - hv.bendDrop(X, Z), Z).project(r.camera);
+            const x = ((V.x + 1) / 2) * innerWidth, y = ((1 - V.y) / 2) * innerHeight, d = Math.hypot(x - innerWidth / 2, y - innerHeight * 0.45);
             if (Math.hypot(X - r.fx, Z - r.fz) < 9 && x > 300 && x < 1000 && y > 90 && y < 600 && d < bd) { bd = d; best = { x, y }; }
           });
           return best;
@@ -623,7 +630,7 @@ const sections = {
     await pg.waitForFunction(() => window.__hv.physicsReady(), null, { timeout: 30000 });
     // a stage on open ground: a tree, a rock and one villager, each with room round it; then a farm in summer and a creature
     const at = await pg.evaluate(() => {
-      const hv = window.__hv, sim = hv.sim(), S = sim.S, N = 128, w = (v) => ((v % N) + N) % N, k = (x, y) => w(y) * N + w(x);
+      const hv = window.__hv, sim = hv.sim(), S = sim.S, N = hv.N, w = (v) => ((v % N) + N) % N, k = (x, y) => w(y) * N + w(x);
       hv.ff(2);
       hv.setTime(150 * 3.45);
       Object.defineProperty(S, 'belief', { get: () => 160, set() {}, configurable: true, enumerable: true });
@@ -656,7 +663,7 @@ const sections = {
     const stage = async (fx, fz, zoom = 0.14) => {
       await pg.keyboard.up('Shift');
       await pg.evaluate(([fx, fz, zoom, x, y]) => {
-        const hv = window.__hv, S = hv.sim().S, N = 128, k = (a, b) => ((b + N) % N) * N + ((a + N) % N);
+        const hv = window.__hv, S = hv.sim().S, N = hv.N, k = (a, b) => ((b + N) % N) * N + ((a + N) % N);
         hv.setTool('hand');
         S.held = null;
         S.flying.length = 0;
@@ -676,7 +683,7 @@ const sections = {
       await frames(pg, 4);
     };
     const px = (x, z, up = 0) => pg.evaluate(([x, z, up]) => {
-      const hv = window.__hv, r = hv.rig, V = r.camera.position.clone(), N = 128, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2;
+      const hv = window.__hv, r = hv.rig, V = r.camera.position.clone(), N = hv.N, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2;
       const X = near(x, r.fx), Z = near(z, r.fz);
       V.set(X, hv.groundAt(x, z) + up - hv.bendDrop(X, Z), Z).project(r.camera);
       return { x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
@@ -689,6 +696,7 @@ const sections = {
         dug, homes: S.homes.length, structs: S.structs.length, wet: Object.keys(S.wet).length, thrown: hv.lastThrow()?.thrown ?? null, called: S.vills.filter((v) => v.call).length, pose: hv.renderer.hand.asked };
     });
     const ok = (name, good, got) => { seen.push(name); if (!good) errors.push(`buttons: ${name}: ${JSON.stringify(got)}`); };
+    const N = await pg.evaluate(() => window.__hv.N), apart = (dx, dz) => Math.hypot(dx - N * Math.round(dx / N), dz - N * Math.round(dz / N)); // round the planet
     const G = [at.x + 0.5, at.y + 0.5];
     const SPOTS = { ground: [at.x + 0.5, at.y + 3.5, 0], villager: [at.x + 0.5, at.y + 0.5, 0.25], tree: [at.x - 1.5, at.y + 0.5, 0.5], rock: [at.x + 3.5, at.y + 0.5, 0.1] };
     SPOTS.back = [at.x - 1, at.y - 3, 0];
@@ -702,14 +710,14 @@ const sections = {
       await click('right');
       await frames(pg, 2);
       const b = await look();
-      ok(`right click on ${name}`, b.held === null && b.dug === 0 && Math.hypot(b.fx - a.fx, b.fz - a.fz) < 0.01, b);
+      ok(`right click on ${name}`, b.held === null && b.dug === 0 && apart(b.fx - a.fx, b.fz - a.fz) < 0.01, b);
       await pg.waitForTimeout(450);
       await pg.mouse.down({ button: 'right' });
       await pg.waitForTimeout(500);
       await pg.mouse.move(p.x + 120, p.y + 40, { steps: 6 });
       await pg.mouse.up({ button: 'right' });
       const c = await look();
-      ok(`right hold and drag on ${name}`, c.held === null && c.dug === 0 && Math.hypot(c.fx - a.fx, c.fz - a.fz) > 0.4 && Math.abs(c.yaw - a.yaw) < 1e-6, c);
+      ok(`right hold and drag on ${name}`, c.held === null && c.dug === 0 && apart(c.fx - a.fx, c.fz - a.fz) > 0.4 && Math.abs(c.yaw - a.yaw) < 1e-6, c);
       // middle button: turns, and never moves off
       await stage(...G);
       const m = await aim(s), d = await look();
@@ -717,7 +725,7 @@ const sections = {
       await pg.mouse.move(m.x + 120, m.y + 30, { steps: 6 });
       await pg.mouse.up({ button: 'middle' });
       const e = await look();
-      ok(`middle drag on ${name}`, Math.abs(e.yaw - d.yaw) > 0.3 && Math.hypot(e.fx - d.fx, e.fz - d.fz) < 0.01 && e.held === null && e.tool === 'hand', e);
+      ok(`middle drag on ${name}`, Math.abs(e.yaw - d.yaw) > 0.3 && apart(e.fx - d.fx, e.fz - d.fz) < 0.01 && e.held === null && e.tool === 'hand', e);
     }
     // right, twice: fly there
     await stage(...G, 0.35);
@@ -727,7 +735,7 @@ const sections = {
     await click('right');
     await pg.waitForTimeout(1500);
     const z1 = await look();
-    ok('double right click flies there', z1.zoom < z0.zoom - 0.05 && Math.hypot(z1.fx - at.x - 5, z1.fz - at.y - 5) < 1.5, z1);
+    ok('double right click flies there', z1.zoom < z0.zoom - 0.05 && apart(z1.fx - at.x - 5, z1.fz - at.y - 5) < 1.5, z1);
 
     // left on a villager: click keeps them, click puts them down; press and pull carries; a flick throws
     await stage(...G);
@@ -748,7 +756,7 @@ const sections = {
       await pg.mouse.move(760, 420, { steps: 5 });
       await pg.mouse.up({ button: 'middle' });
       const b = await look();
-      ok('right and middle with a villager in the hand', b.held === 'v' && Math.abs(b.yaw - a.yaw) > 0.1 && Math.hypot(b.fx - a.fx, b.fz - a.fz) > 0.05, b);
+      ok('right and middle with a villager in the hand', b.held === 'v' && Math.abs(b.yaw - a.yaw) > 0.1 && apart(b.fx - a.fx, b.fz - a.fz) > 0.05, b);
     }
     await pg.waitForTimeout(250);
     await frames(pg, 6);
@@ -816,7 +824,7 @@ const sections = {
     // wheat and the stores
     if (at.farm) {
       await stage(at.farm[0] + 1, at.farm[1] + 1);
-      const crop = await pg.evaluate(([x, y]) => { const N = 128, S = window.__hv.sim(); for (let j = -2; j < 4; j++) for (let i = -2; i < 4; i++) { const k = ((y + j + N) % N) * N + ((x + i + N) % N); if (S.crops?.has?.(k)) return [x + i + 0.5, y + j + 0.5]; } return null; }, at.farm);
+      const crop = await pg.evaluate(([x, y]) => { const N = window.__hv.N, S = window.__hv.sim(); for (let j = -2; j < 4; j++) for (let i = -2; i < 4; i++) { const k = ((y + j + N) % N) * N + ((x + i + N) % N); if (S.crops?.has?.(k)) return [x + i + 0.5, y + j + 0.5]; } return null; }, at.farm);
       if (!crop) errors.push('buttons: no wheat round the farm');
       else {
         await aim([...crop, 0.15]);
@@ -838,7 +846,7 @@ const sections = {
     await pg.mouse.move(p.x + 90, p.y + 10, { steps: 6 });
     await frames(pg, 4);
     r = await look();
-    ok('left drag on open ground lays the hand down', r.pose === 'lay' && r.held === null && r.dug === 0 && Math.hypot(r.fx - a.fx, r.fz - a.fz) < 0.01, r);
+    ok('left drag on open ground lays the hand down', r.pose === 'lay' && r.held === null && r.dug === 0 && apart(r.fx - a.fx, r.fz - a.fz) < 0.01, r);
     await pg.mouse.up();
     // on a home and on the Hearth: a knock
     for (const [name, s] of [['home', at.home], ['hearth', at.hearth]]) {
@@ -856,7 +864,7 @@ const sections = {
     for (const [name, k] of [['tree', 't'], ['rock', 'r'], ['villager', 'v']]) for (const [far, takes] of [[1, true], [3.2, false]]) {
       await stage(...G, 0.3);
       await pg.evaluate(([x, y, k]) => { // one of its kind, and nothing else about
-        const hv = window.__hv, S = hv.sim().S, N = 128, at = (a, b) => ((b + N) % N) * N + ((a + N) % N);
+        const hv = window.__hv, S = hv.sim().S, N = window.__hv.N, at = (a, b) => ((b + N) % N) * N + ((a + N) % N);
         for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) S.tree[at(x + i, y + j)] = S.rock[at(x + i, y + j)] = 0;
         if (k !== 'v') S.vills = S.vills.filter((v) => v.id < 7000), (k === 't' ? S.tree : S.rock)[at(x, y)] = 1;
         hv.renderer.onEvent({ k: 'flora', tiles: [] });
@@ -919,7 +927,7 @@ const sections = {
       await pg.mouse.move(p.x + 200, p.y + 20, { steps: 6 });
       await pg.mouse.up({ button: 'middle' });
       r = await look();
-      ok(`right and middle drag with ${t}`, r.dug === 0 && r.wet === 0 && r.structs === a.structs && r.tool === t && Math.hypot(r.fx - a.fx, r.fz - a.fz) > 0.4 && Math.abs(r.yaw - a.yaw) > 0.3, r);
+      ok(`right and middle drag with ${t}`, r.dug === 0 && r.wet === 0 && r.structs === a.structs && r.tool === t && apart(r.fx - a.fx, r.fz - a.fz) > 0.4 && Math.abs(r.yaw - a.yaw) > 0.3, r);
       if (t !== 'build') {
         await pg.waitForTimeout(250);
         await aim(SPOTS.ground);
@@ -927,10 +935,9 @@ const sections = {
         const state = () => pg.evaluate(() => { const S = window.__hv.sim().S; return { wet: Object.keys(S.wet).length, totem: JSON.stringify(S.totem ?? null), fest: S.fest }; });
         const before = await state();
         await click();
-        await pg.waitForTimeout(700);
-        let after = await state();
-        // on a busy machine a few frames may not have been enough for it to come down
-        for (let i = 0; i < 20 && JSON.stringify(after) === JSON.stringify(before); i++) { await pg.waitForTimeout(200); after = await state(); }
+        // (it takes a moment to come down, and longer on a busy machine)
+        await pg.waitForFunction(([t, was]) => { const S = window.__hv.sim().S; return t === 'water' ? Object.keys(S.wet).length > 0 : t === 'fest' ? S.fest > 0 : JSON.stringify(S.totem ?? null) !== was; }, [t, before.totem], { timeout: 6000 }).catch(() => {});
+        const after = await state();
         ok(`left click with ${t}`, t === 'water' ? after.wet > 0 : t === 'fest' ? after.fest > 0 : after.totem !== before.totem, [before, after]);
       }
       await pg.keyboard.press('Escape');
@@ -957,7 +964,7 @@ const sections = {
     await pg.waitForFunction(() => window.__hv.physicsReady(), null, { timeout: 30000 });
     // a dozen people on open ground beside the Hearth
     const mid = await pg.evaluate(() => {
-      const hv = window.__hv, S = hv.sim().S, N = 128, H = S.structs.find((s) => s.k === 'hearth' && !s.tribe);
+      const hv = window.__hv, S = hv.sim().S, N = hv.N, H = S.structs.find((s) => s.k === 'hearth' && !s.tribe);
       Object.defineProperty(S, 'belief', { get: () => 160, set() {}, configurable: true, enumerable: true });
       let best = null, bs = 1e9;
       for (let y = H.y - 12; y <= H.y + 12; y++) for (let x = H.x - 12; x <= H.x + 12; x++) {
@@ -1037,7 +1044,7 @@ const sections = {
     console.log('herded', herded);
     // past the border, away from the sandbox, the hand loses its hold and sets down what it has
     await pg.evaluate(() => {
-      const hv = window.__hv, sim = hv.sim(), S = sim.S, N = 128;
+      const hv = window.__hv, sim = hv.sim(), S = sim.S, N = hv.N;
       sim.sandbox = false;
       let best = null, bs = 1e9;
       S.tree.forEach((t, k) => {
@@ -1065,11 +1072,75 @@ const sections = {
     const pg = await ctx.newPage();
     watch(pg, 'migrated');
     await open(pg, '&nohelp&nopet&nosave');
-    const m = await pg.evaluate(() => { const S = window.__hv.sim().S; return { hearth: S.structs.some((s) => s.k === 'hearth'), start: S.start, vills: S.vills.length }; });
+    const m = await pg.evaluate(() => { const S = window.__hv.sim().S; return { hearth: S.structs.some((s) => s.k === 'hearth'), start: S.start, vills: S.vills.length, N: window.__hv.N }; });
     console.log('migrated prototype world', m);
-    if (!m.hearth || m.start[0] < 32 || m.start[0] > 96) errors.push(`migration: unexpected world ${JSON.stringify(m)}`);
+    if (!m.hearth || Math.abs(m.start[0] - m.N / 2) > 32) // (the prototype's little island sits in the middle)
+      errors.push(`migration: unexpected world ${JSON.stringify(m)}`);
     await pg.waitForTimeout(1200);
     await snap(pg, 'migrated');
+    await ctx.close();
+  },
+
+  // ---------- planets come in two sizes: an older world stays as small as it was, beside a new one twice as wide ----------
+  sizes: async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), pg = await ctx.newPage(), bad = (t) => errors.push(`sizes: ${t}`);
+    watch(pg, 'sizes');
+    const ready = async () => {
+      await loaded(pg);
+      await pg.evaluate(() => { window.__hv.renderer.draw = false; });
+    };
+    /** What the world is made of: its size, and its land, letter for letter. */
+    const land = () => pg.evaluate(() => { const hv = window.__hv, S = hv.sim().S; return { id: S.wid, name: S.name, N: hv.N, tiles: S.h.length, h: S.h.join(''), rock: S.rock.reduce((a, b) => a + (b ? 1 : 0), 0), homes: S.homes.map((h) => `${h.x},${h.y}`).join(' '), title: !!document.querySelector('#menu.show') }; });
+    const same = (a, b) => ['id', 'N', 'tiles', 'h', 'homes'].every((k) => a[k] === b[k]);
+    const short = (o) => JSON.stringify({ ...o, h: o.h.length, homes: o.homes.length });
+    await open(pg, '&nohelp&nopet&seed=42&fresh&n=128');
+    await ready();
+    await pg.evaluate(() => { const hv = window.__hv; hv.ff(150); hv.save(); });
+    const old = await land();
+    if (old.N !== 128 || old.tiles !== 128 * 128) bad(`the small world is ${short(old)}`);
+    // opened as anybody would, with nothing said about sizes: it plays behind the title, and then in the game
+    await pg.goto(`${BASE}/?${RES}`, { waitUntil: 'commit' });
+    await ready();
+    const behind = await land();
+    if (!behind.title || behind.N !== 128 || behind.h !== old.h) bad(`behind the title is ${short(behind)}`);
+    await pg.click('#m-go');
+    await pg.waitForFunction(() => !document.querySelector('#menu.show'), null, { timeout: 20000 });
+    const again = await land();
+    if (!same({ ...old, homes: '' }, { ...again, homes: '' })) bad(`the small world came back as ${short(again)}`);
+    if (await pg.$('#choose.show')) await pg.click('#bChoose'); // (it still wants a creature)
+    await snap(pg, 'size-old');
+    // a new world is twice as wide
+    await pg.keyboard.press('Escape');
+    await pg.waitForSelector('#menu.show.game', { timeout: 10000 });
+    await pg.click('#m-new');
+    await pg.fill('#menuPage input', 'Widewold');
+    await Promise.all([pg.waitForEvent('load'), pg.click('#menuPage .acts .go')]);
+    await ready();
+    const wide = await land();
+    if (wide.N !== 256 || wide.tiles !== 256 * 256 || wide.name !== 'Widewold') bad(`the new world is ${short(wide)}`);
+    if (await pg.$('#choose.show')) await pg.click('#bChoose');
+    await pg.evaluate(() => { const hv = window.__hv; hv.ff(30); hv.save(); });
+    await snap(pg, 'size-new');
+    // and back and forth between the two, out to a file and in again
+    const go = async (id) => {
+      if (!(await pg.$('#menu.show'))) await pg.keyboard.press('Escape');
+      if (!(await pg.$('.worlds'))) await pg.click('#m-worlds'); // (a second click would put the list away)
+      await pg.waitForFunction(() => document.querySelectorAll('.worlds li').length >= 2, null, { timeout: 20000 });
+      await Promise.all([pg.waitForEvent('load'), pg.click(`.worlds li[data-id="${id}"] [data-do=open]`)]);
+      await ready();
+      return land();
+    };
+    const a = await go(old.id), b = await go(wide.id);
+    if (!same({ ...old, homes: '' }, { ...a, homes: '' })) bad(`the small world came off the shelf as ${short(a)}`);
+    if (b.id !== wide.id || b.N !== 256 || b.h !== wide.h) bad(`the wide world came off the shelf as ${short(b)}`);
+    await pg.keyboard.press('Escape');
+    await pg.click('#m-worlds');
+    const [file] = await Promise.all([pg.waitForEvent('download'), pg.click(`.worlds li[data-id="${old.id}"] [data-do=file]`)]);
+    await pg.setInputFiles('#menuPage input[type=file]', await file.path());
+    await pg.waitForFunction(() => document.querySelectorAll('.worlds li').length === 3, null, { timeout: 20000 }).catch(() => bad('a small world from a file did not open in a wide one'));
+    const third = await pg.$$eval('.worlds li', (l, known) => l.map((x) => x.dataset.id).find((id) => !known.includes(id)), [old.id, wide.id]), c = third && await go(third);
+    if (!c || c.N !== 128 || c.h !== old.h) bad(`from the file came ${c ? short(c) : 'nothing'}`);
+    console.log('small', short(old), 'wide', short(wide));
     await ctx.close();
   },
 
@@ -1078,7 +1149,7 @@ const sections = {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), pg = await ctx.newPage(), bad = (t) => errors.push(`menu: ${t}`);
     watch(pg, 'menu');
     const ready = async () => {
-      await pg.waitForFunction(() => window.__hv?.ready && document.querySelector('#loading.done'), null, { timeout: 90000 });
+      await loaded(pg);
       await pg.evaluate(() => { window.__hv.renderer.draw = false; });
     };
     const world = () => pg.evaluate(() => { const S = window.__hv.sim().S; return { id: S.wid, name: S.name, seed: S.seed, t: S.t, food: S.food, homes: S.homes.length, vills: S.vills.length + [S.held, ...S.flying].reduce((n, o) => n + (o?.k === 'v' ? 1 + (o.more?.length ?? 0) : 0), 0) }; }); // (people only, those in the hand or the air too)
@@ -1111,16 +1182,12 @@ const sections = {
     await pg.evaluate(() => window.__hv.setTool('build'));
     await pg.keyboard.press('Escape');
     if (await pg.evaluate(() => !!document.querySelector('#menu.show') || window.__hv.tool() !== 'hand')) bad('Esc should have put the tool away first');
-    // a new world is a different one each time, and some begin with no wood in sight: go to the nearest
-    await pg.evaluate(() => {
-      const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128, wd = (a, b) => ((((b - a + N / 2) % N) + N) % N) - N / 2, x = (t) => (t % N) + 0.5, z = (t) => ((t / N) | 0) + 0.5;
-      let best = -1, near = Infinity;
-      S.tree.forEach((k, t) => { const d = k ? Math.hypot(wd(r.fx, x(t)), wd(r.fz, z(t))) : Infinity; if (d < near) { near = d; best = t; } });
-      if (near > 4) { r.fx = x(best); r.fz = z(best); r.apply(); }
-    });
-    await frames(pg, 3);
     const trees = await pg.evaluate(() => {
-      const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128, wd = (a, b) => ((((b - a + N / 2) % N) + N) % N) - N / 2, out = [];
+      const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = hv.N, wd = (a, b) => ((((b - a + N / 2) % N) + N) % N) - N / 2, out = [];
+      // (every world is a new one here: go to the nearest tree, wherever it is)
+      let near = 1e9, at = S.start;
+      S.tree.forEach((k, t) => { const d = Math.hypot(wd(S.start[0], t % N), wd(S.start[1], (t / N) | 0)); if (k && d < near) [near, at] = [d, [(t % N) + 0.5, ((t / N) | 0) + 0.5]]; });
+      r.still(); [r.fx, r.fz] = at; r.apply();
       S.tree.forEach((k, t) => {
         const x = r.fx + wd(r.fx, (t % N) + 0.5), z = r.fz + wd(r.fz, ((t / N) | 0) + 0.5), v = r.camera.position.clone().set(x, hv.groundAt(x, z) + 0.4 - hv.bendDrop(x, z), z).project(r.camera);
         if (k && Math.abs(v.x) < 0.45 && Math.abs(v.y) < 0.45) out.push({ x: (v.x + 1) * 640, y: (1 - v.y) * 400, d: Math.hypot(x - r.fx, z - r.fz) });
@@ -1640,14 +1707,13 @@ try {
   await Promise.all([0, 1, 2].map(async () => {
     for (let k; (k = queue.shift());) {
       const t = Date.now();
-      const mine = [];
-      await opened.run(mine, sections[k]).catch((e) => errors.push(`${k}: ${e.message}`));
-      for (const it of mine) await it.close().catch(() => {});
+      const own = await launch();
+      await mine.run(own, sections[k]).catch((e) => errors.push(`${k}: ${e.message}`));
+      await own.close().catch(() => {});
       console.log(`· ${k}: ${((Date.now() - t) / 1000).toFixed(0)} s`);
     }
   }));
 } finally {
-  await browser.close();
   await server.close();
 }
 

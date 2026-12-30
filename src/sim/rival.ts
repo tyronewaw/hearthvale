@@ -13,7 +13,7 @@ import {
   convertHome, convertVill, findTile, inInfluence, newHome, placeStruct, recheck, rivalHearth, spark, tribePop, type Ctx,
 } from './village';
 import { waterDist } from './worldgen';
-import { N, aloft, clamp, idx, tdist, wrap, type Home, type Rival, type State, type Struct, type Vill } from './world';
+import { N, SMALL, aloft, clamp, idx, tdist, wrap, type Home, type Rival, type State, type Struct, type Vill } from './world';
 import { centreX, centreY, mkV, validSite, voice } from './village';
 
 /** Saves from before the Red tribe: everything already in the world is ours. What stands in their name, they built. */
@@ -36,17 +36,30 @@ export function fixTribes(S: State): void {
   }
 }
 
+/** Every tile you could walk to from here with dry feet. */
+function landOf(S: State, x: number, y: number): Set<number> {
+  const seen = new Set([idx(x, y)]);
+  for (const t of seen)
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const u = idx((t % N) + dx, ((t / N) | 0) + dy);
+      if (S.h[u]! > 0) seen.add(u);
+    }
+  return seen;
+}
+
 /** Where the Red tribe could live: inland, low, far from our start and from anything of ours. */
 function pickRivalSite(c: Ctx): [number, number] | null {
   const S = c.S, B = BALANCE, dw = waterDist(S);
   const ours = [...S.homes, ...S.structs].filter((o) => o.tribe === 0);
+  // on a big planet they live on our own continent if they can, a good walk off but not at the far end of it
+  const big = N > SMALL, near = big ? B.rivalMinDist * 1.4 : B.rivalMinDist, home = big ? landOf(S, S.start[0], S.start[1]) : null;
   let best = -1, bs = -1e9;
   for (let t = 0; t < N * N; t++) {
     const x = t % N, y = (t / N) | 0, h = S.h[t]!;
     if (dw[t]! < 4 || h > 5) continue;
     const ds = tdist(x, y, S.start[0], S.start[1]);
-    if (ds < B.rivalMinDist) continue;
-    const s = Math.min(dw[t]!, 7) * 1.2 + Math.min(ds, 60) * 0.1 - h * 0.6 + (tileFlat(S, x, y) ? 2 : 0) + c.rng.next() * 0.5;
+    if (ds < near) continue;
+    const s = Math.min(dw[t]!, 7) * 1.2 + Math.min(ds, 60) * 0.1 - h * 0.6 + (tileFlat(S, x, y) ? 2 : 0) + (big ? (home!.has(t) ? 5 : 0) - Math.max(0, ds - 78) * 0.15 : 0) + c.rng.next() * 0.5;
     if (s <= bs || ours.some((o) => tdist(o.x, o.y, x, y) < 24)) continue;
     bs = s;
     best = t;

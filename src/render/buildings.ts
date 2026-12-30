@@ -5,7 +5,7 @@ import {
 import { STRUCT_KINDS, type StructKind } from '../sim/defs';
 import { hash2 } from '../sim/rng';
 import { NEW_SIZE, sizeOf, wayOf } from '../sim/village';
-import { N, tdist, wd, wrap, type Home, type State } from '../sim/world';
+import { SMALL, tdist, wd, wrap, type Home, type State } from '../sim/world';
 import { bent } from './bend';
 import { ballOf, Casters, sent, sight } from './casters';
 import { Crops } from './crops';
@@ -243,7 +243,7 @@ export class Buildings {
     const pg = new PlaneGeometry(1, 1);
     pg.rotateX(-Math.PI / 2);
     this.poolMat = bent(new MeshBasicMaterial({ map: poolTexture(), transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending }));
-    this.pools = im(scene, pg, this.poolMat, N * N / 4, false);
+    this.pools = im(scene, pg, this.poolMat, SMALL * SMALL / 4, false);
     this.pools.renderOrder = 2;
     this.flames = im(scene, flameGeo(), flameMaterial(), 64, false);
     this.flames.renderOrder = 3;
@@ -477,12 +477,16 @@ export class Buildings {
     const flush = (m: InstancedMesh, n: number) => {
       m.count = n;
       m.visible = n > 0; // an empty instanced mesh still costs a draw call
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      // (only what is in use is sent)
+      for (const b of [m.instanceMatrix, m.instanceColor]) {
+        if (!b) continue;
+        b.clearUpdateRanges();
+        b.addUpdateRange(0, n * b.itemSize);
+        b.needsUpdate = n > 0;
+      }
     };
     for (const k of this.kinds) k.flush();
     for (const [m, n] of [[this.pools, np], [this.flames, nf], [this.crystals, nc]] as const) flush(m, n);
-    if (this.crystals.instanceColor) this.crystals.instanceColor.needsUpdate = true;
     uLit.value = Math.min(1, night * 1.2);
     this.poolMat.opacity = night * 0.55;
     if (nearHearth) {
