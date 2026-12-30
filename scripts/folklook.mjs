@@ -18,7 +18,7 @@ const cast = names.map((n, i) => {
 const { page, finish } = await openStage({ width: w, height: h, query: '&seed=42&q=' + opt('q', 'high') });
 try {
   await page.evaluate(async ([cast, o]) => {
-    const hv = window.__hv, sim = hv.sim(), S = sim.S, R = hv.renderer, V = R.villagers, N = 128, [sx, sy] = S.start, proto = S.vills[0];
+    const hv = window.__hv, sim = hv.sim(), S = sim.S, R = hv.renderer, V = R.villagers, N = hv.N, [sx, sy] = S.start, proto = S.vills[0];
     window.__hv.setTime(150 * (3 + o.tod));
     const flat = [], h0 = S.h[sy * N + sx], x0 = sx, y0 = sy + 7;
     for (let j = -5; j <= 6; j++) for (let i = -9; i <= 9; i++) { const k = ((y0 + j + N) % N) * N + ((x0 + i + N) % N); S.h[k] = h0; S.tree[k] = 0; S.rock[k] = 0; flat.push(k); }

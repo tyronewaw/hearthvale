@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, IcosahedronGeometry, LinearFilter,
+  BufferAttribute, Box3, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, IcosahedronGeometry, LinearFilter, OctahedronGeometry,
   LinearMipmapLinearFilter, Matrix4, MeshDepthMaterial, MeshLambertMaterial, SRGBColorSpace, Vector2, Vector3, Vector4, type Camera, type InstancedMesh, type Material, type PerspectiveCamera,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -427,6 +427,8 @@ export const hazeAt = { value: new Vector2(60, 120) };
 const eyeView = { value: new Matrix4() }, eyeProj = { value: new Matrix4() }, eyeAt = { value: new Vector3() };
 /** Between these two distances from the camera a tree turns from its fine model into its light one. */
 const swapAt = { value: new Vector2(21, 26) };
+/** And between these two, from its light one into its least: a tree a few pixels high. */
+const leastAt = { value: new Vector2(50, 60) };
 /** Flowers have shrunk away to nothing by this far. */
 const bloomEnd = { value: 34 };
 export function setClearView(dist: number, cam: Camera): void {
@@ -435,8 +437,9 @@ export function setClearView(dist: number, cam: Camera): void {
   eyeProj.value.copy(cam.projectionMatrix);
   eyeAt.value.setFromMatrixPosition(cam.matrixWorld);
 }
-export function setTreeSwap(from: number, to: number, bloom: number): void {
+export function setTreeSwap(from: number, to: number, bloom: number, least: readonly [from: number, to: number]): void {
   swapAt.value.set(from, to);
+  leastAt.value.set(...least);
   bloomEnd.value = bloom;
 }
 
@@ -468,6 +471,7 @@ function grove<T extends Material>(m: T, part: 'leaves' | 'wood' | 'woodshade' |
     sh.uniforms.uEyeProj = eyeProj;
     sh.uniforms.uEye = eyeAt;
     sh.uniforms.uSwap = swapAt;
+    sh.uniforms.uLeast = leastAt;
     sh.uniforms.uHazeAt = hazeAt;
     sh.uniforms.uBorn = wonderUniforms.uBorn;
     sh.uniforms.uNowT = groundUniforms.uTime;
@@ -475,13 +479,14 @@ function grove<T extends Material>(m: T, part: 'leaves' | 'wood' | 'woodshade' |
 uniform float uClear;
 uniform mat4 uEyeView, uEyeProj;
 uniform vec3 uEye;
-uniform vec2 uSwap, uHazeAt;
+uniform vec2 uSwap, uLeast, uHazeAt;
 uniform highp sampler2D uBorn;
 uniform float uNowT;
 ${cards ? 'attribute vec4 card;' : ''}`).replace('#include <morphtarget_vertex>', `#include <morphtarget_vertex>
 #ifdef USE_INSTANCING
   {
-    float w = clamp((distance(instanceMatrix[3].xyz, uEye) - uSwap.x) / (uSwap.y - uSwap.x), 0.0, 1.0);
+    float off = distance(instanceMatrix[3].xyz, uEye);
+    float w = clamp((off - uSwap.x) / (uSwap.y - uSwap.x), 0.0, 1.0);
     vec4 heart = uEyeView * (instanceMatrix * vec4(0.0, 0.75, 0.0, 1.0));
     float far = -heart.z, gone = 0.0;
     if (uClear > 0.0 && far > 0.0) {
@@ -493,19 +498,27 @@ ${cards ? 'attribute vec4 card;' : ''}`).replace('#include <morphtarget_vertex>'
     ${shade ? '' : `gone = max(gone, smoothstep(2.4, 1.3, far)); // nor should the camera ever be inside a crown
 #ifdef USE_FOG
     // past where the haze has all but taken it, it sinks away: what the haze leaves is a flat cut-out on the planet's edge
-    vec2 off = instanceMatrix[3].xz - uBendFocus;
-    transformed *= 1.0 - smoothstep(0.72, 0.94, smoothstep(uHazeAt.x, uHazeAt.y, far + uBendK * dot(off, off) * uEyeView[1].z));
+    vec2 lie = instanceMatrix[3].xz - uBendFocus;
+    transformed *= 1.0 - smoothstep(0.72, 0.94, smoothstep(uHazeAt.x, uHazeAt.y, far + uBendK * dot(lie, lie) * uEyeView[1].z));
 #endif`}
     // it goes from the top down, so what is left is always a tree, only a shorter one
     float top = mix(1.75, -0.13, gone);
-${cards ? `    bool light = card.w > 1.9;
-    float t = light ? card.w - 2.0 : card.w, here = ${part === 'nearshade' ? 'step(w, 0.5)' : part === 'farshade' ? '1.0 - step(w, 0.5)' : 'light ? w : 1.0 - w'};
+${cards ? `    // which of the three models this is, 0 the finest, and how much of it is here
+    float model = floor(card.w * 0.5), t = card.w - model * 2.0, z = clamp((off - uLeast.x) / (uLeast.y - uLeast.x), 0.0, 1.0);
+    float here = ${part === 'nearshade' ? 'step(w, 0.5)' : part === 'farshade' ? 'model > 1.5 ? 1.0 - step(z, 0.5) : (1.0 - step(w, 0.5)) * step(z, 0.5)' : 'model > 1.5 ? z : model > 0.5 ? min(w, 1.0 - z) : 1.0 - w'};
     if (t > 1.2) { // its dark heart, which goes just ahead of the leaves round it, or its trunk
       transformed *= step(0.5001, here);
       if (uv.x < 1.5) transformed = mix(card.xyz, transformed, clamp((top - card.y) * 7.0, 0.0, 1.0));
       else { ${lopped} }
     }
     else transformed = mix(card.xyz, transformed, clamp((here * 1.25 - t) * 4.0, 0.0, 1.0) * clamp((top - card.y) * 5.0 + 1.0 - t * 0.8, 0.0, 1.0));` : `    transformed *= step(w, 0.5);\n    ${lopped}`}
+    // from high up the planet's edge is a clean curve: a wood there would only fray it
+    if (uEye.y > 40.0) {
+      vec2 out2 = instanceMatrix[3].xz - uBendFocus;
+      vec3 foot = vec3(instanceMatrix[3].x, instanceMatrix[3].y - uBendK * dot(out2, out2), instanceMatrix[3].z);
+      float facing = dot(normalize(vec3(2.0 * uBendK * out2.x, 1.0, 2.0 * uBendK * out2.y)), normalize(uEye - foot));
+      transformed *= mix(1.0, smoothstep(0.04, 0.34, facing), smoothstep(40.0, 75.0, uEye.y));
+    }
     // one that a miracle has just called up springs out of the ground, a little too far, and settles
     float age = (uNowT - texelFetch(uBorn, ivec2(mod(instanceMatrix[3].xz, ${N}.0)), 0).r) / 2.4;
     if (age < 1.0) {
@@ -517,9 +530,9 @@ ${cards ? `    bool light = card.w > 1.9;
   });
 }
 
-/** Give every leaf card its own middle to shrink to, and its turn to go (0..1; the light model's have 2 added). What isn't a leaf (1.5) goes all together. */
-function cardsOf(g: BufferGeometry, light: boolean, seed: number): BufferGeometry {
-  const P = g.getAttribute('position'), U = g.getAttribute('uv'), A = new Float32Array(P.count * 4), R = new Rng(seed + 991), add = light ? 2 : 0;
+/** Give every leaf card its own middle to shrink to, and its turn to go (0..1; the light model's have 2 added, and the least one's 4). What isn't a leaf (1.5) goes all together. */
+function cardsOf(g: BufferGeometry, model: 0 | 1 | 2, seed: number): BufferGeometry {
+  const P = g.getAttribute('position'), U = g.getAttribute('uv'), A = new Float32Array(P.count * 4), R = new Rng(seed + 991), add = model * 2;
   for (let i = 0; i < P.count; i += 6) {
     let x = 0, y = 0, z = 0, leaf = false;
     for (let j = 0; j < 6; j++) {
@@ -600,11 +613,45 @@ export function barkDepth(): MeshDepthMaterial {
 }
 
 export interface TreeParts {
-  /** The crown near and far, and the trunk. */
+  /** The crown near, far and very far off, and the trunk. */
   crown: BufferGeometry;
   far: BufferGeometry;
+  least: BufferGeometry;
   trunk: BufferGeometry;
   pine: boolean;
+}
+
+/** A tree a few pixels high, made from its light model: a few of its sprays, each as big as those it stands for, round one plain heart. */
+function least(far: BufferGeometry, keep: number, grow: number): BufferGeometry {
+  const P = far.getAttribute('position'), U = far.getAttribute('uv'), C = far.getAttribute('color'), M = far.getAttribute('normal'), p = part();
+  const box = new Box3(), at = v();
+  let dark = 0, solid = 0, n = 0;
+  for (let i = 0; i < P.count; i += 6) {
+    const leaf = [1, 2, 3, 4, 5].some((j) => U.getX(i + j) !== U.getX(i) || U.getY(i + j) !== U.getY(i));
+    if (!leaf) {
+      if (U.getX(i) < 1.5) for (let j = 0; j < 6; j++) {
+        box.expandByPoint(at.fromBufferAttribute(P, i + j));
+        dark += C.getX(i + j);
+        solid++;
+      }
+      continue;
+    }
+    if (n++ % keep) continue;
+    const mid = v();
+    for (let j = 0; j < 6; j++) mid.add(at.fromBufferAttribute(P, i + j).multiplyScalar(1 / 6));
+    for (let j = 0; j < 6; j++) {
+      at.fromBufferAttribute(P, i + j).sub(mid).multiplyScalar(grow).add(mid);
+      p.pos.push(at.x, at.y, at.z);
+      p.nor.push(M.getX(i + j), M.getY(i + j), M.getZ(i + j));
+      p.uv.push(U.getX(i + j), U.getY(i + j));
+      p.col.push(C.getX(i + j), C.getY(i + j), C.getZ(i + j));
+    }
+  }
+  if (solid) {
+    const size = box.getSize(v()), c = box.getCenter(v());
+    core(p, new OctahedronGeometry(0.5).scale(size.x * 0.95, size.y * 0.95, size.z * 0.95).translate(c.x, c.y, c.z), () => dark / solid);
+  }
+  return geo(p);
 }
 
 /** The shapes: kinds 0 leafy (three shapes), 1 pine and 2 bush (two each): the sim's tree kinds − 1. */
@@ -615,10 +662,12 @@ export function treeShapes(): TreeParts[][] {
   const leafyC: Blob[] = [[0.12, 1.08, 0, 0.21], [0.4, 0.95, 0.12, 0.19], [-0.16, 0.98, -0.16, 0.21], [-0.4, 0.8, 0.05, 0.17], [0.1, 0.88, 0.34, 0.18], [0.1, 0.84, -0.38, 0.16]];
   const bushA: Blob[] = [[0, 0.24, 0, 0.23], [0.2, 0.17, 0.07, 0.17], [-0.16, 0.18, 0.1, 0.17]];
   const bushB: Blob[] = [[0.02, 0.21, 0, 0.21], [-0.2, 0.16, -0.05, 0.17], [0.08, 0.17, 0.18, 0.16], [0.16, 0.15, -0.13, 0.15]];
-  const leafy = (b: Blob[], n: number, s: number, seed: number, h: number, r: number): TreeParts =>
-    ({ crown: cardsOf(leafyCrown(b, n, s, seed), false, seed), far: cardsOf(onTrunk(leafyCrown(b.slice(0, 5), Math.round(n / 3.4), s * 1.5, seed, 0), h, r, b, seed + 1), true, seed), trunk: trunkGeo(h, r, b, seed + 1), pine: false });
+  const leafy = (b: Blob[], n: number, s: number, seed: number, h: number, r: number): TreeParts => {
+    const far = leafyCrown(b.slice(0, 5), Math.round(n / 3.4), s * 1.5, seed, 0);
+    return { crown: cardsOf(leafyCrown(b, n, s, seed), 0, seed), far: cardsOf(onTrunk(far, h, r, b, seed + 1), 1, seed), least: cardsOf(onTrunk(least(far, 4, 1.75), h, r, [], seed + 1), 2, seed), trunk: trunkGeo(h, r, b, seed + 1), pine: false };
+  };
   const pine = (n: number, m: number, far: number, w: number, y: number, H: number, r: number, seed: number): TreeParts =>
-    ({ crown: cardsOf(pineCrown(n, m, w, y, H, seed), false, seed), far: cardsOf(onTrunk(pineCrown(9, 6, far, y, H, seed), 0.4, r, [], seed + 1), true, seed), trunk: trunkGeo(0.4, r, [], seed + 1), pine: true });
+    ({ crown: cardsOf(pineCrown(n, m, w, y, H, seed), 0, seed), far: cardsOf(onTrunk(pineCrown(9, 6, far, y, H, seed), 0.4, r, [], seed + 1), 1, seed), least: cardsOf(onTrunk(pineCrown(4, 4, far * 1.12, y, H, seed), 0.4, r, [], seed + 1), 2, seed), trunk: trunkGeo(0.4, r, [], seed + 1), pine: true });
   return [
     [leafy(leafyA, 150, 0.125, 1, 0.62, 0.06), leafy(leafyB, 140, 0.12, 2, 0.8, 0.045), leafy(leafyC, 145, 0.12, 13, 0.6, 0.052)],
     [pine(15, 9, 0.46, 0.45, 0.2, 1.36, 0.045, 5), pine(17, 8, 0.39, 0.38, 0.16, 1.55, 0.04, 7)],

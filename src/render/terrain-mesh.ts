@@ -1,5 +1,6 @@
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial, type Vector3 } from 'three';
 import { CHUNK, CHUNKS, wd } from '../sim/world';
+import { bendDrop } from './bend';
 import { G, GROUND_GLSL, groundUniforms, type GroundMaps } from './ground';
 import { MARKS_GLSL, markUniforms } from './border';
 import { extendShader, worldMat } from './materials';
@@ -130,18 +131,36 @@ function groundMaterial(): MeshLambertMaterial {
   });
 }
 
-/** One grid of triangles shared by every chunk, split along the same diagonal as Rapier's heightfield. */
+/**
+ * One grid of triangles shared by every chunk, split along the same diagonal as Rapier's heightfield. With a bigger step
+ * it has fewer, but its outermost squares still use every point along the chunk's edge, so a coarse chunk meets a fine
+ * one without a crack.
+ */
 function gridIndex(step: number): BufferAttribute {
-  const ix = new Uint16Array((Q / step) ** 2 * 6);
-  let o = 0;
+  const ix: number[] = [], at = (x: number, z: number) => z * V + x;
   for (let z = 0; z < Q; z += step)
     for (let x = 0; x < Q; x += step) {
-      const a = z * V + x, b = a + step, d = a + V * step, c = d + step;
-      ix.set([a, d, b, b, d, c], o);
-      o += 6;
+      const X = x + step, Z = z + step, edge = step > 1 && (x === 0 || z === 0 || X === Q || Z === Q);
+      if (!edge) {
+        ix.push(at(x, z), at(x, Z), at(X, z), at(X, z), at(x, Z), at(X, Z));
+        continue;
+      }
+      // a fan round the middle, past every point on the sides that lie along the edge
+      const rim: number[] = [], side = (fine: boolean, p: (i: number) => number) => {
+        for (let i = 0; i < step; i += fine ? 1 : step) rim.push(p(i));
+      };
+      side(X === Q, (i) => at(X, Z - i));
+      side(z === 0, (i) => at(X - i, z));
+      side(x === 0, (i) => at(x, z + i));
+      side(Z === Q, (i) => at(x + i, Z));
+      const mid = at(x + step / 2, z + step / 2);
+      rim.forEach((p, i) => ix.push(mid, p, rim[(i + 1) % rim.length]!));
     }
-  return new BufferAttribute(ix, 1);
+  return new BufferAttribute(new Uint16Array(ix), 1);
 }
+
+/** From how far off a chunk's nearest edge is drawn with every facet, and with every second one; past that, every fourth (but on a coast, where it would show as a jagged waterline). */
+const FINE = 30, FAIR = 78;
 
 /**
  * The planet's ground: CHUNKS×CHUNKS meshes of CHUNK×CHUNK tiles, SUB facets to a tile side, on the
@@ -153,7 +172,8 @@ export class TerrainMesh {
   readonly material = groundMaterial();
   private chunks: Mesh[] = [];
   private fine = gridIndex(1);
-  private coarse = gridIndex(2);
+  private fair = gridIndex(2);
+  private coarse = gridIndex(4);
   /** Lowest and highest world y in each chunk (for culling). */
   readonly yMin = new Float32Array(CHUNKS * CHUNKS);
   readonly yMax = new Float32Array(CHUNKS * CHUNKS);
@@ -213,13 +233,11 @@ export class TerrainMesh {
     pos.needsUpdate = nor.needsUpdate = lev.needsUpdate = true;
   }
 
-  /** Place every chunk at its nearest image to the focus (fx, fz in [0, N)); hide culled ones. From `high` up, half the detail is plenty. */
-  place(fx: number, fz: number, vis?: Uint8Array, high = false): void {
-    const index = high ? this.coarse : this.fine;
+  /** Place every chunk at its nearest image to the focus (fx, fz in [0, N)); hide culled ones. Those further from the eye have fewer facets. */
+  place(fx: number, fz: number, vis: Uint8Array, eye: Vector3): void {
     for (const m of this.chunks) {
-      if (m.geometry.index !== index) m.geometry.setIndex(index);
       const c = m.userData.chunk as number;
-      m.visible = !vis || !!vis[c];
+      m.visible = !!vis[c];
       const cx = (c % CHUNKS) * CHUNK, cz = ((c / CHUNKS) | 0) * CHUNK, half = CHUNK / 2;
       // drawn on whole-planet offsets, so the shader's world position is the tile position
       const ox = Math.round(fx + wd(fx, cx + half) - half), oz = Math.round(fz + wd(fz, cz + half) - half);
@@ -227,6 +245,10 @@ export class TerrainMesh {
         m.position.set(ox, 0, oz);
         m.updateMatrix();
       }
+      if (!m.visible) continue;
+      const dx = Math.max(0, Math.abs(eye.x - ox - half) - half), dz = Math.max(0, Math.abs(eye.z - oz - half) - half), away = Math.hypot(dx, dz, eye.y - this.yMax[c]! + bendDrop(ox + half, oz + half));
+      const index = away < FINE ? this.fine : away < FAIR || (this.yMin[c]! < WATER_Y && this.yMax[c]! > WATER_Y) ? this.fair : this.coarse;
+      if (m.geometry.index !== index) m.geometry.setIndex(index);
     }
   }
 }
