@@ -508,7 +508,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - Quests have stable ids. Saves store `qv` (`QUEST_VERSION`); `remapQuest()` maps an index from an older chain to the same quest in today's chain (v2 saves and pre-phase-9 v3 saves use chain 1). New quests that land before the player's current one are skipped. When you change the chain, bump `QUEST_VERSION` and add the old id list to `CHAINS`.
 - **The pet pen** (phase 9) is a unique building (12 wood, no workers; `UNIQUE` in defs, also the Hearth). It needs a pet.
   - A tired pet within 30 tiles walks to the pen to sleep (unless it's told to Stay more than 8 tiles away). Asleep in the pen it rests ×`penRest` (2) and gains love.
-  - Its bed is in the barn's straw while it is little, and in front of the barn once it is too big to fit (`penBed`); a grown creature walks round the barn, not through it (`barnOf`), and no stake is driven in there (`stakeOf`).
+  - Its bed is in the barn's straw while it is little, and in front of the barn once it is too big to fit (`penBed`), or at whichever side is clear when a home, a tree or water is in the way; a grown creature walks round the barn, not through it (`barnOf`), and no stake is driven in there (`stakeOf`).
   - Waking in the pen fertilises finished farms within `penFertR` (6) tiles for `fertSeconds`, and clears its droppings.
   - The pen's trough also works as the store when the pet is hungry, like the Hearth. The pet card's Pen button sends it home to Stay.
 - **More tricks** (phase 9): Level and Rise are learned by watching those blessings, and Build by watching you place two buildings, each within 10 tiles.
@@ -580,7 +580,8 @@ legacy/       the 2D prototype (design reference; do not edit)
     A village of 1,939 people (`--save`): high 3.2–4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.
   - the villagers after their drawings: high 1.52–1.69M (175–217 calls); medium 0.89–1.05M; low about 0.96M. The big-village budgets were raised (4.55M / 3.2M / 2.47M), because `main`
     was already over them with a fresh `crowd.json` (924 people, bigger houses): the new villagers themselves add at most 4%, on high, right in among the crowd.
-  - the buildings after their drawings: with 924 people, high 3.75–4.34M (229–293 calls), medium 2.75–2.99M, low up to 2.46M.
+  - the buildings after their drawings: with 924 people, high 3.05–4.02M (229–305 calls), medium 2.41–2.86M, low 1.77–2.14M. The live game was already at 301 calls with the wide planet's third tree model;
+    the buildings add up to 9, so the big village may now use 300 (and the hand's 8). From the very top of a wide planet high is at 303 calls, exactly its limit: the next new kind of thing drawn from there must save a call somewhere.
   - phase 21 (pets with loose hair): high 1.54M–2.11M (222–228 calls); medium 0.90–1.13M (140–154); low 0.82–0.99M (111–124).
   - phase 20 (every model sculpted): high 1.53M–2.10M (222–228 calls); medium 0.90–1.12M (140–154); low 0.81–0.98M (111–129). Nose to nose with
     the pet adds up to 340k. Boulders past the trees' LOD distance use one light shape (`boulderGeo(seed, true)`).

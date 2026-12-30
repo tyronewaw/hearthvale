@@ -303,26 +303,45 @@ export function petRise(c: PetCtx, x: number, y: number): boolean {
   return safeReshape(c, (touched) => setVertices(S, verts.filter(([vx, vy]) => S.h[idx(vx, vy)]! < 1), 1, touched));
 }
 
-/** How far in front of its pen's middle it lies, by stage: a little one in the straw of the barn, a grown one across the yard. */
-const PEN_BED = [-0.34, 0.88, 1.3] as const;
+/** How far out the walls of a pen's barn are from its middle. */
+const BARN = 0.72;
+/** The barn of a pen, as something to walk round: its middle and how far out its walls are. */
+const barnOf = (pen: Struct): [number, number, number] => [wrap(centreX(pen) - Math.sin(wayOf(pen)) * 0.5), wrap(centreY(pen) - Math.cos(wayOf(pen)) * 0.5), BARN];
+/** How far from the middle of the barn it lies, by stage: a little one in the straw, one too big for it clear of the walls. */
+const bedOut = (stage: number): number => (stage ? BARN + BULK[stage]! + 0.06 : 0.16);
+/** The ways round the barn a bed could be, the yard in front first. */
+const BED_WAYS = [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.6, -2.6, Math.PI] as const;
 
-/** Where it lies down in its pen: whole inside the barn, or whole outside it. */
+/** Where it lies down in its pen: whole inside the barn, or whole outside it, and clear of what else stands near. */
 export function penBed(c: Ctx, P: Pet, pen: Struct): [number, number] {
-  const S = c.S, way = wayOf(pen), at = (r: number): [number, number] => [wrap(centreX(pen) + Math.sin(way) * r), wrap(centreY(pen) + Math.cos(way) * r)];
-  for (let r: number = PEN_BED[petStage(P)]!; r > 0; r -= 0.3) {
-    const [x, y] = at(r), X = Math.floor(x), Y = Math.floor(y), t = idx(X, Y), b = c.bmap[t];
-    if (!(b && b !== pen) && !S.tree[t] && !S.rock[t] && !isWater(S, X, Y)) return [x, y];
+  const S = c.S, st = petStage(P), way = wayOf(pen), [bx, by] = barnOf(pen), far = bedOut(st), big = BULK[st]!;
+  const at = (a: number): [number, number] => [wrap(bx + Math.sin(way + a) * far), wrap(by + Math.cos(way + a) * far)];
+  if (!st) return at(0);
+  let best = at(0), least = Infinity;
+  for (const a of BED_WAYS) {
+    const [x, y] = at(a);
+    let bad = 0;
+    const seen = new Set<unknown>([pen]);
+    for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
+      const X = Math.floor(x) + i, Y = Math.floor(y) + j, t = idx(X, Y), b = c.bmap[t];
+      if (tdist(X + 0.5, Y + 0.5, x, y) < big && (S.tree[t] || S.rock[t] || isWater(S, X, Y))) bad += 0.5;
+      if (!b || seen.has(b)) continue;
+      seen.add(b);
+      const [hx, hy, g] = girthOf(b);
+      bad += Math.max(0, g + big - tdist(x, y, hx, hy)) * 2;
+    }
+    if (bad < least - 0.01) [least, best] = [bad, [x, y]];
+    if (!bad) break;
   }
-  return at(Math.min(0, PEN_BED[petStage(P)]!));
+  return best;
 }
 
-/** The barn of a pen, as something to walk round: its middle and how far out its walls are. */
-const barnOf = (pen: Struct): [number, number, number] => [wrap(centreX(pen) - Math.sin(wayOf(pen)) * 0.5), wrap(centreY(pen) - Math.cos(wayOf(pen)) * 0.5), 0.72];
-
-/** The pet is in its pen: in the barn, or lying in front of it. */
+/** The pet is in its pen: in the barn, or lying beside it. */
 function penNear(S: State, P: Pet, [x, y]: [number, number] = [P.x, P.y]): boolean {
-  const pen = builtPen(S);
-  return !!pen && tdist(centreX(pen), centreY(pen), x, y) < 1.2 + Math.max(0, PEN_BED[petStage(P)]!) / 2;
+  const pen = builtPen(S), st = petStage(P);
+  if (!pen) return false;
+  const [bx, by] = barnOf(pen);
+  return tdist(bx, by, x, y) < (st ? bedOut(st) + 0.5 : 1.7);
 }
 /** Where a stake holds it when told to stay. At home in its pen it needs none: a post driven through its own bed looks daft. */
 export const stakeOf = (S: State, P: Pet): [number, number] | null => (P.mode === 'stay' && P.post && !penNear(S, P, [P.post[0], P.post[1]]) ? [P.post[0], P.post[1]] : null);

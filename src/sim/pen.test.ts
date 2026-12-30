@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { BALANCE, RULES } from './balance';
 import { QUEST_VERSION } from './defs';
-import { finishAct, penBed, petLevel, petRise, stakeOf, startAct } from './pet';
+import { BULK, finishAct, penBed, petLevel, petRise, stakeOf, startAct } from './pet';
 import { QUESTS, remapQuest } from './quests';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
 import { isWater, slopeOk, tileFlat } from './terrain';
-import { centreX, centreY, land, mkV, placeStruct, wayOf } from './village';
+import { centreX, centreY, girthOf, land, mkV, newHome, placeStruct, wayOf } from './village';
 import { emptyState } from './worldgen';
 import { DAY, TICK, idx, tdist } from './world';
 
@@ -84,6 +84,21 @@ describe('the pet pen', () => {
       const e0 = P.need.energy;
       run(sim, 2);
       expect(P.need.energy - e0).toBeCloseTo(2 * BALANCE.petSleep * BALANCE.penRest, 0);
+    }
+  });
+
+  it.each([70, 400])('finds another side of the barn to lie on when a home stands in front (xp %i)', (xp) => {
+    for (let turn = 0; turn < 4; turn++) {
+      const sim = penSim(16, 16), P = sim.S.pet!, pen = placeStruct(sim, 'pen', 20, 20, 1);
+      pen.turn = (turn * Math.PI) / 2;
+      P.xp = xp;
+      const way = wayOf(pen), hx = Math.round(centreX(pen) + Math.sin(way) * 2 - 0.5), hy = Math.round(centreY(pen) + Math.cos(way) * 2 - 0.5);
+      const home = newHome(sim, hx, hy, 2);
+      P.need = { food: 100, energy: 10, fun: 100 };
+      expect(run(sim, 40, () => P.act?.id === 'sleep' && P.act.ph === 'do')).toBe(true);
+      expect(tdist(P.x, P.y, centreX(pen), centreY(pen))).toBeLessThan(2.4); // by its barn, not where it stopped
+      const [x, y, girth] = girthOf(home);
+      expect(tdist(P.x, P.y, x, y)).toBeGreaterThan(girth + BULK[xp > 160 ? 2 : 1]! - 0.1);
     }
   });
 

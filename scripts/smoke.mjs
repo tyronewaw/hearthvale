@@ -1529,14 +1529,14 @@ const sections = {
     else {
       await pg.evaluate(([x, y]) => { const hv = window.__hv, S = hv.sim().S, P = S.pet;
         // tired, a little way off: it walks home and lies down by itself
-        P.x = P.px = x - 2; P.y = P.py = y - 2; P.mode = 'free'; P.act = null; P.calm = 0; P.need = { food: 100, fun: 100, energy: 5 };
+        P.x = P.px = (x - 2 + hv.N) % hv.N; P.y = P.py = (y - 2 + hv.N) % hv.N; P.mode = 'free'; P.act = null; P.calm = 0; P.need = { food: 100, fun: 100, energy: 5 };
         window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.88 * 150);
         for (let i = 0; i < 400 && !(P.act?.id === 'sleep' && P.act.ph === 'do'); i++) { window.__hv.sim().tick(); P.need.energy = Math.min(P.need.energy, 8); }
         const r = hv.rig; r.fx = x + 0.5; r.fz = y + 0.5; r.zoom = 0.12; r.apply(); }, pen);
       await frames(pg, 10);
       await snap(pg, 'pet-pen-night');
       // a grown one is too big for the barn: all of it lies outside
-      const bed = await pg.evaluate(([x, y]) => { const P = window.__hv.sim().S.pet; return { act: P.act?.id, pen: !!P.act?.pen, off: Math.hypot(P.x - x - 1, P.y - y - 1) }; }, pen);
+      const bed = await pg.evaluate(([x, y]) => { const { N } = window.__hv, P = window.__hv.sim().S.pet, wd = (a, b) => ((b - a + 1.5 * N) % N) - N / 2; return { act: P.act?.id, pen: !!P.act?.pen, off: Math.hypot(wd(x + 1, P.x), wd(y + 1, P.y)) }; }, pen);
       if (bed.act !== 'sleep' || !bed.pen || bed.off < 0.8 || bed.off > 2) errors.push(`pet: not in bed by its barn ${JSON.stringify(bed)}`);
       const e0 = await pg.evaluate(() => window.__hv.sim().S.pet.need.energy);
       await pg.evaluate(() => window.__hv.ff(30));
