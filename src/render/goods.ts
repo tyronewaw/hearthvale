@@ -2,7 +2,7 @@ import { Color, DoubleSide, InstancedMesh, Matrix4, MeshLambertMaterial, Quatern
 import { hash2 } from '../sim/rng';
 import { brought } from '../sim/building';
 import { STRUCTS } from '../sim/defs';
-import { centreX, centreY, sizeOf, storeSpots } from '../sim/village';
+import { centreX, centreY, sizeOf, storeSpots, wayOf } from '../sim/village';
 import { season, tdist, wd, wrap, type State } from '../sim/world';
 import { sheafGeo, wheatColour } from './crops';
 import { snowy } from './foliage';
@@ -75,7 +75,7 @@ export class Goods {
     if (far > 60) return;
     for (const s of S.structs) if (s.prog < 1 && s.tribe === 0) {
       const need = STRUCTS[s.k].wood, r = STRUCT_MODELS[s.k].r * (sizeOf(s) >= 2 ? 1 : 0.65);
-      this.stack(S, centreX(s), centreY(s), fx, fz, s.turn ?? ((hash2(s.id, 3) % 4) * Math.PI) / 2, r, Math.max(0, (brought(s) - Math.max(0, s.prog - 0.12) / 0.7 * need)) / 2);
+      this.stack(S, centreX(s), centreY(s), fx, fz, wayOf(s), r, Math.max(0, (brought(s) - Math.max(0, s.prog - 0.12) / 0.7 * need)) / 2);
     }
     for (const b of S.homes) if (b.up > 0.02 && b.up < 0.8 && !b.clay && b.lv + 1 < HOMES.length)
       this.stack(S, b.x + 0.5, b.y + 0.5, fx, fz, b.next ?? b.turn ?? ((hash2(b.id, 3) % 4) * Math.PI) / 2, HOMES[b.lv + 1]!.r, (1.5 + b.lv * 1.5) * Math.min(1, b.up * 8) * (1 - Math.max(0, b.up - 0.35) / 0.45));

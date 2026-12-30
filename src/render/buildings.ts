@@ -4,13 +4,13 @@ import {
 } from 'three';
 import { STRUCT_KINDS, type StructKind } from '../sim/defs';
 import { hash2 } from '../sim/rng';
-import { NEW_SIZE, sizeOf } from '../sim/village';
-import { SMALL, tdist, wd, wrap, type State } from '../sim/world';
+import { NEW_SIZE, sizeOf, wayOf } from '../sim/village';
+import { SMALL, tdist, wd, wrap, type Home, type State } from '../sim/world';
 import { bent } from './bend';
 import { ballOf, Casters, sent, sight } from './casters';
 import { Crops } from './crops';
 import { groundUniforms } from './ground';
-import { CLAY_HOMES, CLAY_STRUCTS, HOMES, SCAFFOLD, SITE, STRUCT_MODELS, TOTEM, loadHouses, type Model } from './housemodels';
+import { CLAY_HOMES, HOME_RAFTERS, RAFTERS, CLAY_STRUCTS, HOMES, SCAFFOLD, SITE, STRUCT_MODELS, TOTEM, loadHouses, type Model } from './housemodels';
 import { castsShadow, extendShader, worldMat } from './materials';
 import { TRIBE_BLUE, TRIBE_RED, crystalGeo } from './models';
 import { flameGeo, flameMaterial } from './fire';
@@ -20,7 +20,7 @@ import { surfaceY } from './scale';
 import { builtDepth, loadSurfaces, surfaced, uLit } from './surfaces';
 
 const m4 = new Matrix4(), l4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), v3b = new Vector3(), up = new Vector3(0, 1, 0);
-const BLUE_CRYSTAL = new Color('#86dcff'), RED_CRYSTAL = new Color('#ff8a5c');
+const BLUE_CRYSTAL = new Color('#86dcff'), RED_CRYSTAL = new Color(1.5, 0.42, 0.2);
 const tmpC = new Color(), own = new Color(), BLUE_C = new Color(TRIBE_BLUE[0]), RED_C = new Color(TRIBE_RED[0]);
 /** Crystal lit from within: brighter where faces turn away, with a slow shimmer running up it. */
 function crystalMaterial(): MeshBasicMaterial {
@@ -35,6 +35,19 @@ function crystalMaterial(): MeshBasicMaterial {
   diffuseColor.rgb *= 0.62 + 0.75 * pow(vCr.x, 1.5) + 0.55 * shimmer;`);
   });
 }
+
+/** Where each work building's lamps light the ground after dark: how far off its middle (in its own frame), how wide, and the light's tint. */
+const LAMPLIT: Partial<Record<StructKind, [x: number, z: number, wide: number, tint: Color]>> = {
+  farm: [-0.1, 0.45, 2.3, new Color(0.85, 0.85, 0.85)], lumber: [-0.4, 0.35, 2.3, new Color(0.9, 0.9, 0.9)], fish: [0, 0.35, 2.7, new Color(1, 1, 1)],
+  nursery: [-0.1, 0.1, 2.8, new Color(1, 1, 1)], pen: [0, 0.2, 2.8, new Color(1, 1, 1)], shrine: [0, 0.3, 3.4, new Color(0.16, 0.75, 1.7)],
+};
+const RED_LAMP = new Color(1, 0.55, 0.4), WARM = new Color(1, 1, 1);
+
+/** How high the roof poles stand when a building `h` high is up to `k` of it: well ahead of the straw, and none until there is a foot of them to see. */
+const polesTo = (k: number, h: number, m: Model | null | undefined) => {
+  const to = Math.min(1.05, k * 1.35 + 0.1) * h;
+  return m && k > 0 && to > (m.low ?? 0) + 0.16 ? to : 0;
+};
 
 /** Seconds a new home takes to rise from its frame. */
 const RISE = 1.4;
@@ -73,19 +86,21 @@ class Kind {
   private cast: Casters;
   private ball = { y: 0, r: 0 };
 
-  constructor(scene: Scene, private model: Model, mat: MeshLambertMaterial, private cap: number) {
+  /** `poles`: a bare roof frame, too thin to tell from the scaffold round it when far off, so it is left out there. */
+  constructor(scene: Scene, private model: Model, mat: MeshLambertMaterial, private cap: number, private poles = false) {
     this.m = model.geo.map((g) => im(scene, g, mat, cap, false));
     this.cast = new Casters(scene, model.geo[1], model.geo[2], cap, builtDepth);
   }
 
   draw(at: Matrix4, lod: number, c: Color): void {
+    if (this.poles && lod === 2) return;
     if (!this.ball.r) this.ball = ballOf(this.model.geo[0]);
     const e = at.elements, x = e[12]!, y = e[13]! + this.ball.y * e[5]!, z = e[14]!, r = this.ball.r * at.getMaxScaleOnAxis();
     if (sight.sees(x, y, z, r) && this.n[lod]! < this.cap) {
       this.m[lod]!.setColorAt(this.n[lod]!, c);
       this.m[lod]!.setMatrixAt(this.n[lod]!++, at);
     }
-    this.cast.add(at, sight.shades(x, y, z, r), c);
+    if (!this.poles || lod === 0) this.cast.add(at, sight.shades(x, y, z, r), c);
   }
 
   flush(): void {
@@ -137,6 +152,11 @@ function rowsTexture(): CanvasTexture {
   return t;
 }
 
+/** No two homes stand quite square to the road. */
+const skewOf = (b: Home): number => ((hash2(b.id, 5) % 40) - 20) / 100;
+/** Which way a home is turned as it is drawn. */
+export const homeYaw = (b: Home): number => (b.turn !== undefined ? b.turn + skewOf(b) * 0.4 : ((hash2(b.id, 3) % 4) * Math.PI) / 2 + skewOf(b));
+
 /**
  * Every building in the village, drawn as instanced, vertex-coloured models (a dozen draw
  * calls for any size of village), with night glows, fires, crops, smoke and the build ghost.
@@ -147,6 +167,9 @@ export class Buildings {
   private clayHomes: Kind[];
   private structs: Record<StructKind, Kind>;
   private clayStructs: Partial<Record<StructKind, Kind>>;
+  /** The bare poles under each thatched roof. */
+  private homeRafters: (Kind | null)[];
+  private rafters: Record<StructKind, Kind>;
   /** Resolves once the models and their materials have arrived. */
   readonly ready: Promise<void>;
   /** Building sites: stakes and a wood pile, then a timber frame while the walls go up. */
@@ -202,8 +225,8 @@ export class Buildings {
   constructor(scene: Scene, private particles: Particles, private straw: [number, number]) {
     // buildings: one draw call per model and distance, with paint, cloth and flags in the tribe's colour
     const tmat = snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true })), true), 0.9, true);
-    const kind = (m: Model, cap: number) => {
-      const k = new Kind(scene, m, tmat, cap);
+    const kind = (m: Model, cap: number, poles = false) => {
+      const k = new Kind(scene, m, tmat, cap, poles);
       this.kinds.push(k);
       return k;
     };
@@ -211,6 +234,8 @@ export class Buildings {
     this.clayHomes = CLAY_HOMES.map((m) => kind(m, 300));
     this.clayStructs = Object.fromEntries(Object.entries(CLAY_STRUCTS).map(([k, m]) => [k, kind(m, 8)]));
     this.structs = Object.fromEntries(STRUCT_KINDS.map((k) => [k, kind(STRUCT_MODELS[k], 256)])) as Record<StructKind, Kind>;
+    this.homeRafters = HOME_RAFTERS.map((m) => m && kind(m, 120, true));
+    this.rafters = Object.fromEntries(STRUCT_KINDS.map((k) => [k, kind(RAFTERS[k], 16, true)])) as Record<StructKind, Kind>;
     this.ready = Promise.all([loadHouses(), loadSurfaces()]).then(() => {});
     this.sites = kind(SITE, 400);
     this.frames = kind(SCAFFOLD, 400);
@@ -222,7 +247,7 @@ export class Buildings {
     this.pools.renderOrder = 2;
     this.flames = im(scene, flameGeo(), flameMaterial(), 64, false);
     this.flames.renderOrder = 3;
-    this.crystals = im(scene, crystalGeo(), crystalMaterial(), 64, false);
+    this.crystals = im(scene, crystalGeo(), crystalMaterial(), 128, false);
     this.crops = new Crops(scene);
     this.totem = im(scene, TOTEM.geo[0], tmat, 1, true);
     this.totem.setColorAt(0, BLUE_C);
@@ -314,7 +339,7 @@ export class Buildings {
     for (const b of S.homes) {
       alive.add(b.id);
       const set = b.clay ? CLAY_HOMES : HOMES, kinds = b.clay ? this.clayHomes : this.homes, model = set[b.lv]!;
-      const skew = ((hash2(b.id, 5) % 40) - 20) / 100, yaw = b.turn !== undefined ? b.turn + skew * 0.4 : ((hash2(b.id, 3) % 4) * Math.PI) / 2 + skew, onward = b.next !== undefined ? b.next + skew * 0.4 : yaw;
+      const skew = skewOf(b), yaw = homeYaw(b), onward = b.next !== undefined ? b.next + skew * 0.4 : yaw;
       let rec = this.seen.get(b.id);
       if (!rec) this.seen.set(b.id, (rec = { t: first ? -99 : now, lv: b.lv, done: -99 }));
       const rise = smooth((now - rec.t) / RISE), near = tdist(b.x, b.y, fx, fz) < view;
@@ -329,6 +354,12 @@ export class Buildings {
       tmpC.copy(b.tribe === 1 ? RED_C : BLUE_C);
       if (b.tribe === 1) tmpC.lerp(BLUE_C, b.bel / 100);
       own.copy(tmpC);
+      /** A roof goes on as poles first and straw after, and comes off the other way: `k` of the building's height, the poles well ahead. */
+      const poles = (lv: number, at: Matrix4, k: number) => {
+        const to = polesTo(k, set[lv]!.h, HOME_RAFTERS[lv]);
+        if (!b.clay && k < 1 && to) this.homeRafters[lv]!.draw(at, lod, builtTo(tmpC.copy(own), to));
+      };
+      const tent = (lv: number) => lv < (b.clay ? 2 : 1);
       const draw = (lv: number, at: Matrix4, upTo?: number) => kinds[lv]!.draw(at, lod, upTo === undefined ? own : builtTo(tmpC.copy(own), upTo));
       /** A tent on its way up or down: cloth sinks on its poles (`k` of its height), where a house is cut off course by course. */
       const pitch = (lv: number, k: number) => draw(lv, l4.compose(at, q4.setFromAxisAngle(up, yaw), s3.set(1.12 - 0.12 * k, Math.max(0.05, k), 1.12 - 0.12 * k)));
@@ -341,20 +372,28 @@ export class Buildings {
         if (u < 0.85) this.sites.draw(l4.compose(at, q4.setFromAxisAngle(up, onward), s3.set(next.r, 1, next.r)), lod, builtTo(tmpC.copy(own), 0.4 * smooth(u * 16) * (1 - smooth((u - 0.4) / 0.42))));
         if (u > 0.12 && b.lv) frame(next, smooth((u - 0.12) / 0.22) * 1.1, onward);
         if (old > 0) {
-          if (b.lv < 2 && old < 1) pitch(b.lv, old);
-          else draw(b.lv, base, old < 1 ? old * model.h : undefined);
+          if (tent(b.lv) && old < 1) pitch(b.lv, old);
+          else {
+            draw(b.lv, base, old < 1 ? old * model.h : undefined);
+            poles(b.lv, base, old);
+          }
         }
         if (fresh > 0) {
-          if (b.lv < 1) pitch(1, 0.15 + 0.85 * smooth(fresh));
-          else draw(b.lv + 1, onward === yaw ? base : place(S, b.x, b.y, fx, fz, onward).clone(), Math.min(1, fresh) * next.h);
+          if (tent(b.lv + 1)) pitch(b.lv + 1, 0.15 + 0.85 * smooth(fresh));
+          else {
+            const to = onward === yaw ? base : place(S, b.x, b.y, fx, fz, onward).clone();
+            draw(b.lv + 1, to, Math.min(1, fresh) * next.h);
+            poles(b.lv + 1, to, fresh);
+          }
         }
-      } else if (rise < 1 && b.lv < 2) {
+      } else if (rise < 1 && tent(b.lv)) {
         // a tent is pitched: up it goes on its poles, and settles
         const t = (now - rec.t) / RISE, k = 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;
         pitch(b.lv, k);
       } else if (rise < 1) {
         frame(model, smooth(Math.min(rise * 5, (1 - rise) * 5)));
         draw(b.lv, base, rise * model.h);
+        poles(b.lv, base, rise);
       } else {
         // the poles come down when they've finished
         const left = 1 - (now - rec.done) / RISE;
@@ -363,6 +402,7 @@ export class Buildings {
       }
       if (night > 0.05 && np < this.pools.instanceMatrix.count && b.lv) {
         l4.compose(v3.set(at.x, at.y + 0.03, at.z), q4.setFromAxisAngle(up, b.id * 2.4), s3.set(model.r * (3.2 + (b.id % 5) * 0.16), 1, model.r * (2.8 + (b.id % 7) * 0.13)));
+        this.pools.setColorAt(np, WARM);
         this.pools.setMatrixAt(np++, l4);
       }
       if (rise >= 1 && b.up < 0.42) smoke(b.id, model, base, b.x + 0.5, b.y + 0.5);
@@ -372,7 +412,7 @@ export class Buildings {
     let nearHearth: Vector3 | null = null, hd = 1e9;
     for (const s of S.structs) {
       const model = (s.clay && CLAY_STRUCTS[s.k]) || STRUCT_MODELS[s.k], building = s.prog < 1, sz = sizeOf(s);
-      const yaw = s.turn ?? ((hash2(s.id, 3) % 4) * Math.PI) / 2;
+      const yaw = wayOf(s);
       // Sites go up in stages: stakes, rope and materials (from 0), a scaffold (from 15%), then
       // the building itself, course by course from the ground up (from 35%).
       const up01 = building ? Math.min(1, Math.max(0, (s.prog - 0.35) / 0.63)) : 1, k = scaleFor(sz);
@@ -392,9 +432,15 @@ export class Buildings {
       const base = this.shudder(s.id, place(S, s.x, s.y, fx, fz, yaw, m4, sz, k).clone(), now);
       tmpC.copy(s.tribe === 1 ? RED_C : BLUE_C);
       ((s.clay && this.clayStructs[s.k]) || this.structs[s.k]).draw(base, lodAt(base.elements), building ? builtTo(tmpC, up01 * model.h) : tmpC);
+      const poles = building && !s.clay ? polesTo(up01, model.h, RAFTERS[s.k]) : 0;
+      if (poles) this.rafters[s.k].draw(base, lodAt(base.elements), builtTo(tmpC.copy(BLUE_C), poles));
       if (building) continue;
-      if (night > 0.05 && (s.k === 'nursery' || s.k === 'fish') && np < this.pools.instanceMatrix.count) {
-        l4.compose(v3.set(base.elements[12]!, base.elements[13]! + 0.03, base.elements[14]!), q4.setFromAxisAngle(up, s.id * 2.4), s3.set(model.r * 2.7 * k, 1, model.r * 2.5 * k));
+      const lamp = LAMPLIT[s.k];
+      if (night > 0.05 && lamp && np < this.pools.instanceMatrix.count) {
+        const [x, z, wide, tint] = lamp;
+        v3.set(x, 0, z).applyMatrix4(base).setY(base.elements[13]! + 0.03);
+        l4.compose(v3, q4.setFromAxisAngle(up, s.id * 2.4), s3.set(wide * k, 1, wide * 0.93 * k));
+        this.pools.setColorAt(np, s.clay ? RED_LAMP : tint);
         this.pools.setMatrixAt(np++, l4);
       }
       if (model.fire) {
@@ -409,19 +455,23 @@ export class Buildings {
         const d = Math.hypot(p.x - fx, p.z - fz);
         if (d < hd) {
           hd = d;
-          nearHearth = p;
+          // a little out in front of the fire, so a wall behind it glows rather than burns
+          nearHearth = p.clone().addScaledVector(v3.set(p.x - base.elements[12]!, 0, p.z - base.elements[14]!), 0.55);
         }
         if (night > 0.05 && np < this.pools.instanceMatrix.count) {
-          l4.compose(v3.set(p.x, p.y + 0.04, p.z), q4.identity(), s3.setScalar(3.4));
+          l4.compose(v3.set(p.x, base.elements[13]! + 0.04, p.z), q4.identity(), s3.setScalar(3.4));
+          this.pools.setColorAt(np, WARM);
           this.pools.setMatrixAt(np++, l4);
         }
       }
       if (s.k === 'shrine') {
-        q4.setFromAxisAngle(up, time * 0.8);
-        const c = model.crystal ?? [0, 0.42, 0];
-        l4.compose(v3.set(c[0], c[1] + Math.sin(time * 2 + s.id) * 0.04, c[2]), q4, s3.setScalar(model.crystalSize ?? 1)).premultiply(base);
-        this.crystals.setMatrixAt(nc, l4);
-        this.crystals.setColorAt(nc++, s.tribe === 1 ? RED_CRYSTAL : BLUE_CRYSTAL); // the Red shrine glows warm
+        for (const [x, y, z, size] of model.crystals ?? []) {
+          q4.setFromAxisAngle(up, time * 0.8 + z * 5); // (no two turned the same way)
+          if (nc >= this.crystals.instanceMatrix.count) break;
+          l4.compose(v3.set(x, y + Math.sin(time * 2 + s.id + x + z) * 0.025 * size, z), q4, s3.setScalar(size)).premultiply(base);
+          this.crystals.setMatrixAt(nc, l4);
+          this.crystals.setColorAt(nc++, s.tribe === 1 ? RED_CRYSTAL : BLUE_CRYSTAL); // the Red shrine glows warm
+        }
       }
     }
     const flush = (m: InstancedMesh, n: number) => {
@@ -440,7 +490,7 @@ export class Buildings {
     uLit.value = Math.min(1, night * 1.2);
     this.poolMat.opacity = night * 0.55;
     if (nearHearth) {
-      this.fireLight.position.set(nearHearth.x, nearHearth.y + 0.6, nearHearth.z);
+      this.fireLight.position.set(nearHearth.x, nearHearth.y + 0.38, nearHearth.z);
       this.fireLight.intensity = (0.3 + night * 3.2 + this.leap * 4) * (1 + Math.sin(time * 11) * 0.08);
     } else this.fireLight.intensity = 0;
 

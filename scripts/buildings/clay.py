@@ -13,9 +13,11 @@ sys.path.insert(0, os.path.dirname(__file__))
 from carpentry import *  # noqa: E402,F403
 from carpentry import A, TAU, icosphere, K_CLOTH, K_DAUB, K_GLOW, K_PATTERN, K_PLAIN, K_RUNE, K_STONE, K_WICKER, K_WOOD, Model, arc, rgb, vnoise  # noqa: E402
 from parts import *  # noqa: E402,F403
+from thatching import DYE, lash, planked  # noqa: E402
 
-ADOBE, ADOBE2, ADOBE3 = "#e3a578", "#d49166", "#efc096"  # walls: sunned, darker, paler
-LIME, DUSTY = "#f3e6cb", "#e6c49b"  # whitewash, and trodden roofs
+ADOBE, ADOBE2, ADOBE3 = "#e58a64", "#d5734f", "#ef9d76"  # walls: sunned, darker, paler
+LIME, IVORY, DUSTY, COAL = "#f6ead0", "#fff6e2", "#ebcaa2", "#2c2422"  # whitewash, horn, trodden roofs, and black paint
+SAND, OCHRE = "#e9bd8c", "#dda05c"  # other clays, for a room or a storey of its own
 DARK = "#5a3a24"
 
 
@@ -36,11 +38,12 @@ def ridgeless(m, S, c, y, col, seed=0):
     m.add(V, F, V[:, [0, 2]] * 2, col, K_DAUB)
 
 
-def block(m, w, d, h, seed, *, y0=0.0, c=0.10, lean=0.055, col=ADOBE, band=None, row=1, lip=0.09, horn=0.13, vigas=(1, 1), foot=True, rail=None, white=0.0, gap=()):
+def block(m, w, d, h, seed, *, y0=0.0, c=0.10, lean=0.055, col=ADOBE, band=None, row=1, lip=0.09, horn=0.13, vigas=(1, 1), foot=True, rail=None, white=0.0, gap=(), way=None, teeth=True, tusks=0.0):
     """
     A clay room 2w by 2d: walls that lean in, a rounded parapet `lip` high round a flat roof, a painted `band` (from, to) as
     shares of the height, roof poles poking out in front and behind (`vigas`), and a horn at each corner. `white` limes the
-    wall up to that share of its height. Returns the height of the roof.
+    wall up to that share of its height, `teeth` cuts the parapet like battlements (none on the right between `way`, where steps come up) and `tusks` sets a curled horn in either
+    side wall at that share of its height. Returns the height of the roof.
     """
     S = plan(m, w, d, c, 0.11)
     out = lambda f: (0.034 * math.exp(-f * 11) if foot else 0.0) - lean * f + (0.008 * math.sin(f * 9 + seed) if m.lod < 2 else 0)
@@ -53,15 +56,27 @@ def block(m, w, d, h, seed, *, y0=0.0, c=0.10, lean=0.055, col=ADOBE, band=None,
         g = np.linspace(0.0, white, 5)
         ringed(m, S, c, [(out(q) + 0.005, y0 + q * (h - 0.03)) for q in g], LIME, K_DAUB, lump=0.012, seed=seed, shade=[0.8, 0.92, 1, 1, 0.98], crease=70)
     if band:
-        g = np.linspace(*band, seg(m, 4, 3, 2))
-        v0 = 1 - (row + 1) / 4
+        # a limed belt with black diamonds on it, edged in the tribe's colour
+        lay = lambda f0, f1, o, col, tint, n: ringed(m, S, c, [(out(q) + o, y0 + q * (h - 0.03)) for q in np.linspace(f0, f1, n)], col, K_DAUB, tint, None, 0.012 if m.lod < 2 else 0, seed, crease=70)
+        lay(*band, 0.006 if m.lod < 2 else 0.010, LIME, 0, seg(m, 4, 3, 2))
+        edge = (0.020 if m.lod < 2 else 0.028) / h
+        for f0 in (band[0] - edge, band[1]):
+            lay(f0, f0 + edge, 0.008 if m.lod < 2 else 0.012, WHITE, 1, 2)
         s, per = S[3], S[4]
-        size = (band[1] - band[0]) * h
-        uv = np.stack(np.broadcast_arrays(s * max(1, round(per / (size * 3.4))), (v0 + 0.008 + 0.234 * np.linspace(0, 1, len(g)))[:, None]), -1)
-        if m.lod < 2:
-            ringed(m, S, c, [(out(q) + 0.006, y0 + q * (h - 0.03)) for q in g], LIME, K_PATTERN, 1, uv, 0.012, seed, crease=70)
-        else:
-            ringed(m, S, c, [(out(q) + 0.01, y0 + q * (h - 0.03)) for q in g], "#e6e6e6", K_DAUB, 1)
+        tall = (band[1] - band[0]) * h
+        keep = np.concatenate([[True], np.diff(s) > 1e-6])
+        k = max(6, round(per / max(tall * 1.35, 0.13)))
+        x = np.linspace(-1, 1, 5 if m.lod < 2 else 3)
+        for i in range(k):
+            q = ((i + 0.5 * (row % 2)) / k + x * tall * 0.40 / per) % 1
+            cx, cz, a = (np.interp(q, s[keep], v[keep]) for v in S[:3])
+            f = (band[0] + band[1]) / 2 + A([[-1.0], [1.0]]) * (1 - np.abs(x)) * (band[1] - band[0]) * 0.42
+            r = c + np.vectorize(out)(f) + (0.011 if m.lod < 2 else 0.016)
+            P = np.stack(np.broadcast_arrays(cx + np.sin(a) * r, y0 + f * (h - 0.03), cz + np.cos(a) * r), -1)
+            if m.lod < 2:
+                bump = (vnoise(P, 5, seed) + vnoise(P, 1.6, seed + 3) * 1.6) * 0.012
+                P = P + np.stack([np.sin(a) * bump, bump * 0, np.cos(a) * bump], -1)
+            m.grid(P, P[..., :2] * 2, COAL, K_DAUB, 0, 70)
     top = y0 + h
     # the parapet rolls over and drops to the roof
     ringed(m, S, c, [(e, top - 0.03), (e - 0.006, top - 0.010), (e - 0.024, top), (e - 0.046, top - 0.004), (e - 0.058, top - 0.022), (e - 0.062, top - lip - 0.01)] if m.lod < 2 else [(e, top - 0.03), (e - 0.03, top), (e - 0.06, top - lip)], col, K_DAUB, lump=0.010 if m.lod < 2 else 0, seed=seed, shade=[1, 1.05, 1.08, 1.05, 0.9, 0.7] if m.lod < 2 else [1, 1.05, 0.8], crease=70)
@@ -71,9 +86,28 @@ def block(m, w, d, h, seed, *, y0=0.0, c=0.10, lean=0.055, col=ADOBE, band=None,
             for sz in (-1, 1):
                 x, z = sx * (w + e - 0.055), sz * (d + e - 0.055)
                 k = horn * (0.9 + 0.1 * ((seed + sx + 2 * sz) % 3))
-                m.tube([(x, top - 0.05, z), (x + sx * 0.006, top + k * 0.35, z + sz * 0.006), (x + sx * 0.022, top + k * 0.75, z + sz * 0.022), (x + sx * 0.036, top + k, z + sz * 0.036)], [0.058, 0.044, 0.026, 0.010], col, seg(m, 10, 6, 4), K_DAUB, caps="round", seed=seed, crease=70)
+                m.tube([(x, top - 0.05, z), (x + sx * 0.006, top + k * 0.35, z + sz * 0.006), (x + sx * 0.022, top + k * 0.75, z + sz * 0.022), (x + sx * 0.036, top + k, z + sz * 0.036)], [0.066, 0.052, 0.030, 0.010], col if m.lod < 2 else IVORY, seg(m, 10, 6, 4), K_DAUB, caps="round", seed=seed, crease=70)
                 if m.lod < 2:
-                    m.tube([(x + sx * 0.012, top + k * 0.55, z + sz * 0.012), (x + sx * 0.022, top + k * 0.75, z + sz * 0.022), (x + sx * 0.037, top + k * 1.02, z + sz * 0.037)], [0.0375, 0.0275, 0.011], LIME, seg(m, 10, 6, 4), K_DAUB, caps="round", crease=70)
+                    m.tube([(x + sx * 0.004, top + k * 0.12, z + sz * 0.004), (x + sx * 0.012, top + k * 0.50, z + sz * 0.012), (x + sx * 0.022, top + k * 0.75, z + sz * 0.022), (x + sx * 0.037, top + k * 1.02, z + sz * 0.037)], [0.0600, 0.0480, 0.0315, 0.011], IVORY, seg(m, 10, 6, 4), K_PLAIN, caps="round", crease=70)
+    if teeth and m.lod < 2 and min(w, d) > 0.2:
+        for turned_, L, o in ((0, w, d), (1, d, w)):
+            k = max(1, round((2 * L - 0.22) / 0.165))
+            for i in range(k):
+                x = ((i + 0.5) / k * 2 - 1) * (L - 0.10)
+                for sd in (-1, 1):
+                    if not turned_ and sd > 0 and any(p <= x <= p2 for p, p2 in gap):
+                        continue
+                    if turned_ and sd > 0 and way and way[0] <= x <= way[1]:
+                        continue
+                    z = sd * (o + e - 0.034)
+                    m.box((0.092, 0.075, 0.058), col, (z, top + 0.010, x) if turned_ else (x, top + 0.010, z), (0, turned_ * math.pi / 2, 0), kind=K_DAUB, seed=seed + i, wob=0.005, bevel=0.30)
+    for sx in (-1, 1) if tusks else ():
+        x, y = sx * (w + out(tusks) - 0.02), y0 + tusks * h
+        t = np.linspace(0, 1, seg(m, 9, 6, 4))
+        P = np.stack([x + sx * 0.135 * np.sin(t * 1.9), y + 0.20 * t ** 1.7 - 0.035 * np.sin(t * math.pi), t * 0.0], 1)
+        m.tube(P, 0.052 * (1 - t) ** 0.7 + 0.006, IVORY, seg(m, 11, 7, 4), K_PLAIN, caps="round", crease=80)
+        if m.lod < 2:
+            m.tube([(x - sx * 0.02, y, 0), (x + sx * 0.022, y - 0.004, 0)], 0.070, col, seg(m, 11, 7, 4), K_DAUB, caps="round", crease=70)
     if m.lod < 2:
         y, q = top - lip - 0.045, out(1 - (lip + 0.045) / h)
         n = max(2, round(2 * w / 0.19))
@@ -88,15 +122,32 @@ def block(m, w, d, h, seed, *, y0=0.0, c=0.10, lean=0.055, col=ADOBE, band=None,
     return top - lip
 
 
-def portal(m, w, h, seed=1, *, drape=True, side=-1, roll=0.036, col=LIME, step=True, lamp=True):
+def portal(m, w, h, seed=1, *, drape=False, side=-1, roll=0.036, col=LIME, step=True, lamp=True):
     """An arched doorway in a fat limed surround, in the xy plane at z = 0 and facing +z."""
-    opening(m, w, h, 0.014, 1.0)
+    opening(m, w, h, 0.014 if m.lod < 2 else 0.040, 1.0)
     a = np.linspace(-math.pi / 2, math.pi / 2, seg(m, 11, 6, 4))
     r = w / 2 + roll * 0.55
     path = [(-r * 1.05, -0.02, 0.008), (-r, h * 0.4, 0.010)] + [(math.sin(b) * r, h - w / 2 + math.cos(b) * (w / 2 + roll * 0.55), 0.010) for b in a] + [(r, h * 0.4, 0.010), (r * 1.05, -0.02, 0.008)]
     m.tube(path, roll, col, seg(m, 9, 5, 3), K_DAUB, caps=None, lump=0.12, seed=seed, crease=70)
     if m.lod == 2:
+        if step and not drape:
+            x, y = A([[-w / 2, w / 2]] * 2), A([[0.0] * 2, [h * 0.74] * 2])  # the door, and the light over it
+            m.grid(np.stack([x, y, x * 0 + 0.044], -1), np.stack([x * 2, y * 2], -1), "#8e4c30", K_WOOD)
+            yy = h + roll + 0.075
+            awning(m, (-w * 0.86, yy, 0.03), (w * 0.86, yy, 0.03), (w * 0.92, yy - 0.085, 0.22), (-w * 0.92, yy - 0.085, 0.22), 7, seed, 0, poles=False, fringe=False)
         return
+    if step and not drape:  # a studded door
+        planked(m, w * 0.98, h * 0.985, 0.032, n=4, arch=1.0, seed=seed, col=("#b0643f", "#9c5534", "#bb6e47", "#a55c39"), split=True)
+        if m.lod == 0:
+            V, F = icosphere(1)
+            for x in (-0.36, -0.12, 0.12, 0.36):
+                for y in (0.16, 0.44, 0.66):
+                    m.add(V * 0.0085 + A([x * w, y * h, 0.056]), F, V[:, :2] * 0, COAL, K_PLAIN)
+        # and a striped cloth over it on two brackets
+        yy, z = h + roll + 0.075, 0.02
+        awning(m, (-w * 0.86, yy, z), (w * 0.86, yy, z), (w * 0.92, yy - 0.085, z + 0.20), (-w * 0.92, yy - 0.085, z + 0.20), 7, seed, 0.010, poles=False)
+        for s in (-1, 1):
+            m.tube([(s * w * 0.84, yy - 0.17, z - 0.02), (s * w * 0.88, yy - 0.088, z + 0.185)], 0.010, BARK, 6, caps="round")
     if m.lod == 0:  # dabs of paint round the arch
         for i, b in enumerate(np.linspace(-1.35, 1.35, 7)):
             c = A([math.sin(b) * r, h - w / 2 + math.cos(b) * (w / 2 + roll * 0.55), 0.010 + roll * 0.86])
@@ -313,18 +364,20 @@ def red1(lod):
         X = x * (L + 0.05)
         m.tube([(X, -0.02, 0), (X, H + 0.09, 0)], [0.020, 0.015], BARK, seg(m, 7, 4, 3), caps="round", seed=i, lump=0.1)
         X2, z = x * (L + 0.15), W + 0.22
-        m.tube([(X2, -0.02, z), (X2, 0.45, z)], [0.018, 0.013], BARK, seg(m, 7, 4, 3), caps="round", seed=i + 5, lump=0.1)
+        m.tube([(X2 * 1.02, -0.02, z + 0.02), (X2, 0.445, z)], [0.022, 0.017], BARK, seg(m, 7, 4, 3), caps="round", seed=i + 5, lump=0.1)
         if lod < 2:
-            m.tube([(X2, 0.43, z), (X2 * 1.05, 0.0, z + 0.17)], 0.004, ROPE, 4, caps=None)
-            m.tube([(X, 0.05 if abs(x) < 1 else 0.05, -W - 0.06), (X * 1.05, 0.0, -W - 0.20)], 0.004, ROPE, 4, caps=None)
+            lash(m, (X2, 0.400, z), (0, 1, 0), 0.0205, 3, i, 0.006)
+            for a, b in (((X2, 0.41, z), (X2 * 1.08, 0.0, z + 0.22)), ((X, 0.06, -W - 0.06), (X * 1.05, 0.0, -W - 0.20))):  # guy ropes, each to its peg
+                m.tube([a, b], 0.006, ROPE, 5, caps=None)
+                m.tube([A(b) - [0, 0.03, 0.02], A(b) + [0, 0.055, 0.035]], [0.010, 0.014], ASH, 6, caps="flat", seed=i)
             m.lathe([(0.0, H + 0.13), (0.018, H + 0.10), (0.014, H + 0.075)][::-1], WHITE, seg(m, 8, 5, 4), K_WOOD, 1, warp=lambda P, X=X: P + [X, 0, 0])
     if lod < 2:
         # inside: rugs, a pot, cushions; a fire outside
-        for x, z, r in ((-0.22, 0.05, 0.1), (0.24, 0.10, -0.15)):
+        for x, z, r in ((-0.385, 0.02, 0.04), (0.0, 0.10, -0.03), (0.39, 0.06, 0.05)):
             with m.at((x, 0.012, z), ry=r):
                 uu = np.linspace(-0.5, 0.5, 5)
                 for j, (z0, z1, t) in enumerate(((-0.24, -0.17, 0), (-0.17, 0.17, 1), (0.17, 0.24, 0))):
-                    m.grid(A([np.stack([uu * 0.36, uu * 0 + 0.002 * j, uu * 0 + q], -1) for q in (z1, z0)]), np.stack(np.broadcast_arrays(uu * 0.7, A([[0], [abs(z1 - z0) * 2]])), -1), "#e8e8e8" if t else CREAM, K_CLOTH, t)
+                    m.grid(A([np.stack([uu * 0.31, uu * 0 + 0.002 * j, uu * 0 + q], -1) for q in (z1, z0)]), np.stack(np.broadcast_arrays(uu * 0.7, A([[0], [abs(z1 - z0) * 2]])), -1), "#e8e8e8" if t else CREAM, K_CLOTH, t)
         for i in range(7):
             b = i / 7 * TAU
             m.rock((0.02 + math.sin(b) * 0.105, 0.018, 0.92 + math.cos(b) * 0.105), (0.042, 0.034, 0.036), 70 + i, "#b08a70", ry=b, sub=1)
@@ -340,7 +393,7 @@ def red2(lod):
     """Size 3: one clay room, with a ladder to the roof where everybody sleeps in summer."""
     m = Model(lod)
     w, d, h = 0.40, 0.36, 0.70
-    r = block(m, w, d, h, 3, band=(0.72, 0.84), row=0, white=0.0)
+    r = block(m, w, d, h, 3, band=(0.66, 0.80), row=0, tusks=0.80)
     with m.at((-0.06, 0, d - 0.012), rx=-0.075):
         portal(m, 0.25, 0.46, 5)
     with m.at((w - 0.026, 0.36, -0.04), ry=math.pi / 2, rx=0.0):
@@ -366,21 +419,21 @@ def red3(lod):
     m = Model(lod)
     with m.at((-0.19, 0, -0.06)):
         w, d, h = 0.36, 0.38, 0.86
-        r = block(m, w, d, h, 7, band=(0.76, 0.86), row=1, white=0.0)
+        r = block(m, w, d, h, 7, band=(0.82, 0.915), row=1, vigas=(0, 1))
         with m.at((0.02, 0, d - 0.012), rx=-0.064):
-            portal(m, 0.26, 0.48, 6, side=1)
+            portal(m, 0.26, 0.44, 6, side=1)
         with m.at((-w + 0.032, 0.48, 0.05), ry=-math.pi / 2):
             eye(m, seed=5)
-        for x in (-0.13, 0.05, 0.19) if lod < 2 else ():
+        for x in (-0.12, 0.16) if lod < 2 else ():
             with m.at((x, 0.625, d - 0.040)):
-                eye(m, 0.05, 0.07, seed=4, bars=False)
+                eye(m, 0.055, 0.075, seed=4, bars=False)
         rug(m, -0.20, h + 0.002, d - 0.055, 0.18, 0.11, over=0.06)
         if lod < 2:
             pot(m, 0.12, -0.10, 0.85, CLAY2, 2, y=r, pattern=1)
             basket(m, -0.12, 0.02, 0.10, 0.06, "grain", y=r, seed=4)
     with m.at((0.40, 0, 0.0)):
         w, d, h = 0.25, 0.30, 0.52
-        r = block(m, w, d, h, 9, col=ADOBE3, horn=0.10, band=(0.66, 0.80), row=2, vigas=(0, 1))
+        r = block(m, w, d, h, 9, col=SAND, horn=0, band=(0.66, 0.80), row=2, vigas=(0, 1))
         with m.at((-0.02, 0.27, d - 0.030)):
             eye(m, 0.12, 0.16, seed=6)
         if lod < 2:
@@ -406,7 +459,7 @@ def red4(lod):
     m = Model(lod)
     w, d, h = 0.58, 0.44, 0.62
     with m.at((0.03, 0, -0.04)):
-        r = block(m, w, d, h, 13, band=(0.68, 0.82), row=3, white=0.0, gap=((0.30, 0.6),))
+        r = block(m, w, d, h, 13, band=(0.68, 0.82), row=3, horn=0, gap=((0.30, 0.6),), way=(-0.34, -0.02))
         with m.at((-0.12, 0, d - 0.012), rx=-0.088):
             portal(m, 0.28, 0.47, 7)
         for x in (-0.42, 0.19):
@@ -416,7 +469,7 @@ def red4(lod):
             eye(m, seed=9)
         with m.at((-0.22, r - 0.03, -0.08)):
             w2, d2, h2 = 0.32, 0.31, 0.62
-            r2 = block(m, w2, d2, h2, 15, col=ADOBE3, band=(0.74, 0.86), row=1, foot=False, horn=0.15)
+            r2 = block(m, w2, d2, h2, 15, col=SAND, band=(0.74, 0.86), row=1, foot=False, horn=0.15)
             with m.at((0.03, 0, d2 - 0.012), rx=-0.08):
                 portal(m, 0.20, 0.42, 8, side=1, step=False, lamp=False)
             with m.at((w2 - 0.03, 0.33, -0.02), ry=math.pi / 2):
@@ -433,7 +486,8 @@ def red4(lod):
             basket(m, 0.24, 0.16, 0.09, 0.06, "fruit", y=r, seed=4)
         peppers(m, 0.05, 0.50, d - 0.036, 0.2, seed=6)
     # steps up the right-hand side
-    steps(m, w + 0.17, 0.46, 0.22, 7, 0.082, 0.105, 21, wall=False)
+    steps(m, w + 0.115, 0.46, 0.30, 7, 0.086, 0.105, 21, wall=False)
+    m.box((0.33, 0.05, 0.21), "#dc9c70", (w - 0.02, h + 0.005, -0.225), kind=K_DAUB, bevel=0.3, seed=5, wob=0.004 if lod < 2 else 0)  # the sill they step over
     oven(m, -0.60, 0.60, 0.95, 4, ry=0.5)
     pot(m, 0.34, 0.66, 1.1, CLAY2, seed=1, pattern=3)
     if lod < 2:
@@ -449,7 +503,7 @@ def red5(lod):
     m = Model(lod)
     with m.at((-0.62, 0, -0.08)):
         w, d, h = 0.42, 0.42, 0.64
-        r = block(m, w, d, h, 23, band=(0.70, 0.83), row=2, gap=())
+        r = block(m, w, d, h, 23, col=SAND, band=(0.70, 0.83), row=2, horn=0)
         with m.at((-w + 0.03, 0.34, 0.0), ry=-math.pi / 2):
             eye(m, seed=9)
         for x in (-0.20, 0.14):
@@ -462,7 +516,7 @@ def red5(lod):
             pot(m, -0.10, -0.22, 0.65, CLAY, 5, y=r)
     with m.at((0.60, 0, -0.10)):
         w, d, h = 0.46, 0.40, 0.80
-        r = block(m, w, d, h, 27, col=ADOBE2, band=(0.76, 0.87), row=3, horn=0.14)
+        r = block(m, w, d, h, 27, col=OCHRE, band=(0.76, 0.87), row=3, horn=0)
         with m.at((w - 0.03, 0.44, 0.0), ry=math.pi / 2):
             eye(m, seed=9)
         for x in (-0.12, 0.20):
@@ -528,14 +582,28 @@ def red6(lod):
     C = np.broadcast_to(rgb(ADOBE2), P.shape) * (1 + 0.08 * vnoise(q, 3, 5).reshape(P.shape[:2]))[..., None]
     m.grid(P, np.stack(np.broadcast_arrays(a * R * 2, np.arange(len(rows))[:, None] * 0.2), -1), np.clip(C, 0, 1), K_DAUB, 0, 70)
     y = np.linspace(0.15, 0.27, 3)
-    v0 = 1 - 2 / 4
-    m.grid(A([np.stack([np.sin(a) * (R * sq + 0.070 - 0.05 * (h - 0.12)), a * 0 + h, np.cos(a) * (R * sq + 0.070 - 0.05 * (h - 0.12))], -1) for h in y]), np.stack(np.broadcast_arrays(a * R / 0.42, (v0 + 0.008 + 0.234 * (y - 0.15) / 0.12)[:, None]), -1), LIME if lod < 2 else "#e6e6e6", K_PATTERN if lod < 2 else K_DAUB, 1, 70)
+    on = lambda b, h, o: np.stack(np.broadcast_arrays(np.sin(b) * (R * np.interp(b, a, sq) + 0.070 - 0.05 * (h - 0.12) + o), h, np.cos(b) * (R * np.interp(b, a, sq) + 0.070 - 0.05 * (h - 0.12) + o)), -1)
+    m.grid(on(a[None], y[:, None], 0.0), np.stack(np.broadcast_arrays(a * R, y[:, None]), -1), LIME, K_DAUB, 0, 70)
+    for y1 in (0.132, 0.27):
+        m.grid(on(a[None], A([[y1], [y1 + 0.018]]), 0.003), np.stack(np.broadcast_arrays(a * R, A([[0], [0.03]])), -1), WHITE, K_DAUB, 1, 70)
+    for b in np.linspace(gap + 0.08, TAU - gap - 0.08, 54 if lod < 2 else 27):
+        x = np.linspace(-1, 1, 3)
+        P = on(b + x * 0.028 * (1 if lod < 2 else 1.6), 0.21 + A([[-1.0], [1.0]]) * (1 - np.abs(x)) * 0.052, 0.006 if lod < 2 else 0.014)
+        m.grid(P, P[..., :2] * 2, COAL, K_DAUB, 0, 70)
+    if lod < 2:
+        for b in np.linspace(gap + 0.07, TAU - gap - 0.07, 58):
+            k = R * float(np.interp(b, a, sq))
+            m.box((0.105, 0.085, 0.066), ADOBE2, (math.sin(b) * k, 0.405, math.cos(b) * k), (0, b, 0), kind=K_DAUB, bevel=0.3, seed=int(b * 20), wob=0.005)
     g = float(np.interp(gap, a, sq)) * R
     gx, gz = math.sin(gap) * g, math.cos(gap) * g
     for s in (-1, 1):
         with m.at((s * (gx + 0.03), 0, gz)):
             block(m, 0.13, 0.13, 0.92, 31 + s, c=0.05, lean=0.035, col=ADOBE3, horn=0, band=(0.62, 0.78), row=0, lip=0.03, vigas=(0, 0))
             m.lathe([(0.085, 0.90), (0.06, 0.95), (0.075, 1.0), (0.05, 1.07), (0, 1.09)], LIME, seg(m, 12, 7, 5), K_DAUB, crease=60)
+    for s in (-1, 1):  # tusks either side of the way in
+        t = np.linspace(0, 1, seg(m, 12, 7, 4))
+        P = np.stack([s * (gx + 0.24 - 0.13 * np.sin(t * 2.6) ), -0.02 + 0.52 * t ** 1.1, gz + 0.13 + 0.05 * np.sin(t * 3)], 1)
+        m.tube(P, 0.082 * (1 - t) ** 0.62 + 0.008, IVORY, seg(m, 13, 8, 5), K_PLAIN, caps="round", crease=80, lump=0.04, seed=4)
     m.tube([(-gx - 0.10, 0.80, gz), (0, 0.775, gz), (gx + 0.10, 0.80, gz)], 0.042, OAK, seg(m, 9, 5, 3), caps="rings", lump=0.1, seed=3)
     bull(m, (0, 0.84, gz), 0.82, 5)
     # three storeys, each smaller than the last
@@ -553,7 +621,7 @@ def red6(lod):
             w2, d2, h2 = 0.64, 0.54, 0.62
             r2 = block(m, w2, d2, h2, 35, col=ADOBE3, band=(0.72, 0.85), row=1, foot=False, horn=0.17, c=0.12)
             with m.at((0, 0, d2 - 0.010), rx=-0.085):
-                portal(m, 0.32, 0.50, 11, roll=0.045, step=False)
+                portal(m, 0.32, 0.46, 11, roll=0.042)
             for x in (-0.40, 0.40):
                 with m.at((x, 0.33, d2 - 0.032)):
                     eye(m, seed=int(x * 10))
@@ -582,9 +650,7 @@ def red6(lod):
         # the great stair up the front
         steps(m, 0, d + 0.66, 0.44, 8, r / 8, 0.092, 41, ADOBE3, wall=True)
         for s in (-1, 1):
-            m.lathe([(0.085, -0.02), (0.07, 0.05), (0.055, 0.26), (0.085, 0.33), (0.10, 0.36), (0.085, 0.38), (0, 0.35)], LIME, seg(m, 14, 8, 5), K_DAUB, crease=60, warp=lambda P, s=s: P + [s * 0.33, 0, d + 0.70])
-            if lod < 2:
-                m.lathe([(0.02, 0.36), (0.045, 0.40), (0.028, 0.47), (0.0, 0.54)], "#ffb648", 8, K_GLOW, uvrep=1, warp=lambda P, s=s: P + [s * 0.33, 0, d + 0.70])
+            firebowl(m, s * 0.35, d + 0.74, k=1.15)
     if lod < 2:
         oven(m, 1.22, 1.02, 1.15, 6, ry=-0.7)
         bench(m, 0.90, 1.32, -0.6, 0.36, 3)
@@ -604,105 +670,209 @@ def red6(lod):
 # ---- their hearth and their shrine ----
 
 def redhearth(lod):
-    """The Red hearth: a fire in a great horned bowl, on a round stage of clay, with ovens and shades about it."""
+    """The Red hearth: a round stage of painted clay, a fire in a bowl on it, and behind the fire their store, a squat round keep."""
     m = Model(lod)
-    n = seg(m, 40, 20, 10)
-    for r, y0, y1, col in ((0.98, -0.02, 0.055, ADOBE2), (0.70, 0.05, 0.125, ADOBE3)):
-        m.lathe([(r * 1.02, y0), (r * 1.01, y1 - 0.018), (r * 0.985, y1), (r * 0.6, y1 + 0.002), (0, y1 + 0.002)], col, n, K_DAUB, crease=40, lump=0.010 if lod < 2 else 0, seed=2)
-    if lod < 2:  # a ring of painted tiles
-        b = np.linspace(0, TAU, n + 1)
-        m.grid(A([np.stack([np.sin(b) * r, b * 0 + 0.0600, np.cos(b) * r], -1) for r in (0.92, 0.76)]), np.stack(np.broadcast_arrays(b / TAU * 14, A([[0.508], [0.742]])), -1), LIME, K_PATTERN, 1)
+    n = seg(m, 64, 32, 16)
+    R, H = 1.10, 0.17
+    m.lathe([(R + 0.02, -0.03), (R + 0.015, 0.03), (R, 0.04), (R - 0.004, H - 0.035), (R + 0.012, H - 0.028), (R + 0.012, H - 0.008), (R - 0.010, H + 0.004), (R - 0.09, H + 0.006), (R - 0.10, H - 0.004), (0, H - 0.004)], ADOBE2, n, K_DAUB, crease=40)
+    ring = lambda r0, r1, y, col, kind=K_DAUB, tint=0: m.grid(A([np.stack([np.sin(q) * r, q * 0 + y, np.cos(q) * r], -1) for r in (r1, r0) for q in [np.linspace(0, TAU, n + 1)]]), np.stack(np.broadcast_arrays(np.linspace(0, TAU, n + 1)[None] * r1, A([[r1], [r0]])), -1), col, kind, tint)
+    ring(0.0, R - 0.10, H, LIME)
+    side = np.linspace(0, TAU, n + 1)
+    m.grid(A([np.stack([np.sin(side) * (R + 0.004), side * 0 + y, np.cos(side) * (R + 0.004)], -1) for y in (0.045, H - 0.036)]), np.stack(np.broadcast_arrays(side * R, A([[0], [0.1]])), -1), LIME, K_DAUB)
+    teeth = 34 if lod < 2 else 17
+    for i in range(teeth):  # black points hang round the edge
+        q = (i + A([-0.46, 0, 0.46])) / teeth * TAU
+        f = A([[H - 0.037] * 3, [H - 0.040, 0.052, H - 0.040]])[::-1]
+        m.grid(np.stack(np.broadcast_arrays(np.sin(q) * (R + 0.009), f, np.cos(q) * (R + 0.009)), -1), np.stack(np.broadcast_arrays(q, f), -1), COAL, K_DAUB)
+    if lod < 2:  # the floor: rings and rays, and a mark in every field
+        for r in (0.34, 0.62, 0.985):
+            ring(r - 0.011, r + 0.011, H + 0.003, COAL)
+        ring(0.355, 0.40, H + 0.002, WHITE, K_DAUB, 1)
+
+        def mark(P, col, tint=0):
+            P = A(P, float)
+            V = np.stack([np.sin(P[:, 0]) * P[:, 1], P[:, 0] * 0 + H + 0.004, np.cos(P[:, 0]) * P[:, 1]], -1)
+            F = [(0, k, k + 1) for k in range(1, len(P) - 1)]
+            up = np.cross(V[1] - V[0], V[2] - V[0])[1]
+            m.add(V, [f if up > 0 else f[::-1] for f in F], V[:, [0, 2]] * 2, col, K_DAUB, tint)
+        for ring_, r0, r1 in ((14, 0.63, 0.975), (10, 0.41, 0.61)):
+            for i in range(ring_):
+                q, w = i / ring_ * TAU, TAU / ring_
+                mark([(q - 0.012 / r1, r1), (q + 0.012 / r1, r1), (q + 0.012 / r0, r0), (q - 0.012 / r0, r0)], COAL)
+                q, k = q + w / 2, i % 4
+                mid, h = (r0 + r1) / 2, (r1 - r0) * 0.30
+                col, tint = ((WHITE, 1), (COAL, 0))[i % 2]
+                if k in (0, 1):
+                    mark([(q - w * 0.27, mid - h), (q + w * 0.27, mid - h), (q, mid + h)], col, tint)
+                elif k == 2:
+                    mark([(q, mid - h), (q + w * 0.20, mid), (q, mid + h), (q - w * 0.20, mid)], col, tint)
+                else:
+                    for g in (-0.7, 0.1, 0.9):
+                        mark([(q - w * 0.26, mid + h * g), (q + w * 0.26, mid + h * g), (q + w * 0.26, mid + h * (g - 0.45)), (q - w * 0.26, mid + h * (g - 0.45))], col, tint)
     # the bowl, and fire in it
-    m.lathe([(0.22, 0.12), (0.17, 0.17), (0.19, 0.22), (0.33, 0.30), (0.40, 0.40), (0.41, 0.44), (0.375, 0.445), (0.34, 0.38), (0.20, 0.33), (0, 0.32)], ADOBE2, n, K_DAUB, lump=0.010 if lod < 2 else 0, seed=3, crease=60)
-    if lod < 2:
-        b = np.linspace(0, TAU, n + 1)
-        y = np.linspace(0, 1, 3)
-        m.grid(A([np.stack([np.sin(b) * (0.345 + 0.062 * f), b * 0 + 0.305 + 0.085 * f, np.cos(b) * (0.345 + 0.062 * f)], -1) for f in y]), np.stack(np.broadcast_arrays(b / TAU * 9, (0.258 + 0.234 * y)[:, None]), -1), LIME, K_PATTERN, 1)
-        m.lathe([(0.34, 0.375), (0.2, 0.40), (0, 0.41)], "#4a3b32", n // 2, K_DAUB)
-    for i in range(seg(m, 6, 4, 3)):
-        a = i / 6 * TAU + 0.2
-        p = A([math.sin(a), 0, math.cos(a)])
-        m.tube([p * 0.24 + [0, 0.40, 0], p * -0.03 + [0, 0.58 + 0.02 * (i % 2), 0]], [0.040, 0.032], INKY, seg(m, 8, 5, 3), caps="round", lump=0.2, seed=i)
-    # four horns round it, higher at the back
-    for i, a in enumerate((0.85, -0.85, 2.35, -2.35)):
-        with m.at((math.sin(a) * 0.60, 0.10, math.cos(a) * 0.60), ry=a):
-            t = np.linspace(0, 1, seg(m, 10, 6, 4))
-            k = 0.62 if i > 1 else 0.44
-            P = np.stack([t * 0, k * t, 0.12 * np.sin(t * math.pi * 0.9) - 0.20 * t**2.2], 1)
-            m.tube(P, 0.075 * (1 - t) ** 0.75 + 0.012, ADOBE3, seg(m, 11, 7, 4), K_DAUB, caps="round", lump=0.05, seed=i, crease=70)
-            if lod < 2:
-                j = len(P) * 2 // 3
-                m.tube(P[j:], (0.075 * (1 - t[j:]) ** 0.75 + 0.012) * 1.07, WHITE, seg(m, 11, 7, 4), K_WOOD, 1, caps="round")
-                m.tube(P[1:3], (0.075 * (1 - t[1:3]) ** 0.75 + 0.012) * 1.08, LIME, seg(m, 11, 7, 4), K_DAUB, caps=None)
-    # the store at the back: a low clay room, open in front, under an awning
-    with m.at((0, 0, -1.06)):
-        r = block(m, 0.60, 0.19, 0.62, 43, band=(0.74, 0.87), row=2, horn=0.13, lean=0.04, vigas=(1, 1))
-        for x in (-0.36, 0.0, 0.36):
-            with m.at((x, 0, 0.176), rx=-0.06):
-                portal(m, 0.22, 0.38, 5, drape=False, step=False, lamp=False, roll=0.028)
-        awning(m, (-0.60, 0.50, 0.16), (0.60, 0.50, 0.16), (0.62, 0.42, 0.44), (-0.62, 0.42, 0.44), 9, 5, 0.03, poles=False)
-        for x in (-0.62, 0.62):
-            m.tube([(x, -0.02, 0.44), (x, 0.46, 0.44)], [0.020, 0.015], BARK, seg(m, 7, 4, 3), caps="round", seed=3)
+    zf = 0.50
+    with m.at((0, H, zf)):
+        m.lathe([(0.20, 0.0), (0.15, 0.04), (0.17, 0.07), (0.29, 0.13), (0.345, 0.21), (0.350, 0.245), (0.318, 0.250), (0.29, 0.20), (0.18, 0.16), (0, 0.15)], ADOBE2, seg(m, 34, 18, 9), K_DAUB, lump=0.008 if lod < 2 else 0, seed=3, crease=60)
         if lod < 2:
-            sack(m, -0.40, 0.30, 1.0, 1)
-            sack(m, -0.24, 0.32, 0.9, 2, 1.0)
-            basket(m, 0.04, 0.32, 0.10, 0.11, "bread", seed=3)
-            basket(m, 0.30, 0.31, 0.11, 0.12, "fruit", seed=4)
-            for i, x in enumerate((-0.44, -0.22, 0.02, 0.26, 0.44)):
-                pot(m, x, 0.0, 0.7 + 0.12 * (i % 3), (CLAY, CLAY2, "#c98b5a")[i % 3], seed=i, y=r, pattern=i % 4)
-    for i, a in enumerate((0.45, -0.45, 1.62, -1.62)):
-        bench(m, math.sin(a) * 1.10, math.cos(a) * 1.10, a, 0.44, 20 + i)
-    if lod < 2:
-        oven(m, -0.94, -0.60, 1.0, 3, ry=0.9)
-        drum(m, 0.98, -0.50, 1.1)
-        drum(m, 1.08, -0.28, 0.8)
+            m.lathe([(0.300, 0.190), (0.2, 0.215), (0, 0.225)], "#4a3b32", 18, K_DAUB)
+            k = 16
+            for i in range(k):
+                q = (i + A([-0.40, 0, 0.40])) / k * TAU
+                f, r = A([[0.180, 0.222, 0.180], [0.180, 0.138, 0.180]]), A([[0.332, 0.352, 0.332], [0.332, 0.306, 0.332]])
+                m.grid(np.stack(np.broadcast_arrays(np.sin(q) * r, f, np.cos(q) * r), -1), np.stack(np.broadcast_arrays(q, f), -1), LIME if i % 2 else COAL, K_DAUB)
+        for i in range(seg(m, 6, 4, 3)):
+            a = i / 6 * TAU + 0.2
+            p = A([math.sin(a), 0, math.cos(a)])
+            m.tube([p * 0.20 + [0, 0.215, 0], p * -0.03 + [0, 0.37 + 0.02 * (i % 2), 0]], [0.036, 0.028], INKY, seg(m, 8, 5, 3), caps="round", lump=0.2, seed=i)
+    # the keep at the back
+    with m.at((0, H - 0.01, -0.54)):
+        w, h = 0.50, 0.78
+        r = block(m, w, w, h, 43, c=0.44, lean=0.055, band=(0.66, 0.79), row=1, horn=0, lip=0.16, vigas=(0, 0))
+        for i in range(6):  # ivory points round the top
+            a = (i + 0.5) / 6 * TAU
+            x, z = math.sin(a) * (w - 0.10), math.cos(a) * (w - 0.10)
+            m.tube([(x, h - 0.03, z), (x * 1.02, h + 0.07, z * 1.02), (x * 1.07, h + 0.19, z * 1.07)], [0.070, 0.052, 0.008], IVORY, seg(m, 11, 7, 4), K_PLAIN, caps="round", crease=80)
+        with m.at((0, 0, w - 0.026), rx=-0.055):
+            portal(m, 0.27, 0.44, 5, roll=0.036)
+        for s in (-1, 1):
+            with m.at((s * 0.355, 0.36, 0.375), ry=s * 0.80, rx=0):
+                eye(m, 0.10, 0.16, seed=4 + s)
+        with m.at((0, 0.34, -w + 0.028), ry=math.pi):
+            eye(m, 0.13, 0.16, seed=7)
+        awning(m, (0.26, 0.60, -w + 0.02), (-0.26, 0.60, -w + 0.02), (-0.28, 0.49, -w - 0.17), (0.28, 0.49, -w - 0.17), 7, 6, 0.01, poles=False)
+        if lod < 2:
+            basket(m, -0.18, 0.06, 0.13, 0.13, "bread", seed=3, y=r)
+            pot(m, 0.20, 0.0, 1.2, CLAY2, seed=2, y=r, pattern=1)
+            pot(m, 0.02, -0.20, 1.0, CLAY, seed=5, y=r, pattern=2)
+    # a clay bench and a banner on each side
     for s in (-1, 1):
-        pennant(m, s * 0.96, 0, 0.72, 1.42, 0.34, 0.2, r=0.017)
-        if lod < 2:
-            lantern(m, (s * 0.96, 0.92, 0.76), 1.6, 0.03)
-    m.meta = dict(smoke=None, fire=[0, 0.40, 0], fireSize=1.25, r=1.2, h=1.45)
+        with m.at((s * 0.80, H, 0.08), ry=-s * 0.35):
+            m.box((0.17, 0.055, 0.52), ADOBE3, (0, 0.135, 0), kind=K_DAUB, bevel=0.35, seed=8 + s, wob=0.004)
+            for z in (-0.17, 0.17):
+                m.box((0.13, 0.13, 0.10), ADOBE, (0, 0.055, z), kind=K_DAUB, bevel=0.2, seed=9, wob=0.004)
+        with m.at((s * 0.86, H, -0.36)):
+            m.lathe([(0.105, -0.01), (0.10, 0.05), (0.082, 0.15), (0.088, 0.175), (0.070, 0.20), (0, 0.205)], ADOBE, seg(m, 14, 8, 5), K_DAUB, crease=60, lump=0.004 if lod < 2 else 0, seed=4)
+            pennant(m, 0, 0.17, 0, 1.18, 0.34, 0.2, r=0.019)
+            if lod < 2:
+                lantern(m, (0, 0.72, 0.05), 1.5, 0.03)
+    if lod < 2:
+        basket(m, 0.52, -0.02, 0.10, 0.11, "fruit", seed=4, y=H)
+        drum(m, 1.24, 0.42, 1.0)
+        drum(m, 1.30, 0.16, 0.75)
+        oven(m, -1.22, -0.62, 0.95, 3, ry=1.0)
+        plants(m, 1.12, -0.72, 0.10, 9, 5, col="#7d9450", bloom="#e2583a")
+        plants(m, -1.20, 0.62, 0.10, 9, 8, col="#7d9450", bloom="#e2583a")
+    m.meta = dict(smoke=None, fire=[0, H + 0.20, zf], fireSize=0.85, r=1.2, h=1.45)
     return m
 
 
+def horned(m, x, y, z, reach, up, thick, seed=0, lift=0.0):
+    """One great horn growing out of a wall at (x, y, z): out to the side by `reach`, then `up`, ringed, with a dyed tip."""
+    s = 1 if x > 0 else -1
+    t = np.linspace(0, 1, seg(m, 17, 9, 5))
+    P = np.stack([x + s * reach * (np.sin(t * 2.25) - 0.10 * t), y + up * (1 - np.cos(t * 1.9)) / 1.323 + lift * t, z + 0.05 * np.sin(t * 2)], 1)
+    r = thick * (1 - t) ** 0.62 + 0.010
+    m.tube(P, r, IVORY, seg(m, 14, 8, 5), K_PLAIN, caps="round", lump=0.05, seed=seed, crease=80)
+    if m.lod < 2:
+        for f0, f1, tip in ((0.12, 0.17, 0), (0.27, 0.31, 0), (0.42, 0.45, 0), (0.80, 1.0, 1)):
+            i0 = int(f0 * (len(P) - 1))
+            i1 = max(i0 + 1, round(f1 * (len(P) - 1)))
+            m.tube(P[i0:i1 + 1], r[i0:i1 + 1] * 1.05, WHITE if tip else "#c08a52", seg(m, 14, 8, 5), K_WOOD, tip, caps="round" if tip else None)
+        m.tube([(x - s * 0.05, y - 0.004, z), (x + s * 0.035, y + 0.004, z)], thick * 1.32, ADOBE2, seg(m, 14, 8, 5), K_DAUB, caps="round", lump=0.05, crease=70)
+
+
+def firebowl(m, x, z, y=0.0, k=1.0):
+    """A clay bowl on a foot with a small fire in it."""
+    with m.at((x, y, z), s=k):
+        m.lathe([(0.075, -0.01), (0.055, 0.03), (0.040, 0.07), (0.060, 0.11), (0.110, 0.17), (0.125, 0.23), (0.118, 0.245), (0.100, 0.232), (0, 0.205)], ADOBE2, seg(m, 16, 9, 6), K_DAUB, crease=60)
+        if m.lod < 2:
+            b = np.linspace(0, TAU, seg(m, 17, 10, 6))
+            m.tube([(math.sin(q) * 0.119, 0.205, math.cos(q) * 0.119) for q in b], 0.011, LIME, seg(m, 6, 4, 3), K_DAUB, caps=None)
+            for i in range(6):  # tongues of flame, the tallest in the middle, all drawn a little one way
+                q, h = i * 1.35 + 0.4, (0.27, 0.19, 0.15, 0.21, 0.13, 0.17)[i]
+                o = 0.050 * min(i, 1)
+                P = A([[math.sin(q) * o * (1 - 0.35 * t) + 0.030 * t * t * math.sin(i + 1.0), 0.195 + h * t, math.cos(q) * o * (1 - 0.35 * t) + 0.020 * math.sin(t * 5 + i) * t] for t in np.linspace(0, 1, 6)])
+                m.tube(P, [0.024, 0.038, 0.033, 0.021, 0.010, 0.001], ("#ffc561", "#ff9a34", "#ff8428")[i % 3], 7, K_GLOW, caps="round", crease=90)
+
+
+def sash(m, P, wide, s=1, tail=False):
+    """A strip of dyed cloth through the points of P, on edge; a `tail` hangs loose and is cut on the slant."""
+    P = A(P, float)
+    t, n = np.linspace(0, 1, len(P)), seg(m, 13, 5, 3)
+    u = np.linspace(0, 1, n)
+    k = np.stack([np.interp(u, t, P[:, i]) for i in range(3)], 1)
+    for _ in range(3):
+        k[1:-1] = (k[:-2] + 2 * k[1:-1] + k[2:]) / 4
+    d = np.gradient(k, axis=0)
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    side = np.cross(d, A([s * 0.75, 0.0, 0.66]))
+    side /= np.linalg.norm(side, axis=1, keepdims=True)
+    f = np.linspace(-0.5, 0.5, 5 if m.lod == 0 else 3)[:, None, None]
+    w = wide * (0.55 + 0.45 * np.clip(u * 5, 0, 1)) * (1 if tail else 0.55 + 0.45 * np.clip((1 - u) * 5, 0, 1))
+    Q = k[None] + side[None] * f * w[None, :, None] + A([s * 0.75, 0.0, 0.66]) * (0.008 * np.cos(f * 13 + u[None, :, None] * 9))
+    if tail:
+        Q[:, -1] += d[-1] * (f[:, 0] * wide * 0.7)
+    L = np.linalg.norm(np.diff(k, axis=0), axis=1).sum()
+    uv = np.stack(np.broadcast_arrays(u[None] * L * 4, f[..., 0] * wide * 4), -1)
+    for fl in (False, True):
+        m.grid(Q, uv, DYE, K_CLOTH, 1, 80, flip=fl)
+
+
 def redshrine(lod):
-    """The Red shrine: a stepped mound of clay with a stair, and two towering horns that hold a crystal between them."""
+    """The Red shrine: a steep horned mound of clay that opens like a mouth, with a crystal glowing on its crown."""
     m = Model(lod)
-    y = 0.0
-    for i, (w, h, col) in enumerate(((0.88, 0.17, ADOBE2), (0.66, 0.17, ADOBE), (0.45, 0.17, ADOBE3))):
-        with m.at((0, y - 0.01, -0.10)):
-            block(m, w, w * 0.92, h + 0.03, 51 + i, c=0.10, lean=0.03, col=col, horn=0, lip=0.012, vigas=(0, 0), foot=i == 0, band=(0.30, 0.80) if i != 1 else None, row=(1, 0, 3)[i])
-        y += h
-    steps(m, 0, 1.02, 0.34, 7, y / 7, 0.102, 61, LIME, wall=True)
-    # the altar and its two horns
-    with m.at((0, y, -0.10)):
-        m.lathe([(0.17, -0.01), (0.15, 0.03), (0.105, 0.07), (0.095, 0.16), (0.13, 0.20), (0.15, 0.225), (0.10, 0.23), (0, 0.215)], LIME, seg(m, 20, 10, 6), K_DAUB, crease=50)
-        if lod < 2:
-            m.tube([(0, 0.105, 0), (0, 0.128, 0)], 0.103, WHITE, seg(m, 20, 10, 6), K_RUNE, 1, caps="flat")
+    top = 1.30
+    with m.at((0, 0, -0.18)):
+        # the skirt of the mound, battlemented, and the mound going up through it
+        w, d, h = 0.84, 0.72, 0.62
+        r = block(m, w, d, h, 51, c=0.16, lean=0.13, col=ADOBE2, horn=0.20, lip=0.03, vigas=(0, 0), band=(0.60, 0.80), row=1, gap=((-0.45, 0.45),))
+        with m.at((0, 0.30, -0.04)):
+            block(m, 0.66, 0.56, top - 0.30, 52, c=0.36, lean=0.26, col=ADOBE, horn=0, lip=0.02, vigas=(0, 0), foot=False, teeth=False)
         for s in (-1, 1):
-            t = np.linspace(0, 1, seg(m, 17, 9, 5))
-            b = -0.35 + t * 2.55
-            P = np.stack([s * (0.16 + 0.27 * np.cos(b - 0.55) - 0.02 * t), -0.04 + 0.98 * t**0.92, -0.05 + 0.06 * np.sin(b)], 1)
-            r = 0.098 * (1 - t) ** 0.62 + 0.012
-            m.tube(P, r, "#e9d6b2", seg(m, 13, 8, 5), K_PLAIN, caps="round", lump=0.06, seed=3 + s, crease=80)
+            horned(m, s * 0.42, top - 0.19, -0.04, 0.33, 0.66, 0.105, 3 + s)
+        # the seat of the crystal
+        with m.at((0, top, -0.04)):
+            m.lathe([(0.235, -0.05), (0.225, 0.015), (0.17, 0.04), (0.125, 0.085), (0.155, 0.125), (0.205, 0.150), (0.200, 0.178), (0.12, 0.172), (0, 0.165)], LIME, seg(m, 20, 10, 6), K_DAUB, crease=50)
             if lod < 2:
-                for f0, f1, k in ((0.06, 0.13, 1), (0.20, 0.23, 0), (0.27, 0.30, 0), (0.74, 1.0, 1)):
-                    i0, i1 = int(f0 * (len(P) - 1)), max(int(f0 * (len(P) - 1)) + 1, round(f1 * (len(P) - 1)))
-                    m.tube(P[i0:i1 + 1], r[i0:i1 + 1] * 1.06, WHITE if k else "#b98a4c", seg(m, 13, 8, 5), K_DAUB if k and f0 < 0.5 else K_WOOD, k, caps="round" if f1 == 1.0 else None)
-    # fires on the corners, offerings on the steps
-    for i, (x, z) in enumerate(((0.74, 0.58), (-0.74, 0.58), (0.74, -0.78), (-0.74, -0.78))):
-        with m.at((x, 0.15, z)):
-            m.lathe([(0.06, 0.0), (0.045, 0.05), (0.04, 0.12), (0.075, 0.17), (0.085, 0.20), (0.07, 0.205), (0, 0.18)], LIME, seg(m, 13, 8, 5), K_DAUB, crease=60)
-            if lod < 2:
-                m.lathe([(0.015, 0.185), (0.036, 0.215), (0.022, 0.27), (0.0, 0.33)], "#ffb648", 8, K_GLOW, uvrep=1)
-    if lod < 2:
-        basket(m, 0.38, 0.86, 0.085, 0.075, "fruit", seed=3)
-        pot(m, -0.36, 0.84, 0.85, CLAY2, 2, pattern=1)
-        pot(m, -0.50, 0.90, 0.6, CLAY, 4)
-        for i, (x, z) in enumerate(((-1.0, 0.72), (1.0, 0.70), (-0.98, -0.40), (1.0, -0.42))):
-            plants(m, x, z, 0.09, 10, 5 + i, col="#7d9450", bloom="#e2583a")
+                m.tube([(0, 0.075, 0), (0, 0.098, 0)], 0.137, WHITE, seg(m, 20, 10, 6), K_WOOD, 1, caps="flat")
+        # the eye over the door: a three-cornered frame with a black diamond in it
+        with m.at((0, 0.80, 0.440), rx=-math.atan(0.26 / (top - 0.30))):
+            T = A([[0, 0.25, 0], [0.165, 0, 0], [-0.165, 0, 0]])
+            m.grid(A([[T[2], T[1]], [T[0], T[0]]]) + [0, 0, 0.012], A([[[0, 0], [1, 0]], [[0.5, 1], [0.5, 1]]]), LIME, K_DAUB)
+            m.tube([T[0], T[1], T[2], T[0]], 0.026, ADOBE3 if lod < 2 else WHITE, seg(m, 8, 5, 3), K_DAUB if lod < 2 else K_WOOD, 0 if lod < 2 else 1, caps="round", crease=70)
+            m.grid(A([[[x, 0.095 + q * 0.070 * (1 - abs(x) / 0.045), 0.020] for x in (-0.045, 0, 0.045)] for q in (-1, 1)]), A([[[0, 0], [0.5, 1], [1, 0]]] * 2), COAL, K_DAUB)
+    # the mouth: a dark door between two shoulders, up a stair, under a striped cloth
+    z = 0.66
     for s in (-1, 1):
-        pennant(m, s * 0.60, y - 0.18, -0.62, 1.15, 0.32, 0.19, r=0.017)
-    m.meta = dict(smoke=None, fire=None, crystal=[0, y + 0.52, -0.10], crystalSize=1.5, r=1.1, h=1.55)
+        with m.at((s * 0.40, 0, z - 0.14)):
+            block(m, 0.115, 0.24, 0.56, 55 + s, c=0.05, lean=0.05, col=ADOBE, horn=0, lip=0.012, vigas=(0, 0), teeth=False)
+    m.box((0.62, 0.24, 0.40), ADOBE3, (0, 0.11, z - 0.20), kind=K_DAUB, bevel=0.06, seed=3)
+    with m.at((0, 0.225, z - 0.155)):
+        portal(m, 0.36, 0.37, 5, step=False, lamp=False, roll=0.040)
+    steps(m, 0, z + 0.26, 0.54, 3, 0.075, 0.105, 61, LIME)
+    awning(m, (-0.50, 0.735, z - 0.16), (0.50, 0.735, z - 0.16), (0.53, 0.60, z + 0.20), (-0.53, 0.60, z + 0.20), 9, 5, 0.012, poles=False)
+    if lod < 2:
+        for s in (-1, 1):
+            m.tube([(s * 0.42, 0.50, z + 0.06), (s * 0.49, 0.600, z + 0.17)], 0.013, BARK, 6, caps="round")
+            # a red sash from the cloth round the corner, tied in a knot
+            knot = A([s * 0.815, 0.50, z - 0.19])
+            sash(m, [(s * 0.50, 0.60, z + 0.03), (s * 0.64, 0.47, z - 0.05), knot], 0.075, s)
+            sash(m, [knot, (s * 0.885, 0.41, 0.14), (s * 0.875, 0.42, -0.20), (s * 0.835, 0.52, -0.52)], 0.075, s)
+            sash(m, [knot, knot + [s * 0.035, -0.12, 0.03], knot + [s * 0.070, -0.27, 0.035]], 0.062, s, tail=True)
+            sash(m, [knot, knot + [-s * 0.030, -0.11, 0.045], knot + [-s * 0.045, -0.21, 0.065]], 0.055, s, tail=True)
+            with m.at(tuple(knot)):
+                m.lathe([(0, 0.044), (0.034, 0.028), (0.046, 0), (0.034, -0.028), (0, -0.044)], DYE, 9, K_CLOTH, tint=1)
+    for s in (-1, 1):
+        firebowl(m, s * 0.52, z + 0.24)
+        firebowl(m, s * 0.98, 0.10, k=0.9)
+        firebowl(m, s * 0.80, -1.02, k=0.9)
+    if lod < 2:
+        basket(m, 0.24, z + 0.42, 0.085, 0.075, "fruit", seed=3)
+        pot(m, -0.80, 0.80, 0.85, CLAY2, 2, pattern=1)
+        pot(m, -0.94, 0.70, 0.6, CLAY, 4)
+        for i, (x, y) in enumerate(((-1.0, 0.44), (1.0, 0.62), (-0.98, -0.60), (1.0, -0.62))):
+            plants(m, x, y, 0.09, 10, 5 + i, col="#7d9450", bloom="#e2583a")
+    m.meta = dict(smoke=None, fire=None, crystals=[[0, top + 0.42, -0.22, 1.6]], r=1.1, h=1.9)
     return m
 
 

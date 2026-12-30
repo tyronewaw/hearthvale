@@ -18,7 +18,7 @@ import { extendShader, glows, worldMat } from './materials';
 export const BODIES = ['man', 'woman', 'elder', 'granny', 'child'] as const;
 export const MAN = 0, WOMAN = 1, ELDER = 2, GRANNY = 3, CHILD = 4;
 /** How each body moves (folk-clips.ts). */
-export const MOVERS: Mover[] = [{ v: 1, kid: 0, old: 0, fem: 0 }, { v: 1, kid: 0, old: 0, fem: 1 }, { v: 1, kid: 0, old: 1, fem: 0 }, { v: 1, kid: 0, old: 0.85, fem: 0.6 }, { v: 1, kid: 1, old: 0, fem: 0.3 }];
+export const MOVERS: Mover[] = [{ v: 1, kid: 0, old: 0, fem: 0 }, { v: 1, kid: 0, old: 0, fem: 1 }, { v: 1, kid: 0, old: 0.6, fem: 0 }, { v: 1, kid: 0, old: 0.5, fem: 0.6 }, { v: 1, kid: 1, old: 0, fem: 0.3 }];
 
 /** What someone may or may not have on: one bit each (`folk.py` has the same list). */
 export const PART = { outfitA: 2, outfitB: 4, hairA: 8, hairB: 16, beard: 32, wrap: 64, trinket: 128 } as const;
@@ -30,7 +30,7 @@ const SKIN = import.meta.glob<string>('../assets/folk/*.webp', { query: '?url', 
 
 const c = (l: string[]) => l.map((s) => new Color(s));
 export const SKINS = c(['#dfa57d', '#b97b50', '#e9ba95', '#8d5a3a', '#cb9064', '#6d4329']);
-export const HAIRS = c(['#33211a', '#74421f', '#211d22', '#a56c33', '#523020', '#cfc8be', '#8f8a86']);
+export const HAIRS = c(['#33211a', '#74421f', '#211d22', '#a56c33', '#523020', '#e0dad0', '#a19c98']);
 /** The older villagers' hair and beards. */
 export const GREYS = [5, 6];
 /** Sashes: undyed for most, a colour of its own for each trade. */
@@ -250,12 +250,12 @@ varying vec3 vOwn;
   #ifdef NEAR
     if (vKind > 4.5) {
       vec3 d = normalize(vEye), look = normalize(vec3(sin(vGaze.x) * cos(vGaze.y), sin(vGaze.y), cos(vGaze.x) * cos(vGaze.y)));
-      float a = acos(clamp(dot(d, look), -1.0, 1.0)), aa = fwidth(a) + 1e-3, iris = 1.0 - smoothstep(0.60 - aa, 0.60 + aa, a), hole = 1.0 - smoothstep(0.27 - aa, 0.27 + aa, a);
+      float a = acos(clamp(dot(d, look), -1.0, 1.0)), aa = fwidth(a) + 1e-3, iris = 1.0 - smoothstep(0.68 - aa, 0.68 + aa, a), hole = 1.0 - smoothstep(0.36 - aa, 0.36 + aa, a);
       vec3 rel = d - look * dot(d, look);
       float ray = 0.85 + 0.3 * sin(atan(rel.y, rel.x) * 17.0) * smoothstep(0.2, 0.45, a);
       vec3 warm = mix(vec3(0.20, 0.095, 0.035), vec3(0.10, 0.045, 0.02), step(0.5, fract(vOwn.r * 7.0)));
       vec3 eye = vec3(0.74, 0.69, 0.63) * mix(vec3(1.0), vec3(1.0, 0.78, 0.72), smoothstep(0.75, 1.15, a));
-      vec3 lens = warm * ray * (1.0 + 1.3 * smoothstep(0.2, -0.6, rel.y / 0.6)) * (1.0 - 0.75 * smoothstep(0.44, 0.60, a));
+      vec3 lens = warm * ray * (1.0 + 1.3 * smoothstep(0.2, -0.6, rel.y / 0.6)) * (1.0 - 0.75 * smoothstep(0.5, 0.68, a));
       eye = mix(eye, lens, iris);
       eye = mix(eye, vec3(0.006), hole);
       diffuseColor.rgb = eye * (folkTone.r * 1.634);
