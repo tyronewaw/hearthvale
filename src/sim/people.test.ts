@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { BALANCE, RULES } from './balance';
 import { BMAX } from './defs';
-import { ADULT, ELDER, bornAgo, familyOf, lastYear, moveIn, nameOf, passAway, related, stageOf, stepPeople, wed, years } from './people';
+import { ADULT, ELDER, bornAgo, familyOf, lastYear, match, moveIn, nameOf, passAway, related, stageOf, stepPeople, wed, years } from './people';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
 import { grabVillager, land, mkV, newHome, placeStruct, popCount } from './village';
@@ -101,6 +101,61 @@ describe('households', () => {
   });
 });
 
+describe('put down by the hand on another home', () => {
+  const family = (room: number) => {
+    const sim = village(), S = sim.S, { b, ma, pa } = couple(sim);
+    const kid = mkV(sim, 'resident', b.x + 0.5, b.y + 0.5, { ma: ma.id, pa: pa.id, born: bornAgo(S, 6) });
+    S.vills.push(kid);
+    moveIn(sim, kid, b);
+    const to = newHome(sim, 80, 60, 1);
+    to.lv = to.land = room;
+    sim.drain();
+    return { sim, S, b, ma, pa, kid, to };
+  };
+  const put = (sim: Sim, v: Vill, to: Home) => {
+    expect(grabVillager(sim, v)).toBe(true);
+    const held = sim.S.held!;
+    sim.S.held = null;
+    land(sim, held, to.x + 0.5, to.y + 0.5, false);
+  };
+  it('someone married brings the family along, and they stay', () => {
+    const { sim, ma, pa, kid, to } = family(4);
+    put(sim, ma, to);
+    expect([ma, pa, kid].map((v) => v.home)).toEqual([to.id, to.id, to.id]);
+    run(sim, 30);
+    expect([ma, pa, kid].map((v) => v.home)).toEqual([to.id, to.id, to.id]);
+  });
+  it('a child brings mother and father', () => {
+    const { sim, ma, pa, kid, to } = family(4);
+    put(sim, kid, to);
+    expect([ma, pa, kid].map((v) => v.home)).toEqual([to.id, to.id, to.id]);
+  });
+  it('a child with a stepmother brings her too, or the family would walk straight back', () => {
+    const { sim, S, ma, pa, kid, to } = family(4);
+    kid.ma = 0;
+    put(sim, kid, to);
+    expect([ma, pa, kid].map((v) => v.home)).toEqual([to.id, to.id, to.id]);
+    S.t = DAY * 0.4;
+    run(sim, 30);
+    expect([ma, pa, kid].map((v) => v.home)).toEqual([to.id, to.id, to.id]);
+  });
+  it('with no room for them all nobody moves, and you are told why', () => {
+    const { sim, b, ma, pa, kid, to } = family(1);
+    put(sim, ma, to);
+    expect([ma, pa, kid].map((v) => v.home)).toEqual([b.id, b.id, b.id]);
+    expect(sim.drain().find((e) => e.k === 'toast')).toMatchObject({ msg: `${nameOf(ma)} won't leave the family behind, and there is no room here for all 3` });
+  });
+  it('a whole handful let go over a home does not say it once for each', () => {
+    const { sim, S, ma, to } = family(1);
+    expect(grabVillager(sim, ma)).toBe(true);
+    const held = S.held! as { lot?: number };
+    S.held = null;
+    held.lot = 4;
+    land(sim, held as never, to.x + 0.5, to.y + 0.5, false);
+    expect(sim.drain().filter((e) => e.k === 'toast')).toEqual([]);
+  });
+});
+
 describe('love and children', () => {
   it('a couple with room at home has children, who carry both their names', () => {
     const sim = village(), S = sim.S, { b, ma, pa } = couple(sim);
@@ -114,6 +169,21 @@ describe('love and children', () => {
     expect(kid.pa).toBe(pa.id);
     expect(stageOf(S, kid)).not.toBe('adult');
     expect(S.stat.born).toBeGreaterThan(0);
+  });
+
+  it('put down a step too far from someone who suits them, you are told what was missing, until it has worked once', () => {
+    const sim = village(), S = sim.S;
+    const a = mkV(sim, 'settler', 70, 60, { sex: 1 }), d = mkV(sim, 'settler', 72.2, 60, { sex: 0 });
+    S.vills.push(a, d);
+    sim.drain();
+    expect(match(sim, a)).toBeNull();
+    expect(sim.drain().find((e) => e.k === 'toast')).toMatchObject({ msg: `A little closer: put ${nameOf(a)} down right beside ${nameOf(d)}` });
+    d.x = 71;
+    expect(match(sim, a)).toBe(d);
+    d.x = 73;
+    sim.drain();
+    match(sim, a);
+    expect(sim.drain().some((e) => e.k === 'toast')).toBe(false);
   });
 
   it('nobody has a baby alone, or in a full house', () => {

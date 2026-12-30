@@ -5,7 +5,7 @@ import { ADULT, ELDER, nameOf, years } from './people';
 import { FAR, FRONT, ROAD, buildNet, roadAt, smoothLine, type Road } from './roads';
 import { isWater } from './terrain';
 import {
-  canSettle, centreX, centreY, countTrees, destroyHome, destroyStruct, girthOf, hearth, inInfluence, influenceSources, landFor, levelFor, fields, newHome, placeStruct, recheck, sfx, sizeOf, spark, toast, validSite, voice,
+  canSettle, centreX, centreY, countTrees, treesFor, destroyHome, destroyStruct, girthOf, hearth, inInfluence, influenceSources, landFor, levelFor, fields, newHome, placeStruct, recheck, sfx, sizeOf, spark, toast, validSite, voice,
   workersAt, NEW_SIZE, type Ctx,
 } from './village';
 import { N, idx, tdist, wd, wrap, type Home, type State, type Struct, type Vill } from './world';
@@ -279,7 +279,10 @@ export function outlook(c: Ctx, k: StructKind | 'home', x: number, y: number): s
     const near = (r: number, f: (b: Home) => number) => S.homes.reduce((n, b) => n + (b.tribe === 0 && tdist(b.x + 0.5, b.y + 0.5, cx, cy) <= r ? f(b) : 0), 0);
     if (k === 'farm') {
       out.push(`${plots(c, x, y).length} of 12 fields round it`);
-    } else if (k === 'lumber') out.push(`${countTrees(S, Math.floor(cx), Math.floor(cy), 7)} trees to work on`);
+    } else if (k === 'lumber') {
+      const n = treesFor(S, x, y, sz);
+      out.push(n > 2 ? `${n} trees to work on` : `${n ? `Only ${n} tree${n > 1 ? 's' : ''}` : 'No trees yet'} to work on: they'll plant some first`);
+    }
     else if (k === 'nursery') out.push(`${near(BALANCE.nurseryR, () => 1)} homes close enough to use it`);
     else if (k === 'shrine') out.push(`${near(BALANCE.visitRange, (b) => b.pop)} people near enough to pray here`);
     if (STRUCTS[k].wood) out.push(S.wood >= STRUCTS[k].wood ? `They will carry ${STRUCTS[k].wood} wood here` : `Needs ${STRUCTS[k].wood} wood, and there is ${Math.floor(S.wood)}. It waits for the rest`);
