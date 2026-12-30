@@ -134,6 +134,25 @@ describe('farmers bring it in', () => {
     expect(tdist(w.x, w.y, 31, 31)).toBeLessThan(2.2);
   });
 
+  it('starts at the near edge of a patch and works forward into it, never walking through what still stands', () => {
+    const { sim, S, tiles } = farmland(1, 1), w = S.vills.at(-1)!;
+    for (const t of tiles) S.grown[t] = 1;
+    let patches = 0, last = '', from = 0, deepest = 1, t = 0;
+    for (let i = 0; i < 900 && patches < 4; i++) {
+      sim.tick();
+      if (!w.chop || w.st !== 'work') continue;
+      const d = tdist(w.x, w.y, w.chop[0] + 0.5, w.chop[1] + 0.5), key = w.chop.join();
+      if (key !== last || w.t < t) [last, from, deepest] = [key, d, d]; // (called away, they begin again)
+      t = w.t;
+      if (from > 0.3) {
+        expect(d).toBeLessThanOrEqual(deepest + 1e-6); // only ever forward
+        if (w.t > F.reap * 0.9) (expect(from - d).toBeGreaterThan(0.12), patches++, (last = ''));
+      }
+      deepest = d;
+    }
+    expect(patches).toBeGreaterThanOrEqual(3);
+  });
+
   it('two never cut the same patch', () => {
     const { sim, S, tiles } = farmland(1, 4);
     for (const t of tiles) S.grown[t] = 1;

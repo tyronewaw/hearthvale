@@ -6,13 +6,18 @@ import { BALANCE } from './balance';
 import { TODDLER, years } from './people';
 import { hash2 } from './rng';
 import { isWater } from './terrain';
-import { centreX, centreY, hearth, sizeOf, storeSpots, type Ctx } from './village';
+import { centreX, centreY, hearth, sizeOf, spark, storeSpots, type Ctx } from './village';
 import { clamp, idx, tdist, wrap, type Home, type State, type Vill } from './world';
 
 const H = BALANCE.hunger;
 
 /** How hungry the village is, 0 to 1: it follows the want for food, so it comes on and passes off over some seconds. */
 export const hunger = (S: State): number => clamp(((S.wants.food ?? 0) - H.from) / (1 - H.from), 0, 1);
+
+/** Hearts over people falling in love, a baby or a bigger house. Not over empty baskets: it goes quietly then. */
+export function joy(c: Ctx, x: number, y: number, n: number): void {
+  if (hunger(c.S) < 0.5) spark(c, x, y, 'heart', n);
+}
 
 /** Whether this one has an empty basket: always the same people first. `home` saves looking up where they live. */
 export function hungry(S: State, v: Vill, home?: Home): boolean {

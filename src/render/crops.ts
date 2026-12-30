@@ -25,7 +25,7 @@ const AGES = [
   { at: 0.35, col: new Color('#71a338'), h: 0.46, ear: 0 },
   { at: 0.65, col: new Color('#8fae3c'), h: 0.84, ear: 0.3 },
   { at: 0.85, col: new Color('#bcb044'), h: 0.98, ear: 0.8 },
-  { at: 1, col: new Color('#e6b844'), h: 1, ear: 1.15 },
+  { at: 1, col: new Color('#dcb75a'), h: 1, ear: 1.15 },
 ] as const;
 /** How wheat this grown looks (0 cut, 1 ripe): sets `c`, and gives its height and how full its ears are. */
 function look(grown: number, c: Color): [number, number] {
@@ -35,6 +35,12 @@ function look(grown: number, c: Color): [number, number] {
   c.lerpColors(a.col, b.col, u);
   return [a.h + (b.h - a.h) * u, a.ear + (b.ear - a.ear) * u];
 }
+/** Clumps to a tile, and how many lie cut at once before they are gathered up. */
+const CLUMPS = 24, LYING = 6;
+/** Where each clump of a tile stands, from its middle. */
+const placeX = (t: number, i: number): number => -0.4 + (i % 6) * 0.16 + (((hash2(t, i) >>> 4) % 20) - 10) / 300;
+const placeZ = (t: number, i: number): number => -0.375 + Math.floor(i / 6) * 0.25 + (((hash2(t, i) >>> 9) % 20) - 10) / 420;
+const order: number[] = [], dist: number[] = [], turn: number[] = [], fell = new Vector3(), spin = new Quaternion();
 const SOIL = ['#7a5a3c', '#7a5a3c', '#75553a', '#75604a'];
 const NEAR = 20, m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0), col = new Color(), tinge = new Color();
 /** Ripe wheat's colour in each season. */
@@ -225,11 +231,16 @@ export class Crops {
     // the fields lie still: they are only laid out afresh when they change or the view moves on (and twice a second, for the land beneath)
     let fresh = false; // (while a miracle makes some of it shoot up, every frame counts)
     for (const t in S.ripe) if (S.ripe[t]! <= S.t) { fresh = true; break; }
-    // round a farmer with a sickle it goes down clump by clump, nearest first
+    // before a farmer with a sickle it goes down clump by clump, nearest first; close to, it is seen to fall
     const cutting = new Map<number, [number, number, number]>();
-    for (const v of S.vills) if (v.chop && v.role === 'farmer' && v.st === 'work' && !v.in) cutting.set(v.chop[1] * N + v.chop[0], [v.x, v.y, 0.18 + 0.72 * Math.min(1, v.t / BALANCE.farm.reap)]);
+    let watched = false;
+    for (const v of S.vills) if (v.chop && v.role === 'farmer' && v.st === 'work' && !v.in) {
+      const at = v.spot ?? [v.x, v.y];
+      cutting.set(v.chop[1] * N + v.chop[0], [at[0], at[1], Math.min(1, v.t / (BALANCE.farm.reap * 0.94)) * (CLUMPS + LYING)]);
+      watched ||= Math.hypot(wd(camX, v.x), wd(camZ, v.y)) < 12;
+    }
     const at = performance.now(), key = [tiles.size, season, Math.round(camX / 1.5), Math.round(camZ / 1.5), Math.round(sight.eye.y / 3), ...[sight.ahead.x, sight.ahead.y, sight.ahead.z].map((v) => Math.round(v * 16))].join();
-    if (key === this.laid.key && at - this.laid.at < (fresh ? 40 : cutting.size ? 160 : 500)) return;
+    if (key === this.laid.key && at - this.laid.at < (fresh ? 40 : watched ? 33 : cutting.size ? 160 : 500)) return;
     this.laid = { key, at };
     const now = STAND[season]!, tint = tinge.set(now.tint), n = [0, 0], ns = [0, 0];
     const swell = this.wheat.map((m) => m.geometry.getAttribute('swell') as InstancedBufferAttribute), age = new Color();
@@ -242,13 +253,23 @@ export class Crops {
       const lod = d < NEAR && n[0]! < this.wheat[0]!.instanceMatrix.count - 24 ? 0 : 1, M = this.wheat[lod]!;
       if (d > 60 || (lod === 1 && n[1]! > M.instanceMatrix.count - 24)) continue;
       const grown = ripeness(S, t), ash = burntAt(S, t), sickle = cutting.get(t);
+      if (sickle) {
+        const far = (i: number): number => Math.hypot(wd(sickle[0], cx + placeX(t, i)), wd(sickle[1], cz + placeZ(t, i)));
+        for (let i = 0; i < CLUMPS; i++) order[i] = i, dist[i] = far(i);
+        order.sort((a, b) => dist[a]! - dist[b]!).forEach((i, j) => (turn[i] = j));
+      }
       for (let r = 0; r < 4; r++)
         for (let k = 0; k < 6; k++) {
           // (no two clumps are quite as far on as each other)
-          const h = hash2(t, r * 6 + k), sz = 0.86 + (h % 9) / 30, X = -0.4 + k * 0.16 + (((h >>> 4) % 20) - 10) / 300, Z = -0.375 + r * 0.25 + (((h >>> 9) % 20) - 10) / 420;
-          const down = sickle && Math.hypot(wd(sickle[0], cx + X), wd(sickle[1], cz + Z)) < sickle[2];
-          const [tall, ear] = look(down ? 0 : grown >= 1 || grown <= 0 ? grown : Math.min(1, Math.max(0, grown + ((h >>> 18) % 17 - 8) / 90)), age);
+          const h = hash2(t, r * 6 + k), sz = 0.86 + (h % 9) / 30, X = placeX(t, r * 6 + k), Z = placeZ(t, r * 6 + k);
+          // cut, a clump topples away from the blade, lies a moment and is gathered up
+          const cut = sickle ? sickle[2] - turn[r * 6 + k]! : 0;
+          const [tall, ear] = look(cut > LYING ? 0 : grown >= 1 || grown <= 0 ? grown : Math.min(1, Math.max(0, grown + ((h >>> 18) % 17 - 8) / 90)), age);
           m4.compose(v3.set(wx + X, gy + 0.03, wz + Z), q4.setFromAxisAngle(up, h % 7), s3.set(sz, sz * now.h * tall * (ash ? 0.7 : 1), sz));
+          if (cut > 0 && cut <= LYING) {
+            const u = Math.min(1, cut / 1.6), a = Math.atan2(wd(sickle![0], cx + X), wd(sickle![1], cz + Z)) + ((h >>> 6) % 10 - 5) * 0.12;
+            m4.compose(v3.set(wx + X, gy + 0.03 + 0.03 * u, wz + Z), q4.setFromAxisAngle(fell.set(Math.cos(a), 0, -Math.sin(a)), 1.46 * u * u).multiply(spin.setFromAxisAngle(up, h % 7)), s3.set(sz, sz * now.h * tall * 0.92, sz));
+          }
           M.setMatrixAt(n[lod]!, m4);
           col.copy(age).multiply(tint);
           if (ash) col.multiplyScalar(0.16);

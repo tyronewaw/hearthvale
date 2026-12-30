@@ -29,7 +29,7 @@ const EMPTIES = [[0.1, 0.02, 0.4, 1], [-0.42, 0.08, 2.1, 0], [0.5, 0.2, 3.9, 1],
 
 /** An empty basket (design/sheets/food-props.webp): withies in front of one stake and behind the next, a coiled floor, a corded rim. */
 function emptyBasket(): BufferGeometry {
-  const at: number[] = [], paint: number[] = [], c = new Color(), R = 0.15, H = 0.12, N = 22, M = 6;
+  const at: number[] = [], paint: number[] = [], c = new Color(), R = 0.15, H = 0.12, N = 36, M = 8;
   const quad = (p: number[][], hex: string, k: number) => {
     c.set(hex).multiplyScalar(k);
     for (const i of [0, 1, 2, 0, 2, 3]) at.push(...p[i]!), paint.push(c.r, c.g, c.b);
@@ -45,7 +45,7 @@ function emptyBasket(): BufferGeometry {
     for (let j = 0; j < 4; j++) quad([ring(i, (wall(0) * (j + 1)) / 4, 0.012), ring(i + 1, (wall(0) * (j + 1)) / 4, 0.012), ring(i + 1, (wall(0) * j) / 4, 0.012), ring(i, (wall(0) * j) / 4, 0.012)], j % 2 ? '#a77b46' : '#8a6236', 0.62);
     quad([ring(i, 0, 0), ring(i, 0, 0), ring(i + 1, wall(0), 0), ring(i, wall(0), 0)], '#8a6236', 0.6);
     const lip = [[-0.012, H - 0.004], [-0.007, H + 0.013], [0.007, H + 0.013], [0.013, H - 0.004]] as const;
-    for (let j = 0; j < 3; j++) quad([ring(i, R + lip[j + 1]![0], lip[j + 1]![1]), ring(i, R + lip[j]![0], lip[j]![1]), ring(i + 1, R + lip[j]![0], lip[j]![1]), ring(i + 1, R + lip[j + 1]![0], lip[j + 1]![1])].reverse(), i % 3 ? '#ecd19a' : '#7a4e28', 1);
+    for (let j = 0; j < 3; j++) quad([ring(i, R + lip[j + 1]![0], lip[j + 1]![1]), ring(i, R + lip[j]![0], lip[j]![1]), ring(i + 1, R + lip[j]![0], lip[j]![1]), ring(i + 1, R + lip[j + 1]![0], lip[j + 1]![1])].reverse(), i % 4 ? '#ecd19a' : '#7a4e28', 1);
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(at, 3));
@@ -61,6 +61,8 @@ export class Goods {
   private sheaves: InstancedMesh;
   private empties: InstancedMesh;
   private ne = 0;
+  /** By farmer: where the sheaves they have cut stand, and how far along they are with picking them up. */
+  private stooks = new Map<number, { at: [number, number, number][]; up: number }>();
   private straw = worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
   private ns = 0;
   private field = '#e0b355';
@@ -111,6 +113,28 @@ export class Goods {
           this.empties.setMatrixAt(this.ne++, m4.compose(v3.set(x + a, surfaceY(S, wrap(X), wrap(Z)) + (down ? 0.145 : 0), z + b), q4, s3.setScalar(1.15)));
         }
       }
+    }
+  }
+
+  /** Wheat cut and tied, left standing in the stubble until its farmer shoulders it: then the sheaves go to them, one after another. */
+  harvest(S: State, fx: number, fz: number, dt: number): void {
+    for (const id of this.stooks.keys()) if (!S.vills.some((v) => v.id === id && v.sheaf)) this.stooks.delete(id);
+    for (const v of S.vills) {
+      if (!v.sheaf || v.in || tdist(v.x, v.y, fx, fz) > 40) continue;
+      let k = this.stooks.get(v.id);
+      if (!k) this.stooks.set(v.id, (k = { at: [], up: 0 }));
+      if (!v.carry) while (k.at.length < v.sheaf) {
+        const h = hash2(v.id * 7 + k.at.length, 44), a = (h % 63) / 10, r = k.at.length + 1 < v.sheaf ? 0.4 : 0.24;
+        k.at.push([wrap(v.x + Math.cos(a) * r), wrap(v.y + Math.sin(a) * r), a]);
+      }
+      if (v.carry) k.up += dt / 0.4;
+      k.at.forEach(([x, z, a], i) => {
+        const u = Math.min(1, Math.max(0, k.up - i * 0.5)), e = u * u * (3 - 2 * u);
+        if (u >= 1) return;
+        const X = x + wd(x, v.x) * e, Z = z + wd(z, v.y) * e;
+        q4.setFromAxisAngle(Y, a).multiply(q2.setFromAxisAngle(v3.set(1, 0, 0), 0.12 + 0.9 * e));
+        this.sheaf(fx + wd(fx, X), surfaceY(S, wrap(X), wrap(Z)) + 0.02 + 0.34 * Math.sin(e * 2.2), fz + wd(fz, Z), q4, 0.72 * (1 - 0.6 * e * e));
+      });
     }
   }
 

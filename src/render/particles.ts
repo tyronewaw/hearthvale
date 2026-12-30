@@ -47,7 +47,7 @@ const BORN: Partial<Record<ParticleKind, Partial<typeof BASE>>> = {
   smoke: { life: 3.6, size: 0.07, grow: 0.1, up: 0.36, out: 0.02 },
   puff: { life: 1.1, size: 0.14, grow: 0.3, up: 0.3, out: 0.55 },
   leaf: { up: 0.7, out: 0.7, grav: 1.2, size: 0.05 },
-  chaff: { up: 0.9, out: 0.8, grav: 1.4, size: 0.045 },
+  chaff: { up: 0.9, out: 0.8, grav: 1.4, size: 0.022 },
   splash: { up: 2, burst: 1.5, out: 0.7, grav: 7, life: 0.8, size: 0.055 },
   spark: { up: 1, burst: 1, out: 0.8, grav: 2, life: 1.1, size: 0.09 },
   star: { up: 1, burst: 1, out: 0.8, grav: 2, life: 1.1, size: 0.11 },

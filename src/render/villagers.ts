@@ -203,10 +203,12 @@ export class Villagers {
   /** The hat and tool of their trade, and whatever is in their arms. A tool not in use is slung across the back. */
   private carries(v: Vill, body: number, clip: ClipId): Partial<Look> {
     const trade = body === CHILD || v.type !== 'worker' ? undefined : TRADES[v.role], gear: number[] = [];
-    if (trade) gear.push(gearId(trade[0]), gearId(clip === 'till' ? 'hoe' : trade[1]) + (trade[2].includes(clip) ? 0 : SLUNG));
-    else if (v.st === 'work' && body !== CHILD) gear.push(gearId('mallet') + (clip === 'hammer' ? 0 : SLUNG)); // working on their own house
+    if (trade) gear.push(gearId(trade[0]));
+    // (with a sickle in the hand or a sheaf on the shoulder, the hoe has been left at the farm)
+    if (trade && !v.sheaf && clip !== 'reap') gear.push(gearId(clip === 'till' ? 'hoe' : trade[1]) + (trade[2].includes(clip) ? 0 : SLUNG));
+    if (!trade && v.st === 'work' && body !== CHILD) gear.push(gearId('mallet') + (clip === 'hammer' ? 0 : SLUNG)); // working on their own house
     if (clip === 'reap') gear.push(gearId('sickle'));
-    if (clip === 'lug' || clip === 'beg' || clip === 'hungry') gear.push(gearId('basket'));
+    if (clip === 'lug' || clip === 'beg' || clip === 'hungry' || clip === 'spent') gear.push(gearId('basket'));
     if (clip === 'haul') gear.push(gearId(v.sheaf ? 'sheaf' : 'planks'));
     if (clip === 'cradle' || clip === 'rock') gear.push(gearId('baby'));
     return { gear, hat: !trade ? 0 : trade[0] === 'headband' || trade[0] === 'headdress' ? 2 : 1 };
@@ -294,7 +296,9 @@ export class Villagers {
     }
     if (bare && v.st !== 'pray') {
       // some look in the basket again, some hold it up to the face above them
-      if (r(41, 13) < 0.55) return { clip: 'hungry' };
+      // (and some have no strength left to stand, till the hand comes by)
+      if (r(43, 90) < 0.24) return { clip: 'spent' };
+      if (r(41, 13) < 0.5) return { clip: 'hungry' };
       return { clip: 'beg', yaw: towards(x, z, this.cam.x, this.cam.z) + (r(42) - 0.5) * 0.5, look: eye.copy(this.cam) };
     }
     // round the fire people turn to it
@@ -461,7 +465,7 @@ export class Villagers {
       // a soft shadow where they touch the ground, for as long as there is anything of it to see
       const shade = Math.min(1, (BLOB_FAR - f.d) / 25);
       if (wet || shade <= 0) continue;
-      L.compose(v3.set(wx, ground + 0.02, wz), qa.identity(), s3.setScalar(shade * (f.pose ? 0.7 * (f.s ?? 1) : clip === 'sit' || clip === 'warm' || clip === 'bow' || clip === 'kneel' ? 1.25 : 1)));
+      L.compose(v3.set(wx, ground + 0.02, wz), qa.identity(), s3.setScalar(shade * (f.pose ? 0.7 * (f.s ?? 1) : clip === 'sit' || clip === 'warm' || clip === 'bow' || clip === 'kneel' || clip === 'spent' ? 1.25 : 1)));
       this.blobs.setMatrixAt(n++, L);
     }
     this.folk?.flush();

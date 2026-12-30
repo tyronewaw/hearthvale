@@ -78,7 +78,9 @@ export function stepFarmer(c: Ctx, w: Vill, f: Struct, dt: number): void {
     if (at !== null) {
       const x = at % N, y = (at / N) | 0;
       w.chop = [x, y];
-      w.spot = [x + 0.3 + R.next() * 0.4, y + 0.3 + R.next() * 0.4];
+      // from the side they come from, so what stands is always before them
+      const a = Math.atan2(wd(y + 0.5, w.y), wd(x + 0.5, w.x)) + (R.next() - 0.5) * 0.5;
+      w.spot = [x + 0.5 + Math.cos(a) * 0.45, y + 0.5 + Math.sin(a) * 0.45];
       w.t = 0;
       w.st = '';
     } else if (w.sheaf > 1) return bringIn(c, w, f, dt);
@@ -89,10 +91,15 @@ export function stepFarmer(c: Ctx, w: Vill, f: Struct, dt: number): void {
       w.st = '';
     }
   }
-  w.tx = wrap(w.spot![0]);
-  w.ty = wrap(w.spot![1]);
-  if (!moveTo(c, w, dt, 1, false)) return void (w.st = '');
+  const on = w.chop && w.t > 0 ? 0.6 * Math.min(1, w.t / F.reap) : 0, at = w.spot!; // (cutting, they work forward into it)
+  w.tx = wrap(at[0] + (on ? wd(at[0], w.chop![0] + 0.5) * on : 0));
+  w.ty = wrap(at[1] + (on ? wd(at[1], w.chop![1] + 0.5) * on : 0));
+  if (!on) {
+    if (!moveTo(c, w, dt, 1, false)) return void (w.st = '');
+  } else if (tdist(w.x, w.y, w.tx, w.ty) < 0.3) [w.x, w.y] = [w.tx, w.ty];
+  else return void ((w.st = ''), (w.t = 0)); // (pushed off it)
   w.mv = false;
+  if (w.chop && !on) w.spot = [w.x, w.y];
   w.st = 'work';
   if (!w.chop) return;
   if ((w.t += dt * willing(S, w)) < F.reap) return;

@@ -526,7 +526,7 @@ def bundle(at, way, ln, waist, spread, n=30, ears=40, seed=4):
 def sheaf():
     """Cut wheat over the shoulder, ears behind."""
     g = Gear(SHOULDER)
-    s, ss, b, e = bundle((-0.012, 0.098, -0.015), (0.03, 0.10, -1), 0.44, 0.042, 0.088)
+    s, ss, b, e = bundle((-0.092, 0.112, -0.05), (-0.42, 0.40, -1), 0.55, 0.050, 0.115)
     straw = lambda p: rgb("#dcb25a") * (0.62 + 0.62 * noise(p, np.array([110.0, 90.0, 6.0]), 3))[:, None]
     g.add(*s, lambda p: straw(p) * 0.6, tris=300, far=0.4)
     for i, q in enumerate(ss):
@@ -543,10 +543,10 @@ def sickle():
     g.add(*lashing(0.068, 0.0135, 3), flat("#dcc08a", 0.3), far=0.0)
     n = 15
     t = np.linspace(0, 1, n)
-    rout = 0.098 * (1 - 0.06 * t)
-    wide = 0.032 * np.interp(t, [0, 0.12, 0.5, 0.85, 1], [0.35, 0.8, 1.0, 0.72, 0.06])
+    rout = 0.128 * (1 - 0.06 * t)
+    wide = 0.040 * np.interp(t, [0, 0.12, 0.5, 0.85, 1], [0.35, 0.8, 1.0, 0.72, 0.06])
     ang = np.linspace(-2.45, 1.05, n)  # measured round the blade's middle, 0 straight up
-    mid = np.array([0.165, 0.052])
+    mid = np.array([0.193, 0.068])
     pt = lambda r: np.stack([mid[0] + np.cos(ang) * r, mid[1] + np.sin(ang) * r], 1)  # (y, z)
     o, i = pt(rout), pt(rout - wide)
     th = 0.0045
@@ -560,15 +560,15 @@ def sickle():
     f += [[0, n, 2 * n], [0, 2 * n, 3 * n]]
     f = np.asarray(f)
     v = v[f].reshape(-1, 3)
-    inner = np.repeat(np.linalg.norm(v[:, 1:].reshape(-1, 3, 2) - mid, axis=2) < 0.08, 1, 0).reshape(-1)
+    inner = np.repeat(np.linalg.norm(v[:, 1:].reshape(-1, 3, 2) - mid, axis=2) < 0.104, 1, 0).reshape(-1)
     f = np.arange(len(v)).reshape(-1, 3)
     # each face looks away from the middle line of the blade
     cr = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
-    line = mid + (v[f].mean(1)[:, 1:] - mid) * (0.082 / np.maximum(np.linalg.norm(v[f].mean(1)[:, 1:] - mid, axis=1), 1e-6))[:, None]
+    line = mid + (v[f].mean(1)[:, 1:] - mid) * (0.108 / np.maximum(np.linalg.norm(v[f].mean(1)[:, 1:] - mid, axis=1), 1e-6))[:, None]
     away = np.c_[v[f].mean(1)[:, 0] * 40, v[f].mean(1)[:, 1:] - line]
     f = np.where(((cr * away).sum(1) < 0)[:, None], f[:, ::-1], f)
     v = np.stack([v[:, 1 + 1], v[:, 1], -v[:, 0]], 1)  # it lies flat: the curve opens the way the sickle sweeps
-    return g.add(v, f, np.where(inner[:, None], rgb("#e4ebef"), rgb("#77828c")), far=0.5)
+    return g.add(v, f, np.where(inner[:, None], rgb("#dfe7ec"), rgb("#4d5760")), far=0.5)
 
 
 ALL = dict(strawhat=strawhat, cap=cap, reedhat=reedhat, headband=headband, headdress=headdress, hoe=hoe, axe=axe, rod=rod, mallet=mallet, staff=staff, planks=planks, baby=baby, basket=basket, sheaf=sheaf, sickle=sickle)

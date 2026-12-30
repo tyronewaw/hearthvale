@@ -1,9 +1,10 @@
 import { BALANCE } from './balance';
 import { facing } from './building';
 import { BMAX, BN } from './defs';
+import { joy } from './hunger';
 import { tdist, wd, wrap, type Home, type State, type Vill } from './world';
 import { ELDER, isGrown, years } from './people';
-import { girthOf, sfx, spark, toast, voice, type Ctx } from './village';
+import { girthOf, sfx, toast, voice, type Ctx } from './village';
 
 /**
  * Homes that grow step by step. Everyone starts with a tiny tent for one. The land round a home
@@ -44,7 +45,7 @@ export function workOn(c: Ctx, b: Home, part: number): void {
     c.S.maxLv = b.lv;
     toast(c, `Your first ${BN[b.lv]!.toLowerCase()}! Room for ${BMAX[b.lv]}`);
   }
-  spark(c, b.x + 0.5, b.y + 0.5, 'heart', 2);
+  joy(c, b.x + 0.5, b.y + 0.5, 2);
 }
 
 /** Once a second by day: every home with land and people to spare is worked on by the grown-ups who live there. */

@@ -112,4 +112,21 @@ describe('an empty store', () => {
     run(sim, 1, 300);
     expect(S.vills.length).toBeGreaterThan(then);
   });
+
+  it('sends up no hearts over empty baskets: a new baby or a bigger house is quieter then', () => {
+    const hearts = (food: number) => {
+      const sim = village(food);
+      run(sim, 20, food);
+      sim.drain();
+      let n = 0;
+      for (let i = 0; i < 1200; i++) {
+        sim.S.food = food;
+        sim.tick();
+        for (const e of sim.drain()) if (e.k === 'spark' && e.kind === 'heart') n++;
+      }
+      return n;
+    };
+    expect(hearts(400)).toBeGreaterThan(0);
+    expect(hearts(0)).toBe(0);
+  });
 });

@@ -1,6 +1,6 @@
 // Hunger and harvest, looked at and played with a real mouse: a contact sheet or a picture each into shots/food-*.jpg.
 // Usage: npm run foodlook -- [store door hand far field reap carry shoot over] --save village.json [--tod 0.42] [--zoom 0.03] [--yaw 0.7] [--size 1100x700] [--tag x] [--food 0] [--q high]
-//   store: the hungry round the food pile · door: a street of them · hand: the hand comes near · far: from high up · over: the store fills again
+//   store: the hungry round the food pile · door: one of each pose, from in front · hand: the hand comes near · far: from high up · over: the store fills again
 //   field: a field as it stands · reap: cutting it · carry: sheaves on their way · shoot: Water poured on green shoots, frame by frame
 // Make a village with: SAVE=/tmp/v7.json DAYS=7 npm run balance
 import { writeFileSync } from 'node:fs';
@@ -10,11 +10,12 @@ const argv = process.argv.slice(2), opt = (k, d) => (argv.includes('--' + k) ? a
 const names = argv.filter((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--')), [w, h] = opt('size', '1100x700').split('x').map(Number), tag = opt('tag', '');
 const { page, finish } = await openStage({ width: w, height: h, save: opt('save', '/tmp/v7.json') === 'new' ? null : opt('save', '/tmp/v7.json'), query: `&seed=42&q=${opt('q', 'high')}`, sandbox: true });
 const frames = {};
-const step = (n = 1, ms = 33.3) => page.evaluate(([n, ms]) => { for (let i = 0; i < n; i++) window.__step(ms); }, [n, ms]);
+/** Run frames; only the ones a picture is taken of are drawn, as software GL is slow. */
+const step = (n = 1, ms = 33.3, seen = false) => page.evaluate(([n, ms, seen]) => { const r = window.__hv.renderer; for (let i = 0; i < n; i++) { r.draw = seen && i === n - 1; window.__step(ms); } r.draw = true; }, [n, ms, seen]);
 const settle = (n = 20) => page.evaluate((n) => window.__settle(n), n);
-const shot = async (name) => { await step(1, 16); (frames[name] ??= []).push(await page.screenshot({ type: 'jpeg', quality: 92 })); };
+const shot = async (name) => { await step(1, 16, true); (frames[name] ??= []).push(await page.screenshot({ type: 'jpeg', quality: 92 })); };
 /** Look at a place, from the side with the fewest walls in the way (unless --yaw says which). */
-const look = (x, z, zoom, only = false) => page.evaluate(([x, z, zoom, yaw, only]) => {
+const look = (x, z, zoom, only = false, face = null) => page.evaluate(([x, z, zoom, yaw, only, face]) => {
   const hv = window.__hv, r = hv.rig, S = hv.sim().S, N = hv.N, wd = (a, b) => ((((b - a) % N) + N * 1.5) % N) - N / 2;
   r.still(); r.fx = x; r.fz = z; r.zoom = zoom;
   let best = 1e9, turn = yaw;
@@ -22,13 +23,15 @@ const look = (x, z, zoom, only = false) => page.evaluate(([x, z, zoom, yaw, only
   if (yaw === null) for (let i = 0; i < 24; i++) {
     r.yaw = (i / 24) * Math.PI * 2; r.apply();
     const c = r.camera.position, dx = c.x - x, dz = c.z - z, d = Math.hypot(dx, dz);
-    let n = 0;
+    const L = hv.renderer.sky.dir;
+    let n = 0.5 - 0.5 * (dx * L.x + dz * L.z) / d; // (with the light behind us, and what they are doing in front)
+    if (face !== null) n += 1.4 - 1.4 * Math.cos(Math.atan2(dx, dz) - face - 0.5);
     for (const [a, b, w] of walls) { const t = (a * dx + b * dz) / d, off = Math.abs(a * dz - b * dx) / d; if (t > 0 && t < d + 1 && off < w + t * 0.35) n += 1 / (0.6 + off); }
     if (n < best) { best = n; turn = r.yaw; }
   }
   r.yaw = turn; r.apply(); if (!only) window.__settle(20);
   return best;
-}, [x, z, Number(opt('zoom', zoom)), opt('yaw', null) === null ? null : Number(opt('yaw', 0)), only]);
+}, [x, z, Number(opt('zoom', zoom)), opt('yaw', null) === null ? null : Number(opt('yaw', 0)), only, face]);
 const at = (x, z, up = 0) => page.evaluate(([x, z, up]) => {
   const hv = window.__hv, r = hv.rig, N = hv.N, wd = (a, b) => ((((b - a) % N) + N * 1.5) % N) - N / 2, wx = r.fx + wd(r.fx, x), wz = r.fz + wd(r.fz, z), V = r.camera.position.clone();
   V.set(wx, hv.groundAt(x, z) + up - hv.bendDrop(wx, wz), wz).project(r.camera);
@@ -68,17 +71,25 @@ try {
     } else await clock(tod);
     if (name === 'store') { await look(info.food.x, info.food.z ?? info.food.y, 0.02, 0.7); await shot(name); }
     if (name === 'far') { await look(info.food.x, info.food.z ?? info.food.y, 0.14, 0.7); await shot(name); }
-    if (name === 'door' || name === 'hand') {
+    if (name === 'door') { await look(info.food.x, info.food.z ?? info.food.y, 0.05, true); await step(4); }
+    if (name === 'door') for (const clip of ['beg', 'hungry', 'spent']) { // one of each, from in front
+      const l = await page.evaluate((clip) => { const hv = window.__hv, S = hv.sim().S, A = hv.renderer.villagers.acts; return S.vills.filter((v) => v.st === 'beg' && !v.in && A.get(v.id)?.clip === clip).slice(0, 14).map((v) => ({ id: v.id, x: v.x, y: v.y, yaw: A.get(v.id).yaw })); }, clip);
+      let who = null, least = 1e9;
+      for (const v of l) { const n = await look(v.x, v.y, 0, true, v.yaw); if (n < least) { least = n; who = v; } }
+      console.log(clip, l.length, least);
+      if (who) { await look(who.x, who.y, 0, true, who.yaw); await step(3); await shot(name); }
+    }
+    if (name === 'hand') {
       const p = await page.evaluate(() => { const S = window.__hv.sim().S, l = S.vills.filter((v) => v.st === 'beg' && !v.in); let b = null, n = -1; for (const v of l) { const f = window.__hv.stores().find((s) => s.k === 'food'); if (Math.hypot(v.x - f.x, v.y - (f.z ?? f.y)) < 4) continue; const k = l.filter((o) => Math.hypot(o.x - v.x, o.y - v.y) < 3).length; if (k > n) { n = k; b = [v.x, v.y, k, l.length]; } } return b; });
       console.log(name, p);
       if (!p) continue;
-      await look(p[0], p[1], name === 'door' ? 0.01 : 0.02, 0.7);
-      if (name === 'hand') { const q = await at(p[0], p[1], 0.3); await page.mouse.move(q.x + 40, q.y + 30); await settle(80); }
+      await look(p[0], p[1], 0.01);
+      const q = await at(p[0], p[1], 0.3); await page.mouse.move(q.x + 90, q.y + 60); await settle(80);
       await shot(name);
     }
     if (name === 'over') { await look(info.food.x, info.food.z ?? info.food.y, 0.03, 0.7); await shot(name); await wait(9, 200); await settle(4); await shot(name); await wait(16, 200); await settle(4); await shot(name); }
     if (name === 'field') { await paint(-1); await look(info.farm.x, info.farm.y, 0.03, 0.9); await shot(name); }
-    if (name === 'ages') for (const u of [0, 0.25, 0.5, 0.75, 1]) { await paint(u); await look(info.farm.x, info.farm.y, 0.03, 0.9); await shot(name); }
+    if (name === 'ages') for (const u of [0, 0.25, 0.5, 0.75, 1]) { await paint(u); await look(info.farm.x, info.farm.y, 0.03, 0.9); await page.waitForTimeout(550); await settle(2); /* (fields are laid out afresh twice a second, by the real clock) */ await shot(name); }
     if (name === 'reap' || name === 'carry') {
       await paint(1);
       let who = null, least = 1e9;
@@ -90,11 +101,15 @@ try {
         }
         if (who && least < 0.5) break;
       }
-      if (who) who = (await farmhands()).find((v) => v.id === who.id) ?? who;
       console.log(name, JSON.stringify(who));
       if (!who) continue;
-      await look(who.x, who.y, name === 'reap' ? 0 : 0.01);
-      for (let i = 0; i < (name === 'reap' ? 6 : 4); i++) { await shot(name); await step(24); }
+      const spot = async () => { who = (await farmhands()).find((v) => v.id === who.id) ?? who; return page.evaluate((id) => window.__hv.renderer.villagers.acts.get(id)?.yaw ?? null, who.id); };
+      await look(who.x, who.y, 0, true); await step(3);
+      let yaw = await spot(); await look(who.x, who.y, 0, true, yaw);
+      for (let i = 0; i < (name === 'reap' ? 6 : 4); i++) { // reaping from one place, carrying walked along with
+        if (name === 'carry') { yaw = await spot(); await look(who.x, who.y, 0, true, yaw); }
+        await shot(name); await step(24);
+      }
     }
     if (name === 'shoot') {
       await paint(0.12);

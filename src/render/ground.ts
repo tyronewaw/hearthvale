@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { buildNet, roadAt } from '../sim/roads';
 import { Rng, hash2 } from '../sim/rng';
-import { sizeOf } from '../sim/village';
+import { sizeOf, storeSpots } from '../sim/village';
 import { CHUNK, CHUNKS, N, idx, tdist, wd, wrap, type State } from '../sim/world';
 import { ROAD_GLSL, RoadMap, roadUniforms } from './roads';
 import { SUB, WATER_Y, surfaceY } from './scale';
@@ -463,6 +463,8 @@ export class GroundMaps {
           if (v * 255 > W[k]!) W[k] = v * 255;
         }
     };
+    // the ground round the food pile is trodden bare
+    for (const s of storeSpots(S)) if (s.k === 'food') (stamp(s.x, s.y, 0.62, 0.5, 0, 1), stamp(s.x, s.y, 0.66, 0.12, 1, 1));
     const net = buildNet(S.roads);
     const dry = (x: number, z: number) => surfaceY(S, wrap(x), wrap(z)) > WATER_Y + 0.12;
     for (const tribe of [0, 1]) {
