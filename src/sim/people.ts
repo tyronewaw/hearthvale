@@ -12,6 +12,7 @@ import { feeling } from './belief';
 import { BALANCE, RULES } from './balance';
 import { BMAX } from './defs';
 import { canGrow } from './homes';
+import { hunger } from './hunger';
 import { hash2 } from './rng';
 import { isWater } from './terrain';
 import { BLANK, findTile, foundNear, hearth, homeById, mkV, rivalHearth, spark, stepOut, voice, type Ctx } from './village';
@@ -493,7 +494,8 @@ export function stepPeople(c: Ctx, dt: number): void {
   if (dt > 0 && (S.newIn -= dt) <= 0) {
     const all = S.vills.filter((v) => v.tribe === 0), fame = all.reduce((n, v) => n + v.bel * (0.5 + v.lean / 2), 0) / Math.max(1, all.length) / 100; // (nobody sails across the sea to live in fear)
     S.newIn = B.newcomersEvery * clamp(1.5 - 1.6 * fame, 0.4, 1.5) * (0.8 + R.next() * 0.4);
-    newcomers(c);
+    if (hunger(S) < 0.5) newcomers(c);
+    else S.newIn = 20; // (nor to go hungry: they wait for better days)
   }
 }
 

@@ -96,4 +96,20 @@ describe('an empty store', () => {
     expect(folk.length).toBeGreaterThan(0);
     expect(come / folk.length).toBeGreaterThan(0.6);
   });
+
+  it('brings nobody across the sea to live here, until there is food again', () => {
+    const sim = village(0), S = sim.S, came = () => S.vills.filter((v) => v.type === 'settler' && !v.home).length;
+    run(sim, 40, 0);
+    S.newIn = 0.05;
+    const before = S.vills.length;
+    run(sim, 1, 0);
+    expect(S.vills.length).toBe(before);
+    expect(came()).toBe(0);
+    expect(S.newIn).toBeGreaterThan(5); // (they ask again before long)
+    run(sim, 40, 300);
+    S.newIn = 0.05;
+    const then = S.vills.length;
+    run(sim, 1, 300);
+    expect(S.vills.length).toBeGreaterThan(then);
+  });
 });

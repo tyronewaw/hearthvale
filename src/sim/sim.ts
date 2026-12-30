@@ -179,7 +179,7 @@ export class Sim implements Ctx, PetCtx {
     const sm = growthMultiplier(S);
     if (S.food < 10 && !S.hinted.food) {
       S.hinted.food = 1;
-      this.emit({ k: 'toast', msg: 'Food is running low. With nothing in the store no children are born, so build a Farm or a Fishing hut' });
+      this.emit({ k: 'toast', msg: 'Food is running low. With nothing in the store hardly any children are born, so build a Farm or a Fishing hut' });
     }
     // (the Red tribe never goes hungry and grows a little slower. What stops it is how many of them are still young:
     // counting everyone would halt every birth at once, and they would all grow old together and die out)
@@ -652,8 +652,13 @@ export class Sim implements Ctx, PetCtx {
 
 /** Season, festival and hunger factor on home growth (the prototype's `sm`). */
 export function growthMultiplier(S: State): number {
-  const B = BALANCE;
-  return B.growSeason[season(S.t)]! * (S.fest > 0 ? B.festGrowth : 1) * clamp(S.food / plenty(S), 0, 1);
+  const B = BALANCE, { few, young } = B.farm;
+  let fed = clamp(S.food / plenty(S), 0, 1);
+  if (fed < few) {
+    const ours = S.vills.filter((v) => v.tribe === 0);
+    if (ours.filter((v) => years(S, v) < ADULT).length < ours.length * young) fed = few;
+  }
+  return B.growSeason[season(S.t)]! * (S.fest > 0 ? B.festGrowth : 1) * fed;
 }
 
 /** Children a second a home with a couple in it is growing towards (before the time step). */

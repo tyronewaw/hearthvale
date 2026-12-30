@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import { BMAX } from './defs';
 import { plenty } from './fields';
+import { bornAgo } from './people';
 import { Sim, growthMultiplier, homeGrowth } from './sim';
 import { calcCrops, destroyStruct, fields, footprint, land, levelFor, mkV, moveTo, newHome, placeStruct, popCount, rebuildMap, recheck, sizeOf, validSite } from './village';
 import { emptyState } from './worldgen';
@@ -87,7 +88,19 @@ describe('home growth', () => {
     S.food = plenty(S) / 2;
     expect(homeGrowth(S, b, growthMultiplier(S))).toBeCloseTo(base * 0.5);
     S.food = 0;
+    for (const v of S.vills) v.born = bornAgo(S, 10); // (children enough)
     expect(homeGrowth(S, b, growthMultiplier(S))).toBe(0);
+  });
+
+  it('with nothing in the store a village with hardly a child left still has a few, so it never dies out', () => {
+    const sim = flatSim(), S = sim.S;
+    newHome(sim, 20, 20, BMAX[5]);
+    S.food = 0;
+    for (const v of S.vills) v.born = bornAgo(S, 30);
+    const few = growthMultiplier(S);
+    expect(few).toBeGreaterThan(0);
+    S.food = plenty(S);
+    expect(few).toBeLessThan(growthMultiplier(S) * 0.5);
   });
 
   it('a full home sends settlers out to found new homes', () => {

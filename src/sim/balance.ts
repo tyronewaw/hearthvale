@@ -30,9 +30,10 @@ export const BALANCE = {
    * that speed it grows at with nobody there; how grown a new field is; seconds to cut a tile; the
    * sheaves a farmer carries at once, and how far off the Hearth's store may be before they keep it at the farm; seconds to shoot up.
    * `plenty` is the food that keeps everybody fed (so much, and so much a head): under it fewer children are born, and at nothing
-   * none are, as in the prototype. Nobody ever starves.
+   * none are, as in the prototype, unless hardly any are left: then `few` times as many as in a fed village, while under `young` of us are children.
+   * So a hungry village waits, but never dies out. Nobody ever starves.
    */
-  farm: { ripen: 100, own: 0.4, start: [0.1, 0.6], reap: 5, load: 4, haul: 16, shoot: 1.4, plenty: [18, 0.3] },
+  farm: { ripen: 100, own: 0.4, start: [0.1, 0.6], reap: 5, load: 4, haul: 16, shoot: 1.4, plenty: [18, 0.3], few: 0.35, young: 0.075 },
   // Hunger, which is only ever seen, never died of: it begins once the store is so far below plenty (0 full, 1 empty), then
   // up to so many of us carry empty baskets, `crowd` of them waiting round the food pile. A gift to a house feeds it `fed` seconds.
   hunger: { from: 0.55, most: 0.8, crowd: 26, fed: 150 },

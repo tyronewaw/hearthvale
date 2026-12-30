@@ -49,6 +49,8 @@ try {
     if (['hand', 'grip', 'point', 'rain', 'ghost'].includes(name)) await page.mouse.move(w * 0.46, h * 0.52);
     await page.evaluate(({ zoom, yaw, tod, day, ox, oy, ui, kind, name }) => {
       const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = hv.N;
+      const u = { field: 0.62, harvest: 1, stubble: 0, sprout: 0.15 }[name];
+      if (u !== undefined) for (const t of hv.sim().crops) S.grown[t] = u;
       let [x, y] = S.start;
       if (ox === 'peak') { let b = 0; S.h.forEach((v, i) => { if (v > b) { b = v; x = i % N; y = (i / N) | 0; } }); }
       else if (ox === 'woods') { // the thickest leafy wood near home
