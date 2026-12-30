@@ -15,7 +15,7 @@ import { allFrom, gatherNext, grabGrain, isLoad, takeFrom, type Taken } from './
 import { HandOnLand, flyTossed, knock, stepPalm, type Knocked } from './palm';
 import { QUESTS } from './quests';
 import {
-  PETS, feedPet, fixPet, mkPet, petCatch, stepPet, stepPoos, teach, watchLearn, type Habit, type Leash, type PetCtx, type PetKind,
+  PETS, feedPet, fixPet, mkPet, penBed, petCatch, stepPet, stepPoos, teach, watchLearn, type Habit, type Leash, type PetCtx, type PetKind,
 } from './pet';
 import { Rng } from './rng';
 import { fixTribes, spawnRival, stepRival } from './rival';
@@ -587,7 +587,7 @@ export class Sim implements Ctx, PetCtx {
       this.emit({ k: 'toast', msg: 'Build a Creature pen first' });
       return false;
     }
-    this.sendPet(centreX(pen), centreY(pen), `${P.name} trots home to its pen`);
+    this.sendPet(...penBed(this, P, pen), `${P.name} trots home to its pen`);
     return true;
   }
 

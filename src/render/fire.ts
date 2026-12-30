@@ -5,7 +5,7 @@ import { extendShader } from './materials';
 
 /** A flame's card: it stands on the hearth and always turns to face the camera. */
 export function flameGeo(): BufferGeometry {
-  return new PlaneGeometry(0.66, 0.78).translate(0, 0.36, 0);
+  return new PlaneGeometry(0.96, 0.78).translate(0, 0.36, 0);
 }
 
 /** Licking flames painted from rising noise, white-hot at the heart. Bright enough to bloom. */
@@ -16,7 +16,7 @@ export function flameMaterial(): MeshBasicMaterial {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vF;\nvarying float vSeed;')
       .replace('#include <begin_vertex>', `
-  vF = vec2(position.x / 0.33, (position.y + 0.03) / 0.78);
+  vF = vec2(position.x / 0.48, (position.y + 0.03) / 0.78);
   vSeed = fract(dot(instanceMatrix[3].xz, vec2(0.137, 0.271)));
   vec2 fX = normalize(instanceMatrix[0].xz), fR = normalize(vec2(viewMatrix[0][0], viewMatrix[2][0]));
   vec2 fL = vec2(dot(fR, fX), dot(fR, vec2(-fX.y, fX.x)));

@@ -110,33 +110,6 @@ def wall(m, L, R, h, seed, *, y0=0.0, daub=DAUB, pattern=0, band=(0.50, 0.82), w
             m.tube([(x * 1.01, y0 - 0.03, z * 1.01), (x + math.sin(i * 2.1) * 0.006, y0 + h * 0.55, z), (x * 0.995, top + 0.03, z * 0.995)], [post_r * 1.12, post_r, post_r * 0.92], BARK if i % 3 else OAK, seg(m, 7, 4, 3), caps=None, lump=0.16, seed=seed + i)
 
 
-def spread(L, R, n, skip=((0.0, 0.0, 0.42),), start=0.5):
-    """n places evenly round an outline, leaving gaps (x, angle, half-width) for doors and windows."""
-    cx, a, _ = outline(L, R, (np.arange(n) + start) / n)
-    out = []
-    for x, b in zip(cx, a):
-        p = A([x + math.sin(b) * R, math.cos(b) * R])
-        if all(np.hypot(*(p - [sx + math.sin(sb) * R, math.cos(sb) * R])) > w for sx, sb, w in skip):
-            out.append((float(x), float(b)))
-    return out
-
-
-def footing(m, L, R, seed, y=0.0, size=0.075, skip=0.16):
-    """A ring of fieldstones the wall stands on."""
-    if m.lod == 2:
-        return
-    per = 4 * L + TAU * R
-    n = round(per / (size * 2.05))
-    rnd = np.random.default_rng(seed)
-    cx, a, _ = outline(L, R, (np.arange(n) + rnd.uniform(-0.12, 0.12, n)) % n / n)
-    for i in range(n):
-        x, z = cx[i] + math.sin(a[i]) * (R + 0.025), math.cos(a[i]) * (R + 0.025)
-        if abs(x) < skip and z > 0:
-            continue
-        s = size * rnd.uniform(0.78, 1.18)
-        m.rock((x, y + s * 0.28, z), (s * 1.08, s * rnd.uniform(0.66, 0.95), s * 0.72), seed * 37 + i, GREYS[rnd.integers(5)], ry=a[i] + rnd.uniform(-0.2, 0.2), rx=rnd.uniform(-0.15, 0.15), sub=seg(m, 2, 1, 0) if size > 0.09 else 1)
-
-
 def opening(m, w, h, z=0.012, arch=0.5, lit=1.0):
     """A dark way in, warmly lit from inside at night: `arch` is how much of the width is rounded at the top."""
     n = seg(m, 8, 4, 2)
@@ -226,44 +199,6 @@ def slab(m, a, b, down, n, seed, pal=FRESH, dye=(), th=0.05, sag=0.02, bundle=0.
     m.grid(P, np.stack(np.broadcast_arrays(u * W * 2, A([[0], [S * 2]])), -1), "#7d6238", K_STRAW, flip=True)
 
 
-def shed(m, w, ridge, front, back, post_z=0.36, *, seed=1, n=4, dye=(0,), bays=2, r=0.045, sag=0.03):
-    """An open shed under a thatched ridge roof. `front` and `back` are the eaves, (z, height); posts stand at ±post_z."""
-    rz, ry = 0.0, ridge
-    under = lambda z: ry - (ry - (front if z > 0 else back)[1]) * abs(z) / abs((front if z > 0 else back)[0]) - 0.055
-    s6 = seg(m, 9, 5, 3)
-    for i in range(bays + 1):
-        x = (i / bays * 2 - 1) * (w - 0.16)
-        for z in (post_z, -post_z):
-            y = under(z)
-            m.tube([(x * 1.02, -0.03, z * 1.02), (x * 1.005, y * 0.5, z), (x, y, z)], [r * 1.12, r, r * 0.8], OAK, s6, caps="round", lump=0.14, seed=seed + i * 2 + (z > 0))
-            if m.lod < 2:
-                for sx in (-1, 1):
-                    if abs(x + sx * 0.18) < w - 0.1:
-                        m.tube([(x, y - 0.20, z), (x + sx * 0.17, y - 0.01, z)], r * 0.42, ASH, seg(m, 6, 4, 3), caps=None)
-        if m.lod < 2:  # tie beam and king post
-            y = under(post_z) - 0.01
-            m.tube([(x, y, post_z + 0.10), (x, y - 0.006, 0), (x, y, -post_z - 0.10)], r * 0.62, ASH, seg(m, 7, 5, 3), caps="rings", seed=seed + i)
-            m.tube([(x, y, 0), (x, ry - 0.05, 0)], r * 0.55, ASH, seg(m, 7, 4, 3), caps=None)
-    for z in (post_z, -post_z):
-        y = under(z) + 0.012
-        m.tube([(-w * 0.99, y + 0.008, z), (0, y - 0.008, z), (w * 0.99, y + 0.008, z)], r * 0.68, ASH, seg(m, 8, 5, 3), caps="rings", seed=seed + 7)
-    slab(m, (-w, ry, 0), (w, ry, 0), (0, front[1] - ry, front[0]), n, seed + 11, dye=dye, th=0.055, sag=sag)
-    slab(m, (w, ry, 0), (-w, ry, 0), (0, back[1] - ry, back[0]), n, seed + 12, dye=dye, th=0.055, sag=sag)
-    # the ridge: a fat bound roll, with crossed barge poles at each end
-    y = ry + 0.018
-    m.tube([(-w * 1.015, y + 0.012, 0), (-w * 0.5, y - sag * 0.7, 0), (0, y - sag, 0), (w * 0.5, y - sag * 0.7, 0), (w * 1.015, y + 0.012, 0)], [0.050, 0.056, 0.058, 0.056, 0.050], "#c9a659", seg(m, 11, 7, 4), K_STRAW, caps="flat", lump=0.06, seed=seed)
-    if m.lod < 2:
-        for i in range(7 if m.lod == 0 else 4):
-            x = (i / (6 if m.lod == 0 else 3) * 2 - 1) * w * 0.86
-            dy = -sag * (1 - (x / w) ** 2)
-            m.tube([(x + math.sin(b) * 0.012, y + dy + math.cos(b) * 0.061, math.sin(b) * 0.061) for b in np.linspace(0, TAU, seg(m, 11, 7, 5))], 0.010, WHITE if i % 3 == 0 else ROPE, 5, K_CLOTH if i % 3 == 0 else K_WOOD, 1 if i % 3 == 0 else 0, caps=None)
-        for sx in (-1, 1):
-            for z1, y1 in (front, back):
-                d = A([0, ry - y1, -z1], float)
-                a0 = A([sx * w * 0.985, y1 + 0.05, z1 * 0.985])
-                m.tube([a0, a0 + d * 0.98, a0 + d * 1.24], [0.020, 0.022, 0.014], ASH, seg(m, 7, 4, 3), caps="round", seed=seed + 3)
-
-
 def door(m, w=0.27, h=0.53, *, seed=1, hood=False, side=-1, sun=0.075, step=True):
     """Bent-timber doorway standing proud of the wall, in the xy plane at z = 0 and facing +z."""
     opening(m, w, h, 0.016)
@@ -346,26 +281,7 @@ def window(m, w=0.15, h=0.15, seed=1, shutter=1):
                 m.box((pw, h * (0.97 + 0.04 * (i % 2)), 0.014), "#e8e8e8", (shutter * (0.03 + (i + 0.5 if m.lod == 0 else 1.5) * w * 0.32), 0, 0), kind=K_WOOD, tint=1, seed=seed + i, wob=0.003)
 
 
-def crown(m, at, r=0.075, flag=True, seed=1, straw=HONEY, pole=0.42):
-    """Where the thatch is gathered: a bound top knot, crossed rafter tips, a painted finial and a flag."""
-    x, y, z = at
-    n = seg(m, 14, 8, 5)
-    with m.at((x, y, z)):
-        if m.lod < 2:
-            m.lathe([(r * 1.5, -0.075), (r * 1.1, -0.015), (r * 0.78, 0.045), (r * 1.02, 0.10), (r * 0.6, 0.118), (0, 0.10)], straw, n, K_STRAW, lump=0.012, seed=seed)
-        if m.lod == 0:
-            for d in (0.026, 0.042, 0.058):
-                m.tube([(math.sin(b) * r * 0.86, d, math.cos(b) * r * 0.86) for b in np.linspace(0, TAU, 13)], 0.0105, ROPE, 5, caps=None)
-            for i in range(5):
-                b = i * TAU / 5 + 0.4
-                m.tube([(math.sin(b) * 0.02, 0.03, math.cos(b) * 0.02), (math.sin(b) * 0.075, 0.17 + 0.03 * (i % 2), math.cos(b) * 0.075)], [0.011, 0.008], BARK, 5, caps="round", seed=i)
-        m.lathe([(0.03, 0.05), (0.034, 0.10), (0.022, 0.125), (0.040, 0.155), (0.034, 0.185), (0.012, 0.205), (0.0, 0.24)], WHITE, seg(m, 10, 6, 4), K_WOOD, 1)
-        if flag:
-            pennant(m, 0, 0.18, 0, pole, 0.25, 0.145)
-
-
-
-# ---- straight-walled houses and their saddle roofs ----
+# ---- walls with rounded corners ----
 
 def plan(m, w, d, c, step=0.12, k=None):
     """Round a rectangle 2w by 2d with corners of radius c, from the middle of the front (+z) towards +x: the centres its
@@ -404,135 +320,6 @@ def ringed(m, shape, c, rows, col, kind, tint=0, uv=None, lump=0.0, seed=0, shad
     if uv is None:
         uv = np.stack(np.broadcast_arrays(s * max(1, round(per * 2)), rows[:, 1:] * 2), -1)
     m.grid(P, uv, np.clip(C, 0, 1), kind, tint, crease, flip=flip)
-
-
-def walling(m, w, d, h, seed, *, c=0.05, daub=DAUB, pattern=0, band=(0.50, 0.82), wicker=0.27, posts=(), post_r=0.028):
-    """Daubed walls round a rectangle, like `wall`: a woven skirt, a painted band, and timbers sunk in at `posts` (x, z)."""
-    S = plan(m, w, d, c)
-    s, per = S[3], S[4]
-    if m.lod == 2:
-        ringed(m, S, c, [(0, 0), (0.01, h * 0.5)], EARTH, K_DAUB)
-        ringed(m, S, c, [(0.01, h * 0.5), (0.01, h * 0.82)], "#dcdcdc", K_DAUB, 1)
-        ringed(m, S, c, [(0.01, h * 0.82), (0, h)], daub, K_DAUB)
-        return
-    ringed(m, S, c, [(-0.03, -0.02), (-0.03, h)], "#b28f62", K_DAUB, flip=True)
-    ringed(m, S, c, [(-0.008, -0.02), (-0.005, h * wicker + 0.02)], "#a8814e", K_WICKER, uv=np.stack(np.broadcast_arrays(s * round(per * 1.7), A([[0], [(h * wicker + 0.04) * 2.4]])), -1), lump=0.004, seed=seed)
-    f = np.linspace(wicker, 1, seg(m, 8, 4, 2))
-    bow = lambda x: 0.012 + 0.010 * math.sin(math.pi * x)
-    ringed(m, S, c, [(-0.006, h * wicker - 0.004)] + [(bow(x), h * x) for x in f], daub, K_DAUB, lump=0.008, seed=seed, shade=[0.62, 0.8] + [1.0] * (len(f) - 1))
-    f = np.linspace(*band, seg(m, 4, 3, 2))
-    v0 = 1 - (pattern + 1) / 4
-    ringed(m, S, c, [(bow(x) + 0.005, h * x) for x in f], daub, K_PATTERN, 1, np.stack(np.broadcast_arrays(s * round(per / 0.58), (v0 + 0.008 + 0.234 * np.linspace(0, 1, len(f)))[:, None]), -1), 0.008, seed)
-    for i, (x, z) in enumerate(posts):
-        m.tube([(x * 1.01, -0.03, z * 1.01), (x + math.sin(i * 2.1) * 0.006, h * 0.55, z), (x, h + 0.03, z)], [post_r * 1.12, post_r, post_r * 0.92], BARK if i % 3 else OAK, seg(m, 7, 4, 3), caps=None, lump=0.16, seed=seed + i)
-
-
-def footed(m, w, d, seed, size=0.07, skip=0.17):
-    """Fieldstones round the foot of a straight-walled house, leaving the front door clear."""
-    if m.lod == 2:
-        return
-    rnd = np.random.default_rng(seed)
-    cx, cz, a, s, per = plan(m, w, d, 0.05, 0.02, 4)
-    n = round(per / (size * 2.05))
-    at = (np.arange(n) + rnd.uniform(-0.12, 0.12, n)) / n
-    for i, q in enumerate(at % 1):
-        b = float(np.interp(q, s, a))
-        x, z = float(np.interp(q, s, cx)) + math.sin(b) * 0.075, float(np.interp(q, s, cz)) + math.cos(b) * 0.075
-        if abs(x) < skip and z > 0:
-            continue
-        k = size * rnd.uniform(0.78, 1.18)
-        m.rock((x, k * 0.28, z), (k * 1.08, k * rnd.uniform(0.66, 0.95), k * 0.72), seed * 37 + i, GREYS[rnd.integers(5)], ry=b + rnd.uniform(-0.2, 0.2), rx=rnd.uniform(-0.15, 0.15), sub=1)
-
-
-def saddle(m, L, W, wall_at, H, n, seed, *, up=0.18, out=0.16, k=0.35, lift=0.03, pal=FRESH, dye=(1,), th=0.06, bundle=0.085, tips=0.24, sides=(1, -1), ridge=True, ends=(1, -1)):
-    """
-    A steep thatched roof whose ridge runs along x and sweeps up at both ends, flying out beyond the eaves. Its eaves are
-    2L long and 2W apart, and it rests on walls at `wall_at` = (half depth, height). `ends` are the gables left open to view, with
-    painted barge boards that cross in horns. Returns where a point on it is: at(f, t, off, side), f −1..1 along and t 0..1 up.
-    """
-    tw = 1 - wall_at[0] / W
-    y0 = wall_at[1] - H * ((1 - k) * tw + k * tw * tw) + 0.012
-
-    def at(f, t, off=0.0, side=1):
-        f, t, off = np.broadcast_arrays(A(f, float), A(t, float), A(off, float))
-        q, af = np.clip(t, 0, None), np.abs(f)
-        half = L + out * q**1.4
-        nz = H * ((1 - k) + 2 * k * q)
-        g = np.hypot(W, nz)
-        e = np.clip((1 - af) * half / 0.05, 0, 1)
-        o = off * np.sqrt(e * (2 - e)) - (1 - e) * 0.012
-        sway = 0.010 * np.sin(f * 5 + seed) * (1 - q)
-        return np.stack([f * half, y0 + H * ((1 - k) * t + k * t * t) + up * af**2.6 * q**1.1 + lift * af**3 + W / g * o + sway, side * (W * (1 - t) + nz / g * o)], -1)
-    for s in sides:
-        m.courses(lambda u, t, off: at((A(u) * 2 - 1) * s, t, off, s), lambda t: 2 * (L + out * max(t, 0) ** 1.4), math.hypot(W, H), n, seed + s, pal, closed=False, th=th, dye=dye, bundle=bundle)
-        f = np.linspace(-1, 1, seg(m, 12, 6, 3)) * s
-        P = A([at(f, t, -0.014, s) for t in np.linspace(0.01, 0.99, seg(m, 5, 3, 2))])
-        m.grid(P, np.stack(np.broadcast_arrays(f * L * 2, np.linspace(0, math.hypot(W, H) * 2, len(P))[:, None]), -1), "#7d6238", K_STRAW, flip=True)
-        if m.lod < 2:  # purlins poking out under the thatch
-            for i, t in enumerate((0.10, 0.52)):
-                m.tube(at(np.linspace(-0.975, 0.975, 7), t, -0.045, s), 0.019, ASH, seg(m, 6, 4, 3), caps="rings", seed=seed + i)
-    if ridge:
-        f = np.linspace(-1.02, 1.02, seg(m, 13, 7, 4))
-        R = at(f, 1.0)
-        R[:, 1] += 0.022
-        m.tube(R, np.where(np.abs(f) > 1, 0.052, 0.064), HONEY if pal == FRESH else "#b8985f", seg(m, 11, 7, 4), K_STRAW, caps="flat", lump=0.10, seed=seed)
-        if m.lod == 0:
-            for i in range(9):
-                g = (i - 4) / 4 * 0.86
-                c = at(g, 1.0) + [0, 0.022, 0]
-                m.tube([(c[0], c[1] + math.cos(b) * 0.071, math.sin(b) * 0.071) for b in np.linspace(0, TAU, 11)], 0.0105, WHITE if i % 4 == 0 else ROPE, 5, K_CLOTH if i % 4 == 0 else K_WOOD, 1 if i % 4 == 0 else 0, caps=None)
-    for e in ends:  # barge boards up the verges, crossing at the top
-        for s in sides:
-            t = np.linspace(-0.03, 1.0, seg(m, 9, 5, 2))
-            P = at(e, t, 0.0, s) + [e * 0.018, 0.006, 0]
-            d = P[-1] - P[-2]
-            d /= np.linalg.norm(d)
-            q = [P[-1] + d * tips * 0.5 + [e * 0.02, tips * 0.06, 0], P[-1] + d * tips * 0.9 + [e * 0.05, tips * 0.28, 0]] if tips else []
-            P = np.concatenate([P, A(q).reshape(-1, 3)])
-            r = np.full(len(P), 0.030)
-            if tips:
-                r[-2:] = 0.026, 0.012
-            m.tube(P, r, OAK, seg(m, 8, 5, 3), caps="round", lump=0.08, seed=seed + e + s, flat=0.62)
-            if tips and m.lod < 2:  # dyed tips
-                m.tube([P[-2] * 0.6 + P[-1] * 0.4, P[-1] * 0.93 + P[-2] * 0.07], [0.0225, 0.0150], WHITE, seg(m, 8, 5, 3), K_WOOD, 1, flat=0.66)
-            if m.lod == 0:  # painted bands
-                for g in (0.22, 0.27, 0.62):
-                    c = at(e, g, 0.0, s) + [e * 0.018, 0.006, 0]
-                    c2 = at(e, g + 0.022, 0.0, s) + [e * 0.018, 0.006, 0]
-                    m.tube([c, c2], 0.0335, WHITE if g != 0.27 else CREAM, 8, K_WOOD, 1 if g != 0.27 else 0, caps=None, flat=0.64)
-    return at
-
-
-def gable(m, at, x, wall_at, L, out, W, seed, side=1, planks=None, sun=0.0, loft=0.0):
-    """Close the end of a `saddle` roof at x: painted planks up to the thatch, a tie beam, perhaps a sun or a small loft window."""
-    half = wall_at[0]
-
-    def top(z):
-        t = 1 - abs(z) / W
-        return float(at(abs(x) / (L + out * t**1.4), t, -0.03)[1])
-    h, e = wall_at[1], 1 if side > 0 else -1
-    if m.lod == 2:
-        V = A([(x, h - 0.02, half * e), (x, h - 0.02, -half * e), (x, top(0), 0)])
-        m.add(V, [(0, 1, 2)], V[:, [2, 1]] * 2, ASH, K_WOOD)
-        return
-    n = planks or seg(m, 11, 7, 3)
-    pw = 2 * half / n
-    rnd = np.random.default_rng(seed)
-    for i in range(n):
-        z = -half + (i + 0.5) * pw
-        y = min(top(abs(z) - pw * 0.3 if abs(z) > pw * 0.3 else 0), top(z)) - 0.004
-        if y - h < 0.03:
-            continue
-        col = (PALE, "#b58a58", "#c79a63", ASH)[rnd.integers(4)]
-        m.box((0.020, y - h + 0.05, pw * 0.95), col, (x + e * rnd.uniform(-0.003, 0.003), (y + h - 0.05) / 2, z), seed=seed + i, wob=0.004, bevel=0.2)
-    m.tube([(x + e * 0.022, h - 0.005, -half - 0.12), (x + e * 0.026, h + 0.004, 0), (x + e * 0.022, h - 0.005, half + 0.12)], 0.032, OAK, seg(m, 8, 5, 3), caps="rings", lump=0.1, seed=seed)
-    with m.at((x + e * 0.022, 0, 0), ry=e * math.pi / 2):
-        if loft:
-            with m.at((0, h + 0.05 + loft * 0.62, 0)):
-                window(m, loft * 0.8, loft, seed=seed, shutter=0)
-        if sun:
-            with m.at((0, h + (0.10 if not loft else 0.14 + loft) + sun, 0.004)):
-                shield(m, sun)
 
 
 # ---- things people leave about ----
@@ -766,20 +553,6 @@ def totem_post(m, x, z, h, kind, ry, r=0.075, seed=0):
     head(m, kind, (x, h - 0.01, z), r * 3.3, ry)
 
 
-def flagstones(m, rings, seed, y=0.0, col=GREYS):
-    """A floor of fitted flat stones: rings of (count, radius, half-width)."""
-    rnd = np.random.default_rng(seed)
-    if m.lod == 2:
-        n, r, s = rings[-1]
-        m.lathe([(r + s, 0.0), (r + s, y + 0.02), (0, y + 0.022)], col[0], 12, K_STONE, crease=30)
-        return
-    for k, (n, r, s) in enumerate(rings):
-        for i in range(n):
-            a = (i + rnd.uniform(-0.08, 0.08) + 0.5 * (k % 2)) / n * TAU
-            q = rnd.uniform(0.94, 1.08)
-            m.rock((math.sin(a) * r, y + rnd.uniform(-0.004, 0.006), math.cos(a) * r), (max(0.06, math.pi * r / n) * 1.06 * q if r else s, 0.036, s * q), seed * 9 + k * 50 + i, col[rnd.integers(len(col))], ry=a, sub=1, flat=0.45, planes=9)
-
-
 def sack(m, x, z, s=1.0, seed=0, ry=0.0, col="#c9a873"):
     with m.at((x, 0, z), ry=ry, s=s):
         m.lathe([(0.0, 0.0), (0.075, 0.004), (0.098, 0.05), (0.092, 0.11), (0.05, 0.155), (0.026, 0.17), (0.044, 0.195), (0.03, 0.2), (0, 0.18)], col, seg(m, 14, 8, 5), K_CLOTH, lump=0.012, seed=seed)
@@ -829,13 +602,13 @@ def sheaf(m, a, b, r, seed=0, col="#ead07c"):
         rag = (rag - np.floor(rag) - 0.5)
         rag[-1] = rag[0]
         for end, s, wide in ((a, -1, 0.98), (b, 1, 1.20)):
-            rows, cols = [], []
-            for rad, deep, k, lit in ((0.90, -0.30, 0, 0.9), (1.0, 0.10, 0.5, 1.12), (0.72, -0.06, 0.4, 0.86), (0.40, -0.16, 0.3, 0.6), (0.02, -0.24, 0, 0.42)):
+            rows, cols, uvs = [], [], []
+            for rad, deep, k, lit in ((0.90, -0.30, 0, 0.92), (1.0, 0.05, 0.22, 1.10), (0.72, 0.03, 0.18, 1.0), (0.40, -0.01, 0.14, 0.86), (0.02, -0.03, 0, 0.74)):
                 o = np.sin(q)[:, None] * x + np.cos(q)[:, None] * y
+                uvs.append(np.stack([(np.sin(q) + 2.3 * np.cos(q)) * rad * r * 9 + seed * 0.13, (np.cos(q) * 1.3 - np.sin(q)) * rad * r * 0.6], -1))
                 rows.append(end + o * r * wide * (rad + 0.10 * np.roll(rag, 0)[:, None] * k) + d * s * r * (deep + rag[:, None] * k))
                 cols.append(rgb(col) * (lit * (1 + 0.5 * rag[:, None] * (0.3 + k))))
-            uv = np.stack(np.broadcast_arrays(q / TAU * 0.8 + seed * 0.13, A([0, 0.05, 0.12, 0.18, 0.24])[:, None]), -1)
-            m.grid(A(rows), uv, np.clip(A(cols), 0, 1), K_STRAW, 0, 40, flip=s > 0)
+            m.grid(A(rows), A(uvs), np.clip(A(cols), 0, 1), K_STRAW, 0, 40, flip=s > 0)
 
 
 def spiral(m, cy, r, z, turns=2.1, flip=1, x=0.0, seed=0):

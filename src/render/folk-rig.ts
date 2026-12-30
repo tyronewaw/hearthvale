@@ -262,7 +262,9 @@ export function solve(rig: Rig, P: ArrayLike<number>, out: Bones, ground?: Array
     v3.copy(d1).applyQuaternion(q1);
     v4.copy(d2).applyQuaternion(q1);
     v5.copy(DOWN).applyQuaternion(q1);
-    const th = Math.atan2(v3.z, -v3.y), sh = Math.atan2(v4.z, -v4.y), g = clamp(Math.atan2(v5.z, -v5.y), -1.2, 1.2), outw = Math.atan2(v3.x, Math.max(0.35, -v3.y)) * 0.75;
+    const th = Math.atan2(v3.z, -v3.y), sh = Math.atan2(v4.z, -v4.y), g = clamp(Math.atan2(v5.z, -v5.y), -1.2, 1.2),
+      // a heel kicked up behind takes the calf out sideways, and the cloth with it
+      outw = Math.atan2(v3.x, Math.max(0.35, -v3.y)) * 0.75 + m * 0.3 * clamp((th - sh - 0.5) / 0.9, 0, 1);
     for (let j = 0; j < 2; j++) {
       const sk = L.skirt[j]!, he = L.hem[j]!, wave = loose ? loose.skirt[s * 2 + j]! : 0;
       const a = j ? -over(-th, -g + wave * 0.6) : over(th, g + wave * 0.6);

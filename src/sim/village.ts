@@ -400,6 +400,8 @@ const HOME_GIRTH = [0.36, 0.46, 0.54, 0.76, 0.88, 1.05, 1.92];
 /** The round of ground a building takes up: its middle, and how far out its walls reach. */
 export const girthOf = (b: Home | Struct): [number, number, number] =>
   b.kind === 'home' ? [b.x + 0.5, b.y + 0.5, HOME_GIRTH[b.lv]!] : [centreX(b), centreY(b), sizeOf(b) / 2 + 0.12];
+/** Which way a building's front faces, turned round from south. Until somebody turns it, a Hearth or a Shrine looks towards where a player first looks from. */
+export const wayOf = (s: Struct): number => s.turn ?? (s.k === 'hearth' || s.k === 'shrine' ? 0.7 : ((hash2(s.id, 3) % 4) * Math.PI) / 2);
 /** Which way a home's door faces, as a step on the map (the renderer turns the model to match). */
 export const doorOf = (b: Home): [number, number] => b.turn !== undefined ? [Math.sin(b.turn), Math.cos(b.turn)] : ([[0, 1], [1, 0], [0, -1], [-1, 0]] as const)[hash2(b.id, 3) % 4]!.slice() as [number, number];
 /** Where people step out of a home. */
@@ -418,7 +420,7 @@ function roundabout(c: Ctx, w: Vill, nx: number, ny: number, step: number): [num
   for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
     const b = c.bmap[idx(X + i, Y + j)];
     if (!b || b === hit) continue;
-    const [bx, by, g] = girthOf(b), R: number = b.kind === 'struct' && b.k === 'hearth' ? g - 0.32 : g; // people sit in among the Hearth's things
+    const [bx, by, R] = girthOf(b);
     if (tdist(nx, ny, bx, by) >= R || tdist(w.tx, w.ty, bx, by) < R) continue;
     if (hit) return [nx, ny]; // squeezed between two: slip through
     [hit, cx, cy, r] = [b, bx, by, R];
@@ -561,8 +563,10 @@ function stepSettler(c: Ctx, w: Vill, dt: number, cx: number, cy: number): void 
 export function fireside(c: Ctx, w: Vill, ring: boolean): [number, number] | null {
   const S = c.S, H = w.tribe === 1 ? rivalHearth(S) : hearth(S);
   if (!H) return null;
+  const front = Math.PI / 2 - wayOf(H);
   for (let i = 0; i < 8; i++) {
-    const a = ring ? (w.id + i * 0.37) * 2.39996 : c.rng.next() * 6.3, r = sizeOf(H) / 2 + (ring ? 0.7 + (w.id % 3) * 0.6 : 0.5 + c.rng.next() * (1.1 + Math.min(1.4, S.popNow / 700)));
+    // dancers go all the way round; those who come to sit keep to the side where the fire shows
+    const a = ring ? (w.id + i * 0.37) * 2.39996 : front + (c.rng.next() - 0.5) * 4, r = sizeOf(H) / 2 + (ring ? 0.7 + (w.id % 3) * 0.6 : 0.5 + c.rng.next() * (1.1 + Math.min(1.4, S.popNow / 700)));
     const x = wrap(centreX(H) + Math.cos(a) * r), y = wrap(centreY(H) + Math.sin(a) * r), X = Math.floor(x), Y = Math.floor(y);
     if (w.tribe === 0 && storeSpots(S).some((s) => tdist(s.x, s.y, x, y) < 0.7)) continue; // not in the grain
     if (!isWater(S, X, Y) && !c.bmap[idx(X, Y)] && !S.tree[idx(X, Y)] && !S.rock[idx(X, Y)]) return [x, y];
@@ -590,7 +594,7 @@ function altarside(c: Ctx, w: Vill, x: number, y: number): [number, number] | nu
   }
   if (!best) return null;
   for (let i = 0; i < 6; i++) {
-    const a = Math.PI / 2 + (c.rng.next() - 0.5) * 2.6, r = sizeOf(best) / 2 + 0.55 + c.rng.int(3) * 0.5, px = wrap(centreX(best) + Math.cos(a) * r), py = wrap(centreY(best) + Math.sin(a) * r), X = Math.floor(px), Y = Math.floor(py);
+    const a = Math.PI / 2 - wayOf(best) + (c.rng.next() - 0.5) * 2.6, r = sizeOf(best) / 2 + 0.55 + c.rng.int(3) * 0.5, px = wrap(centreX(best) + Math.cos(a) * r), py = wrap(centreY(best) + Math.sin(a) * r), X = Math.floor(px), Y = Math.floor(py);
     if (!isWater(S, X, Y) && !c.bmap[idx(X, Y)] && !S.tree[idx(X, Y)] && !S.rock[idx(X, Y)]) return [px, py];
   }
   return null;

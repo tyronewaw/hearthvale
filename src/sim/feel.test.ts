@@ -4,9 +4,9 @@ import { years } from './people';
 import { keen, lesson, petCatch, taught } from './pet';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
-import { impress, land, marvel, mkV, newHome, placeStruct, popCount, startle, storeSpots } from './village';
+import { centreX, centreY, fireside, hearth, impress, land, marvel, mkV, newHome, placeStruct, popCount, startle, storeSpots, wayOf } from './village';
 import { emptyState } from './worldgen';
-import { DAY, TICK, tdist } from './world';
+import { DAY, TICK, tdist, wd } from './world';
 
 /** Flat land with our Hearth on it and a full store. */
 function village(): Sim {
@@ -88,6 +88,21 @@ describe('armfuls from the store', () => {
     const s = storeSpots(village().S);
     expect(s.map((o) => o.k).sort()).toEqual(['food', 'wood']);
     for (const o of s) expect(tdist(o.x, o.y, 60.5, 60.5)).toBeLessThan(3.5);
+  });
+});
+
+describe('round the fire', () => {
+  it('people who come to sit keep to the side the Hearth is open on, whichever way it is turned', () => {
+    const sim = village(), S = sim.S, H = hearth(S)!, w = mkV(sim, 'settler', 60, 60);
+    expect(wayOf(H)).toBe(0.7);
+    for (const turn of [undefined, 0, 2.2, -1.3]) {
+      H.turn = turn;
+      const way = wayOf(H);
+      for (let i = 0; i < 40; i++) {
+        const [x, y] = fireside(sim, w, false)!, dx = wd(centreX(H), x), dy = wd(centreY(H), y);
+        expect((dx * Math.sin(way) + dy * Math.cos(way)) / Math.hypot(dx, dy)).toBeGreaterThan(-0.45);
+      }
+    }
   });
 });
 
