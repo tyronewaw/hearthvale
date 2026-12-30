@@ -19,8 +19,9 @@ import { barTools, hasMiracle } from './sim/miracles';
 import { lately } from './sim/nature';
 import { Sim } from './sim/sim';
 import { feeling, reach } from './sim/belief';
-import { ADULT, ELDER, TODDLER, familyOf, nameOf, years } from './sim/people';
+import { ADULT, ELDER, TODDLER, familyOf, nameOf, roomFor, years } from './sim/people';
 import { armfulMax, gatherEvery, gatherRadius, harvest, isLoad, loadSize, reapable } from './sim/gather';
+import { canGrow } from './sim/homes';
 import { beyond, palmRadius, shore, stepGrip, type Knocked } from './sim/palm';
 import { beliefRate, rivalMood } from './sim/rival';
 import type { Plan } from './render/buildings';
@@ -70,6 +71,10 @@ export interface HvDebug {
   info(): { calls: number; triangles: number; fps: number; tier: string };
   physicsReady(): boolean;
   lastThrow(): unknown;
+  flying(): [number, number];
+  drawing(): boolean;
+  letGo(): void;
+  menuOpen(): boolean;
   /** For scripts that point at things: ground height, how far the planet's curve drops a point, and the store's piles. */
   groundAt(x: number, z: number): number;
   bendDrop(x: number, z: number): number;
@@ -201,7 +206,7 @@ let physics: Physics | null = null;
 const trail: TrailPoint[] = [];
 /** How long the last frame took (ms), so that a slow one doesn't make a moving hand look still. */
 let frameMs = 16;
-const swung = (now = performance.now(), sure = false): ReturnType<typeof throwVelocity> => throwVelocity(trail, now, Math.max(THROW.stillFor, frameMs * 1.6), sure);
+const swung = (now = performance.now(), sure = false): ReturnType<typeof throwVelocity> => throwVelocity(trail, now, Math.max(THROW.stillFor, frameMs * 1.6), sure, Math.hypot(controls.flick.x, controls.flick.y));
 let trailPrev: { x: number; z: number } | null = null, trailU = { x: 0, z: 0 };
 let overGrab = false;
 /** Slap (or pat) animation on the hand, and where on the pet it lands. */
@@ -511,14 +516,18 @@ const controls = new Controls(canvas, rig, {
     if (tow || sendMode) return false;
     // far from home its strength has to come back first
     if (!sim.sandbox && reaching.grip < BALANCE.reach.again && at && beyond(sim.S, wrap(at.x), wrap(at.z)) > 0) {
-      ui.toast('Here they have not learned your name. Your hand has no strength yet');
-      sim.emit({ k: 'sfx', id: 'no' });
-      return false;
+      ui.answer('Here they have not learned your name. Your hand has no strength yet');
+      audio.sfx('no'); // (not through the sim: the news beside it would be taken for the reason)
+      return 'no';
     }
     const { v, store, flora: f, grain: g, at: met } = pickThing(cx, cy);
-    if (store) return sim.scoop(store);
+    if (store) return sim.scoop(store) || 'no';
+    if (v) {
+      if (!sim.grab(v.id)) return 'no';
+      if (met) reachFor(met, cx, cy, true);
+      return true;
+    }
     if (met) reachFor(met, cx, cy, true);
-    if (v) return sim.grab(v.id);
     if (g && sim.grabGrain(g.x, g.y)) {
       R.gathered({ k: 'grain', x: g.x + 0.5, y: g.y + 0.5, v: 1 });
       return true;
@@ -535,6 +544,11 @@ const controls = new Controls(canvas, rig, {
     return true;
   },
   loaded: () => inHand(),
+  noFinger: () => {
+    if (menu.mode) return;
+    ui.answer('Empty your hand first, and then you can draw');
+    audio.sfx('no'); // (not through the sim: the news beside it would be taken for the reason)
+  },
   person: () => sim.S.held?.k === 'v' && sim.S.held.v.tribe === 0,
   palmable: () => !menu.mode && tool === 'hand' && !sim.S.held && !sendMode && !tow && !fling && !rap && rig.dist <= BALANCE.palm.farthest && (sim.sandbox || reaching.grip > 0) && !(controls.pointer && overPet(controls.pointer.x, controls.pointer.y)),
   knock: (cx, cy) => {
@@ -664,9 +678,9 @@ const controls = new Controls(canvas, rig, {
     R.stroke.end(null);
     if (cancel || pathLength(ink) < 60) return;
     audio.sfx('fizzle');
-    if (no) ui.toast(no.msg);
+    if (no) ui.answer(no.msg);
     else {
-      ui.toast('The land did not know that word');
+      ui.answer('The land did not know that word');
       conscience.note('scrawl');
     }
   },
@@ -776,6 +790,30 @@ function launchFromSim(obj: Held, x: number, z: number, vx: number, vz: number, 
   }
 }
 
+/** The home or building under the pointer, if it has a use for what the hand holds. */
+function taker(h: Held | null): Home | Struct | null {
+  if (!h || !controls.pointer || tow || tool !== 'hand') return null;
+  const S = sim.S, b = pickBuilding(controls.pointer.x, controls.pointer.y);
+  if (!b) return null;
+  if (h.k === 'food' || h.k === 'grain') return b.kind === 'home' ? b : null;
+  if (b.tribe !== 0) return null;
+  if (h.k === 'wood') return b.kind === 'home' ? (canGrow(b) ? b : null) : b.prog < 1 ? b : null;
+  if (h.k !== 'v' || h.v.tribe !== 0) return null;
+  if (b.kind === 'home') return !h.more && roomFor(S, h.v, b) ? b : null;
+  return STRUCTS[b.k].cap > workersAt(S, b) && years(S, h.v) >= ADULT ? b : null;
+}
+
+/**
+ * Who food, wood or grain is being put down for: the home or building pointed at, or else whatever is right under the hand. It is theirs
+ * from the moment it leaves the hand, wherever a basket then rolls to.
+ */
+function meant(obj: Held, x: number, z: number): { x: number; z: number } | undefined {
+  const goods = obj.k === 'food' || obj.k === 'wood' || obj.k === 'grain', b = taker(obj);
+  if (!b || (!goods && b.kind !== 'home')) return goods ? { x, z } : undefined;
+  const [bx, bz] = girthOf(b);
+  return { x: bx, z: bz };
+}
+
 /** Homes and buildings a throw from here could bounce off. */
 function walls(x: number, z: number) {
   // (not one the hand is right above: what it lets go would be spat back out of the roof)
@@ -849,10 +887,11 @@ function letGo(obj: Held, wide: number, v = { vx: 0, vy: 0, vz: 0, thrown: false
   const turn = v.thrown ? (Math.random() - 0.5) * (folk ? 0.32 : 0.5) : 0, k = v.thrown ? (folk ? 0.88 + Math.random() * 0.24 : 0.8 + Math.random() * 0.34) : 1, c = Math.cos(turn) * k, s = Math.sin(turn) * k;
   if (!v.thrown && handFed(obj)) return;
   const vx = v.vx * c - v.vz * s + Math.cos(a) * wide, vz = v.vx * s + v.vz * c + Math.sin(a) * wide, vy = v.vy * k;
+  const to = v.thrown ? undefined : meant(obj, wrap(p.x), wrap(p.z));
   R.sent(obj);
-  if (physics) physics.launch(obj, x, y, z, vx, vy, vz, v.thrown, v.thrown ? (Math.random() < 0.3 ? -1 : 1) * (0.5 + Math.random() * 1.3) : (Math.random() - 0.5) * 2);
+  if (physics) physics.launch(obj, x, y, z, vx, vy, vz, v.thrown, v.thrown ? (Math.random() < 0.3 ? -1 : 1) * (0.5 + Math.random() * 1.3) : (Math.random() - 0.5) * 2, undefined, to);
   else {
-    const l = ballisticLanding(sim.S, x, y, z, vx, vy, vz, v.thrown);
+    const l = (!v.thrown && to) || ballisticLanding(sim.S, x, y, z, vx, vy, vz, v.thrown);
     sim.landed(obj, l.x, l.z, v.thrown);
   }
 }
@@ -869,7 +908,6 @@ function unload(gently: boolean): void {
   if (h.k === 'v' && v.thrown) {
     // one after another, all a little differently
     const p = R.hand.palm;
-    physics?.setWalls(walls(wrap(p.x), wrap(p.z)));
     fling = { v, t: -0.08, i: 0 }; // (the arm comes through first)
     sim.emit({ k: 'sfx', id: 'throw' });
     voices.say('throw', wrap(p.x), wrap(p.z), h.v.id, listener());
@@ -898,12 +936,13 @@ function release(): void {
   const { p, q } = R.heldAt, x = wrap(p.x), y = p.y, z = wrap(p.z);
   const obj = sim.release()!;
   if (!v.thrown && handFed(obj)) return;
+  const to = v.thrown ? undefined : meant(obj, x, z);
   if (physics) {
-    physics.launch(obj, x, y, z, v.vx, v.vy, v.vz, v.thrown, 1, { x: q.x, y: q.y, z: q.z, w: q.w });
+    physics.launch(obj, x, y, z, v.vx, v.vy, v.vz, v.thrown, 1, { x: q.x, y: q.y, z: q.z, w: q.w }, to);
     if (v.thrown) physics.setWalls(walls(x, z));
   }
   else {
-    const l = ballisticLanding(sim.S, x, y, z, v.vx, v.vy, v.vz, v.thrown);
+    const l = to ?? ballisticLanding(sim.S, x, y, z, v.vx, v.vy, v.vz, v.thrown);
     sim.landed(obj, l.x, l.z, v.thrown);
   }
   if (v.thrown) {
@@ -915,6 +954,8 @@ function release(): void {
   }
 }
 
+/** Where the view was looking from when the pointer's place on the land was last worked out. */
+let seen: number[] = [];
 /** What is coming down out of the sky, or going up into it, that has made its sound already. */
 const heard = new WeakSet<object>();
 
@@ -942,6 +983,8 @@ function handWork(rdt: number): void {
   }
   openT -= rdt;
   if (fling && (fling.t += rdt) >= 0) {
+    // (the walls go up as the first of them leaves: with nothing in the air they are taken down again)
+    if (!fling.i) physics?.setWalls(walls(wrap(R.hand.palm.x), wrap(R.hand.palm.z)));
     for (; fling.t >= 0.04 && sendable(); fling.t -= 0.04) letGo(sim.release(1)!, 0.4, fling.v, fling.i++);
     if (!sendable()) {
       fling = null;
@@ -1081,7 +1124,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   const on = tow ? { x: rig.fx + wd(rig.fx, tow.x), z: rig.fz + wd(rig.fz, tow.z) } : under();
   const sky = on || !controls.pointer ? null : againstSky(controls.pointer.x, controls.pointer.y);
   let hit: { x: number; z: number } = on ?? sky!;
-  let roof: Vector3 | null = null; // (a home pointed at)
+  let roof: ReturnType<typeof R.roof> = null; // (a home pointed at)
   let h = 0.6, pose: HandPose = 'open';
   const P = sim.S.pet, drawing = controls.drawing;
   if (handAnim.t > 0 && P && !drawing && controls.pointer) {
@@ -1179,7 +1222,10 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   if (tool === 'hand' && !drawing && !tow && controls.pointer && controls.hover) {
     const p = ndc(controls.pointer.x, controls.pointer.y);
     roof = R.roof(rig.rayFrom(pn.set(p.x, p.y)).ray, hit);
-    if (roof) h = sim.S.held ? 0.8 : 0.5;
+    if (roof) {
+      h = sim.S.held ? 0.8 : 0.5;
+      hit = roof.at;
+    }
   }
   // tip a little with the slope below
   const S = sim.S, e = 0.6, ht = (x: number, z: number) => standY(S, wrap(x), wrap(z));
@@ -1193,13 +1239,14 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   if (sky) return { target: sky, pose, normal, scale };
   // an empty hand keeps its fingertips on the pointer, just short of what is there, so the thing itself is never hidden under it
   if (pose === 'open' || pose === 'reach') {
-    const at = roof ?? (reachTo ? reachTo.front.clone() : new Vector3(hit.x, ht(hit.x, hit.z), hit.z)), off = reachTo && !roof ? 0.05 : pose === 'reach' ? 0.1 : 0.2;
+    const at = roof?.at ?? (reachTo ? reachTo.front.clone() : new Vector3(hit.x, ht(hit.x, hit.z), hit.z)), off = reachTo && !roof ? 0.05 : pose === 'reach' ? 0.1 : 0.2;
     const target = hover(at, c, pose, Math.min(off * scale, at.distanceTo(c) * 0.12));
     // about to take something, it stops a finger's breadth short of it on the screen: small things stay in full view
     if (reachTo && !roof) target.addScaledVector(pv.setFromMatrixColumn(rig.camera.matrixWorld, 1), -0.13 * scale).addScaledVector(pv.setFromMatrixColumn(rig.camera.matrixWorld, 0), 0.04 * scale);
     return { target, pose, normal, scale };
   }
-  if (roof) return { target: roof.setY(roof.y + lift), pose, scale };
+  // (with something in it, it goes above the house, wall or roof)
+  if (roof) return { target: roof.at.setY(roof.top + lift), pose, scale };
   // it hovers towards the eye, so it stays under the pointer; laden or low down it hovers straight above what it points at
   return { target: hover(new Vector3(hit.x, ht(hit.x, hit.z), hit.z), c, pose, lift), pose, normal, scale };
 }
@@ -1827,6 +1874,11 @@ function tooltip(): string | null {
     const h = S.held, n = loadSize(h), most = armfulMax(S, h.k), name = h.k === 'v' ? 'villager' : h.k === 'tree' ? 'tree' : h.k === 'rock' ? 'rock' : h.k === 'grain' ? 'sheaf' : h.k;
     const what = h.k === 'food' || h.k === 'wood' || n === 1 ? name : name === 'sheaf' ? 'sheaves' : name + 's';
     if (aimed.flora) return `<b>${n} ${what}</b><br>Click to take this ${name} too, or hold to gather all those around it`;
+    const to = controls.gathering ? null : taker(h);
+    if (to) {
+      const folk = to.kind === 'home' ? S.vills.filter((v) => v.home === to.id).sort((p, q) => p.born - q.born)[0] : null, whose = to.kind === 'home' ? (to.tribe ? 'this Red home' : folk ? `${nameOf(folk)}’s home` : 'this home') : `the ${STRUCTS[to.k].name}`;
+      return `<b>${n} ${what}</b><br>${h.k === 'wood' ? `Click to put it into ${whose}` : h.k === 'v' ? `Click to set them to work at ${whose}` : `Click to give it to ${whose}`}`;
+    }
     return `<b>${n} ${what}</b>${controls.gathering ? `<br>${n >= most ? 'Your hand is full' : `Room for ${most - n} more`}` : performance.now() - restedAt > 700 ? (h.k === 'v' ? '<br>Click to put them all down, hold to let them step off one by one, flick to throw' : '<br>Click to put down, hold to pour, flick to throw') : ''}`;
   }
   if (controls.carrying) return null;
@@ -1948,7 +2000,8 @@ function frame(now: number): void {
     }
     physics.impacts.length = 0;
   }
-  for (const e of sim.drain()) {
+  const news = sim.drain();
+  for (const [i, e] of news.entries()) {
     if (e.k === 'terrain') physics?.terrainChanged(e.tiles);
     else if (e.k === 'launch') launchFromSim(e.obj, e.x, e.z, e.vx, e.vz, e.vy, e.by);
     else if (e.k === 'hand' && e.ev === 'tumble') {
@@ -1969,7 +2022,12 @@ function frame(now: number): void {
       conscience.note('wreck', true);
     }
     if (stash && (e.k === 'toast' || e.k === 'win')) continue;
-    if (e.k === 'toast') ui.toast(e.msg, e.big);
+    if (e.k === 'toast') {
+      // (a refusal comes with its own sound, and is said at once)
+      const next = news[i + 1];
+      if (next?.k === 'sfx' && next.id === 'no') ui.answer(e.msg);
+      else ui.toast(e.msg, e.big);
+    }
     else if (e.k === 'sfx') audio.sfx(e.id);
     else if (e.k === 'strike') audio.strike(e.what, nearness(e.x, e.y));
     else if (e.k === 'gifts') {
@@ -2011,6 +2069,10 @@ function frame(now: number): void {
   sim.handGround = controls.hover ? [wrap(controls.hover.x), wrap(controls.hover.z)] : null;
   const P = sim.S.pet;
   rig.update(rdt, standY(sim.S, rig.fx, rig.fz));
+  // the view may have moved under a pointer that is still: a flight, a glide, a zoom
+  const view = [rig.fx, rig.fz, rig.fy, rig.zoom, rig.yaw, rig.tilt];
+  if (view.some((v, i) => v !== seen[i])) controls.updateHover();
+  seen = view;
   const full = sim.S.held && isLoad(sim.S.held) && sim.S.held.k === 'v' ? Math.max(1, 1.15 / handSize(rig.dist)) : 1;
   grown += (full - grown) * (1 - Math.exp(-rdt * 7));
   aim();
@@ -2041,11 +2103,13 @@ function frame(now: number): void {
   const bless = blessing && hover
     ? { at: { vx: hover.vx, vz: hover.vz }, r: reach(sim.S, tool), square: tool === 'flat', ok: sandbox || (isMiracle(tool) ? !!sim.pour || !sim.may(tool) : sim.S.best >= td!.need && sim.S.faith >= td!.cost) }
     : null;
+  // (what the hand holds would go to the home or building pointed at: a ring round it says so)
+  const to = !bless && hover && !controls.gathering ? taker(sim.S.held) : null, girth = to && girthOf(to);
   buildMove();
   ui.aside(tool === 'build' && (site.road.length > 0 || controls.building));
   const going = toClear(), warn = going ? { b: going, n: 1 } : doomed();
   R.render(now / 1000, {
-    dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost: buildGhost(), plan: roadPlan(), bless, warn: warn ? { x: midOf(warn.b)[0], z: midOf(warn.b)[1], r: warn.b.kind === 'home' ? 1.4 : 1.95 } : null,
+    dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost: buildGhost(), plan: roadPlan(), bless: girth ? { at: { vx: girth[0], vz: girth[1] }, r: girth[2] + 0.55, square: false, ok: true } : bless, warn: warn ? { x: midOf(warn.b)[0], z: midOf(warn.b)[1], r: warn.b.kind === 'home' ? 1.4 : 1.95 } : null,
     handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
     miracle: isMiracle(tool) && !sendMode && !controls.drawing ? { id: tool, ready: !!sim.pour || !sim.may(tool) } : null, pour: sim.pour,
     aim: lit(), palm: sim.hand.palm, astray: reaching.out > 0,
@@ -2123,6 +2187,11 @@ window.__hv = {
   save,
   physicsReady: () => !!physics,
   lastThrow: () => lastThrow,
+  drawing: () => controls.drawing,
+  letGo: () => release(),
+  menuOpen: () => !!menu.mode,
+  /** What is in the air, and how many walls it could hit. */
+  flying: () => [physics?.flyers.length ?? 0, physics?.wallCount ?? 0],
   N,
   groundAt: (x, z) => standY(sim.S, wrap(x), wrap(z)),
   bendDrop,

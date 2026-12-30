@@ -15,6 +15,12 @@ export class News {
     else if (this.q.length < MOST) this.q.push({ m, big });
   }
 
+  /** This one goes before everything else. */
+  first(m: string): void {
+    this.q = this.q.filter((o) => o.m !== m);
+    this.q.unshift({ m, big: true });
+  }
+
   next(): string | undefined {
     return this.q.shift()?.m;
   }

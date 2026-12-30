@@ -172,6 +172,8 @@ export const BALANCE = {
   // --- the hand's gifts, and what kind of god you are (new in phase 20)
   /** Most food or wood the hand scoops from the store at once. */
   scoop: 20,
+  /** The share of food or wood that washes ashore when it is put down in the sea. */
+  seaKeeps: 0.5,
   /**
    * Gathering with the hand. Pairs run from the first believers to a village full of them (see handPower).
    * `most` is the armful, `every` the seconds between one thing and the next, `regrow` how long cut wheat

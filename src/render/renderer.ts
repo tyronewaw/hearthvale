@@ -242,6 +242,8 @@ export class GameRenderer {
     };
     this.graves = new Graves(this.scene);
     this.leash = new Leash(this.scene);
+    rig.shifted = (dx, dz) => this.shift(dx, dz);
+    rig.roofs = (x, z) => this.roofsAt(x, z);
     const post = new CylinderGeometry(0.045, 0.03, 0.62, 8), wood = snowy(worldMat(new MeshLambertMaterial({ color: '#7a5634' })), 0.6);
     this.stake = new Mesh(post, wood);
     castsShadow(this.stake);
@@ -282,13 +284,37 @@ export class GameRenderer {
     };
   }
 
-  /** Where the pointer's ray first meets a roof on its way to the land at `to`, or null: the hand goes over a home it points at, not behind it. */
-  roof(ray: Ray, to: { x: number; z: number }): Vector3 | null {
+  /** The view has passed the planet's seam: whatever remembers where it was from one frame to the next moves over with it. */
+  private shift(dx: number, dz: number): void {
+    this.hand.shift(dx, dz);
+    this.pet.shift(dx, dz);
+    this.leash.shift(dx, dz);
+    for (const v of [this.swing.at, this.heldAt.p]) v.set(v.x + dx, v.y, v.z + dz);
+  }
+
+  /** How high the roofs reach round a point (in the picture), falling away beside them. */
+  private roofsAt(x: number, z: number): number {
+    const S = this.S, wx = wrap(x), wz = wrap(z);
+    let y = -1e9;
+    const over = (cx: number, cz: number, r: number, h: number) => {
+      const d = tdist(cx, cz, wx, wz) - r;
+      if (d < 0.9) y = Math.max(y, surfaceY(S, cx, cz) + h * (d <= 0.15 ? 1 : 1 - ((d - 0.15) / 0.75) ** 2) - bendDrop(x, z));
+    };
+    for (const h of S.homes) over(h.x + 0.5, h.y + 0.5, HOMES[h.lv]!.r, HOMES[h.lv]!.h);
+    for (const s of S.structs) if (s.k !== 'hearth' && s.k !== 'pen') { const m = STRUCT_MODELS[s.k], k = scaleFor(sizeOf(s)); over(centreX(s), centreY(s), m.r * k, m.h * k * Math.min(1, s.prog)); }
+    return y;
+  }
+
+  /**
+   * Where the pointer's ray first meets a building on its way to the land at `to`, wall or roof, and how high the building is there; or null.
+   * The hand goes to the home it points at, not to the land behind it.
+   */
+  roof(ray: Ray, to: { x: number; z: number }): { at: Vector3; top: number } | null {
     const far = Math.hypot(to.x - ray.origin.x, to.z - ray.origin.z) / Math.max(0.05, Math.hypot(ray.direction.x, ray.direction.z)), from = Math.max(0, far - 14), at = v3.set(to.x, 0, to.z), { top } = this.under(at, true, 14);
-    for (let i = 0, n = Math.ceil((far - from) / 0.15); i < n; i++) {
-      const p = ray.at(from + i * 0.15, new Vector3()), y = top(p.x, p.z);
+    for (let i = 0, n = Math.ceil((far - from) / 0.08); i < n; i++) {
+      const p = ray.at(from + i * 0.08, new Vector3()), y = top(p.x, p.z);
       p.y += bendDrop(p.x, p.z);
-      if (p.y < y && y > standY(this.S, wrap(p.x), wrap(p.z)) + 0.05) return p.setY(y);
+      if (p.y < y && y > standY(this.S, wrap(p.x), wrap(p.z)) + 0.05) return { at: p, top: y };
     }
     return null;
   }

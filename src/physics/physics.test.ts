@@ -68,3 +68,35 @@ describe('throws', () => {
   });
 });
 
+
+describe('putting down and coming to rest', () => {
+  const flat = () => {
+    const S = generateWorld(6);
+    S.h.fill(2);
+    return S;
+  };
+  const land = (P: Physics, secs = 9) => {
+    for (let t = 0; t < secs; t += 1 / 60) {
+      const l = P.step(1 / 60, 40, 40)[0];
+      if (l) return { ...l, t };
+    }
+    throw new Error('it never came to rest');
+  };
+  it('a gift counts as landing where it was meant to, a throw where it falls', async () => {
+    const P = await Physics.load(flat());
+    P.launch({ k: 'food', n: 10 }, 40, 3, 40, 0.9, 0, 0, false, 0, undefined, { x: 38.5, z: 40.5 });
+    expect(land(P)).toMatchObject({ x: 38.5, z: 40.5 });
+    P.launch({ k: 'food', n: 10 }, 40, 3, 40, 6, 3, 0, true, 0, undefined, { x: 38.5, z: 40.5 });
+    expect(land(P).x).toBeGreaterThan(42);
+  });
+  it('nothing rolls on for ever, and baskets hardly roll at all', async () => {
+    const P = await Physics.load(flat());
+    P.launch({ k: 'food', n: 10 }, 40, 2, 40, 6, 0, 0, true);
+    const food = land(P);
+    P.launch({ k: 'rock', rock: 1 }, 40, 2, 40, 6, 0, 0, true, 1);
+    const rock = land(P);
+    expect(food.t).toBeLessThan(2.5);
+    expect(rock.t).toBeLessThan(5);
+    expect(rock.x).toBeGreaterThan(food.x);
+  });
+});

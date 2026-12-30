@@ -396,6 +396,12 @@ export class Hand {
     this.root.updateMatrixWorld(true);
   }
 
+  /** The view has passed the planet's seam: the hand goes over with it, without a jolt to what it holds. */
+  shift(dx: number, dz: number): void {
+    for (const v of [this.pos, this.root.position, this.palm, this.grip, this.knuckle, this.elbow, this.edge, this.fist]) v.set(v.x + dx, v.y, v.z + dz);
+    this.root.updateMatrixWorld(true);
+  }
+
   /** How deep the night is, 0..1. */
   set night(v: number) {
     uArm.value = 1.1 - 0.95 * v;

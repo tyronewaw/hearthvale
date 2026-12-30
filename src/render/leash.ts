@@ -47,6 +47,11 @@ export class Leash {
     scene.add(this.mesh);
   }
 
+  /** Move the whole rope, when the view passes the planet's seam. */
+  shift(dx: number, dz: number): void {
+    for (const v of [...this.pts, ...this.old]) v.set(v.x + dx, v.y, v.z + dz);
+  }
+
   /** Hang between a and c (world points, unbent), or hide when either is missing. `ground` keeps it off the floor, `body` off the pet. */
   update(dt: number, a: Vector3 | null, c: Vector3 | null, thick: number, ground: (x: number, z: number) => number, body: { at: Vector3; r: number }[] = []): void {
     const on = !!a && !!c && a.distanceTo(c) < 40;

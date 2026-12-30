@@ -111,11 +111,17 @@ function closest(S: State, v: Vill): Vill[] {
   return [...out];
 }
 
+/** Whoever would come along if v moved to b. */
+const comingToo = (S: State, v: Vill, b: Home): Vill[] => closest(S, v).filter((o) => o.home !== b.id);
+
+/** Is there room at b for v, and for the family that comes along? (settleIn's own question, asked before they are let go of) */
+export const roomFor = (S: State, v: Vill, b: Home): boolean => v.home === b.id || b.pop + 1 + comingToo(S, v, b).length <= BMAX[b.lv]!;
+
 /** The hand puts someone down at another home: they move in, and their family comes along. If there is no room for them all, nobody goes (they'd only walk straight back). */
 export function settleIn(c: Ctx, v: Vill, b: Home): 'in' | 'full' | { why: string } {
   if (v.home === b.id) return 'in';
-  const S = c.S, kin = closest(S, v).filter((o) => o.home !== b.id);
-  if (b.pop + 1 + kin.length > BMAX[b.lv]!) {
+  const S = c.S, kin = comingToo(S, v, b);
+  if (!roomFor(S, v, b)) {
     if (!kin.length) return 'full';
     return { why: `${nameOf(v)} won't leave the family behind, and there is no room here for all ${kin.length + 1}` };
   }
