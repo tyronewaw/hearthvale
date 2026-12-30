@@ -1,4 +1,4 @@
-import { Color, DoubleSide, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type Scene } from 'three';
+import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type Scene } from 'three';
 import { hash2 } from '../sim/rng';
 import { brought } from '../sim/building';
 import { STRUCTS } from '../sim/defs';
@@ -24,11 +24,43 @@ const LOGS = Array.from({ length: 30 }, (_, i) => {
 });
 const BASKETS = [[0, 0], [0.32, 0.06], [-0.3, 0.1], [0.14, 0.34], [-0.17, 0.36], [0.44, 0.38], [-0.46, 0.4], [0, 0.66], [0.3, 0.68]] as const;
 
+/** Where the empty ones are left when there is next to nothing: x, z, turned, and whether it has gone over on its side. */
+const EMPTIES = [[0.1, 0.02, 0.4, 1], [-0.42, 0.08, 2.1, 0], [0.5, 0.2, 3.9, 1], [-0.12, 0.52, 5.2, 0], [0.42, 0.72, 1.3, 1]] as const;
+
+/** An empty basket (design/sheets/food-props.webp): withies in front of one stake and behind the next, a coiled floor, a corded rim. */
+function emptyBasket(): BufferGeometry {
+  const at: number[] = [], paint: number[] = [], c = new Color(), R = 0.15, H = 0.12, N = 22, M = 6;
+  const quad = (p: number[][], hex: string, k: number) => {
+    c.set(hex).multiplyScalar(k);
+    for (const i of [0, 1, 2, 0, 2, 3]) at.push(...p[i]!), paint.push(c.r, c.g, c.b);
+  };
+  const ring = (i: number, r: number, y: number) => [Math.sin((i / N) * Math.PI * 2) * r, y, Math.cos((i / N) * Math.PI * 2) * r];
+  const wall = (j: number) => R * (0.66 + 0.34 * (j / M) ** 0.6);
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < M; j++) for (const inside of [0, 1]) {
+      const over = ((i >> 1) + j + inside) % 2, out = (inside ? -0.008 : 0.002) + (over ? 0.005 : 0) * (inside ? -1 : 1), a = wall(j) + out, b = wall(j + 1) + out;
+      const p = [ring(i, a, (j / M) * H), ring(i + 1, a, (j / M) * H), ring(i + 1, b, ((j + 1) / M) * H), ring(i, b, ((j + 1) / M) * H)];
+      quad(inside ? p.reverse() : p, over ? '#dcb679' : '#8d6034', inside ? 0.45 + 0.4 * (j / M) : 0.75 + 0.3 * (j / M));
+    }
+    for (let j = 0; j < 4; j++) quad([ring(i, (wall(0) * (j + 1)) / 4, 0.012), ring(i + 1, (wall(0) * (j + 1)) / 4, 0.012), ring(i + 1, (wall(0) * j) / 4, 0.012), ring(i, (wall(0) * j) / 4, 0.012)], j % 2 ? '#a77b46' : '#8a6236', 0.62);
+    quad([ring(i, 0, 0), ring(i, 0, 0), ring(i + 1, wall(0), 0), ring(i, wall(0), 0)], '#8a6236', 0.6);
+    const lip = [[-0.012, H - 0.004], [-0.007, H + 0.013], [0.007, H + 0.013], [0.013, H - 0.004]] as const;
+    for (let j = 0; j < 3; j++) quad([ring(i, R + lip[j + 1]![0], lip[j + 1]![1]), ring(i, R + lip[j]![0], lip[j]![1]), ring(i + 1, R + lip[j]![0], lip[j]![1]), ring(i + 1, R + lip[j + 1]![0], lip[j + 1]![1])].reverse(), i % 3 ? '#ecd19a' : '#7a4e28', 1);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(at, 3));
+  g.setAttribute('color', new Float32BufferAttribute(paint, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 /** Food and wood you can see: the store's piles beside the Hearth, and armfuls in the hand or the air. */
 export class Goods {
   private logs: InstancedMesh;
   private baskets: InstancedMesh;
   private sheaves: InstancedMesh;
+  private empties: InstancedMesh;
+  private ne = 0;
   private straw = worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
   private ns = 0;
   private field = '#e0b355';
@@ -50,10 +82,15 @@ export class Goods {
     this.sheaves.receiveShadow = true;
     castsShadow(this.sheaves);
     scene.add(this.sheaves);
+    this.empties = new InstancedMesh(emptyBasket(), this.straw, EMPTIES.length);
+    this.empties.frustumCulled = false;
+    this.empties.receiveShadow = true;
+    castsShadow(this.empties);
+    scene.add(this.empties);
   }
 
   begin(S: State, fx: number, fz: number): void {
-    this.nl = this.nb = this.ns = 0;
+    this.nl = this.nb = this.ns = this.ne = 0;
     this.field = wheatColour(season(S.t));
     for (const s of storeSpots(S)) {
       const x = fx + wd(fx, s.x), z = fz + wd(fz, s.y), y = surfaceY(S, s.x, s.y);
@@ -64,8 +101,15 @@ export class Goods {
           this.log(x + ((h % 9) - 4) * 0.008 - back * 0.74, y + up, z + across, q4.setFromAxisAngle(Y, ((h >>> 5) % 9 - 4) * 0.014));
         }
       } else {
-        const n = Math.min(BASKETS.length, Math.ceil(S.food / 28));
+        const n = Math.min(BASKETS.length, Math.floor((S.food + 20) / 28));
         for (let i = 0; i < n; i++) this.basket(x + BASKETS[i]![0], y, z + BASKETS[i]![1], q4.setFromAxisAngle(Y, i * 1.9), 0.95 + (i % 3) * 0.07);
+        // as the store runs out, the baskets it stood in are left lying about
+        for (let i = n; i < EMPTIES.length; i++) {
+          const [a, b, turn, down] = EMPTIES[i]!, X = s.x + a, Z = s.y + b;
+          q4.setFromAxisAngle(Y, turn);
+          if (down) q4.multiply(q2.setFromAxisAngle(v3.set(1, 0, 0), 1.72));
+          this.empties.setMatrixAt(this.ne++, m4.compose(v3.set(x + a, surfaceY(S, wrap(X), wrap(Z)) + (down ? 0.145 : 0), z + b), q4, s3.setScalar(1.15)));
+        }
       }
     }
   }
@@ -134,7 +178,7 @@ export class Goods {
   }
 
   end(): void {
-    for (const [m, n] of [[this.logs, this.nl], [this.baskets, this.nb], [this.sheaves, this.ns]] as const) {
+    for (const [m, n] of [[this.logs, this.nl], [this.baskets, this.nb], [this.sheaves, this.ns], [this.empties, this.ne]] as const) {
       m.count = n;
       m.visible = n > 0;
       m.instanceMatrix.needsUpdate = true;

@@ -370,7 +370,7 @@ const SCENES = {
       out: for (let r = 5; r < 16; r++) for (let a = 0; a < 16; a++) if (sim.build('farm', sx + Math.round(Math.cos(a * 0.3927) * r), sy + Math.round(Math.sin(a * 0.3927) * r))) break out;
       for (const s of sim.S.structs) if (s.k === 'farm') s.prog = 0.999;
       hv.ff(60);
-      sim.S.cut = {};
+      for (const t of sim.crops) sim.S.grown[t] = 1;
       sim.S.t = (day - 0.58) * 150; // early autumn, when the wheat is ripe
     }, Number(opts.day ?? 8));
     for (const what of (opts.what ?? 'tree,rock,grain,wood').split(',')) {

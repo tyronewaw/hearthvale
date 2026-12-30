@@ -1,5 +1,6 @@
 import { BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type Material, type Scene } from 'three';
 import { Rng, hash2 } from '../sim/rng';
+import { BALANCE } from '../sim/balance';
 import { ripeness } from '../sim/fields';
 import { burntAt } from '../sim/miracles';
 import { N, SMALL, wd, type State } from '../sim/world';
@@ -224,8 +225,11 @@ export class Crops {
     // the fields lie still: they are only laid out afresh when they change or the view moves on (and twice a second, for the land beneath)
     let fresh = false; // (while a miracle makes some of it shoot up, every frame counts)
     for (const t in S.ripe) if (S.ripe[t]! <= S.t) { fresh = true; break; }
+    // round a farmer with a sickle it goes down clump by clump, nearest first
+    const cutting = new Map<number, [number, number, number]>();
+    for (const v of S.vills) if (v.chop && v.role === 'farmer' && v.st === 'work' && !v.in) cutting.set(v.chop[1] * N + v.chop[0], [v.x, v.y, 0.18 + 0.72 * Math.min(1, v.t / BALANCE.farm.reap)]);
     const at = performance.now(), key = [tiles.size, season, Math.round(camX / 1.5), Math.round(camZ / 1.5), Math.round(sight.eye.y / 3), ...[sight.ahead.x, sight.ahead.y, sight.ahead.z].map((v) => Math.round(v * 16))].join();
-    if (key === this.laid.key && at - this.laid.at < (fresh ? 40 : 500)) return;
+    if (key === this.laid.key && at - this.laid.at < (fresh ? 40 : cutting.size ? 160 : 500)) return;
     this.laid = { key, at };
     const now = STAND[season]!, tint = tinge.set(now.tint), n = [0, 0], ns = [0, 0];
     const swell = this.wheat.map((m) => m.geometry.getAttribute('swell') as InstancedBufferAttribute), age = new Color();
@@ -237,12 +241,14 @@ export class Crops {
       this.soil[e]!.setColorAt(ns[e]!++, col.set(SOIL[season]!).multiplyScalar(burntAt(S, t) ? 0.3 : 1));
       const lod = d < NEAR && n[0]! < this.wheat[0]!.instanceMatrix.count - 24 ? 0 : 1, M = this.wheat[lod]!;
       if (d > 60 || (lod === 1 && n[1]! > M.instanceMatrix.count - 24)) continue;
-      const grown = ripeness(S, t), ash = burntAt(S, t);
+      const grown = ripeness(S, t), ash = burntAt(S, t), sickle = cutting.get(t);
       for (let r = 0; r < 4; r++)
         for (let k = 0; k < 6; k++) {
           // (no two clumps are quite as far on as each other)
-          const h = hash2(t, r * 6 + k), sz = 0.86 + (h % 9) / 30, [tall, ear] = look(grown >= 1 || grown <= 0 ? grown : Math.min(1, Math.max(0, grown + ((h >>> 18) % 17 - 8) / 90)), age);
-          m4.compose(v3.set(wx - 0.4 + k * 0.16 + (((h >>> 4) % 20) - 10) / 300, gy + 0.03, wz - 0.375 + r * 0.25 + (((h >>> 9) % 20) - 10) / 420), q4.setFromAxisAngle(up, h % 7), s3.set(sz, sz * now.h * tall * (ash ? 0.7 : 1), sz));
+          const h = hash2(t, r * 6 + k), sz = 0.86 + (h % 9) / 30, X = -0.4 + k * 0.16 + (((h >>> 4) % 20) - 10) / 300, Z = -0.375 + r * 0.25 + (((h >>> 9) % 20) - 10) / 420;
+          const down = sickle && Math.hypot(wd(sickle[0], cx + X), wd(sickle[1], cz + Z)) < sickle[2];
+          const [tall, ear] = look(down ? 0 : grown >= 1 || grown <= 0 ? grown : Math.min(1, Math.max(0, grown + ((h >>> 18) % 17 - 8) / 90)), age);
+          m4.compose(v3.set(wx + X, gy + 0.03, wz + Z), q4.setFromAxisAngle(up, h % 7), s3.set(sz, sz * now.h * tall * (ash ? 0.7 : 1), sz));
           M.setMatrixAt(n[lod]!, m4);
           col.copy(age).multiply(tint);
           if (ash) col.multiplyScalar(0.16);
