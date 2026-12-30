@@ -161,7 +161,7 @@ await part('creature', async () => {
   await ev(() => { const P = window.__hv.sim().S.pet; P.mode = 'stay'; P.post = [P.x, P.y]; }); await step(200); // (until it stands still)
   // (dash across to it with a basket, then click this many milliseconds later; the last is still on the move, so that is a throw)
   for (const wait of [160, 330, 600, 0]) {
-    const p = await ev(() => { const S = window.__hv.sim().S, P = S.pet; P.need.food = 10; P.mode = 'stay'; P.post = [P.x, P.y]; P.act = null; P.calm = 60; /* (or it is off to find itself a meal) */ T.look(P.x, P.y, 0.1); S.held = { k: 'food', n: 20 }; window.__fed = 0; const sim = window.__hv.sim(), l = sim.landed; sim.landed = (...a) => { delete sim.landed; window.__fed = a[3] ? 'thrown' : Math.hypot(T.wd(a[1], P.x), T.wd(a[2], P.y)) < 0.5 ? 'fed' : 'dropped'; return l.apply(sim, a); }; return T.px(P.x, P.y, 0.45); });
+    const p = await ev(() => { const S = window.__hv.sim().S, P = S.pet; P.need.food = 10; P.mode = 'stay'; P.post = [P.x, P.y]; P.act = null; P.calm = 60; /* (or it is off to find itself a meal) */ T.look(P.x, P.y, 0.1); S.held = { k: 'food', n: 20 }; window.__fed = 0; const sim = window.__hv.sim(), l = sim.landed; sim.landed = (...a) => { if (a[0].k !== 'food') return l.apply(sim, a); /* (somebody the monkey flung) */ delete sim.landed; window.__fed = a[3] ? 'thrown' : Math.hypot(T.wd(a[1], P.x), T.wd(a[2], P.y)) < 0.5 ? 'fed' : 'dropped'; return l.apply(sim, a); }; return T.px(P.x, P.y, 0.45); });
     await page.mouse.move(p[0] - 420, p[1] - 60); await step(40);
     for (let i = 1; i <= 5; i++) { await page.mouse.move(p[0] - 420 + 84 * i, p[1] - 60 + 12 * i); await step(1); }
     if (wait) await step(Math.round(wait / 16));
