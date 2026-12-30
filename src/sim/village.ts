@@ -12,6 +12,7 @@ import type { SimEvent, SparkKind } from './events';
 import { awe, feeling, gainPower, harm } from './belief';
 import { mark } from './land';
 import { canGrow, faceHome, homeAtWork, workOn, workside } from './homes';
+import { byStore, hungry } from './hunger';
 import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, passAway, reborn, restingPlace, reunion, settleIn, years } from './people';
 import { freeTile } from './gather';
 import { bringIn, stepFarmer } from './fields';
@@ -563,6 +564,7 @@ export function fireside(c: Ctx, w: Vill, ring: boolean): [number, number] | nul
   for (let i = 0; i < 8; i++) {
     const a = ring ? (w.id + i * 0.37) * 2.39996 : c.rng.next() * 6.3, r = sizeOf(H) / 2 + (ring ? 0.7 + (w.id % 3) * 0.6 : 0.5 + c.rng.next() * (1.1 + Math.min(1.4, S.popNow / 700)));
     const x = wrap(centreX(H) + Math.cos(a) * r), y = wrap(centreY(H) + Math.sin(a) * r), X = Math.floor(x), Y = Math.floor(y);
+    if (w.tribe === 0 && storeSpots(S).some((s) => tdist(s.x, s.y, x, y) < 0.7)) continue; // not in the grain
     if (!isWater(S, X, Y) && !c.bmap[idx(X, Y)] && !S.tree[idx(X, Y)] && !S.rock[idx(X, Y)]) return [x, y];
   }
   return null;
@@ -677,6 +679,12 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
       w.st = '';
     }
   }
+  const want = fest <= 0 && !w.rush && w.grief <= 0 && hungry(S, w, b), pile = want || w.st === 'beg' ? storeSpots(S).find((s) => s.k === 'food') : undefined;
+  if (w.st === 'beg' && !want) {
+    // fed, or dancing: the baskets go away
+    w.st = '';
+    if (w.spot && fest <= 0) w.spotT = 0.5;
+  }
   if (fest <= 0) drawn(c, w, b);
   if (moveTo(c, w, dt, w.rush ? 1.7 : w.spot && fest > 0 ? 1.2 : kid ? 1.15 : old ? 0.55 : 0.7, false)) {
     w.mv = false;
@@ -694,6 +702,10 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
     if (fest > 0 && w.spot && !toFire(S, b)) faceHome(w, b);
     if (w.rush) w.spotT = Math.min(w.spotT, 5); // a hug and a word, then home
     if (w.grief > 0 && w.spot) return void (w.st = 'mourn');
+    if (want && w.spot && pile && tdist(w.spot[0], w.spot[1], pile.x, pile.y) < 3) {
+      w.face = Math.atan2(wd(w.y, pile.y), wd(w.x, pile.x));
+      return void (w.st = 'beg');
+    }
     if (w.spot && w.st === 'pray') return; // lost in prayer until it's time to go
     if ((w.t -= dt) <= 0) {
       w.t = kid ? 0.4 + R.next() * 2.2 : 2 + R.next() * 4;
@@ -705,6 +717,20 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
           w.goal = null;
           const at = nearStruct(S, w.x, w.y, 3.5, w.tribe);
           if (at) w.face = Math.atan2(wd(w.y, centreY(at)), wd(w.x, centreX(at)));
+        }
+        return;
+      }
+      if (want && night < 0.3 && R.next() < 0.7) {
+        // an empty basket: to the food pile if there is room to wait there, or in front of their own door
+        const at = hearthFar(S, w, b) < BALANCE.visitRange && R.next() < 0.5 ? byStore(c, w) : null;
+        if (at) {
+          w.spot = at;
+          w.spotT = hearthFar(S, w, b) / 0.6 + BALANCE.visitSeconds * (1 + R.next() * 2);
+          w.st = '';
+          [w.tx, w.ty] = at;
+        } else {
+          w.st = 'beg';
+          w.t = 6 + R.next() * 8;
         }
         return;
       }
@@ -921,7 +947,7 @@ function greet(c: Ctx, v: Vill, dt: number): boolean {
 
 /** Those who love you gather round your hand as it rests near their home, and those who fear you keep well back from it. */
 function drawn(c: Ctx, w: Vill, b: Home): boolean {
-  const at = c.handGround, f = at ? feeling(w) : 0;
+  const at = c.handGround, own = at ? feeling(w) : 0, f = own > -0.25 && own < 0.3 && at && hungry(c.S, w, b) ? 0.3 : own;
   if (Math.abs(f) < 0.25 || w.tribe !== 0 || w.spot || w.goal || tdist(b.x + 0.5, b.y + 0.5, at![0], at![1]) > 7) return false;
   const d = tdist(w.x, w.y, at![0], at![1]), r = f > 0 ? 0.95 + (hash2(w.id, 51) % 100) / 70 : 3.2 + (hash2(w.id, 51) % 100) / 80;
   // (the fearful don't dare stay away either: they come as near as they must)
@@ -1245,7 +1271,10 @@ function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number):
     if (home) {
       const red = home.tribe === 1;
       if (red) impress(c, home.x + 0.5, home.y + 0.5, 0.3, n * BALANCE.foodBelief);
-      else home.grow = Math.min(3, home.grow + n * BALANCE.foodGrow);
+      else {
+        home.grow = Math.min(3, home.grow + n * BALANCE.foodGrow);
+        home.fed = Math.max(home.fed ?? 0, S.t) + BALANCE.hunger.fed * share;
+      }
       awe(c, 'gift', x, y, 7, BALANCE.awe.gift, 1, share);
       if (!red) mark(c, x, y, 2, 1, BALANCE.land.mark * share);
       spark(c, home.x + 0.5, home.y + 0.5, 'heart', Math.min(7, 2 + Math.floor(n / 4)));

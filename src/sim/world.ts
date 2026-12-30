@@ -118,6 +118,8 @@ export interface Home {
   /** Which way its door faces (radians), once it has been put or turned that way; the next, bigger house may be turned to a new road. */
   turn?: number;
   next?: number;
+  /** You fed them with your own hand: nobody here goes hungry until then (sim seconds). */
+  fed?: number;
   /** You turned it yourself: it stays that way. */
   set?: true;
   /** Built by the Red tribe, their way: in clay. It stays so when they join us. */
@@ -170,7 +172,7 @@ export interface Vill {
   sk: number;
   /** Heading in radians (atan2 of movement in x/y). */
   face: number;
-  st: '' | 'sit' | 'work' | 'rest' | 'pray' | 'mourn';
+  st: '' | 'sit' | 'work' | 'rest' | 'pray' | 'mourn' | 'beg';
   t: number;
   dizzy: number;
   wave: number;

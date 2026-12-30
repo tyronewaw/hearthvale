@@ -33,6 +33,9 @@ export const BALANCE = {
    * none are, as in the prototype. Nobody ever starves.
    */
   farm: { ripen: 100, own: 0.4, start: [0.1, 0.6], reap: 5, load: 4, haul: 16, shoot: 1.4, plenty: [18, 0.3] },
+  // Hunger, which is only ever seen, never died of: it begins once the store is so far below plenty (0 full, 1 empty), then
+  // up to so many of us carry empty baskets, `crowd` of them waiting round the food pile. A gift to a house feeds it `fed` seconds.
+  hunger: { from: 0.55, most: 0.8, crowd: 26, fed: 150 },
   farmSeason: [0.8, 1.1, 1.4, 0.35],
   /** Per fisher per second (proto). */
   fisherFood: 0.13,
