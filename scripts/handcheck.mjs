@@ -165,7 +165,7 @@ await part('creature', async () => {
     await page.mouse.move(p[0] - 420, p[1] - 60); await step(40);
     for (let i = 1; i <= 5; i++) { await page.mouse.move(p[0] - 420 + 84 * i, p[1] - 60 + 12 * i); await step(1); }
     if (wait) await step(Math.round(wait / 16));
-    await page.mouse.down(); await step(2); await page.mouse.up(); await step(200);
+    await page.mouse.down(); await step(2); await page.mouse.up(); for (let i = 0; i < 12 && !(await ev(() => window.__fed)); i++) await step(50);
     out.push(await ev(() => window.__fed));
     await ev(() => { delete window.__hv.sim().landed; });
   }

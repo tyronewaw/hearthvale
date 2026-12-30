@@ -654,6 +654,7 @@ const sections = {
       if (farm) farm.prog = 1;
       hv.ff(3);
       const H = S.structs.find((s) => s.k === 'hearth' && !s.tribe), home = S.homes.find((h) => !h.tribe);
+      if (S.rival) S.rival.elder = 1e9; // (the Red elder levels land of his own accord, which would look like ours)
       window.__was = S.h.slice();
       return { x, y, hearth: [H.x + (H.sz ?? 1) / 2, H.y + (H.sz ?? 1) / 2], home: home && [home.x + 0.5, home.y + 0.5], farm: farm && [farm.x, farm.y] };
     });
@@ -662,6 +663,8 @@ const sections = {
     /** Set the stage again: hand empty, camera at a place, one villager, one tree and one rock standing. */
     const stage = async (fx, fz, zoom = 0.14) => {
       await pg.keyboard.up('Shift');
+      // (what was let go of last time comes down first, or it lands on the ground just cleared)
+      await pg.waitForFunction(() => !window.__hv.sim().S.flying.length, null, { timeout: 12000 }).catch(() => {});
       await pg.evaluate(([fx, fz, zoom, x, y]) => {
         const hv = window.__hv, S = hv.sim().S, N = hv.N, k = (a, b) => ((b + N) % N) * N + ((a + N) % N);
         hv.setTool('hand');
