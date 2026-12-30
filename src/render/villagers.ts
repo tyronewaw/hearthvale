@@ -5,6 +5,7 @@ import type { RoleId } from '../sim/defs';
 import { isWater } from '../sim/terrain';
 import { alignment } from '../sim/pet';
 import { BALANCE } from '../sim/balance';
+import { hungry } from '../sim/hunger';
 import { feeling } from '../sim/belief';
 import { ADULT, ELDER as OLD, related, years } from '../sim/people';
 import { centreX, centreY, hearth, rivalHearth } from '../sim/village';
@@ -202,7 +203,9 @@ export class Villagers {
     const trade = body === CHILD || v.type !== 'worker' ? undefined : TRADES[v.role], gear: number[] = [];
     if (trade) gear.push(gearId(trade[0]), gearId(clip === 'till' ? 'hoe' : trade[1]) + (trade[2].includes(clip) ? 0 : SLUNG));
     else if (v.st === 'work' && body !== CHILD) gear.push(gearId('mallet') + (clip === 'hammer' ? 0 : SLUNG)); // working on their own house
-    if (clip === 'haul') gear.push(gearId('planks'));
+    if (clip === 'reap') gear.push(gearId('sickle'));
+    if (clip === 'lug' || clip === 'beg' || clip === 'hungry') gear.push(gearId('basket'));
+    if (clip === 'haul') gear.push(gearId(v.sheaf ? 'sheaf' : 'planks'));
     if (clip === 'cradle' || clip === 'rock') gear.push(gearId('baby'));
     return { gear, hat: !trade ? 0 : trade[0] === 'headband' || trade[0] === 'headdress' ? 2 : 1 };
   }
@@ -222,7 +225,9 @@ export class Villagers {
     const hand = god && god.near > 0 ? eye.set(god.x, god.y, god.z) : null, gd = hand ? Math.hypot(wd(god!.x, x), wd(god!.z, z)) : 99, P = S.pet, pd = P ? Math.hypot(wd(P.x, x), wd(P.y, z)) : 99;
     // walking, they glance at whatever is worth a glance
     const sight = hand && gd < 5 ? hand : P && pd < 5 ? eye.set(P.x, 1.1 + P.stage * 0.5 + surfaceY(S, x, z), P.y) : undefined;
-    if (v.mv) return { clip: v.arms ? 'cradle' : v.carry ? 'haul' : tool && v.type === 'worker' ? (v.role === 'priest' || v.role === 'fisher' ? 'staff' : 'tote') : kid && v.rush === 0 && r(20) < 0.3 ? 'skip' : 'walk', look: sight ?? this.passing(f, near) };
+    // nothing in the store: those off work have an empty basket with them, and hold it up to the hand
+    const bare = !v.arms && !v.carry && v.type !== 'worker' && v.grief <= 0 && !v.rush && S.fest <= 0 && hungry(S, v, v.home ? this.homes.get(v.home) : undefined);
+    if (v.mv) return { clip: v.arms ? 'cradle' : v.carry ? 'haul' : bare ? 'lug' : tool && v.type === 'worker' ? (v.role === 'priest' || v.role === 'fisher' ? 'staff' : 'tote') : kid && v.rush === 0 && r(20) < 0.3 ? 'skip' : 'walk', look: sight ?? this.passing(f, near) };
     if (v.dizzy > 0.4) return { clip: 'dazed' };
     if (v.call?.why === 'fear') return { clip: 'cower', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined };
     // moved along by the great hand: they turn round to see what it was
@@ -236,10 +241,11 @@ export class Villagers {
     }
     if (v.wave > 0) return { clip: 'wave', look: sight };
     const soul = v.tribe === 0 ? feeling(v) : 0;
+    if (bare && hand && soul > -0.3 && v.st !== 'work' && gd < (v.hail > 0 ? 9 : 4.5)) return { clip: 'beg', yaw: towards(x, z, god!.x, god!.z), look: hand };
     // their god's hand passes: the loving wave and cheer or go down on their knees, the fearful bow to the ground or shrink from it
     if (v.hail > 0) return { clip: soul > 0 ? (v.arms ? 'rock' : soul > 0.55 && r(27) < 0.4 ? 'kneel' : r(28) < 0.5 ? 'wave' : 'cheer') : v.arms ? 'cradle' : soul < -0.3 && r(27) < 0.65 ? 'bow' : 'cower', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined, look: soul > 0 ? sight : undefined };
     if (v.st === 'work') {
-      if (v.chop) return { clip: 'chop', yaw: towards(x, z, v.chop[0] + 0.5, v.chop[1] + 0.5) };
+      if (v.chop) return { clip: v.role === 'farmer' ? 'reap' : 'chop', yaw: towards(x, z, v.chop[0] + 0.5, v.chop[1] + 0.5) };
       if (v.role === 'forester') return { clip: 'till', yaw: v.plant ? towards(x, z, v.plant[0] + 0.5, v.plant[1] + 0.5) : undefined };
       const at = this.workplace(S, v);
       if (!at && (v.role === 'builder' || v.role === 'settler')) return { clip: r(24, 9) < 0.8 ? 'hammer' : 'hips' }; // a bigger home going up, and now and then a step back to look at it
@@ -283,6 +289,11 @@ export class Villagers {
         if (v.rush && kid !== (years(S, o.v) < ADULT)) return kid ? { clip: 'cheer', yaw, look: o } : { clip: 'court', yaw, look: o };
         return v.rush || v.love < BALANCE.courtSeconds * 0.55 ? { clip: 'hug', yaw, look: o, near: o } : { clip: 'court', yaw, look: o };
       }
+    }
+    if (bare && v.st !== 'pray') {
+      // some look in the basket again, some hold it up to the face above them
+      if (r(41, 13) < 0.55) return { clip: 'hungry' };
+      return { clip: 'beg', yaw: towards(x, z, this.cam.x, this.cam.z) + (r(42) - 0.5) * 0.5, look: eye.copy(this.cam) };
     }
     // round the fire people turn to it
     const H = v.tribe === 1 ? rivalHearth(S) : hearth(S), fire = H && Math.hypot(wd(centreX(H), x), wd(centreY(H), z)) < 4 ? towards(x, z, centreX(H), centreY(H)) : undefined;

@@ -7,7 +7,7 @@ import { AT, KEYS, PARAMS } from './folk-rig';
 
 export type ClipId =
   | 'stand' | 'idle' | 'idleB' | 'hips' | 'talk' | 'listen' | 'laugh' | 'lean' | 'walk' | 'haul' | 'tote' | 'staff' | 'cradle' | 'rock' | 'sit' | 'warm' | 'till' | 'sow' | 'chop' | 'hammer' | 'fish'
-  | 'pray' | 'kneel' | 'bow' | 'wave' | 'cheer' | 'clap' | 'danceA' | 'danceB' | 'danceC' | 'court' | 'hug' | 'mourn' | 'last' | 'held' | 'fly' | 'swim' | 'dazed' | 'awe' | 'cower' | 'skip';
+  | 'pray' | 'kneel' | 'bow' | 'wave' | 'cheer' | 'clap' | 'danceA' | 'danceB' | 'danceC' | 'court' | 'hug' | 'mourn' | 'last' | 'held' | 'fly' | 'swim' | 'dazed' | 'awe' | 'cower' | 'skip' | 'lug' | 'beg' | 'hungry' | 'reap';
 
 /** The one moving: how fast (body heights a second), and what kind of body. */
 export interface Mover { v: number; kid: number; old: number; fem: number }
@@ -206,6 +206,10 @@ function walk(p: Pose, u: number, m: Mover, st: Style = {}): number {
   return r;
 }
 
+const BEG_H = track([0, 0.25], [0.12, 0.95], [0.3, 1], [0.44, 0.86], [0.6, 0.35], [0.7, 0.16], [0.86, 0.12]), BEG_T = track([0, 0], [0.16, 0], [0.24, 1], [0.36, 0.7], [0.46, 0], [0.9, 0]);
+const HUN_OVER = track([0, 0], [0.16, 0], [0.25, 1], [0.42, 1], [0.52, 0], [0.9, 0]), HUN_SHAKE = track([0, 0], [0.23, 0], [0.28, 1], [0.37, 0.8], [0.42, 0], [0.9, 0]), HUN_BELLY = track([0, 0], [0.55, 0], [0.64, 1], [0.86, 1], [0.95, 0]);
+const REAP_C = track([0, 0], [0.12, 0.02], [0.4, 1], [0.6, 0.92], [0.85, 0.05]), REAP_G = track([0, 0.1], [0.14, 1], [0.62, 1], [0.74, 0]), REAP_L = track([0, 0], [0.4, 0], [0.62, 1], [0.72, 0.95], [0.92, 0]);
+
 const CLIPS: Record<ClipId, Clip> = {
   stand: { len: 4, ease: 0.4, pose: (p, u, m) => { easy(p, m); breathe(p, u); } },
   // weight from one leg to the other, a look about, a breath
@@ -328,6 +332,63 @@ const CLIPS: Record<ClipId, Clip> = {
       walk(p, u, { ...m, v: Math.min(m.v, 1.15) }, { turn: 0.35, sway: 1.1 });
       hold(p, u);
       p.add('heaP', 0.16).add('necP', 0.06).add('heaY', 0.2).face(0.5);
+    },
+  },
+  // an empty basket carried in both hands, no weight in it at all
+  lug: {
+    len: 1, ease: 0.4, pose: (p, u, m) => {
+      walk(p, u, { ...m, v: Math.min(m.v, 1.3) }, { turn: 0.4, sway: 0.9, lean: 0.03 });
+      const b = 0.02 * cos(2 * u + 0.12);
+      basket(p, 0.48, -0.72 + b, 0.5, 0.25 + 0.06 * sin(u));
+      p.add('heaP', 0.12).add('necP', 0.05).face(-0.1, 0, 0.35, 0.15);
+    },
+  },
+  // held up to their god, and a little higher, turned so the bare bottom shows; then arms tire and it sinks, and up it comes again
+  beg: {
+    len: 6.4, ease: 0.6, pose: (p, u, m) => {
+      easy(p, m);
+      breathe(p, u * 2);
+      const h = BEG_H(u), late = BEG_H(u - 0.025), t = BEG_T(u), sag = 1 - h, k = 0.03 * t * sin(u * 26);
+      weigh(p, 0.5 * sin(u - 0.1));
+      p.at(0.01 * sin(u), -0.012 - 0.02 * sag, 0.02 * h).turn('hips', 0.02).turn('spine', 0.05 - 0.10 * h + 0.06 * m.old).turn('chest', 0.10 - 0.16 * h + 0.12 * m.old, 0.05 * sin(u)).turn('neck', 0.06 - 0.12 * late).turn('head', 0.14 - 0.42 * late, 0.04 * sin(u * 2), 0.05 * sin(u - 0.2));
+      p.plant('L', 0.012, 0.05, 0, 0.16).plant('R', 0.014, -0.04, 0.12 * h, 0.2);
+      basket(p, 0.5 + k, mix(-0.5, 0.06, h) + 0.012 * sin(u * 5), mix(0.66, 0.80, h), mix(0.35, 1.05, late) + k * 2);
+      p.shoulder('L', 0.10 * h, 0.08 * h).shoulder('R', 0.12 * h, 0.06 * h);
+      p.face(-0.25, 0.18 * t, 0.85, 0.05);
+    },
+  },
+  // a look in the basket, as if there might be something this time; upside down, a shake, a slap on the bottom; nothing. A hand goes to the belly
+  hungry: {
+    len: 9.5, ease: 0.6, pose: (p, u, m) => {
+      easy(p, m);
+      breathe(p, u * 3, 1.3);
+      const o = HUN_OVER(u), sh = HUN_SHAKE(u), belly = HUN_BELLY(u), k = sh * sin(u * 38), look = 1 - belly;
+      weigh(p, -0.7 + 1.1 * HUN_BELLY(u - 0.03));
+      p.turn('spine', 0.06 + 0.05 * look + 0.05 * belly + 0.06 * m.old).turn('chest', 0.12 + 0.05 * look + 0.02 * k + 0.12 * m.old, 0.04 * sin(u)).turn('neck', 0.10 + 0.05 * look).turn('head', 0.24 * look + 0.05 - 0.08 * belly, 0.22 * belly, 0.10 * belly - 0.06 * o);
+      const y = -0.52 + 0.16 * o + 0.045 * k, z = 0.58 + 0.12 * o;
+      basket(p, 0.5, y, z, mix(0.12, 2.75, o) + 0.12 * k);
+      if (belly > 0.001) {
+        // the left hand lets go; the basket hangs from the right one, against the thigh
+        p.reach('L', mix(0.5, 0.02, belly), mix(y, -0.78, belly) + 0.012 * belly * sin(u * 11), mix(z, 0.36, belly)).fingers('L', mix(0.7, 0.2, belly), 0.15);
+        p.reach('R', mix(0.5, 0.42, belly), mix(y, -0.93, belly), mix(z, 0.16, belly)).set('lap', 1 - belly);
+        p.tool(-0.12, 0.15, 1);
+        p.a[AT.tw!] = belly;
+      }
+      p.face(-0.45, 0.10 * sh, 0.7 * look + 0.35 * belly, 0.25 * belly, 0.35 * belly);
+    },
+  },
+  // bent to the wheat: the left hand gathers a fistful, the sickle comes round behind it and is drawn in, and the cut stalks are laid aside
+  reap: {
+    len: 2.2, ease: 0.4, pose: (p, u, m) => {
+      easy(p, m);
+      const c = REAP_C(u), late = REAP_C(u - 0.04), lay = REAP_L(u), bend = 1 - 0.35 * lay;
+      p.at(0.02 * (1 - 2 * c), -0.095 - 0.03 * c * bend, -0.03).turn('hips', 0.46 * bend, -0.12 + 0.3 * c).turn('spine', 0.26 * bend, -0.10 + 0.2 * c).turn('chest', 0.24 * bend, -0.22 + 0.42 * late + 0.25 * lay, 0.03).turn('neck', -0.05).turn('head', -0.10, 0.1 - 0.15 * c + 0.2 * lay);
+      p.plant('L', 0.03, 0.13, 0, 0.22, 0.12).plant('R', 0.03, -0.12, 0.3, 0.32, 0.08);
+      p.arm('R', 0.9, 0.35, 0.8, 0.1).reach('R', mix(0.66, 0.02, c), mix(-0.42, -0.40, c), mix(0.62, 0.80, c)).fingers('R', 1.4, 1);
+      const a = mix(-0.75, 0.95, late);
+      p.tool(Math.sin(a) * 0.95, 0.12, Math.cos(a) * 0.95);
+      p.arm('L', 0.9, 0.3, 0.7, 0.2, 0.5).reach('L', mix(0.02, 0.62, lay), mix(-0.24, -0.46, lay), mix(0.90, 0.58, lay)).fingers('L', mix(0.35, 1.35, REAP_G(u)), 0.7);
+      p.set('hang', 0).face(0, 0.08, 0, 0.25 * c);
     },
   },
   rock: {
@@ -644,6 +705,11 @@ const CLIPS: Record<ClipId, Clip> = {
   },
 };
 
+/** An empty basket between both hands: out to each side, up and ahead (as `reach`), and how far it is tipped away. */
+function basket(p: Pose, x: number, y: number, z: number, tip: number): void {
+  for (const s of ['L', 'R'] as const) p.arm(s, 0.7, 0.25, 1.4, 0.3, 0.9, 0.1).reach(s, x, y, z).fingers(s, 0.75, 0.55);
+  p.set('lap', 1).set('lp', tip).set('hang', 0);
+}
 /** A bundle in the crook of the left arm, the right hand under it. */
 function hold(p: Pose, u: number): void {
   const b = 0.01 * cos(u * 2);
@@ -689,6 +755,6 @@ export const CLIP_IDS = Object.keys(CLIPS) as ClipId[];
 export const clipLen = (c: ClipId): number => CLIPS[c].len;
 export const clipEase = (c: ClipId): number => CLIPS[c].ease;
 /** Acts that go by the ground covered rather than by the clock. */
-export const GAITS: ReadonlySet<ClipId> = new Set<ClipId>(['walk', 'haul', 'tote', 'staff', 'cradle', 'skip']);
+export const GAITS: ReadonlySet<ClipId> = new Set<ClipId>(['walk', 'haul', 'tote', 'staff', 'cradle', 'skip', 'lug']);
 export const poseOf = (c: ClipId, p: Pose, u: number, m: Mover): void => CLIPS[c].pose(p, u, m);
 void KEYS;

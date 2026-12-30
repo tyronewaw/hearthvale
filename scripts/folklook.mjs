@@ -28,11 +28,11 @@ try {
     const trades = ['farmer', 'forester', 'fisher', 'builder', 'priest'];
     cast.forEach((c, i) => {
       const x = x0 + 0.5 + (i - (cast.length - 1) / 2) * 1.6, y = y0 + 0.5;
-      S.vills.push({ ...proto, id: 101 + i, type: trades[c.trade] ? 'worker' : 'settler', role: trades[c.trade] ?? 'settler', job: null, home: null, x, y, px: x, py: y, tx: x, ty: y, think: 1e9, face: Math.PI / 2, st: '', mv: false, wave: 0, dizzy: 0, carry: 0, sk: 0, c: 0, tribe: o.red ? 1 : 0 });
+      S.vills.push({ ...proto, id: 101 + i, type: trades[c.trade] ? 'worker' : 'settler', role: trades[c.trade] ?? 'settler', job: null, home: null, x, y, px: x, py: y, tx: x, ty: y, think: 1e9, face: Math.PI / 2, st: '', mv: false, wave: 0, dizzy: 0, carry: 0, sheaf: c.act === 'haul' && c.trade === 0 ? 1 : 0, sk: 0, c: 0, tribe: o.red ? 1 : 0 });
     });
     V.force = (v) => { const a = cast[v.id - 101]?.act; return a === 'run' ? 'walk' : a; };
     V.cast = (v) => { const { act, dye, trade, ...c } = cast[v.id - 101]; void act; void trade; return c; };
-    const gait = ['walk', 'haul', 'tote', 'staff', 'cradle', 'skip', 'run'];
+    const gait = ['walk', 'haul', 'tote', 'staff', 'cradle', 'skip', 'run', 'lug'];
     let march = 0;
     sim.tick = () => { for (const v of S.vills) { const c = cast[v.id - 101]; if (gait.includes(c.act)) { v.px = v.x; v.py = v.y; v.y += o.pace * 0.06 * (c.act === 'run' ? 2.2 : 1); v.mv = true; } } march++; };
     hv.rig.fx = x0 + 0.5; hv.rig.fz = y0 + 0.5; hv.rig.yaw = 0; hv.rig.zoom = 0; hv.rig.apply();
