@@ -731,6 +731,7 @@ const sections = {
       if (farm) farm.prog = 1;
       hv.ff(3);
       const H = S.structs.find((s) => s.k === 'hearth' && !s.tribe), home = S.homes.find((h) => !h.tribe);
+      if (S.rival) S.rival.elder = 1e9; // (their elder smooths their own land now and then; here only the hand could)
       window.__was = S.h.slice();
       return { x, y, hearth: [H.x + (H.sz ?? 1) / 2, H.y + (H.sz ?? 1) / 2], home: home && [home.x + 0.5, home.y + 0.5], farm: farm && [farm.x, farm.y] };
     });
@@ -739,11 +740,12 @@ const sections = {
     /** Set the stage again: hand empty, camera at a place, one villager, one tree and one rock standing. */
     const stage = async (fx, fz, zoom = 0.14) => {
       await pg.keyboard.up('Shift');
+      // (whatever the last try threw must be down first, or it lands on the stage later, just where the next one clicks)
+      await pg.waitForFunction(() => !window.__hv.sim().S.flying.length, null, { timeout: 15000 });
       await pg.evaluate(([fx, fz, zoom, x, y]) => {
         const hv = window.__hv, S = hv.sim().S, N = hv.N, k = (a, b) => ((b + N) % N) * N + ((a + N) % N);
         hv.setTool('hand');
         S.held = null;
-        S.flying.length = 0;
         S.wet = {}; S.rest = {}; S.zones.length = S.strikes.length = 0;
         for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) S.tree[k(x + i, y + j)] = S.rock[k(x + i, y + j)] = 0;
         for (const [i, j] of [[-2, 0], [-2, 1], [-3, 0], [-3, 1], [-3, -1]]) S.tree[k(x + i, y + j)] = 1;
