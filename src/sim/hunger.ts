@@ -27,7 +27,7 @@ export function byStore(c: Ctx, w: Vill): [number, number] | null {
   if (!at || !fire) return null;
   let waiting = 0;
   for (const v of S.vills) if (v.tribe === 0 && v.spot && tdist(v.spot[0], v.spot[1], at.x, at.y) < 3) waiting++;
-  if (waiting >= H.crowd) return null;
+  if (waiting >= Math.min(H.crowd, 3 + S.popNow / 4)) return null; // (the rest hold theirs out at their own doors, so it shows all over the village)
   for (let i = 0; i < 10; i++) {
     const a = (w.id + i * 0.61) * 2.39996, r = 0.85 + ((hash2(w.id, 62 + i) % 100) / 100) * (0.5 + waiting / 18);
     const x = wrap(at.x + Math.cos(a) * r), y = wrap(at.y + Math.sin(a) * r), t = idx(Math.floor(x), Math.floor(y));

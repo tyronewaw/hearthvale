@@ -153,7 +153,7 @@ export class Living {
     if (dt > 0) this.spin += (dy / dt - this.spin) * (1 - Math.exp(-dt * 12));
 
     this.glance(dt, clip, st, unit);
-    this.stand(dt, clip, st, unit);
+    this.stand(dt, clip, st, unit, fresh);
     if (st.loose) this.sway(dt, st, unit);
     // eyes shut for a moment every few seconds
     if (this.clock > this.blinkAt + 0.2) this.blinkAt = this.clock + 1.2 + hash(this.clock + this.who) * 4.5;
@@ -203,13 +203,15 @@ export class Living {
   }
 
   /** Keep planted feet where they are; step when the body has turned or moved away from them; follow the slope. */
-  private stand(dt: number, clip: ClipId, st: Stand, unit: number): void {
+  private stand(dt: number, clip: ClipId, st: Stand, unit: number, fresh: boolean): void {
     const s = Math.sin(st.yaw), c = Math.cos(st.yaw), lock = !!st.ground && PLANTED.has(clip), rest = this.rig.legs;
     for (let i = 0; i < 2; i++) {
       const F = this.feet[i as 0 | 1], O = this.feet[(1 - i) as 0 | 1], a = i ? AT.fxR! : AT.fxL!, m = i ? -1 : 1, lx = rest[i as 0 | 1].rest.x * st.size + P[a]! * m * unit, lz = rest[i as 0 | 1].rest.z * st.size + P[a + 2]! * unit;
       // where the act would have it, in the world
       const wx = st.x + lx * c + lz * s, wz = st.z - lx * s + lz * c;
       let lift = 0;
+      // just come into view, or set down somewhere else altogether: they stand here, and reach for nowhere
+      if (fresh || Math.hypot(F.x - wx, F.z - wz) > 1.2 * unit) [F.x, F.z, F.a, F.step, F.ex, F.ez, F.ea] = [wx, wz, st.yaw, -1, 0, 0, 0];
       if (lock) {
         if (F.step < 0) {
           // it stays: the error is whatever the body has done since
