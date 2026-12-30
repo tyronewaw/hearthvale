@@ -44,6 +44,7 @@ describe('teaching (stroke / scold within 20 s)', () => {
     }
     expect(P.w.mischief).toBeCloseTo(0.1);
     const love = P.love;
+    sim.S.t += BALANCE.teachWindow + 1; // (a good while later)
     teach(sim, false);
     expect(P.love).toBeLessThan(love);
     expect(sim.drain().some((e) => e.k === 'toast' && /hurt/.test(e.msg))).toBe(true);

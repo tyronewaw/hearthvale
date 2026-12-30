@@ -64,7 +64,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (input, tour, village, building, phone, miracles, gather, buttons, palm, migration, menu, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (cards, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, menu, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -208,12 +208,13 @@ src/physics/  physics.ts  Rapier world: 64 chunk heightfields on the torus, thro
 src/input/    controls.ts (Black & White 2's mouse, wheel, pinch, twist, keys, carry, drawing), picking.ts (the ground, and what stands on it),
               gesture.ts (which blessing a drawn stroke is, and the shapes' pictures for Help and the toolbar)
 src/audio/    audio.ts  synthesised WebAudio sound effects and generative music (ported), Sound toggle
+  (All sound off silences everything, the wind and fire too, and it rests while the game is in another tab.)
   ambient.ts the sound of the place: wind, surf, leaves, birds, crickets, the fire (synthesised)
   voices.ts villager voice clips and pet sounds: per-villager pitch (pets by stage), distance and pan, gaps, Voices toggle
   voice-lines.json the voices, events and lines (one table for the recording sheet and the game)
 src/worlds.ts   the shelf of worlds not being played (IndexedDB), what the menu shows of one (`cardOf`), names; prefs.ts: small settings in localStorage
 src/ui/       menu.ts (the main menu and the menu in the game), settings.ts (what a setting is; the list itself is in main.ts), hud.ts (HUD, quest panel, toolbar, toasts, modals, win), icons.ts (drawn icons and pictures), styles.css,
-              conscience.ts (Glim and Pocket, the two small voices),
+              conscience.ts (Glim and Pocket, the two small voices), news.ts (lines waiting to be said; big news is never dropped), scale.ts (panels grow on big screens),
               petcard.ts (pet card + choose screen; portraits per species and stage from src/assets/ui)
 src/rack/     the test rack: moves.ts (the list of movements), stand.ts, main.ts
 src/main.ts   bootstrap, fixed-tick loop with speed ×1/2/4, event routing, window.__hv debug hook
@@ -310,6 +311,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     and `Rows` uploads only the part of an instance buffer in use. Instances use their chunk's nearest image, as the terrain does.
   - A tree changes model leaf by leaf by true distance from the eye (`grove()` in `foliage.ts`, the `card` attribute), so near and far lists overlap by a band and both must look alike: match a new near model with a far one as full.
   - A tree makes way for the camera only if it really covers the middle of the picture, and goes from the top down.
+  - Trees sink away in the last of the haze (`hazeAt` in `foliage.ts`, the bend included), so none stands on the planet's edge as a pale cut-out.
   - Slow work (shore distance, worn paths, borders) is a generator given a little time each frame (`spread.ts`). `stage.mjs` stops the clock, so there it all runs at once.
   - `GameRenderer.warm()` draws everything once behind the loading screen, hidden things included, so no shader is built in mid-game. A new material must exist by then; a new creature goes through `prepare`.
 - **Hashes are unsigned.** `hash2` returns a uint32, so always shift it with `>>>`, never `>>`. A signed shift makes negative indices into palette arrays.
@@ -339,12 +341,17 @@ legacy/       the 2D prototype (design reference; do not edit)
   are kept by turns, and a save that won't start brings up a card offering the last good one. Smoke section `rescue`.
 - **Building by hand** (phase 26, after Black & White 2). `State.hands` says who builds: `you`, `both` (you choose workplaces and roads, they also put up homes) or `them` (`stepElders` does it all).
   - **Roads** (`S.roads`, unwrapped points as numbers). `sim.net` is derived. People walk 1.45 times as fast on one (`moveTo` asks `byRoad`), doors turn to it (`facing`), and a home within `FRONT` counts 4 more fields.
+    A route always aims forward along the road (`byRoad`), at any slant, or walkers dither on it for ever; distances there are compared with a small margin because they are stored rounded.
     `ROAD.room` is the gap between a wall and a road everywhere, so a road that may be laid never shrinks a home. Trees and boulders keep off (`ROAD.verge`); the sea takes a road (`drown`).
   - **Sites** wait for wood: `Struct.got` is what has been brought (missing = all of it, as in older saves). Neighbours with nothing to do help (`Vill.help`, `load`). The logs you see at a site are the ones really there (`goods.ts`).
+  - **Workplaces keep going** (`workplaces.test.ts`). Foresters go `FOREST` tiles from their camp and plant on level ground too (`mayPlant`: off roads, fields and doorsteps), one for each felled when the wood is thin. Fishers stand on the bank.
+  - **A family moves together.** Put someone on another home and all who live with them follow, or nobody goes and a line says why (`settleIn` in `people.ts`).
   - **Limits.** You build within 4 tiles of your border, never on Red land, with at most 8 plots standing empty. `whyNot` gives the reason in words, for the ghost, the toast and `sim.build` alike.
   - **Looks.** Paving is worked out per pixel from `uRoad`: whole flagstones of all sizes, mossy where loved, black with embers where feared, swept in winter. `uLay` and `uFray` lay the newest road stone by stone.
     The ghost shows the tent, and faintly the house it could become; a farm's ghost shows its fields.
   - Old saves get no roads by themselves in `you` and `both`.
+- **Cards hold the game.** While Welcome, Help or the choice of creature is up the game waits and the keys belong to the card (`mindCards()` in main); Esc and H close Help. Nothing may cover the quest: smoke section `cards` checks it at several screen sizes.
+  Home, or a click on the villagers, flies back to the Hearth. If the browser has no room to save, a warning stays up with a button to save to a file (`ui.unsaved`).
 - **The main menu** (`ui/menu.ts`, `worlds.ts`, and the block above `resize()` in main). The game opens on a stitched banner over the player's own village; Esc, or the round Menu button, opens the same banner in the game, which waits.
   - What plays behind the title is a *copy*. The world itself lies in `stash` as text, and while there is a stash nothing is saved. `leaveTitle()` puts the real one back, to the second. It is always golden hour there (`titleShot`), and the creature stands to the front.
   - **A world is never lost.** The one being played stays in localStorage `hearthvale-v3` as before; all others are on the shelf. Beginning or opening another first shelves the current one, reads it back and compares it letter for letter (`putAway`),
@@ -457,6 +464,10 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Terrain triangles are split along B–D** ((x+1,z)→(x,z+1)) everywhere: the mesh, `hAt`, `surfaceY` and Rapier. A test checks the Rapier surface equals `surfaceY`.
 - **Water physics.** Bodies below `WATER_Y` get buoyancy and heavy damping, so they bob up. The first contact makes a splash. Villagers who land in water become swimmers and paddle to shore (sim `swimPlan`).
 - **The pet** follows the prototype's B&W2-style rules.
+  - **What the hand meant** is worked out in one place, `input/touch.ts`: one straight pass off its body is a slap at any ordinary speed, to and fro is a stroke, a bare click is a pat (friendly, teaches nothing).
+    Each act can be taught once (`Pet.told`). The sign over its head shows what it just did and drains over the time left to teach it.
+  - **Growing up** comes from care, banked up to a limit (`BALANCE.petAge`, `petCare`, `petCareMost`): about two hours looked after, four left alone. No fuss or feast hurries it.
+  - It takes only what touches it, and nothing when full (`petFull`). Food held out over it is eaten from the hand (`handFed` in main). Told to stay, it keeps to its rope.
   - Strokes and scolds teach the habit acted on within `BALANCE.teachWindow` (20 s): ×(1+0.4·L) or ×(1−0.35·L), kept within 0.1..5. L is the species' learn rate (the monkey's is 1.5), ×1.3 for a baby.
   - Two sightings of a blessing within 10 tiles teach that trick.
   - It never dies: needs only drive what it wants.
@@ -482,7 +493,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     Shield thrown is the same ring as a wall of air, which lays grass and wheat flat (`gust`, `nap.sweep`). Fire that meets a wall is a `snuff` (flares, then dark smoke), and fire that meets water a `douse` (steam).
     Meteors (`chiselled`, `pitted`) glow only where they face the way they fall. Fireworks take their colours in turn, or two running come out alike.
   - Using any miracle near the creature teaches it.
-- **Quests** are the prototype's chain plus new ones. "A real village" asks for goal/5 (200) and the last quest for the goal (1000). Each gives faith, and finishing them all shows the win screen (play continues).
+- **Quests** are the prototype's chain plus new ones. "A real village" asks for goal/5 (200) and the last quest for the goal (1000). Reaching the goal wins whatever quests are still open. Each gives faith, and finishing them all shows the win screen (play continues).
   - Quests have stable ids. Saves store `qv` (`QUEST_VERSION`); `remapQuest()` maps an index from an older chain to the same quest in today's chain (v2 saves and pre-phase-9 v3 saves use chain 1). New quests that land before the player's current one are skipped. When you change the chain, bump `QUEST_VERSION` and add the old id list to `CHAINS`.
 - **The pet pen** (phase 9) is a unique building (12 wood, no workers; `UNIQUE` in defs, also the Hearth). It needs a pet.
   - A tired pet within 30 tiles walks to the pen to sleep (unless it's told to Stay more than 8 tiles away). Asleep in the pen it rests ×`penRest` (2) and gains love.
@@ -576,6 +587,8 @@ legacy/       the 2D prototype (design reference; do not edit)
     60% of `rivalMax` (160) are under 48 (`rivalYoung`), so they hover between about 165 and 235; counting everyone would stop all births at once and the tribe would age and die out together. Every `rivalElderEvery` seconds their elder smooths a gentle slope near their Hearth (through `petLevel`/`safeReshape`).
   - **Winning them over.**
     - Belief grows per second with our homes within 12 tiles (by level and closeness) and our Shrines, and during festivals. It fades on its own, and faster near their Hearth (`beliefRate`).
+    - The same miracle wears thin on them, as on our own people (`redStale`, `redForget`): a home never joins for a minute of splashing.
+      Cruel ones turn those they strike against you (`Home.hurt`) and win those who watch by fear (`Home.fear`), so they join afraid. Their first festival waits until you have a miracle to answer it with.
     - Blessings within their radius + 4 add 15. A festival adds 15 to every Red home that can see us. The pet dancing, playing or casting nearby adds 6, and its mischief subtracts 6.
     - At 100 a home joins us with everyone in it.
     - Red villagers can be picked up only inside our influence (`inInfluence`: our homes 3 + level tiles, buildings 5, Hearth 8). Put down inside it, they join; Red wanderers standing in it join by chance.

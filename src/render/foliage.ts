@@ -421,6 +421,8 @@ export function snowy<T extends Material>(m: T, amount = 1, paint = false, from 
 
 /** How far away the thing you're looking at is (0 = never mind): trees standing between you and it thin out. */
 const clearView = { value: 0 };
+/** Where the haze begins and where it is all there is. */
+export const hazeAt = { value: new Vector2(60, 120) };
 /** The camera's own view, for the shadow pass, which draws from the sun's. */
 const eyeView = { value: new Matrix4() }, eyeProj = { value: new Matrix4() }, eyeAt = { value: new Vector3() };
 /** Between these two distances from the camera a tree turns from its fine model into its light one. */
@@ -466,13 +468,14 @@ function grove<T extends Material>(m: T, part: 'leaves' | 'wood' | 'woodshade' |
     sh.uniforms.uEyeProj = eyeProj;
     sh.uniforms.uEye = eyeAt;
     sh.uniforms.uSwap = swapAt;
+    sh.uniforms.uHazeAt = hazeAt;
     sh.uniforms.uBorn = wonderUniforms.uBorn;
     sh.uniforms.uNowT = groundUniforms.uTime;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
 uniform float uClear;
 uniform mat4 uEyeView, uEyeProj;
 uniform vec3 uEye;
-uniform vec2 uSwap;
+uniform vec2 uSwap, uHazeAt;
 uniform highp sampler2D uBorn;
 uniform float uNowT;
 ${cards ? 'attribute vec4 card;' : ''}`).replace('#include <morphtarget_vertex>', `#include <morphtarget_vertex>
@@ -487,7 +490,12 @@ ${cards ? 'attribute vec4 card;' : ''}`).replace('#include <morphtarget_vertex>'
       vec2 gap = max(abs(heart.xy) - body, 0.0) * lens;
       gone = smoothstep(0.32, 0.06, length(gap * vec2(1.3, 1.0))) * smoothstep(0.78, 0.55, far / uClear) * smoothstep(24.0, 18.0, uClear);
     }
-    ${shade ? '' : 'gone = max(gone, smoothstep(2.4, 1.3, far)); // nor should the camera ever be inside a crown'}
+    ${shade ? '' : `gone = max(gone, smoothstep(2.4, 1.3, far)); // nor should the camera ever be inside a crown
+#ifdef USE_FOG
+    // past where the haze has all but taken it, it sinks away: what the haze leaves is a flat cut-out on the planet's edge
+    vec2 off = instanceMatrix[3].xz - uBendFocus;
+    transformed *= 1.0 - smoothstep(0.72, 0.94, smoothstep(uHazeAt.x, uHazeAt.y, far + uBendK * dot(off, off) * uEyeView[1].z));
+#endif`}
     // it goes from the top down, so what is left is always a tree, only a shorter one
     float top = mix(1.75, -0.13, gone);
 ${cards ? `    bool light = card.w > 1.9;

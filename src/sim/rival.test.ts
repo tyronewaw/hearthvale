@@ -190,6 +190,7 @@ describe('winning them over', () => {
 describe('Red tribe life', () => {
   it('they hold festivals now and then: kindness counts double, and their homes grow faster', () => {
     const sim = redSim(), S = sim.S, red = S.homes.find((b) => b.tribe === 1)!;
+    S.best = 999; // (they wait until you have a miracle: reds.test.ts)
     S.rival!.festIn = 1;
     stepRival(sim, 1);
     expect(S.rival!.fest).toBe(BALANCE.rivalFestSeconds);

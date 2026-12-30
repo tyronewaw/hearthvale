@@ -4,7 +4,7 @@ import { BALANCE } from './balance';
 import { BMAX, TOOL, TOOLS, STRUCTS, isMiracle, type MiracleId, type StructKind, type ToolId } from './defs';
 import type { SimEvent } from './events';
 import { awe, dailyPower, harm, gainPower, givePower, prayerPower, stepBelief } from './belief';
-import { burst, costOf, domeAt, endPour, hasMiracle, loosed, rested, startPour, stepMiracles, stepPour, wetAt, type Pour } from './miracles';
+import { burst, costOf, toPour, domeAt, endPour, hasMiracle, loosed, rested, startPour, stepMiracles, stepPour, wetAt, type Pour } from './miracles';
 import { nudgeNature, stepNature, stepTier } from './nature';
 import { spreadTrees } from './flora';
 import { mark, stepLand } from './land';
@@ -228,20 +228,21 @@ export class Sim implements Ctx, PetCtx {
           this.emit({ k: 'ui' });
         }
     }
-    // Quests: each finished one gives faith; the last one wins the game (play on after).
+    // Quests: each finished one gives prayer power.
     if ((this.tm.q -= dt) <= 0) {
       this.tm.q = 0.5;
       while (S.q < QUESTS.length && QUESTS[S.q]!.ok(S)) {
         const Q = QUESTS[S.q]!;
         givePower(S, Q.r);
-        this.emit({ k: 'toast', msg: `Quest done: ${Q.t}` + (Q.r ? ` (+${Q.r} prayer power)` : '') });
+        this.emit({ k: 'toast', big: true, msg: `Quest done: ${Q.t}` + (Q.r ? ` (+${Q.r} prayer power)` : '') });
         this.emit({ k: 'sfx', id: 'magic' });
         S.q++;
         this.emit({ k: 'ui' });
-        if (S.q === QUESTS.length && !S.won) {
-          S.won = true;
-          this.emit({ k: 'win', pop: S.popNow, day: Math.floor(S.t / 150) + 1 });
-        }
+      }
+      // The goal counts as soon as the village gets there, whatever quests are still open.
+      if (S.popNow >= BALANCE.goal && !S.won) {
+        S.won = true;
+        this.emit({ k: 'win', pop: S.popNow, day: Math.floor(S.t / 150) + 1 });
       }
     }
     if (!S.hinted.flat && S.t > 150 * 0.5 && S.vills.filter((v) => v.type === 'settler' && v.tribe === 0).length >= 5 && blueHomes(S) <= 2) {
@@ -257,7 +258,8 @@ export class Sim implements Ctx, PetCtx {
     if (now === was) return;
     const more = Math.abs(now) > Math.abs(was) || now * was < 0;
     const names = TOOLS.filter((t) => t.side && t.side * now > 0 && (more ? t.tier! <= Math.abs(now) && (now * was < 0 || t.tier! > Math.abs(was)) : false)).map((t) => t.name);
-    this.emit({ k: 'toast', msg: more ? `${now > 0 ? 'A gift for a kind god' : 'A gift for a cruel god'}: ${names.join(' and ')}` : 'Your people are no longer sure what kind of god you are. A gift has left you' });
+    const gone = Math.abs(was) - Math.abs(now);
+    this.emit({ k: 'toast', big: true, msg: more ? `${now > 0 ? 'A gift for a kind god' : 'A gift for a cruel god'}: ${names.join(' and ')}` : 'Your people are no longer sure what kind of god you are. ' + (gone > 1 ? 'Two gifts have left you' : 'A gift has left you') });
     this.emit({ k: 'sfx', id: more ? 'gift' : 'fizzle' });
     this.emit({ k: 'gifts', tier: now, more });
     if (this.pour && this.may(this.pour.id)?.why === 'gift') this.pourStop();
@@ -286,7 +288,7 @@ export class Sim implements Ctx, PetCtx {
     if (!hasMiracle(S, id))
       return T.side ? { why: 'gift', msg: `${T.name} is a gift for a ${T.side > 0 ? 'kind' : 'cruel'} god` } : { why: 'people', msg: `${T.name} unlocks at ${T.need} villagers` };
     if (rested(S, id) < 1) return { why: 'rest', msg: `${T.name} is resting` };
-    if (S.faith < costOf(S, id) * (id === 'fest' ? 1 : BALANCE.miracles.least)) return { why: 'power', msg: 'Not enough prayer power yet' };
+    if (S.faith < toPour(S, id)) return { why: 'power', msg: 'Not enough prayer power yet' };
     return null;
   }
   private refuse(msg: string): false {
@@ -323,7 +325,9 @@ export class Sim implements Ctx, PetCtx {
   hurl(id: MiracleId): boolean {
     const no = this.may(id);
     if (no) return this.refuse(no.msg);
-    if (!this.pay(costOf(this.S, id))) return false;
+    const cost = costOf(this.S, id);
+    if (!this.sandbox && this.S.faith < cost) return this.refuse('Not enough prayer power to throw it yet, but you can hold the button to pour some');
+    if (!this.pay(cost)) return false;
     if (!this.sandbox) loosed(this.S, id);
     this.emit({ k: 'ui' });
     return true;
@@ -401,7 +405,7 @@ export class Sim implements Ctx, PetCtx {
     if (id === 'flat' || id === 'isle') {
       if (S.pet) watchLearn(this, id, vx, vy);
       awe(this, paid ? id + '!' : id, vx, vy, def.r + 7, B_AWE.bless, paid ? -1 : 1);
-      impress(this, vx, vy, def.r + 4, B_IMPRESS);
+      impress(this, vx, vy, def.r + 4, B_IMPRESS, id);
     }
     return true;
   }
@@ -578,7 +582,7 @@ export class Sim implements Ctx, PetCtx {
     const P = this.S.pet, pen = builtPen(this.S);
     if (!P) return false;
     if (!pen) {
-      this.emit({ k: 'toast', msg: 'Build a Pet pen first' });
+      this.emit({ k: 'toast', msg: 'Build a Creature pen first' });
       return false;
     }
     this.sendPet(...penBed(this, P, pen), `${P.name} trots home to its pen`);

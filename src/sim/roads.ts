@@ -28,8 +28,9 @@ export interface RoadNet {
   x: number[];
   y: number[];
   link: [number, number][][];
-  /** The point nearest each tile, or −1. */
+  /** The point nearest each tile, or −1, and all those within reach of it. */
   near: Int16Array;
+  round: Map<number, number[]>;
   /** Stretches of road by the tile their middle is on. */
   bits: Map<number, [number, number, number, number][]>;
   /** The way from everywhere to a point, worked out when it's first asked for. */
@@ -39,7 +40,7 @@ export interface RoadNet {
 }
 
 export function emptyNet(): RoadNet {
-  return { dist: new Float32Array(N * N).fill(FAR), x: [], y: [], link: [], near: new Int16Array(N * N).fill(-1), bits: new Map(), ways: new Map(), length: 0 };
+  return { dist: new Float32Array(N * N).fill(FAR), x: [], y: [], link: [], near: new Int16Array(N * N).fill(-1), round: new Map(), bits: new Map(), ways: new Map(), length: 0 };
 }
 
 /** The nearest point of any road to (x, y): how far, where, and which way the road runs there. */
@@ -103,8 +104,11 @@ export function buildNet(roads: readonly Road[]): RoadNet {
     if (!r) continue;
     net.dist[t] = r.d;
     let bd = 1e9;
+    const round: number[] = [];
+    net.round.set(t, round);
     for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) for (const n of at.get(idx((t % N) + i, ((t / N) | 0) + j)) ?? []) {
       const d = tdist(net.x[n]!, net.y[n]!, x, y);
+      if (d < REACH + 0.5) round.push(n);
       if (d < bd) [bd, net.near[t]] = [d, n];
     }
   }
@@ -132,7 +136,8 @@ export function wayTo(net: RoadNet, to: number): { next: Int16Array; d: Float32A
       }
       heap[i] = end;
     }
-    if (dist > d[a]!) continue;
+    // (`d` keeps fewer figures than `dist`, so the same way can look a hair longer than itself)
+    if (dist > d[a]! + 1e-4) continue;
     for (const [b, l] of net.link[a]!) {
       const e = dist + l;
       if (e >= d[b]! - 1e-6) continue;
@@ -157,11 +162,22 @@ export function wayTo(net: RoadNet, to: number): { next: Int16Array; d: Float32A
 /** Where to head next to get from (x, y) to (tx, ty) by road, if that's quicker than walking straight there. `on`: already on the road. */
 export function byRoad(net: RoadNet, x: number, y: number, tx: number, ty: number): { x: number; y: number; on: boolean } | null {
   if (!net.x.length) return null;
-  const straight = tdist(x, y, tx, ty), to = net.near[idx(Math.floor(tx), Math.floor(ty))]!, a = net.near[idx(Math.floor(x), Math.floor(y))]!;
-  if (straight < 3 || to < 0 || a < 0 || a === to) return null;
-  const way = wayTo(net, to), d = way.d[a]!, off = tdist(x, y, net.x[a]!, net.y[a]!);
-  if (d > 1e8 || off + d / ROAD.speed + tdist(net.x[to]!, net.y[to]!, tx, ty) > straight) return null;
-  const on = off < 0.6, n = way.next[a]!, m = on ? (way.next[n]! >= 0 ? way.next[n]! : n) : off < 1.1 ? n : a;
+  const straight = tdist(x, y, tx, ty), to = net.near[idx(Math.floor(tx), Math.floor(ty))]!, here = net.round.get(idx(Math.floor(x), Math.floor(y)));
+  if (straight < 3 || to < 0 || !here?.length) return null;
+  const way = wayTo(net, to), on = roadAt(net, x, y, 0.45) !== null;
+  // Head for the point that leaves least to walk (steps on grass count for more than steps on the road). Whichever it is,
+  // every step then leaves less, so nobody goes to and fro where roads meet or run side by side.
+  let m = -1, least = 1e9;
+  const weigh = (k: number, step: number) => {
+    const l = tdist(x, y, net.x[k]!, net.y[k]!) * step + way.d[k]!;
+    if (l < least - 1e-4) [least, m] = [l, k];
+  };
+  for (const k of here) {
+    const beside = on && tdist(x, y, net.x[k]!, net.y[k]!) < 0.75;
+    weigh(k, beside ? 1 : ROAD.speed);
+    if (beside) for (const [b] of net.link[k]!) weigh(b, 1);
+  }
+  if (least > 1e8 || least / ROAD.speed + tdist(net.x[to]!, net.y[to]!, tx, ty) > straight || (on && m === to)) return null;
   const dx = wd(x, net.x[m]!), dy = wd(y, net.y[m]!), l = Math.hypot(dx, dy) || 1;
   // (keeping to one side, so those coming the other way can pass)
   return { x: wrap(net.x[m]! - (dy / l) * 0.13), y: wrap(net.y[m]! + (dx / l) * 0.13), on };

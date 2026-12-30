@@ -46,7 +46,7 @@ export class Audio {
   }
 
   private get gain(): number {
-    return 0.625 * this.loud;
+    return this.on ? 0.625 * this.loud : 0;
   }
   get volume(): number {
     return this.loud;
@@ -54,7 +54,16 @@ export class Audio {
   set volume(v: number) {
     this.loud = Math.min(1, Math.max(0, v || 0));
     remember('hearthvale-volume', String(this.loud));
+    this.fade();
+  }
+  /** Bring the master fader to where it should be: right down when sound is off, or wind, surf and fire would play on. */
+  private fade(): void {
     if (this.master && this.ac) this.master.gain.setTargetAtTime(this.gain, this.ac.currentTime, 0.05);
+  }
+  /** The game is out of sight (another tab, or minimised), where it stands still: so does its sound. */
+  away(hidden: boolean): void {
+    if (!this.ac) return;
+    (hidden ? this.ac.suspend() : this.ac.resume()).catch(() => {});
   }
   get musical(): boolean {
     return this.tunes;
@@ -72,6 +81,7 @@ export class Audio {
       /* ignore */
     }
     if (this.on) this.unlock();
+    this.fade();
     return this.on;
   }
 

@@ -31,7 +31,8 @@ export interface MenuHost {
 type Page = 'worlds' | 'new' | 'settings' | 'how';
 type Item = { id: string; name: string; note?: string; go: () => void; page?: Page };
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** A name or any other words somebody typed, safe to set among HTML. */
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const folk = (n: number) => (n === 1 ? '1 villager' : `${n} villagers`);
 /** "Today, 14:02", "Yesterday, 09:30", "3 May, 20:15". */
 export function when(at: number, now = Date.now()): string {

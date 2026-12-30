@@ -6,11 +6,11 @@ import { createServer } from 'vite';
 
 const require = createRequire(import.meta.url);
 
-/** Open the game from source (with `save`, in the village of that save file). Returns the page, the errors it logs, and `finish()`, which closes everything and exits 1 on errors. */
-export async function openStage({ width = 1280, height = 800, scale = 1, query = '&seed=42&q=high', save = null, init = null, port = 4190 + Math.floor(Math.random() * 700) } = {}) {
+/** Open the game from source (with `save`, in the village of that save file; `sandbox: false` for a game with costs). Returns the page, the errors it logs, and `finish()`, which closes everything and exits 1 on errors. */
+export async function openStage({ width = 1280, height = 800, scale = 1, query = '&seed=42&q=high', save = null, init = null, sandbox = true, port = 4190 + Math.floor(Math.random() * 700) } = {}) {
   const { chromium } = require('playwright');
   mkdirSync('shots', { recursive: true });
-  const server = await createServer({ server: { port, strictPort: true, hmr: false }, logLevel: 'error' });
+  const server = await createServer({ server: { port, strictPort: true, hmr: false, fs: { strict: false } }, logLevel: 'error' });
   await server.listen();
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const errors = [];
@@ -32,10 +32,11 @@ export async function openStage({ width = 1280, height = 800, scale = 1, query =
     };
   });
   if (save) await page.addInitScript((s) => localStorage.setItem('hearthvale-v3', s), readFileSync(save, 'utf8'));
-  await page.goto(`http://localhost:${port}/?nohelp&sandbox&nopet${save ? '' : '&fresh'}&nosave${save ? query.replace(/&seed=\d+/, '') : query}`);
+  await page.goto(`http://localhost:${port}/?nohelp${sandbox ? '&sandbox' : ''}&nopet${save ? '' : '&fresh'}&nosave${save ? query.replace(/&seed=\d+/, '') : query}`);
   await page.waitForFunction(() => window.__hv?.sim, null, { timeout: 60000, polling: 100 });
-  await page.evaluate(() => window.__step(16));
-  await page.waitForFunction(() => window.__hv.ready, null, { timeout: 90000, polling: 100 }); // its first picture, with everything hidden shown at once, is over
+  // (nothing is drawn until everything has been drawn once behind the loading screen)
+  await page.evaluate(() => window.__step(1)); // (the first frame is what sets it all going)
+  await page.waitForFunction(() => window.__hv.ready, null, { timeout: 120000, polling: 100 });
   const finish = async () => {
     await browser.close();
     await server.close();

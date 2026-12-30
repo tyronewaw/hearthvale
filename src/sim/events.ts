@@ -21,7 +21,8 @@ export type SimEvent =
   /** You broke somebody's home. */
   | { k: 'wreck'; x: number; y: number }
   | { k: 'season'; season: number }
-  | { k: 'toast'; msg: string }
+  /** `big`: news that must be seen, however much else is waiting to be said. */
+  | { k: 'toast'; msg: string; big?: true }
   | { k: 'sfx'; id: string }
   | { k: 'spark'; x: number; y: number; kind: SparkKind; n: number }
   /** The pet took a lesson: it will do this more (good) or less. */

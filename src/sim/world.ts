@@ -92,6 +92,9 @@ export interface Home {
   tribe: Tribe;
   /** How won over a Red home is (0..100); it joins us at 100. */
   bel: number;
+  /** How much of that is dread, and when a miracle of yours last struck them (sim seconds). */
+  fear?: number;
+  hurt?: number;
   /** Which way its door faces (radians), once it has been put or turned that way; the next, bigger house may be turned to a new road. */
   turn?: number;
   next?: number;

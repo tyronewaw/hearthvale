@@ -41,7 +41,7 @@ describe('the pet pen', () => {
     expect(sim.S.structs.find((s) => s.k === 'pen')!.got).toBe(0);
     sim.drain();
     expect(sim.build('pen', 40, 40)).toBe(false);
-    expect(sim.drain().some((e) => e.k === 'toast' && /already have a Pet pen/.test(e.msg))).toBe(true);
+    expect(sim.drain().some((e) => e.k === 'toast' && /already have a Creature pen/.test(e.msg))).toBe(true);
   });
 
   it('gives no job to a villager dropped on it', () => {
