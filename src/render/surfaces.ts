@@ -141,7 +141,7 @@ export const builtDepth = extendShader(bent(new MeshDepthMaterial()), 'built', (
 vCut = -9.0;
 #ifdef USE_INSTANCING_COLOR
   float built = floor(instanceColor.r * 0.5);
-  if (built > 0.5) vCut = position.y - (built - 1.0) / 64.0 + (sin(floor(atan(position.x, position.z) * 3.5) * 12.9) * 0.05 + sin(position.x * 9.0 + position.z * 7.0) * 0.03);
+  if (built > 0.5) vCut = position.y - (built - 1.0) / 64.0 + (sin(floor(atan(position.x, position.z) * 3.5) * 12.9) * 0.018 + sin(position.x * 9.0 + position.z * 7.0) * 0.014);
 #endif`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${CUT_VERTEX}`).replace('#include <map_fragment>', 'if (vCut > 0.0) discard;\n#include <map_fragment>');
 });
@@ -187,7 +187,7 @@ ${tribe ? 'vCut = -9.0;' : ''}
 ${tribe ? `  float built = floor(instanceColor.r * 0.5);
   vec3 dye = vec3(instanceColor.r - built * 2.0, instanceColor.gb);
   // some bays go up ahead of others
-  vCut = built > 0.5 ? position.y - (built - 1.0) / 64.0 + (sin(floor(atan(position.x, position.z) * 3.5) * 12.9) * 0.05 + sin(position.x * 9.0 + position.z * 7.0) * 0.03) : -9.0;
+  vCut = built > 0.5 ? position.y - (built - 1.0) / 64.0 + (sin(floor(atan(position.x, position.z) * 3.5) * 12.9) * 0.018 + sin(position.x * 9.0 + position.z * 7.0) * 0.014) : -9.0;
   // painted patterns are tinted dab by dab, in the fragment shader
   if (tint > 0.5) {
     if (surf.z > 8.5) vTribe = dye;
@@ -241,10 +241,10 @@ ${tribe ? '  if (vCut > -1.0 && vCut > texture(uSurf, vec3(vSurfUv * 0.5, 0.0)).
       surfSlope = (s.ba - 0.502) * 2.0;
       surfRelief = is.z;
       // no two houses are quite the same: this one's thatch is newer, that one's walls were daubed with redder earth
-      if (k == 1) diffuseColor.rgb *= mix(vec3(1.10, 1.03, 0.90), vec3(0.84, 0.80, 0.78), vHouse);
+      if (k == 1) diffuseColor.rgb *= mix(vec3(1.10, 1.03, 0.90), vec3(0.93, 0.88, 0.82), vHouse);
       if (k == 4) diffuseColor.rgb *= mix(vec3(1.06, 1.02, 0.97), vec3(0.98, 0.84, 0.72), fract(vHouse * 7.0));
       // old straw greys where the weather gets at it, and stone catches lichen
-      if (k == 1) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.333))) * vec3(1.10, 1.0, 0.86), smoothstep(0.52, 0.70, big) * 0.4);
+      if (k == 1) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.333))) * vec3(1.10, 1.0, 0.86), smoothstep(0.52, 0.70, big) * 0.16);
       if (k == 3) diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.90, 1.02, 0.66), smoothstep(0.54, 0.68, big) * 0.6);
       if (k == 9) {
         float paint = texture(uSurf, vec3(vSurfUv, 7.0)).r;

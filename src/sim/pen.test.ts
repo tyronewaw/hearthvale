@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { BALANCE, RULES } from './balance';
 import { QUEST_VERSION } from './defs';
-import { finishAct, petLevel, petRise, startAct } from './pet';
+import { BULK, finishAct, penBed, petLevel, petRise, stakeOf, startAct } from './pet';
 import { QUESTS, remapQuest } from './quests';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
 import { isWater, slopeOk, tileFlat } from './terrain';
-import { centreX, centreY, land, mkV, placeStruct } from './village';
+import { centreX, centreY, girthOf, land, mkV, newHome, placeStruct, wayOf } from './village';
 import { emptyState } from './worldgen';
 import { DAY, TICK, idx, tdist } from './world';
 
@@ -62,7 +62,7 @@ describe('the pet pen', () => {
     const inPen = () => P.act?.id === 'sleep' && P.act.ph === 'do';
     expect(run(sim, 30, inPen)).toBe(true);
     expect(P.act!.pen).toBe(true);
-    expect(tdist(P.x, P.y, centreX(pen), centreY(pen))).toBeLessThan(0.5);
+    expect(tdist(P.x, P.y, ...penBed(sim, P, pen))).toBeLessThan(0.4); // in the straw of the barn
     const e0 = P.need.energy;
     run(sim, 2);
     expect(P.need.energy - e0).toBeCloseTo(2 * BALANCE.petSleep * BALANCE.penRest, 0);
@@ -71,14 +71,58 @@ describe('the pet pen', () => {
     expect(far.fert).toBe(0);
   });
 
+  it.each([[70, 0.5], [400, 0.78]])('one too big for the barn (xp %i) lies in front of it, whole, and rests as well', (xp, bulk) => {
+    for (let turn = 0; turn < 4; turn++) {
+      const sim = penSim(24 + turn, 15 + turn * 4), P = sim.S.pet!, pen = placeStruct(sim, 'pen', 20, 20, 1);
+      pen.turn = (turn * Math.PI) / 2;
+      P.xp = xp;
+      P.need = { food: 100, energy: 10, fun: 100 };
+      expect(run(sim, 40, () => P.act?.id === 'sleep' && P.act.ph === 'do')).toBe(true);
+      const dx = P.x - centreX(pen), dy = P.y - centreY(pen), way = wayOf(pen);
+      expect(dx * Math.sin(way) + dy * Math.cos(way)).toBeGreaterThan(bulk); // the barn's mouth is at the middle
+      expect(Math.abs(dx * Math.cos(way) - dy * Math.sin(way))).toBeLessThan(0.5);
+      const e0 = P.need.energy;
+      run(sim, 2);
+      expect(P.need.energy - e0).toBeCloseTo(2 * BALANCE.petSleep * BALANCE.penRest, 0);
+    }
+  });
+
+  it.each([70, 400])('finds another side of the barn to lie on when a home stands in front (xp %i)', (xp) => {
+    for (let turn = 0; turn < 4; turn++) {
+      const sim = penSim(16, 16), P = sim.S.pet!, pen = placeStruct(sim, 'pen', 20, 20, 1);
+      pen.turn = (turn * Math.PI) / 2;
+      P.xp = xp;
+      const way = wayOf(pen), hx = Math.round(centreX(pen) + Math.sin(way) * 2 - 0.5), hy = Math.round(centreY(pen) + Math.cos(way) * 2 - 0.5);
+      const home = newHome(sim, hx, hy, 2);
+      P.need = { food: 100, energy: 10, fun: 100 };
+      expect(run(sim, 40, () => P.act?.id === 'sleep' && P.act.ph === 'do')).toBe(true);
+      expect(tdist(P.x, P.y, centreX(pen), centreY(pen))).toBeLessThan(2.4); // by its barn, not where it stopped
+      const [x, y, girth] = girthOf(home);
+      expect(tdist(P.x, P.y, x, y)).toBeGreaterThan(girth + BULK[xp > 160 ? 2 : 1]! - 0.1);
+    }
+  });
+
   it('Pen sends the pet home to stay there', () => {
     const sim = penSim(30, 30), P = sim.S.pet!;
     expect(sim.penPet()).toBe(false); // nothing built yet
     placeStruct(sim, 'pen', 20, 20, 1);
     expect(sim.penPet()).toBe(true);
     expect(P.mode).toBe('stay');
-    expect(P.post).toEqual([21, 21]); // the middle of the 2×2 pen
+    expect(P.post).toEqual(penBed(sim, P, sim.S.structs.find((s) => s.k === 'pen')!));
+    expect(tdist(P.post![0], P.post![1], 21, 21)).toBeLessThan(0.5); // a little one lies in the barn
   });
+});
+
+it.each([0, 100, 200])('is held by a stake out in the open, and by none at home in its pen (xp %i)', (xp) => {
+  const sim = penSim(26, 26), P = sim.S.pet!;
+  P.xp = xp;
+  expect(sim.build('pen', 20, 20)).toBe(true);
+  sim.S.structs.find((s) => s.k === 'pen')!.prog = 1;
+  sim.sendPet(30, 30);
+  expect(stakeOf(sim.S, P)).toEqual([30, 30]);
+  sim.penPet();
+  expect(P.mode).toBe('stay');
+  expect(stakeOf(sim.S, P)).toBeNull();
 });
 
 describe('new tricks', () => {

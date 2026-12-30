@@ -52,7 +52,7 @@ import { ON_OFF } from './ui/settings';
 import { recall, remember } from './prefs';
 import { Worlds, browserStore, cardOf, nameFor, nameOf as worldName, newId, type WorldCard } from './worlds';
 import { PetCard } from './ui/petcard';
-import { HNAME, PET_STAGE_SCALE, keen, lesson, openGround, petFull, petStage, taught, wronged, type Habit } from './sim/pet';
+import { HNAME, PET_STAGE_SCALE, keen, lesson, openGround, petFull, petStage, stakeOf, taught, wronged, type Habit } from './sim/pet';
 import type { Held, Home, Struct, Vill } from './sim/world';
 
 /** Debug and test hook used by scripts/smoke.mjs. */
@@ -2114,7 +2114,7 @@ function frame(now: number): void {
     miracle: isMiracle(tool) && !sendMode && !controls.drawing ? { id: tool, ready: !!sim.pour || !sim.may(tool) } : null, pour: sim.pour,
     aim: lit(), palm: sim.hand.palm, astray: reaching.out > 0,
     whirl: controls.gathering && hover ? { x: hover.x, z: hover.z, r: gatherRadius(sim.S) } : null,
-    leash: P?.mode === 'follow' ? 'hand' : P?.mode === 'stay' && P.post ? [P.post[0], P.post[1]] : null, flyers: physics?.poses() ?? [],
+    leash: P?.mode === 'follow' ? 'hand' : P ? stakeOf(sim.S, P) : null, flyers: physics?.poses() ?? [],
   });
   if (sitting && R.draw && --sitting === 0) portrait();
   for (const l of R.landed.splice(0)) {

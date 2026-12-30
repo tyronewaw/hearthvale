@@ -104,6 +104,8 @@ const ROOM = 0.32, CLOSE = 0.15;
 const INDOORS = [0.12, 0.18, 0.32, 0.52, 0.56, 0.66, 0.8];
 /** Distance from the camera within which villagers get each model but the last, and are worked out frame by frame. */
 const LOD = [7, 15, 30], LIVELY = 17, SHADED = 17;
+/** From this far off the soft shadow under somebody is a pixel or two: it has drawn in to nothing by then. */
+const BLOB_FAR = 125;
 /** Beyond this far from the camera nobody makes room for anybody, or stops to talk. */
 const CROWDED = 42;
 
@@ -188,7 +190,7 @@ export class Villagers {
     let parts = body === MAN || body === WOMAN ? (r(9) < 0.58 || priest ? PART.outfitA : PART.outfitB) : PART.outfitA;
     parts |= r(12) < 0.55 ? PART.hairA : PART.hairB;
     if ((body === MAN && r(13) < 0.6) || (body === ELDER && r(13) < 0.85)) parts |= PART.beard;
-    if (r(14) < (cold ? 0.85 : body === MAN ? 0.2 : body === ELDER ? 0.45 : 0.5) && body !== WOMAN && body !== CHILD) parts |= PART.wrap;
+    if (r(14) < (cold ? 0.9 : body === ELDER || body === GRANNY ? 0.5 : 0.45) && body !== CHILD) parts |= PART.wrap;
     if (r(15) < 0.6) parts |= PART.trinket;
     const old = body === ELDER || body === GRANNY;
     return {
@@ -445,9 +447,10 @@ export class Villagers {
         if (seen) drawn[level]!++;
         this.folk.add(B, look, level, seen, slices);
       }
-      // a soft shadow where they touch the ground
-      if (wet) L.makeScale(0, 0, 0);
-      else L.compose(v3.set(wx, ground + 0.02, wz), qa.identity(), s3.setScalar(f.pose ? 0.7 * (f.s ?? 1) : clip === 'sit' || clip === 'warm' || clip === 'bow' || clip === 'kneel' ? 1.25 : 1));
+      // a soft shadow where they touch the ground, for as long as there is anything of it to see
+      const shade = Math.min(1, (BLOB_FAR - f.d) / 25);
+      if (wet || shade <= 0) continue;
+      L.compose(v3.set(wx, ground + 0.02, wz), qa.identity(), s3.setScalar(shade * (f.pose ? 0.7 * (f.s ?? 1) : clip === 'sit' || clip === 'warm' || clip === 'bow' || clip === 'kneel' ? 1.25 : 1)));
       this.blobs.setMatrixAt(n++, L);
     }
     this.folk?.flush();

@@ -8,6 +8,8 @@ import { isWater } from '../sim/terrain';
 import { idx, season, tdist, wd, wrap, type State, type Struct } from '../sim/world';
 import { bent } from './bend';
 import { sight } from './casters';
+import { homeYaw } from './buildings';
+import { CLAY_HOMES, eavesOf, HOMES } from './housemodels';
 import { worldMat } from './materials';
 import { TRIBE_BLUE, TRIBE_RED } from './models';
 import { CELL, Sprites } from './sprites';
@@ -159,10 +161,12 @@ export class Effects {
         if (!(S.fest > 0) && !theirs) continue;
         const fade = Math.min(1, (theirs ? redFest : S.fest) / 2), cols = theirs ? FLAG_RED : FLAG;
         const cx = fx + wd(fx, b.x + 0.5), cz = fz + wd(fz, b.y + 0.5), gy = standY(S, b.x + 0.5, b.y + 0.5);
-        const rr = 0.39 + b.lv * 0.08, h = 0.35 + b.lv * 0.05, n = 6;
-        for (let i = 0; i < n; i++) {
-          const t = (i / n) * Math.PI * 2 + b.id, u = ((i + 1) / n) * Math.PI * 2 + b.id;
-          this.bunting(a.set(cx + Math.cos(t) * rr, gy + h, cz + Math.sin(t) * rr), b2.set(cx + Math.cos(u) * rr, gy + h, cz + Math.sin(u) * rr), 0.05, cols, b.id + i, fade, time, 0.15);
+        const ring = eavesOf((b.clay ? CLAY_HOMES : HOMES)[b.lv]!), way = homeYaw(b), cos = Math.cos(way), sin = Math.sin(way);
+        const hang = (v: Vector3, [x, y, z]: [number, number, number]) => v.set(cx + x * cos + z * sin, gy + y, cz + z * cos - x * sin);
+        for (let i = 0; i < ring.length; i++) {
+          hang(a, ring[i]!);
+          hang(b2, ring[(i + 1) % ring.length]!);
+          this.bunting(a, b2, 0.08 * a.distanceTo(b2), cols, b.id + i, fade, time, 0.15);
         }
       }
       for (const s of S.structs) {
