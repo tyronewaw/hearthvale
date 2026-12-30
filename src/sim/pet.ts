@@ -61,6 +61,10 @@ export interface PetAct {
   trick?: Trick;
   /** Sleeping in the pet pen. */
   pen?: boolean;
+  /** It has been praised or scolded for this already. */
+  taught?: true;
+  /** Only stepping clear of a wall before it rests. */
+  aside?: true;
 }
 
 export interface Pet {
@@ -90,6 +94,10 @@ export interface Pet {
   trickCD: number;
   /** Seconds left of standing or sitting about, before it thinks of something else to do. */
   calm?: number;
+  /** How much growing your care can still do for it today (`BALANCE.petCare`). */
+  care?: number;
+  /** When it was last taught something (sim seconds). */
+  told?: number;
 }
 
 export function mkPet(kind: PetKind, name: string, x: number, y: number): Pet {
@@ -112,6 +120,15 @@ export function fixPet(P: Pet): void {
 }
 
 export const petStage = (P: Pet): number => (P.xp >= BALANCE.petGrand ? 2 : P.xp >= BALANCE.petYoung ? 1 : 0);
+
+/** Being looked after helps it grow, up to what a day's care can do. */
+function care(P: Pet, n: number): void {
+  const g = Math.min(n, P.care ?? BALANCE.petCareMost);
+  P.care = (P.care ?? BALANCE.petCareMost) - g;
+  P.xp += g;
+}
+/** It has eaten all it wants. */
+export const petFull = (P: Pet): boolean => P.need.food >= BALANCE.petFull;
 
 /** Kind (> 0.6), cheeky (< -0.4) or balanced: helpful habits against mischief. */
 export function alignment(P: Pet): number {
@@ -147,6 +164,9 @@ function petCentre(c: PetCtx, P: Pet): [number, number, number] {
   if (P.mode === 'follow' && c.handGround) return [c.handGround[0], c.handGround[1], 6];
   return [P.x, P.y, 14];
 }
+
+/** It is on its rope (told to stay, or following): how far from the middle it may go for something. A free creature goes where it likes. */
+const rope = (c: PetCtx, P: Pet): number => (P.mode === 'free' || (P.mode === 'follow' && !c.handGround) ? 1e9 : 8);
 
 function nearestV(S: State, x: number, y: number, r: number, f?: (v: Vill) => boolean): Vill | null {
   let best: Vill | null = null, bd = r;
@@ -231,7 +251,7 @@ function trickTarget(c: PetCtx, t: Trick, cx: number, cy: number, r: number): { 
     const f = S.structs.find((s) => s.k === 'farm' && tdist(s.x, s.y, cx, cy) < r) ?? S.homes.find((b) => tdist(b.x, b.y, cx, cy) < r);
     return f ? { tile: [f.x, f.y] } : null;
   }
-  if (t === 'fest') return H ? { tile: [wrap(H.x + 1), wrap(H.y + 1)] } : null;
+  if (t === 'fest') return H && tdist(H.x, H.y, cx, cy) < rope(c, S.pet!) - 1 ? { tile: [wrap(H.x + 1), wrap(H.y + 1)] } : null;
   if (t === 'flat') return at(findTile(c, cx, cy, Math.min(r, 10), (x, y) => levelSpot(c, x, y)));
   if (t === 'isle') return at(findTile(c, cx, cy, Math.min(r, 10), (x, y) => riseSpot(c, x, y)));
   let best: { tile: [number, number]; s: number } | null = null, bd = r;
@@ -324,7 +344,7 @@ export function startAct(c: PetCtx, id: PetActId): void {
     else tgt = findTile(c, cx, cy, r, (x, y) => S.flower[idx(x, y)]! > 0);
     if (!tgt && S.food > 10) {
       // the Hearth's store, or the trough in the pen, whichever is nearer
-      const feed = [H, builtPen(S)].filter((s): s is NonNullable<typeof s> => !!s && tdist(s.x, s.y, cx, cy) < r + 4)
+      const feed = [H, builtPen(S)].filter((s): s is NonNullable<typeof s> => !!s && tdist(s.x, s.y, cx, cy) < Math.min(r + 4, rope(c, P)))
         .sort((p, q) => tdist(p.x, p.y, P.x, P.y) - tdist(q.x, q.y, P.x, P.y))[0];
       if (feed) {
         tgt = [feed.x, feed.y];
@@ -338,7 +358,7 @@ export function startAct(c: PetCtx, id: PetActId): void {
     if (pen && tdist(centreX(pen), centreY(pen), P.x, P.y) < 30 && (!post || tdist(centreX(pen), centreY(pen), post[0], post[1]) < 8)) {
       tgt = [pen.x, pen.y];
       a.pen = true;
-    } else tgt = nightF(S.t) > 0.5 && H && tdist(H.x, H.y, P.x, P.y) < 12 ? [wrap(H.x + 1), wrap(H.y + 1)] : [Math.floor(P.x), Math.floor(P.y)];
+    } else tgt = nightF(S.t) > 0.5 && H && tdist(H.x, H.y, P.x, P.y) < 12 && tdist(H.x, H.y, cx, cy) < rope(c, P) - 1 ? [wrap(H.x + 1), wrap(H.y + 1)] : [Math.floor(P.x), Math.floor(P.y)];
     a.t = 999;
   } else if (id === 'play') {
     const v = nearestV(S, cx, cy, r, (o) => o.type !== 'worker');
@@ -349,7 +369,7 @@ export function startAct(c: PetCtx, id: PetActId): void {
     a.t = 8;
   } else if (id === 'help') {
     if (k === 'sheep') {
-      let bd = 1e9;
+      let bd = rope(c, P);
       for (const s of S.structs)
         if (s.k === 'farm' && s.prog >= 1) {
           const d = tdist(s.x, s.y, cx, cy);
@@ -367,7 +387,8 @@ export function startAct(c: PetCtx, id: PetActId): void {
         }
       }
     } else if (k === 'monkey') tgt = findTile(c, cx, cy, r, (x, y) => S.tree[idx(x, y)]! > 0);
-    else if (H) tgt = [H.x, H.y];
+    // (an egg is laid by the Hearth, or where it was told to stay)
+    else tgt = H && tdist(H.x, H.y, cx, cy) < rope(c, P) - 1 ? [H.x, H.y] : findTile(c, cx, cy, Math.min(r, 4), (x, y) => land(x, y) && !c.bmap[idx(x, y)]);
     a.t = 3;
   } else if (id === 'plant') {
     tgt = findTile(c, cx, cy, Math.min(r, 8), (x, y) => land(x, y) && !tileFlat(S, x, y));
@@ -476,20 +497,20 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
         S.tree[t] = 0;
         c.emit({ k: 'flora', tiles: [t] });
         P.carry = 1;
-        const d = S.structs.filter((s) => s.k === 'hearth' || s.k === 'lumber').sort((p, q) => tdist(p.x, p.y, P.x, P.y) - tdist(q.x, q.y, P.x, P.y))[0];
+        const [cx, cy] = petCentre(c, P);
+        const d = S.structs.filter((s) => (s.k === 'hearth' || s.k === 'lumber') && tdist(centreX(s), centreY(s), cx, cy) < rope(c, P)).sort((p, q) => tdist(p.x, p.y, P.x, P.y) - tdist(q.x, q.y, P.x, P.y))[0];
         if (d) {
           P.act = { ...a, step: 1, ph: 'go', tx: wrap(centreX(d)), ty: wrap(centreY(d) + sizeOf(d) / 2 + 0.2), tile: [d.x, d.y], t: 1.5, go: 0 };
           return 'keep';
         }
-        P.carry = null;
-      } else {
-        P.carry = null;
-        const g = st === 2 ? 6 : 4;
-        S.wood += g;
-        S.stat.woodIn += g;
-        msg = `${P.name} fetched wood`;
-        spark(c, P.x, P.y, 'spark', 6);
+        // (no store within its rope: people come for the wood)
       }
+      P.carry = null;
+      const g = st === 2 ? 6 : 4;
+      S.wood += g;
+      S.stat.woodIn += g;
+      msg = `${P.name} fetched wood`;
+      spark(c, P.x, P.y, 'spark', 6);
     } else {
       const g = st === 2 ? 1.5 : st === 0 ? 0.5 : 1;
       givePower(S, 12 * g);
@@ -575,13 +596,12 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
     n.fun = Math.min(100, n.fun + 30);
     spark(c, P.x, P.y, 'bang', 1);
   } else if (a.id === 'poop') S.poos.push({ x: P.x, y: P.y, t: 30 });
-  P.xp += a.id === 'eat' ? 3 : 2;
   if (a.id === 'trick' && P.trickCD === BALANCE.trickCooldown) awe(c, 'trick', P.x, P.y, 10, BALANCE.awe.trick, 1);
   else if (a.id === 'help' || a.id === 'mischief') awe(c, 'pet' + a.id, P.x, P.y, 6, BALANCE.awe.pet * 0.7, a.id === 'help' ? 1 : -1);
   // the Red tribe notice: a kind pet impresses them, a naughty one puts them off
-  if (a.id === 'dance' || a.id === 'play' || (a.id === 'trick' && P.trickCD === BALANCE.trickCooldown)) impress(c, P.x, P.y, 6, BALANCE.impressPet);
+  if (a.id === 'dance' || a.id === 'play' || (a.id === 'trick' && P.trickCD === BALANCE.trickCooldown)) impress(c, P.x, P.y, 6, BALANCE.impressPet, 'pet' + a.id);
   else if (a.id === 'mischief') impress(c, P.x, P.y, 6, -BALANCE.impressPet);
-  if ((HABITS as readonly string[]).includes(a.id)) P.last = { id: a.id as Habit, t: S.t };
+  if (!a.taught && (HABITS as readonly string[]).includes(a.id)) P.last = { id: a.id as Habit, t: S.t };
   if (msg) toast(c, msg);
   if (a.id !== 'mischief' && a.id !== 'sleep') return;
   P.act = { ...a, step: 1, ph: 'do', t: a.id === 'sleep' ? BALANCE.petRise[P.stage]! : BALANCE.petGloat };
@@ -596,7 +616,8 @@ export function stepPet(c: PetCtx, dt: number): void {
   P.px = P.x;
   P.py = P.y;
   P.age += dt;
-  P.xp += dt * 0.01;
+  P.xp += dt * BALANCE.petAge;
+  P.care = Math.min(BALANCE.petCareMost, (P.care ?? BALANCE.petCareMost) + dt * BALANCE.petCare);
   if (P.trickCD > 0) P.trickCD -= dt;
   if (c.petting > 0) {
     // under the hand: it stands still for it
@@ -657,7 +678,8 @@ export function stepPet(c: PetCtx, dt: number): void {
   }
   if ((A.id === 'play' || (A.id === 'mischief' && P.kind === 'monkey')) && A.v !== undefined && A.ph === 'go') {
     const v = S.vills.find((o) => o.id === A.v);
-    if (v) {
+    const [mx, my] = petCentre(c, P);
+    if (v && tdist(v.x, v.y, mx, my) < rope(c, P)) {
       A.tx = v.x;
       A.ty = v.y;
     }
@@ -720,11 +742,28 @@ export function stepPet(c: PetCtx, dt: number): void {
     if (A.id === 'play' && R.next() < dt * 2) spark(c, P.x, P.y, 'heart', 1);
     if (A.t <= 0 && finishAct(c, A) !== 'keep') {
       P.act = null;
+      // it doesn't stand about half inside a wall: a step or two to open ground first
+      if (!A.aside && !A.pen && inWall(c, P)) {
+        const [ox, oy] = openGround(c, P, P.x, P.y);
+        P.act = { id: 'wander', ph: 'go', tx: ox, ty: oy, t: 0.1, tile: [Math.floor(ox), Math.floor(oy)], go: 0, aside: true };
+        return;
+      }
       const [least, most] = BALANCE.petCalm;
-      P.calm = (least + (most - least) * R.next()) * [0.7, 1, 1.3][petStage(P)]! * (A.id === 'wander' ? 0.6 : A.id === 'poop' ? 0.2 : 1);
+      P.calm = (least + (most - least) * R.next()) * [0.9, 1.05, 1.3][petStage(P)]! * (A.id === 'wander' && !A.aside ? 0.6 : A.id === 'poop' ? 0.2 : 1);
     }
   }
   greet(c, P, dt);
+}
+
+/** Some of its body is inside a building. */
+function inWall(c: PetCtx, P: Pet): boolean {
+  for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
+    const b = c.bmap[idx(Math.floor(P.x) + i, Math.floor(P.y) + j)];
+    if (!b || (b.kind === 'struct' && b.k === 'pen')) continue;
+    const [bx, by, g] = girthOf(b);
+    if (tdist(P.x, P.y, bx, by) < g + BULK[petStage(P)]!) return true;
+  }
+  return false;
 }
 
 /** Villagers wave at the pet as it passes. */
@@ -755,9 +794,18 @@ export function petHolds(S: State): number | null {
 export function lesson(S: State): Habit | null {
   const P = S.pet;
   if (!P) return null;
-  if (P.act && (HABITS as readonly string[]).includes(P.act.id) && P.act.ph === 'do') return P.act.id as Habit;
+  if (P.act && (HABITS as readonly string[]).includes(P.act.id) && P.act.ph === 'do') return P.act.taught ? null : P.act.id as Habit;
   return P.last && S.t - P.last.t < BALANCE.teachWindow ? P.last.id : null;
 }
+
+/** How much of the time to teach it that is left: 1 while it is still at it, 0 when there is nothing to teach. */
+export function lessonLeft(S: State): number {
+  const P = S.pet;
+  if (!lesson(S)) return 0;
+  return P!.act?.ph === 'do' && (HABITS as readonly string[]).includes(P!.act.id) ? 1 : 1 - (S.t - P!.last!.t) / BALANCE.teachWindow;
+}
+/** A scold now would be for nothing: it has done nothing lately, and hasn't just been told about something. */
+export const wronged = (S: State): boolean => !lesson(S) && (S.pet?.told === undefined || S.t - S.pet.told > BALANCE.teachWindow);
 
 /** How strong a habit would be after a stroke or scold: L = species learn rate, ×1.3 for babies, `how` much of a stroke. */
 export function taught(P: Pet, h: Habit, good: boolean, how = 1): number {
@@ -772,15 +820,19 @@ export const keen = (w: number) => (w >= 1 ? Math.min(1, Math.log(w) / Math.log(
  * Stroke (good) or scold (bad). Within 20 s of a habit, it strengthens or weakens that
  * habit (the prototype's teach): ×(1 + 0.4·L) or ×(1 − 0.35·L), L = species learn rate,
  * ×1.3 for babies. `how` is how much of a stroke it was (a long rub teaches up to 1.5×).
- * Returns the habit taught, if any.
+ * Each thing it does can be taught once. Returns the habit taught, if any.
  */
 export function teach(c: PetCtx, good: boolean, how = 1): Habit | null {
   const S = c.S, P = S.pet;
   if (!P) return null;
-  const recent = lesson(S);
+  const recent = good && how < 0.5 ? null : lesson(S), unfair = wronged(S);
+  if (recent) {
+    P.told = S.t;
+    if (P.act?.id === recent && P.act.ph === 'do') P.act.taught = true; // (one it is only setting out to do is a new lesson)
+  }
   if (recent) c.emit({ k: 'lesson', habit: recent, good });
   if (good) {
-    P.xp += 3 * how;
+    care(P, 3 * how);
     P.love = Math.min(100, P.love + 8 * how);
     P.need.fun = Math.min(100, P.need.fun + 6);
     S.stat.strokes++;
@@ -800,7 +852,7 @@ export function teach(c: PetCtx, good: boolean, how = 1): Habit | null {
     if (recent) {
       P.w[recent] = taught(P, recent, false, how);
       P.last = null;
-    } else toast(c, `${P.name} looks hurt. It wasn't doing anything wrong`);
+    } else if (unfair) toast(c, `${P.name} looks hurt. It wasn't doing anything wrong`);
   }
   if (P.act && P.act.id === 'sleep') P.act = P.act.ph === 'do' ? { ...P.act, step: 1, t: BALANCE.petRise[P.stage]! } : null;
   return recent;
@@ -812,7 +864,7 @@ export function watchLearn(c: PetCtx, id: Trick, vx: number, vy: number): void {
   if (!P || !inPlay(id) || tdist(P.x, P.y, vx, vy) > 10) return;
   const h: Habit = id === 'verdant' || id === 'water' ? 'plant' : id === 'fire' ? 'mischief' : 'help';
   P.w[h] = Math.min(5, P.w[h] + 0.15 * PETS[P.kind].learn);
-  P.xp += 2;
+  care(P, 2);
   P.seen[id] = (P.seen[id] ?? 0) + 1;
   const nm = TRICK_NAME[id], build = id === 'build';
   if (P.seen[id] >= 2 && !P.tricks.includes(id)) {
@@ -835,9 +887,13 @@ export function feedPet(c: PetCtx): boolean {
     toast(c, 'Needs 8 food from the store');
     return false;
   }
+  if (petFull(P)) {
+    toast(c, `${P.name} is full, and turns its nose up`);
+    return false;
+  }
   S.food -= 8;
   P.need.food = Math.min(100, P.need.food + 50);
-  P.xp += 5;
+  care(P, 5);
   P.love = Math.min(100, P.love + 3);
   spark(c, P.x, P.y, 'heart', 3);
   petVoice(c, 'eat', P.kind);
@@ -877,7 +933,7 @@ const arm = (P: Pet, { id, step, reach }: Pick<PetAct, 'id' | 'step' | 'reach'>)
 };
 
 /** How much room its body takes, by stage. */
-const BULK = [0.26, 0.5, 0.78] as const;
+export const BULK = [0.3, 0.6, 1.05] as const;
 
 /**
  * Its next step from here towards (nx, ny), going round any building in the way. Null when what it wants
@@ -918,10 +974,11 @@ export function roundabout(c: PetCtx, P: Pet, A: PetAct, nx: number, ny: number,
  */
 export function petCatch(c: Ctx, obj: Held, x: number, y: number, thrown: boolean): boolean {
   const S = c.S, P = S.pet;
-  if (!P || tdist(P.x, P.y, x, y) > 1.6 * PET_STAGE_SCALE[petStage(P)]!) return false;
+  if (!P || tdist(P.x, P.y, x, y) > BULK[petStage(P)]! + 0.35) return false; // (only what touches it)
+  if ((obj.k === 'tree' || obj.k === 'food') && petFull(P)) return false;
   if (obj.k === 'tree') {
     P.need.food = Math.min(100, P.need.food + 40);
-    P.xp += 4;
+    care(P, 4);
     P.love = Math.min(100, P.love + 2);
     spark(c, P.x, P.y, 'heart', 3);
     petVoice(c, 'eat', P.kind);
@@ -931,7 +988,7 @@ export function petCatch(c: Ctx, obj: Held, x: number, y: number, thrown: boolea
   if (obj.k === 'food') {
     P.need.food = Math.min(100, P.need.food + obj.n * 3);
     const part = Math.min(1, obj.n / BALANCE.scoop); // (poured out bit by bit, it is still one meal)
-    P.xp += 5 * part;
+    care(P, 5 * part);
     P.love = Math.min(100, P.love + 4 * part);
     c.emit({ k: 'gift', to: 'pet' });
     nudgeNature(S, 'feed', 1, part);
@@ -942,7 +999,7 @@ export function petCatch(c: Ctx, obj: Held, x: number, y: number, thrown: boolea
   }
   if (obj.k === 'v' && !thrown) {
     P.need.fun = Math.min(100, P.need.fun + 25);
-    P.xp += 2;
+    care(P, 2);
     obj.v.wave = 2;
     spark(c, P.x, P.y, 'heart', 2);
     petVoice(c, 'play', P.kind);

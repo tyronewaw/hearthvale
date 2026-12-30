@@ -6,6 +6,7 @@
  * villager has joined, the tribes are one people. Nobody dies.
  */
 import { BALANCE } from './balance';
+import { TOOL } from './defs';
 import { petLevel, type PetCtx } from './pet';
 import { isWater, setVertices, tileFlat } from './terrain';
 import {
@@ -98,13 +99,18 @@ function elderSpot(c: Ctx, x: number, y: number): boolean {
 /** Festivals impress every Red home that can see our village (within 20 tiles of one of our homes); joining in with theirs counts double. */
 export function festivalImpress(c: Ctx): void {
   const S = c.S, blue = S.homes.filter((b) => b.tribe === 0);
-  const amount = BALANCE.impressBless * (S.rival && S.rival.fest > 0 ? BALANCE.rivalFestJoy : 1);
+  // (they tire of festivals as of any other wonder)
+  const key = 'red:fest', was = S.stale[key] ?? 0;
+  let n = 0;
+  const amount = (BALANCE.impressBless / (1 + was * BALANCE.redStale)) * (S.rival && S.rival.fest > 0 ? BALANCE.rivalFestJoy : 1);
   for (const b of S.homes.slice())
     if (b.tribe === 1 && blue.some((o) => tdist(o.x, o.y, b.x, b.y) < 20)) {
+      n++;
       b.bel = Math.min(100, b.bel + amount);
       spark(c, b.x + 0.5, b.y + 0.5, 'heart', 1);
       if (b.bel >= 100) convertHome(c, b);
     }
+  if (n) S.stale[key] = was + 1;
 }
 
 /** Belief (per second) a Red home gains from what it can see of us. */
@@ -130,8 +136,10 @@ export const rivalShrine = (S: State): Struct | undefined => S.structs.find((s) 
 /** What a Red home thinks of us, and what would win it over soonest (for its tooltip). */
 export function rivalMood(S: State, b: Home): string {
   const B = BALANCE, RH = rivalHearth(S), RS = rivalShrine(S), P = S.pet;
-  if (S.rival && S.rival.fest > 0) return 'They are celebrating! Blessings, festivals and your pet impress them twice as much right now';
-  if (P && P.w.mischief >= 2 && tdist(P.x, P.y, b.x, b.y) < 20) return "Your pet's mischief worries them. Scold it when it misbehaves";
+  if (S.rival && S.rival.fest > 0) return 'They are celebrating! Miracles, festivals and your creature impress them twice as much right now';
+  if (P && P.w.mischief >= 2 && tdist(P.x, P.y, b.x, b.y) < 20) return "Your creature's mischief worries them. Scold it when it misbehaves";
+  if (b.hurt !== undefined && S.t - b.hurt < B.dreadTalk) return 'You have hurt them, and they think less of you for it';
+  if ((b.fear ?? 0) > b.bel / 2 && b.bel > 10) return 'They bow because they are afraid of you. If they join you now, they will not love you';
   let near = 0, big = 0;
   for (const o of S.homes)
     if (o.tribe === 0 && tdist(o.x, o.y, b.x, b.y) < B.belNear) {
@@ -143,8 +151,8 @@ export function rivalMood(S: State, b: Home): string {
   if (!S.structs.some((s) => s.tribe === 0 && s.k === 'shrine' && s.prog >= 1 && tdist(s.x, s.y, b.x, b.y) < B.belNear))
     return 'A Shrine of yours nearby would show them your faith';
   if ((RH && tdist(RH.x, RH.y, b.x, b.y) < 6) || (RS && tdist(RS.x, RS.y, b.x, b.y) < B.rivalShrineR))
-    return 'Loyal to their own Hearth and shrine. Blessings and festivals work best here';
-  return 'Warming to you. A festival or a blessing would win them over sooner';
+    return 'Loyal to their own Hearth and shrine. Miracles and festivals work best here';
+  return 'Warming to you. A festival or a miracle would win them over sooner';
 }
 
 /** Once a second: belief grows or fades, wanderers in our land may join, the elder works, and unity is checked. */
@@ -161,12 +169,13 @@ export function stepRival(c: PetCtx, dt: number): void {
   const RH = rivalHearth(S);
   // their own festivals
   if (Rv.fest > 0) Rv.fest = Math.max(0, Rv.fest - dt);
-  else if (RH && (Rv.festIn -= dt) <= 0) {
+  // (not before you have a miracle to answer it with)
+  else if (RH && (Rv.festIn = Math.max(0, Rv.festIn - dt)) <= 0 && S.best >= TOOL.water!.need) {
     Rv.festIn = B.rivalFestEvery * (0.8 + c.rng.next() * 0.4);
     Rv.fest = B.rivalFestSeconds;
     spark(c, centreX(RH), centreY(RH), 'note', 6);
     voice(c, 'red_fest', centreX(RH), centreY(RH));
-    c.emit({ k: 'toast', msg: 'The Red tribe is holding a festival! Bless their land now: they are twice as easy to impress' });
+    c.emit({ k: 'toast', msg: 'The Red tribe is holding a festival! Use a miracle on their land now: they are twice as easy to impress' });
   }
   // once they're a proper village, their elder raises a shrine by the Hearth
   if (RH && !rivalShrine(S) && tribePop(S, 1) >= B.rivalShrinePop) {
@@ -187,7 +196,7 @@ export function stepRival(c: PetCtx, dt: number): void {
     Rv.united = true;
     for (const s of S.structs) s.tribe = 0;
     if (RH) spark(c, centreX(RH), centreY(RH), 'heart', 14);
-    c.emit({ k: 'toast', msg: 'The whole Red tribe has joined you. One people!' });
+    c.emit({ k: 'toast', big: true, msg: 'The whole Red tribe has joined you. One people!' });
     c.emit({ k: 'sfx', id: 'magic' });
     c.emit({ k: 'ui' });
   }
