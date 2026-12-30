@@ -200,12 +200,24 @@ await part('small', async () => {
 });
 
 await part('house', async () => {
-  // down among the houses, turning right round: is the eye ever inside one?
-  let inside = 0, n = 0, jump = 0;
-  await ev(() => { const hs = window.__hv.sim().S.homes.filter((h) => h.tribe === 0), near = (h) => hs.filter((q) => Math.hypot(T.wd(q.x, h.x), T.wd(q.y, h.y)) < 7).length, h = hs.sort((a, b) => near(b) - near(a))[0]; T.look(h.x + 0.5, h.y + 0.5, 0, 0, -0.2); });
-  let was = await ev(() => window.__hv.rig.camera.position.y);
-  for (let i = 0; i < 120; i++) { const g = await ev(() => { const hv = window.__hv, r = hv.rig, S = hv.sim().S, p = r.camera.position; r.yaw += 0.0524; r.apply(); window.__settle(1, 33); const q = r.camera.position; let hit = 0; for (const h of S.homes) { const d = Math.hypot(T.wd(h.x + 0.5, q.x), T.wd(h.y + 0.5, q.z)); if (d < 0.3 + h.lv * 0.09 && q.y < hv.groundAt(h.x + 0.5, h.y + 0.5) + 0.6 + h.lv * 0.2) hit = 1; } return [hit, q.y]; }); inside += g[0]; n++; jump = Math.max(jump, Math.abs(g[1] - was)); was = g[1]; }
-  say('The view never goes inside a house', inside === 0 && jump < 0.45, `inside for ${inside} of ${n} frames, biggest step up or down ${jump.toFixed(2)}`);
+  // down among the houses, all of them big, turning right round in six places: is the eye ever inside one?
+  const g = await ev(() => {
+    const hv = window.__hv, r = hv.rig, S = hv.sim().S, p = r.camera.position, hs = S.homes.filter((h) => h.tribe === 0), near = (h) => hs.filter((q) => Math.hypot(T.wd(q.x, h.x), T.wd(q.y, h.y)) < 7).length, out = { inside: 0, n: 0, jump: 0, places: 0 }, lv = hs.map((h) => h.lv);
+    for (const h of hs) h.lv = 5;
+    for (const h of [...hs].sort((a, b) => near(b) - near(a)).slice(0, 6)) {
+      out.places++;
+      T.look(h.x + 0.5, h.y + 0.5, 0, 0, -0.2);
+      let was = p.y;
+      for (let i = 0; i < 126; i++) {
+        r.yaw += 0.0524; r.apply(); window.__settle(1, 33);
+        if (S.homes.some((q) => Math.hypot(T.wd(q.x + 0.5, p.x), T.wd(q.y + 0.5, p.z)) < 0.3 + q.lv * 0.09 && p.y < r.roofs(p.x, p.z) + 0.1)) out.inside++; // (the top of the real roof, and a hand's breadth)
+        out.n++; out.jump = Math.max(out.jump, Math.abs(p.y - was)); was = p.y;
+      }
+    }
+    hs.forEach((h, i) => (h.lv = lv[i]));
+    return out;
+  });
+  say('The view never goes inside a house', g.places > 3 && g.inside === 0 && g.jump < 0.45, `inside for ${g.inside} of ${g.n} frames in ${g.places} places, biggest step up or down ${g.jump.toFixed(2)}`);
 });
 
 console.log(bad.length ? `\n${bad.length} faults` : '\nall well');

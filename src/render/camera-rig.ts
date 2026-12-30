@@ -27,6 +27,8 @@ export function curveHit(ray: Ray, fx: number, fz: number, k: number, h: number)
 
 /** Zooming about a point moves the land at most this many times as far as the eye itself moves. */
 const ZOOM_SLIDE = 3;
+/** How far ahead the eye looks for a roof on its way: this many seconds, and at most this many tiles. */
+const AHEAD = { time: 0.4, most: 2.6 };
 
 export class CameraRig {
   readonly camera: PerspectiveCamera;
@@ -56,6 +58,8 @@ export class CameraRig {
   roofs: ((x: number, z: number) => number) | null = null;
   /** How far it is being held up over a roof. */
   private lift = 0;
+  /** Where the eye was a frame ago, to see which way it is going. */
+  private eyeWas = { x: 0, z: 0 };
   /** Called when the focus passes the planet's seam, with how far everything laid out round it has just moved. */
   shifted: ((dx: number, dz: number) => void) | null = null;
   private was = { x: 0, z: 0 };
@@ -147,7 +151,13 @@ export class CameraRig {
     this.fy += (groundY - this.fy) * Math.min(1, dt * 5);
     this.apply();
     if (this.roofs) {
-      const p = this.camera.position, want = Math.max(0, this.roofs(p.x, p.z) + 0.3 - (p.y - this.lift));
+      // (it looks ahead along its own way, or a quick turn beside a tall house brings it into the thatch before it has risen)
+      const p = this.camera.position, W = this.eyeWas, mx = wd(W.x, p.x), mz = wd(W.z, p.z), m = Math.hypot(mx, mz), far = Math.min(AHEAD.most, (m / Math.max(dt, 0.001)) * AHEAD.time);
+      let roof = this.roofs(p.x, p.z);
+      if (m > 1e-4) for (let k = 1; k <= 4; k++) roof = Math.max(roof, this.roofs(p.x + (mx / m) * far * (k / 4), p.z + (mz / m) * far * (k / 4)));
+      W.x = p.x;
+      W.z = p.z;
+      const want = Math.max(0, roof + 0.3 - (p.y - this.lift));
       this.lift += (want - this.lift) * (1 - Math.exp(-dt * 6));
       if (this.lift < 0.002) this.lift = 0;
       this.apply();

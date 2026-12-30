@@ -80,4 +80,25 @@ describe('a roof under the eye', () => {
     expect(was).toBeGreaterThan(y0 + 1.2);
     expect(most).toBeLessThan(0.25);
   });
+  it('is up in time when a quick turn carries it over a house', () => {
+    const r = at(0), p = r.camera.position;
+    r.update(1 / 30, 1);
+    // a house a quarter of the way round, as tall as they come, that only shows once the eye is nearly there
+    r.yaw += 1.5;
+    r.apply();
+    const hx = p.x, hz = p.z, top = p.y + 0.4;
+    r.yaw -= 1.5;
+    r.apply();
+    r.roofs = (x, z) => (Math.hypot(x - hx, z - hz) < 1.6 ? top : -1e9);
+    let over = 0;
+    for (let i = 0; i < 60; i++) {
+      r.yaw += 0.052;
+      r.apply();
+      r.update(1 / 30, 1);
+      if (Math.hypot(p.x - hx, p.z - hz) > 0.8) continue;
+      over++;
+      expect(p.y).toBeGreaterThan(top);
+    }
+    expect(over).toBeGreaterThan(2);
+  });
 });
