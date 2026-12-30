@@ -59,6 +59,8 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 
   - phase 29: planets twice as wide ("the planet size hasnt scaled up either", "land doesnt need to be flat, just larger lands in scale"). See *Two sizes of planet*.
 
+  - phase 30: food that matters (road map 18): wheat that grows by itself, sheaves carried home, and hungry people you can tell from a picture. See *Fields and hunger*.
+
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
 ## Commands
@@ -66,7 +68,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (cards, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, rival, tiers, pwa, update, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow. Each section has a browser of its own: in one, they share one software graphics card and a page can wait two minutes for another's pictures.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -88,6 +90,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   - `npm run racklook -- monkey1 --moves walk,yawn,eat [--frames 7] [--cols 7] [--zoom 0.35]` → a contact sheet of movements from the test rack.
   - `npm run turnaround -- monkey1 [--rows turn,face] [--no-sheet]` puts a creature under its drawing in `design/sheets/`, turned the same ways.
   - `npm run folklook -- man:ac woman:bd:priest child@walk [--view front,side,mug] [--act …] [--seq 8]` → `shots/folk-<tag>.jpg` (letters are clothes and hair).
+  - `npm run foodlook -- [store door hand far field ages reap carry shoot over] --save village.json|new [--food 0] [--at x,y] [--yaw 1.8]` → `shots/food-*.jpg`: hunger and harvest, from the sunny side and from in front.
   - `npm run handlook -- [pose …] --view game,top,palm,thumb,close,front,nails [--god -1|1] [--power 1]` → `shots/hand.jpg`
   - `npm run playlook -- [hand stroke slap leash grab tree store gather gatherfilm palm knock crowd reach miracles draw folk nature]` (`gather --what tree,rock,grain,wood --belief 200 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
   - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night] [--same] [--grow 0..5 [--red]] [--site farm [--red]] [--lod 1|2]` (`--same` compares sizes; `--grow` shows a home turning into the next, `--site` a work building going up, `--lod` the lighter models)
@@ -104,6 +107,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
     `raft<name>`, its bare roof poles: build both whenever the roof changes
   - They write `src/assets/{creatures,folk,hand,buildings}` and `surfaces.webp`. Run `npm run uiart` afterwards for the menu pictures.
 - `npm run balance` runs a headless scripted player for `DAYS` (default 30; `LOAD=save.json` carries on from a save) and writes a day-by-day table to `shots/balance.txt`. It takes about 3 s.
+  `FARMS=0` gives them no fields at all (an empty store), `PER=90` one farm for so many people.
 - Add `?fresh` to start a new world instead of loading the save, and `?nosave` to stop autosaving.
 
 ## Stack
@@ -121,7 +125,9 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   balance.ts  every tunable number ("proto" = the prototype's, "×N" = scaled for 128²)
   events.ts   SimEvent union (terrain, flora, season, toast, sfx, spark, ui)
   flora.ts    tree spread (treeCanGrow, spreadTrees)
-  gather.ts   armfuls: the hand's power, how far and fast it gathers, what it can hold, reaping and regrowing wheat
+  fields.ts   wheat that grows tile by tile (`S.grown`, `ripeness`), farmers who cut it and carry the sheaves home (`stepFarmer`)
+  hunger.ts   how hungry the village is (`hunger`), who shows it (`hungry`), where they wait (`byStore`), and no hearts meanwhile (`joy`)
+  gather.ts   armfuls: the hand's power, how far and fast it gathers, what it can hold, reaping wheat
   palm.ts     the hand laid on the land (herding, bowling over), knocking, and how its hold wears off past the border
   village.ts  the prototype's village rules on the torus: fields, levelFor, recheck, findSpot,
               settlers/residents/workers/builders, production, syncResidents, popCount,
@@ -170,8 +176,8 @@ src/render/   three.js only, and it reads sim state
   buildings.ts instanced buildings (one draw call per model, tribe colour per instance), sites and scaffolds, homes rising
               course by course, level-up puffs, light pools, hearth fire and point light, shrine crystals, build ghost, smoke
   roads.ts    the map of roads the ground's shaders read, the paving's GLSL, and the chalk line of one being planned
-  crops.ts    wheat that grows, ripens, is cut and bows in the wind, on tilled ridges
-  goods.ts    the store's piles of logs and baskets by the Hearth, and armfuls in the hand or the air
+  crops.ts    wheat that grows, ripens and bows in the wind, on tilled ridges; clump by clump it falls to a farmer's blade, lies a moment and is stubble
+  goods.ts    the store's piles of logs and baskets by the Hearth (empty ones when there is nothing), sheaves left standing in the stubble, and armfuls in the hand or the air
   folk.ts     the villagers' bodies, looks, hats and tools; skinning on the graphics card from a texture of baked poses
   folk-rig.ts the villagers' skeleton: a pose is a list of plain numbers, `solve` turns it into bones (feet and hands reach for their targets)
   folk-clips.ts everything they do, written by hand as movement; folk-bake.ts keeps every clip in a texture for those further off;
@@ -336,7 +342,14 @@ legacy/       the 2D prototype (design reference; do not edit)
   - The land is drawn once round the planet, and its rim can lie past the last tile: beyond 56 tiles the water is always open sea (`wPast`), or there are holes in the edge.
   Views for checking: `node scripts/skysteps.mjs` holds the clock at any moment of dusk, dawn or the month; `npm run look -- sunset sundown afterglow moonrise fullmoon stars fardusk farnight`.
 - **Entity references are ids.** `Vill.job` and `Vill.home` hold ids, which keeps saves plain. The tile→building map (`bmap`) and the crop set are derived in the Sim, not saved.
-- **Hunger slows growth to a 25% floor** (`BALANCE.hungerFloor`). The prototype stopped growth entirely at 0 food; the cosy rule says hunger only slows it. **The goal is 1000 villagers** (the prototype's 500 ×2 for four times the land). The balance probe reaches 500 around day 11 and 1000 around day 14.
+- **Fields and hunger** (phase 30, `fields.ts`, `hunger.ts`, `BALANCE.farm` and `hunger`; design in the project's `plan/brief/food.md`). The user: "Grainfields grow naturally and can be affected by miracles and shoot up instantly".
+  - Every tile of wheat grows on its own (`S.grown`, 0 to 1), by season, faster where it is hoed, wet or fertilised. Only a farmer (or the hand) makes it food: cut a tile (`reap` seconds, working forward into it), and with `load` sheaves
+    walk them to the store, or to the farm when the store is more than `haul` tiles off. Water and Verdant make it race up to gold (`S.ripe` is when a tile began shooting up).
+  - **Births** go by the store: full speed at `plenty`, slower below, none at nothing. Unless hardly any children are left (`few`, `young`): so a hungry village waits, but never dies out. Newcomers stay away too. Nobody ever starves.
+  - **You see it with every panel hidden.** The hungry take up empty baskets, always the same people first; a few wait round the empty pile, the rest at their own doors, and they hold them out to your hand. Three poses: `beg`, `hungry`, `spent` (kneeling).
+    Every villager's face has a smile built in, so a sad one needs `face(-1, …, 1, …)`. A gift to one house feeds that house for a while (`Home.fed`).
+  - Hunger that slows people down, and feasts from a full store, wait for the user's tick (idea `food`).
+- **The goal is 1000 villagers** (the prototype's 500 ×2 for four times the land). The balance probe reaches about 650 to 1,300 by day 17 with fields to work, and stays between 70 and 125 with none.
 - **People** (phase 22, after Black & White 2; `people.ts`). Everyone is a real person (`Vill`) all the time, indoors (`in`) or out; `Home.pop` is only a count.
   - Childhood is short (`BALANCE.year`, 15 s a year to 16), grown life long (`grownYear`, 30 s): about thirty minutes in all. The first six have fixed ages (`FOUNDERS`).
   - They fall in love, marry and have children when their home has room. The hand can make a match by putting two together. A Nursery helps births and minds children.
@@ -439,9 +452,8 @@ legacy/       the 2D prototype (design reference; do not edit)
     - With the mouse the load stays in the hand (`isLoad`). Click puts it all down, holding still pours it, a click or flick as it swings throws it scattered,
       and Esc, Backspace, another tool or shaking the hand puts it down gently. On touch, lifting the finger drops it.
     - Trees and rocks are kept one by one (`Held.more`, each with the tile it came from, so a save puts it back); landed ones take the nearest free tile (`freeTile`).
-      Trees that land in the sea or by the Hearth become wood, as before. Wheat is a sheaf a tile, worth `grainFood`, and grows back in `regrow` seconds (`S.cut`).
+      Trees that land in the sea or by the Hearth become wood, as before. Wheat is a sheaf a tile, worth `grainFood`, and only ripe tiles can be taken.
     - What the hand takes keeps its colours: `crownColour`/`rockColour` by the tile it came from (`at`), and loose leaves turn with the season (`turnLeaves`).
-      Wheat is ripe only in summer and autumn (`harvest`).
     - Snow on trees and rocks belongs to the ground beneath them, or a tree thrown over a green valley would turn white in the air.
   - **People by the handful:** holding still (`CROWD_AFTER`, 430 ms) on a villager draws others in; a quick drag is still one person. `Load` with `more` is a crowd (`isLoad`).
     They stand in the palm at `hand.seat(i, n)`, smaller than life, and the hand swells (`grown`) when it is close in. A crowd reports as one (`lot`): one toast, one fright, no matches made.
@@ -497,7 +509,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Gifts.** The last three places on the bar are empty until `S.tier` (±1, ±2) fills them: half an hour or so of steady behaviour for the first, more than an hour for the last,
     and going back is slower still (`BALANCE.nature`). A gift that has left you leaves your hand.
   - **Nobody dies.** Fire, bolts and stones throw people clear and frighten them. Your own homes are spared by Meteor and put Fire out; burnt land feeds the fields when it has cooled.
-  - **State:** `S.zones` (fires, domes, rain), `S.strikes` (on their way down), `S.burnt`, `S.wet`, `S.ripe` (tile to the second it ends). Everything seen comes from these and `{k:'strike'}`.
+  - **State:** `S.zones` (fires, domes, rain), `S.strikes` (on their way down), `S.burnt`, `S.wet`, `S.ripe` (tile to the second it began shooting up). Everything seen comes from these and `{k:'strike'}`.
   - **Colour.** Anything brighter than about 1 glows, and glowing orange turns pale pink: fire peaks near 0.9 to 1.25 with only its heart above 1. Coloured light on green grass comes out
     lime, so `wonderLight()` in `ground.ts` lights a mostly grey ground instead.
   - **How they look** (`wonders.ts`). Each is judged against its opposite and against its own other use, so no two read alike. Water thrown is a crown (`Rush`, a torn ring of water whose foot follows the land),

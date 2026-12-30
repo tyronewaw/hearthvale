@@ -1,5 +1,5 @@
 // Hunger and harvest, looked at and played with a real mouse: a contact sheet or a picture each into shots/food-*.jpg.
-// Usage: npm run foodlook -- [store door hand far field reap carry shoot over] --save village.json [--tod 0.42] [--zoom 0.03] [--yaw 0.7] [--size 1100x700] [--tag x] [--food 0] [--q high]
+// Usage: npm run foodlook -- [store door hand far field reap carry shoot over] --save village.json [--tod 0.42] [--zoom 0.03] [--yaw 0.7] [--size 1100x700] [--tag x] [--food 0] [--q high] [--at x,y]
 //   store: the hungry round the food pile · door: one of each pose, from in front · hand: the hand comes near · far: from high up · over: the store fills again
 //   field: a field as it stands · reap: cutting it · carry: sheaves on their way · shoot: Water poured on green shoots, frame by frame
 // Make a village with: SAVE=/tmp/v7.json DAYS=7 npm run balance
@@ -80,16 +80,17 @@ try {
       if (who) { await look(who.x, who.y, 0, true, who.yaw); await step(3); await shot(name); }
     }
     if (name === 'hand') {
-      const p = await page.evaluate(() => { const S = window.__hv.sim().S, l = S.vills.filter((v) => v.st === 'beg' && !v.in); let b = null, n = -1; for (const v of l) { const f = window.__hv.stores().find((s) => s.k === 'food'); if (Math.hypot(v.x - f.x, v.y - (f.z ?? f.y)) < 4) continue; const k = l.filter((o) => Math.hypot(o.x - v.x, o.y - v.y) < 3).length; if (k > n) { n = k; b = [v.x, v.y, k, l.length]; } } return b; });
+      const p = opt('at') ? opt('at').split(',').map(Number) : await page.evaluate(() => { const S = window.__hv.sim().S, l = S.vills.filter((v) => v.st === 'beg' && !v.in); let b = null, n = -1; for (const v of l) { const f = window.__hv.stores().find((s) => s.k === 'food'); if (Math.hypot(v.x - f.x, v.y - (f.z ?? f.y)) < 4) continue; const k = l.filter((o) => Math.hypot(o.x - v.x, o.y - v.y) < 3).length; if (k > n) { n = k; b = [v.x, v.y, k, l.length]; } } return b; });
       console.log(name, p);
       if (!p) continue;
       await look(p[0], p[1], 0.01);
+      console.log('yaw', await page.evaluate(() => window.__hv.rig.yaw));
       const q = await at(p[0], p[1], 0.3); await page.mouse.move(q.x + 90, q.y + 60); await settle(80);
       await shot(name);
     }
     if (name === 'over') { await look(info.food.x, info.food.z ?? info.food.y, 0.03, 0.7); await shot(name); await wait(9, 200); await settle(4); await shot(name); await wait(16, 200); await settle(4); await shot(name); }
     if (name === 'field') { await paint(-1); await look(info.farm.x, info.farm.y, 0.03, 0.9); await shot(name); }
-    if (name === 'ages') for (const u of [0, 0.25, 0.5, 0.75, 1]) { await paint(u); await look(info.farm.x, info.farm.y, 0.03, 0.9); await page.waitForTimeout(550); await settle(2); /* (fields are laid out afresh twice a second, by the real clock) */ await shot(name); }
+    if (name === 'ages') for (const u of [0, 0.25, 0.5, 0.75, 1]) { await paint(u); if (!frames.ages) await look(info.farm.x, info.farm.y, 0.03); await page.waitForTimeout(550); await settle(2); /* (fields are laid out afresh twice a second, by the real clock) */ await shot(name); }
     if (name === 'reap' || name === 'carry') {
       await paint(1);
       let who = null, least = 1e9;
