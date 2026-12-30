@@ -72,7 +72,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow. Each section has a browser of its own: in one, they share one software graphics card and a page can wait two minutes for another's pictures.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
-- `npm run sparks` looks for broken pixels: all nine creatures and six views (about 3 minutes; name some to be quicker, `--q low`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
+- `npm run sparks` looks for broken pixels: all nine creatures and six views (about 3 minutes; name some to be quicker, `--q medium`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
 - `npm run hitches -- [--save village.json]` flies round a village and names the frames that ran long and what they were busy with (stutter);
   `npm run pops -- [--zoom 0.25] [--yaw 0.7] [--turn 0.004] [--film x]` glides over a wood and flags any frame that changes far more than its neighbours (popping).
 - `npm run menulook -- [title worlds new settings how game] [--save village.json] [--w 1920 --h 1080]` photographs the main menu and the Esc menu → `shots/menu-*.jpg`.

@@ -368,7 +368,7 @@ const SCENES = {
       const hv = window.__hv, sim = hv.sim(), [sx, sy] = sim.S.start;
       sim.sandbox = true;
       out: for (let r = 5; r < 16; r++) for (let a = 0; a < 16; a++) if (sim.build('farm', sx + Math.round(Math.cos(a * 0.3927) * r), sy + Math.round(Math.sin(a * 0.3927) * r))) break out;
-      for (const s of sim.S.structs) if (s.k === 'farm') s.prog = 0.999;
+      for (const s of sim.S.structs) if (s.k === 'farm') { s.got = 99; s.prog = 0.999; }
       hv.ff(60);
       for (const t of sim.crops) sim.S.grown[t] = 1;
       sim.S.t = (day - 0.58) * 150; // early autumn, when the wheat is ripe
@@ -382,14 +382,14 @@ const SCENES = {
         let best = null, bs = -1;
         for (let y = 0; y < window.__hv.N; y++) for (let x = 0; x < window.__hv.N; x++) {
           if (!has(x, y)) continue;
-          const d = Math.hypot(x - S.start[0], y - S.start[1]);
+          const wrap = (d) => Math.min(Math.abs(d), window.__hv.N - Math.abs(d)), d = Math.hypot(wrap(x - S.start[0]), wrap(y - S.start[1])); // the start may lie by the seam
           if (d > 34) continue;
           let n = 0; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if (has(x + i, y + j)) n++;
           if (n - d * 0.1 > bs) { bs = n - d * 0.1; best = { x: x + 0.5, z: y + 0.5 }; }
         }
         return best;
       }, what);
-      if (!t) { console.log('no', what); continue; }
+      if (!t) { errors.push(`gather: no ${what} to be found`); continue; }
       await look(t.x, t.z, Number(opts.zoom ?? 0.08), Number(opts.yaw ?? 0.7));
       const p = await at(t.x, t.z, what === 'tree' ? 0.65 : 0.15);
       await move(p);

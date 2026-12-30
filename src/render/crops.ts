@@ -108,7 +108,7 @@ export function sheafGeo(): BufferGeometry {
   // pinched at the tie, flaring above it into the ears
   const wide = (t: number) => 0.036 + 0.05 * Math.pow(Math.abs(t - 0.4) / 0.6, 1.5) * (t > 0.4 ? 1.9 : 0.75), H = 0.4, STEPS = [0, 0.4, 0.72, 1];
   for (let i = 0; i < 46; i++) {
-    const a = i * 2.39996, r = Math.sqrt((i + 0.5) / 46), h = H * (0.9 + R.next() * 0.16), w = 0.0065, cx = Math.cos(a), cz = Math.sin(a), n = [cx * 0.8, 0.55, cz * 0.8], tx = -cz, tz = cx, dark = 0.45 + 0.4 * r;
+    const a = i * 2.39996, r = Math.sqrt((i + 0.5) / 46), h = H * (0.9 + R.next() * 0.16), w = 0.0065, cx = Math.cos(a), cz = Math.sin(a), n = [cx * 0.45, 0.85, cz * 0.45], tx = -cz, tz = cx, dark = 0.6 + 0.4 * r; // (lit from above like the wheat it came from, or its shady side turns olive)
     const at = (t: number, s: number): number[] => [cx * r * wide(t) + tx * s, h * t, cz * r * wide(t) + tz * s];
     for (let k = 0; k < 3; k++) {
       const t0 = STEPS[k]!, t1 = STEPS[k + 1]!, c0 = tone(dark * (0.72 + t0 * 0.3)), c1 = tone(dark * (0.72 + t1 * 0.35));
@@ -118,7 +118,7 @@ export function sheafGeo(): BufferGeometry {
     // the ear, nodding outwards
     const [ex, ey, ez] = at(1, 0) as [number, number, number], L = 0.1, W = 0.016, mid = (k: number): number[] => [ex + cx * 0.02 + Math.cos(k) * W, ey + L * 0.4, ez + cz * 0.02 + Math.sin(k) * W], tip = [ex + cx * 0.06, ey + L * 0.95, ez + cz * 0.06];
     for (let k = 0; k < 4; k++) {
-      const k0 = k * 1.5708 + a, k1 = k0 + 1.5708, nn = [Math.cos(k0 + 0.8) * 0.7, 0.6, Math.sin(k0 + 0.8) * 0.7], s = 0.95 + (k % 2) * 0.2;
+      const k0 = k * 1.5708 + a, k1 = k0 + 1.5708, nn = [Math.cos(k0 + 0.8) * 0.5, 0.8, Math.sin(k0 + 0.8) * 0.5], s = 1 + (k % 2) * 0.2;
       tri([ex, ey, ez], mid(k1), mid(k0), tone(s * 0.8, 1), tone(s, 1), tone(s, 1), nn);
       tri(mid(k0), mid(k1), tip, tone(s, 1), tone(s, 1), tone(s * 1.15, 1), nn);
     }

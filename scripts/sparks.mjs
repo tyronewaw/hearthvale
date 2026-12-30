@@ -1,6 +1,6 @@
 // Looks for broken pixels: sums a real graphics card answers with "not a number", which the glow turns into sparks that cling to faces.
 // Software GL hides them, so this makes every such sum come out infinite (strict.mjs) and counts them in the picture before the glow.
-// Usage: npm run sparks -- [creature or view …] [--q high|medium|low] [--fn pow]
+// Usage: npm run sparks -- [creature or view …] [--q high|medium] [--fn pow]   (low has no glow, so nothing to spark)
 //   creatures: sheep0 … chicken2   views: near mid far globe sea festival   (all of them if none is named; three at a time)
 //   The hand, blessings and the rest of play: npm run playlook -- hand miracles --strict
 import { spawn } from 'node:child_process';
@@ -11,6 +11,7 @@ const CREATURES = ['sheep', 'monkey', 'chicken'].flatMap((k) => [0, 1, 2].map((s
 const argv = process.argv.slice(2), opts = {}, names = [];
 for (let i = 0; i < argv.length; i++) argv[i].startsWith('--') ? (opts[argv[i].slice(2)] = argv[++i]) : names.push(argv[i]);
 const jobs = names.length ? names : [...CREATURES, ...VIEWS];
+if (opts.q === 'low') throw new Error('the low tier has no glow pass, so there is nothing to count: use --q medium');
 const unknown = jobs.filter((n) => !CREATURES.includes(n) && !VIEWS.includes(n));
 if (unknown.length) throw new Error(`no such creature or view: ${unknown.join(', ')}`);
 

@@ -31,7 +31,13 @@ class Gear:
     def add(self, v, f, col, tint=0.0, kind=PLAIN, tris=None, far=0.3):
         """`col`, `tint`: a colour and how far the wearer's own colour applies, or functions of the points."""
         v, f = np.asarray(v, float), np.asarray(f, int)
-        self.bits.append(dict(v=v, f=f, col=col, tint=tint, kind=kind, tris=tris or len(f), far=far))
+        self.bits.append(dict(v=v, f=f, col=col, tint=tint, kind=kind, tris=tris or len(f), far=far, afar=False))
+        return self
+
+    def afar(self, v, f, col):
+        """The shape seen from far off, made by hand in place of a simplified one. All gear shares one model there, so every thing carried costs what all of them cost: keep it to 40 triangles."""
+        self.add(v, f, col)
+        self.bits[-1]["afar"] = True
         return self
 
 
@@ -477,7 +483,9 @@ def basket():
         q, z = rand.uniform(0, 6.28), rand.uniform(0, 0.06)
         b, bf = F.ball((np.sin(q) * z, -H + 0.012, np.cos(q) * z), 0.005, 5, (1.6, 0.8, 1.0))
         g.add(b, bf, flat("#f2c84f"), far=0.0)
-    return g
+    # far off: a cup, light outside and dark within
+    v, f = lathe([0.076, 0.128, 0.092, 0.001], [-0.082, 0.008, 0.004, -0.060], 6)
+    return g.afar(v, f, lambda p: np.where((p[:, 1] > 0)[:, None], rgb("#ecd19a"), np.where((np.hypot(p[:, 0], p[:, 2]) < 0.03)[:, None], rgb("#5a3c20"), rgb("#b98a50"))))
 
 
 def ear(root, way, ln=0.075, w=0.0125):
@@ -532,7 +540,11 @@ def sheaf():
     for i, q in enumerate(ss):
         g.add(*q, rgb(["#f3d489", "#d9a94c", "#e8c06a", "#c08c38"][i % 4]), far=0.3)
     g.add(*b, flat("#9a6c2c", 0.4, 90), far=0.3)
-    return g.add(*e, lambda p: rgb("#f0bd45") * (0.72 + 0.5 * noise(p, 80, 2))[:, None], tris=2600, far=0.22)
+    g.add(*e, lambda p: rgb("#f0bd45") * (0.72 + 0.5 * noise(p, 80, 2))[:, None], tris=2600, far=0.22)
+    way = T.unit(np.array([-0.42, 0.40, -1]))
+    at = lambda u: np.array([-0.092, 0.112, -0.05]) + way * u
+    v, f = tube([at(-0.29), at(0), at(0.25), at(0.37)], [0.075, 0.050, 0.115, 0.05], 5)
+    return g.afar(v, f, lambda p: np.where((((p - at(0)) @ way) > 0.2)[:, None], rgb("#f0bd45"), rgb("#cfa14c")))
 
 
 def sickle():
@@ -587,18 +599,24 @@ def write(name):
         occ = [dict(v=(v[u] - p.skull) / s, f=inv.reshape(-1, 3))]
     reach = 0.35 if g.slot == HEAD else 0.05
     levels = [[], [], []]  # in the hand, across the square, and from afar
+    own = any(b["afar"] for b in g.bits)
+    g.bits.sort(key=lambda b: b["afar"])
     solids = [dict(v=b["v"], f=b["f"]) for b in g.bits]
     for i, b in enumerate(g.bits):
         n = C.normals(b["v"], b["f"])
         col = b["col"](b["v"]) if callable(b["col"]) else np.broadcast_to(np.asarray(b["col"], float), (len(b["v"]), 3))
         tint = np.broadcast_to(np.asarray(b["tint"], float), (len(b["v"]),))
-        ao = K.shadow([solids[i], *occ, *[s for j, s in enumerate(solids) if j != i]], reach, 48)
+        ao = K.shadow([solids[i], *occ, *[s for j, s in enumerate(solids) if j != i and not g.bits[j]["afar"] and not b["afar"]]], reach, 48)
         m = dict(v=b["v"], f=b["f"], n=n, a=dict(c=np.clip(col * F.shaded(ao)[:, None] * 0.8, 0, 1), t=tint[:, None]))
         for l in (0, 1, 2):
             tris = int(b["tris"] * (1, b["far"], b["far"] * 0.22)[l])
+            if b["afar"]:
+                tris = len(b["f"]) if l == 2 else 0
+            elif own and l == 2:
+                tris = 0
             if tris < 4:
                 continue
-            q = K.simplify(m, tris)
+            q = m if b["afar"] else K.simplify(m, tris)
             levels[l].append((b["kind"], q))
     packed = []
     for ms in levels:

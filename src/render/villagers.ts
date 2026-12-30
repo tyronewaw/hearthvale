@@ -201,14 +201,14 @@ export class Villagers {
   }
 
   /** The hat and tool of their trade, and whatever is in their arms. A tool not in use is slung across the back. */
-  private carries(v: Vill, body: number, clip: ClipId): Partial<Look> {
+  private carries(v: Vill, body: number, clip: ClipId, d: number): Partial<Look> {
     const trade = body === CHILD || v.type !== 'worker' ? undefined : TRADES[v.role], gear: number[] = [];
     if (trade) gear.push(gearId(trade[0]));
     // (with a sickle in the hand or a sheaf on the shoulder, the hoe has been left at the farm)
     if (trade && !v.sheaf && clip !== 'reap') gear.push(gearId(clip === 'till' ? 'hoe' : trade[1]) + (trade[2].includes(clip) ? 0 : SLUNG));
     if (!trade && v.st === 'work' && body !== CHILD) gear.push(gearId('mallet') + (clip === 'hammer' ? 0 : SLUNG)); // working on their own house
     if (clip === 'reap') gear.push(gearId('sickle'));
-    if (clip === 'lug' || clip === 'beg' || clip === 'hungry' || clip === 'spent') gear.push(gearId('basket'));
+    if (d < 55 && (clip === 'lug' || clip === 'beg' || clip === 'hungry' || clip === 'spent')) gear.push(gearId('basket')); // (further off it is smaller than a pixel)
     if (clip === 'haul') gear.push(gearId(v.sheaf ? 'sheaf' : 'planks'));
     if (clip === 'cradle' || clip === 'rock') gear.push(gearId('baby'));
     return { gear, hat: !trade ? 0 : trade[0] === 'headband' || trade[0] === 'headdress' ? 2 : 1 };
@@ -435,7 +435,7 @@ export class Villagers {
         const d = f.d / this.fine, gait = GAITS.has(clip), live = d < LIVELY && slot < Math.min(LIVE, this.lively);
         const from = clip === 'wave' || clip === 'bow' || clip === 'last' ? a.since : clip.startsWith('dance') || clip === 'cheer' ? (v.id % 2) * clipLen(clip) * 0.5 : -pick01(v.id, 7) * 40;
         const look: Look = {
-          body, rowA: 0, rowB: 0, mix: 1, seed: pick01(v.id, 8), dye: (v.tribe === 1 ? RED : BLUE)[(v.id * 3 + v.c) % 8]!, ...(this.wears(S, v, body) as Omit<Look, 'body' | 'rowA' | 'rowB' | 'mix' | 'seed' | 'dye'>), ...this.carries(v, body, clip), ...as,
+          body, rowA: 0, rowB: 0, mix: 1, seed: pick01(v.id, 8), dye: (v.tribe === 1 ? RED : BLUE)[(v.id * 3 + v.c) % 8]!, ...(this.wears(S, v, body) as Omit<Look, 'body' | 'rowA' | 'rowB' | 'mix' | 'seed' | 'dye'>), ...this.carries(v, body, clip, f.d), ...as,
         };
         if (live) {
           // close by: worked out afresh

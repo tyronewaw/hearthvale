@@ -7,12 +7,12 @@ import { season, tdist, wd, wrap, type State } from '../sim/world';
 import { sheafGeo, wheatColour } from './crops';
 import { snowy } from './foliage';
 import { HOMES, LOG, PANNIER, STRUCT_MODELS } from './housemodels';
-import { castsShadow, glows, worldMat } from './materials';
+import { extendShader, castsShadow, glows, worldMat } from './materials';
 import { surfaceY } from './scale';
 import { surfaced } from './surfaces';
 
 const m4 = new Matrix4(), q4 = new Quaternion(), q2 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3();
-const Y = new Vector3(0, 1, 0), GOLD = new Color('#e4b64e'), col = new Color();
+const Y = new Vector3(0, 1, 0), GOLD = new Color('#dcae58'), col = new Color();
 /** Most of each that can be drawn at once: the piles, the hand and the air. */
 const CAP = 420;
 
@@ -63,7 +63,10 @@ export class Goods {
   private ne = 0;
   /** By farmer: where the sheaves they have cut stand, and how far along they are with picking them up. */
   private stooks = new Map<number, { at: [number, number, number][]; up: number }>();
-  private straw = worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
+  /** Straws are lit alike on both sides, as the standing wheat is: turned over, the backs come out a dull olive. */
+  private straw = extendShader(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide })), 'sheaf', (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal);');
+  });
   private ns = 0;
   private field = '#e0b355';
   private nl = 0;
@@ -173,7 +176,7 @@ export class Goods {
 
   sheaf(x: number, y: number, z: number, q: Quaternion, k = 1, ripe = 1): void {
     if (this.ns >= CAP) return;
-    this.sheaves.setColorAt(this.ns, col.set(this.field).lerp(GOLD, ripe).multiplyScalar(1.12));
+    this.sheaves.setColorAt(this.ns, col.set(this.field).lerp(GOLD, ripe).multiplyScalar(0.86));
     this.sheaves.setMatrixAt(this.ns++, m4.compose(v3.set(x, y, z), q, s3.setScalar(k)));
   }
 
