@@ -184,6 +184,11 @@ export function deserialize(json: string): State | null {
     S.qv = QUEST_VERSION;
     S.held = null;
     S.flying = [];
+    // (fields used to be ripe by the calendar: now every tile grows by itself, and theirs are part grown)
+    if (!o.grown) {
+      delete (S as { cut?: unknown }).cut;
+      S.ripe = {};
+    }
     // (a god's nature used to change in minutes: from now on its gifts have to be earned)
     if (o.good === undefined) {
       S.good = Math.max(0, S.nature) * 6;

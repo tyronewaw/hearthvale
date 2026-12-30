@@ -6,7 +6,6 @@
 import { canReach, drown, letGo, raise, served } from './building';
 import { FRONT, ROAD, byRoad, roadAt, type RoadNet } from './roads';
 import { nudgeNature } from './nature';
-import { wetAt } from './miracles';
 import { BALANCE, RULES } from './balance';
 import { BMAX, BN, BTH, LODGE, STRUCTS, ROLE_NAME, UNIQUE, type StructKind } from './defs';
 import type { SimEvent, SparkKind } from './events';
@@ -15,6 +14,7 @@ import { mark } from './land';
 import { canGrow, faceHome, homeAtWork, workOn, workside } from './homes';
 import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, passAway, reborn, restingPlace, reunion, settleIn, years } from './people';
 import { freeTile } from './gather';
+import { bringIn, stepFarmer } from './fields';
 import { stepCall, stepHerd, underPalm, type HandOnLand } from './palm';
 import { hash2, type Rng } from './rng';
 import { isWater, tileFlat } from './terrain';
@@ -201,7 +201,7 @@ function elbowRoom(c: Ctx, x: number, y: number): boolean {
 /** Someone about whom nothing is known yet (saves leave out whatever is still like this). */
 export const BLANK = {
   type: 'resident' as VillType, role: 'settler' as Vill['role'], job: null, home: null, think: 0, blocked: 0, tribe: 0 as Tribe, c: 0, sk: 0, face: 0, st: '' as Vill['st'], t: 0, dizzy: 0,
-  wave: 0, mv: false, spot: null, spotT: 0, carry: 0, goal: null, chop: null, plant: null,
+  wave: 0, mv: false, spot: null, spotT: 0, carry: 0, sheaf: 0, goal: null, chop: null, plant: null,
   ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, end: 0, more: 0, lives: 0, grief: 0, kids: 0, bel: BALANCE.belStart as number, lean: 0, hail: 0, in: false, rush: 0, help: 0, load: 0, spur: 0,
 };
 
@@ -761,14 +761,6 @@ function mayPlant(c: Ctx, x: number, y: number): boolean {
 
 function workSpot(c: Ctx, w: Vill, j: Struct): [number, number] {
   const S = c.S, R = c.rng;
-  if (w.role === 'farmer') {
-    const reach = sizeOf(j) / 2 + 1;
-    const near = [...c.crops].filter((t) => Math.abs(wd(centreX(j), (t % N) + 0.5)) <= reach && Math.abs(wd(centreY(j), ((t / N) | 0) + 0.5)) <= reach);
-    if (near.length) {
-      const t = near[R.int(near.length)]!;
-      return [(t % N) + 0.3 + R.next() * 0.4, ((t / N) | 0) + 0.3 + R.next() * 0.4];
-    }
-  }
   if (w.role === 'fisher') {
     const d = waterSide(S, j), r = sizeOf(j) / 2 - 0.3; // (on the bank: nobody will walk into the sea)
     return [centreX(j) + d[0] * r + (R.next() - 0.5) * 0.3, centreY(j) + d[1] * r + (R.next() - 0.5) * 0.3];
@@ -797,11 +789,13 @@ function workSpot(c: Ctx, w: Vill, j: Struct): [number, number] {
 function stepWorker(c: Ctx, w: Vill, dt: number, night: number): void {
   const S = c.S, R = c.rng, j = structById(S, w.job);
   if (!j) {
-    w.job = null;
+    letGo(S, w);
+    w.job = w.chop = null;
     w.type = 'settler';
     w.role = 'settler';
     return;
   }
+  if (w.sheaf && night > 0.6) return bringIn(c, w, j, dt); // (that goes in before anybody goes to bed)
   const H = hearth(S), own = night > 0.6 ? homeById(S, w.home) : undefined;
   if (own) return toBed(c, w, own, dt, 1);
   if (night > 0.6 && H) {
@@ -859,6 +853,7 @@ function stepWorker(c: Ctx, w: Vill, dt: number, night: number): void {
     w.st = '';
     return;
   }
+  if (w.role === 'farmer') return stepFarmer(c, w, j, dt);
   if (!w.spot || (w.spotT -= dt) <= 0) {
     w.chop = null;
     w.plant = null;
@@ -874,9 +869,8 @@ function stepWorker(c: Ctx, w: Vill, dt: number, night: number): void {
   }
   w.mv = false;
   w.st = 'work';
-  const se = season(S.t), will = willing(S, w), rainy = wetAt(S, centreX(j), centreY(j)) ? 2.5 : 1;
-  if (w.role === 'farmer') S.food += dt * BALANCE.farmerFood * BALANCE.farmSeason[se]! * (j.fert > 0 ? 2 : 1) * rainy * will;
-  else if (w.role === 'fisher') S.food += dt * BALANCE.fisherFood * (se === 3 ? 0.7 : 1) * will;
+  const will = willing(S, w);
+  if (w.role === 'fisher') S.food += dt * BALANCE.fisherFood * (season(S.t) === 3 ? 0.7 : 1) * will;
   else if (w.role === 'priest') gainPower(S, dt * BALANCE.priestFaith * (0.5 + w.bel / 100) * will);
   else if (w.role === 'forester') {
     w.t += dt * will;
@@ -1090,7 +1084,7 @@ export function nearStruct(S: State, x: number, y: number, r: number, tribe?: Tr
 export function lift(S: State, v: Vill): void {
   letGo(S, v);
   S.vills.splice(S.vills.indexOf(v), 1);
-  v.goal = v.spot = null;
+  v.goal = v.spot = v.chop = null;
   v.st = '';
   v.in = false;
   v.dizzy = 0;

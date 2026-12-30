@@ -11,6 +11,7 @@ import { awe, might, powerCap } from './belief';
 import { festival } from './blessings';
 import { MIRACLES, TOOL, TOOLS, type MiracleId, type ToolId } from './defs';
 import type { Strike as StrikeKind } from './events';
+import { grow, reap } from './fields';
 import { mark } from './land';
 import { lately, nudgeNature } from './nature';
 import { TRICKS, watchLearn, type PetCtx, type Trick } from './pet';
@@ -77,10 +78,7 @@ function wild(c: Ctx): (t: number) => boolean {
   return (t) => !kept.has(t) && !S.tree[t] && !S.rock[t] && !c.bmap[t] && !c.crops.has(t) && c.net.dist[t]! > ROAD.verge && !isWater(S, t % N, (t / N) | 0);
 }
 
-/** The wheat here stands ripe for a while. (What is ripe already stays up: the pictures tell from the time left when it shot up.) */
-const ripen = (S: State, t: number): void => void (S.ripe[t] = S.t + M.water.ripe - ((S.ripe[t] ?? 0) > S.t ? 5 : 0));
-
-/** Water on one tile: burnt things come back, wheat stands up ripe, flowers open and saplings sprout. */
+/** Water on one tile: burnt things come back, wheat shoots up ripe, flowers open and saplings sprout. */
 function soak(c: Ctx, x: number, y: number, t: number, free: (t: number) => boolean, plants: number): boolean {
   const S = c.S;
   if (isWater(S, x, y) || (S.wet[t] ?? 0) > S.t) return false;
@@ -88,8 +86,7 @@ function soak(c: Ctx, x: number, y: number, t: number, free: (t: number) => bool
   const was = burntAt(S, t);
   delete S.burnt[t];
   if (c.crops.has(t)) {
-    delete S.cut[t];
-    ripen(S, t);
+    grow(S, t);
     return was;
   }
   let ch = was;
@@ -125,7 +122,7 @@ function verdant(c: Ctx, x: number, y: number, r: number, trees: number): number
     if (S.land[t]! < 0) S.land[t] = Math.min(0, S.land[t]! + 60);
     if (free(t) && c.rng.next() < trees * (1.15 - d * 0.6)) S.tree[t] = 1 + c.rng.int(3), grown++;
     else if (!c.crops.has(t) && !c.bmap[t] && c.net.dist[t]! > ROAD.half) S.flower[t] = 1 + c.rng.int(4);
-    else if (c.crops.has(t)) ripen(S, t), delete S.cut[t];
+    else if (c.crops.has(t)) grow(S, t);
     changed.push(t);
   }
   douse(c, x, y, r);
@@ -180,8 +177,7 @@ function scorch(c: Ctx, x: number, y: number, r: number): void {
     if (!wheat && !S.tree[t] && !S.flower[t]) continue;
     S.flower[t] = 0;
     if (wheat) {
-      S.cut[t] = S.t + BALANCE.gather.regrow;
-      delete S.ripe[t];
+      reap(S, t);
       const f = S.structs.filter((s) => s.k === 'farm').sort((a, b) => tdist(centreX(a), centreY(a), i + 0.5, j + 0.5) - tdist(centreX(b), centreY(b), i + 0.5, j + 0.5))[0];
       if (f) f.fert = Math.max(f.fert, DAY);
     }
@@ -601,7 +597,7 @@ export function stepMiracles(c: Ctx, dt: number): void {
   }
   if (Math.floor(S.t) === Math.floor(S.t - dt)) return;
   for (const z of S.zones) if (z.k === 'flame' && (Math.floor(z.x * 7) + Math.floor(S.t)) % 2) scatter(c, z.x, z.y, 2.2);
-  for (const k of ['wet', 'ripe'] as const) for (const t in S[k]) if (S[k][t]! <= S.t) delete S[k][t];
+  for (const t in S.wet) if (S.wet[t]! <= S.t) delete S.wet[t];
   const back: number[] = [];
   for (const t in S.burnt) if (S.burnt[t]! <= S.t) {
     delete S.burnt[t];

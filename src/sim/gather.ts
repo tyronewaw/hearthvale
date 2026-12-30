@@ -4,9 +4,10 @@
  * People come the same way when the hand is held over one of them, a few at a time.
  */
 import { BALANCE } from './balance';
+import { isRipe, reap } from './fields';
 import type { Ctx } from './village';
 import { lift, storeSpots, voice } from './village';
-import { N, clamp, idx, season, tdist, wrap, type Held, type Person, type State, type Vill } from './world';
+import { N, clamp, idx, tdist, wrap, type Held, type Person, type State, type Vill } from './world';
 
 /** Several people gathered up together. */
 export type Crowd = Person & { more: Vill[] };
@@ -33,15 +34,8 @@ export const isLoad = (h: Held | null): h is Load => !!h && (h.k !== 'v' || !!h.
 /** How many (or how much) of its kind a load holds. */
 export const loadSize = (h: Load): number => ('n' in h ? h.n : 1 + (h.more?.length ?? 0));
 
-/** How grown the wheat on a crop tile is: 1 ripe, 0 just cut. */
-export function ripeness(S: State, t: number): number {
-  const at = S.cut[t];
-  return at === undefined ? 1 : clamp(1 - (at - S.t) / G.regrow, 0, 1);
-}
-/** Is it the time of year for ripe wheat? In spring it is green shoots, and in winter only stubble. */
-export const harvest = (S: State): boolean => season(S.t) === 1 || season(S.t) === 2;
 /** Can this tile be reaped? */
-export const reapable = (c: Ctx, t: number): boolean => c.crops.has(t) && ((c.S.ripe[t] ?? 0) > c.S.t || (harvest(c.S) && ripeness(c.S, t) >= 1));
+export const reapable = (c: Ctx, t: number): boolean => c.crops.has(t) && isRipe(c.S, t);
 
 /** One thing leaving the ground (or the store) for the hand. */
 export interface Taken {
@@ -53,19 +47,11 @@ export interface Taken {
   v: number;
 }
 
-function reap(c: Ctx, t: number): void {
-  const S = c.S;
-  // (forget fields that have grown back)
-  for (const k in S.cut) if (S.cut[k]! <= S.t) delete S.cut[k];
-  S.cut[t] = S.t + G.regrow;
-  delete S.ripe[t];
-}
-
 /** The hand takes hold of a tile of ripe grain. */
 export function grabGrain(c: Ctx, x: number, y: number): boolean {
   const t = idx(x, y);
   if (c.S.held || !reapable(c, t)) return false;
-  reap(c, t);
+  reap(c.S, t);
   c.S.held = { k: 'grain', n: 1 };
   c.emit({ k: 'sfx', id: 'grab' });
   return true;
@@ -102,7 +88,7 @@ export function gatherNext(c: Ctx, x: number, y: number, treeKind?: (x: number, 
   if (best < 0) return null;
   const tx = best % N, ty = (best / N) | 0;
   if (h.k !== 'tree' && h.k !== 'rock') {
-    reap(c, best);
+    reap(S, best);
     h.n++;
     return { k: 'grain', x: tx + 0.5, y: ty + 0.5, v: 1 };
   }

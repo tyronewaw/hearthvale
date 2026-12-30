@@ -166,10 +166,11 @@ describe('Water', () => {
     calcCrops(sim);
     expect(f.prog).toBe(1);
     expect(sim.crops.has(t)).toBe(true);
-    S.cut[t] = S.t + 100;
-    S.t = DAY * 0.5; // spring
+    S.t = DAY * 9.5; // the dead of winter
+    S.grown[t] = 0.1;
     expect(reapable(sim, t)).toBe(false);
     pour('water', 1, X - 0.5, Y + 0.5);
+    run(3);
     expect(reapable(sim, t)).toBe(true);
   });
   it('homes and farms it falls on do better for a while', () => {

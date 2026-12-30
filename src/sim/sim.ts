@@ -7,6 +7,7 @@ import { awe, dailyPower, harm, gainPower, givePower, prayerPower, stepBelief } 
 import { burst, costOf, toPour, domeAt, endPour, hasMiracle, loosed, rested, startPour, stepMiracles, stepPour, wetAt, type Pour } from './miracles';
 import { nudgeNature, stepNature, stepTier } from './nature';
 import { spreadTrees } from './flora';
+import { plenty, stepFields } from './fields';
 import { mark, stepLand } from './land';
 import { stepHomes } from './homes';
 import { ADULT, bornAgo, fixPeople, nameOf, stepPeople, years } from './people';
@@ -167,6 +168,7 @@ export class Sim implements Ctx, PetCtx {
       stepPeople(this, 1);
       stepSites(this, night);
       stepHomes(this, 1, night);
+      stepFields(this, 1);
       stepBelief(this, 1);
       stepLand(this, 1);
       stepNature(S, 1);
@@ -177,7 +179,7 @@ export class Sim implements Ctx, PetCtx {
     const sm = growthMultiplier(S);
     if (S.food < 10 && !S.hinted.food) {
       S.hinted.food = 1;
-      this.emit({ k: 'toast', msg: 'Food is running low, so families grow slowly. Build a Farm or Fishing hut' });
+      this.emit({ k: 'toast', msg: 'Food is running low. With nothing in the store no children are born, so build a Farm or a Fishing hut' });
     }
     // (the Red tribe never goes hungry and grows a little slower. What stops it is how many of them are still young:
     // counting everyone would halt every birth at once, and they would all grow old together and die out)
@@ -651,7 +653,7 @@ export class Sim implements Ctx, PetCtx {
 /** Season, festival and hunger factor on home growth (the prototype's `sm`). */
 export function growthMultiplier(S: State): number {
   const B = BALANCE;
-  return B.growSeason[season(S.t)]! * (S.fest > 0 ? B.festGrowth : 1) * clamp(S.food / B.foodFull, B.hungerFloor, 1);
+  return B.growSeason[season(S.t)]! * (S.fest > 0 ? B.festGrowth : 1) * clamp(S.food / plenty(S), 0, 1);
 }
 
 /** Children a second a home with a couple in it is growing towards (before the time step). */
