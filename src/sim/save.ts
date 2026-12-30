@@ -4,7 +4,7 @@ import { freeTile } from './gather';
 import { remapQuest } from './quests';
 import { isWater } from './terrain';
 import { BLANK, footprint } from './village';
-import { DAY, N, aloft, idx, type Held, type State, type Vill } from './world';
+import { DAY, N, SMALL, aloft, ofSize, idx, type Held, type State, type Vill } from './world';
 import { emptyState } from './worldgen';
 
 /** localStorage key for the 3D game (the prototype used hearthvale-v2, which is left alone). */
@@ -41,10 +41,11 @@ function shelve(at: Shelf, key: string, raw: string): boolean {
  * for that copy: then the game must not save over the original. `runs` says whether a world that
  * reads well also starts.
  */
-export function openSave(at: Shelf, runs: (S: State) => boolean = () => true): { S: State | null; was: 'none' | 'ours' | 'older' | 'unreadable'; safe: boolean } {
+export function openSave(at: Shelf, runs: (S: State) => boolean = () => true): { S: State | null; was: 'none' | 'ours' | 'older' | 'other size' | 'unreadable'; safe: boolean } {
   const raw = at.getItem(SAVE_KEY);
   if (!raw) return { S: null, was: 'none', safe: true };
   const S = open(raw, runs);
+  if (!S && sizeOf(raw) !== N && sizeOf(raw)) return { S, was: 'other size', safe: true };
   if (!S) {
     if (shelve(at, LOST_KEY, raw)) return { S, was: 'unreadable', safe: true };
     // the older of the two good copies makes room for it, if the newer one opens
@@ -58,10 +59,15 @@ export function openSave(at: Shelf, runs: (S: State) => boolean = () => true): {
 function open(raw: string | null, runs: (S: State) => boolean): State | null {
   const S = raw ? deserialize(raw) : null;
   try {
-    return S && runs(S) ? S : null;
+    return S && S.h.length === N * N && runs(S) ? S : null;
   } catch {
     return null;
   }
+}
+
+/** Whether a world that reads well also runs, on a planet of its own size. */
+export function starts(S: State, runs: (S: State) => boolean): boolean {
+  return ofSize(Math.sqrt(S.h.length), () => runs(S));
 }
 
 /** The newest copy that still opens, for when the world itself doesn't. */
@@ -71,6 +77,17 @@ export function lastGood(at: Shelf, runs: (S: State) => boolean = () => true): S
     if (S) return S;
   }
   return null;
+}
+
+/** How big the planet of a save is, or 0 if it can't be read. */
+const sizeOf = (raw: string | null): number => Math.sqrt((raw && deserialize(raw)?.h.length) || 0);
+/** If the only good copies are of a planet of another size than this one, that size: the game has to start again with it to open them (see `setSize`). */
+export function goodOfOtherSize(at: Shelf): number {
+  for (const k of [GOOD_KEY, GOOD_2, OLD_KEY]) {
+    const n = sizeOf(at.getItem(k));
+    if (n && n !== N) return n;
+  }
+  return 0;
 }
 
 /**
@@ -116,6 +133,25 @@ function unb64(s: string): Uint8Array {
   for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
   return u;
 }
+/** A map of the planet as text. Most of one is long stretches of the same, so on a big planet it is kept as runs (how many, of what) where that is shorter. */
+function packMap(a: Uint8Array | Int8Array): string {
+  if (N <= SMALL) return b64(a);
+  const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength), out: number[] = [];
+  for (let i = 0, j = 0; i < u.length; i = j) {
+    while (j < u.length && u[j] === u[i] && j - i < 255) j++;
+    out.push(j - i, u[i]!);
+  }
+  return out.length < u.length ? `~${b64(Uint8Array.from(out))}` : b64(a);
+}
+function readMap(s: string): Uint8Array {
+  if (s[0] !== '~') return unb64(s);
+  const runs = unb64(s.slice(1));
+  let n = 0, at = 0;
+  for (let i = 0; i < runs.length; i += 2) n += runs[i]!;
+  const u = new Uint8Array(n);
+  for (let i = 0; i < runs.length; i += 2) u.fill(runs[i + 1]!, at, (at += runs[i]!));
+  return u;
+}
 
 /** A person without whatever is still blank about them, and with numbers to two decimals: a thousand of them fit easily. */
 function packV(v: Vill): Record<string, unknown> {
@@ -132,6 +168,10 @@ function packV(v: Vill): Record<string, unknown> {
  * hand is put down first: a held villager returns to where they were picked up.
  */
 export function serialize(S: State): string {
+  return ofSize(Math.sqrt(S.h.length), () => write(S));
+}
+
+function write(S: State): string {
   const vills = S.vills.slice();
   // (and so does everyone gathered up with them, and anyone mid-air)
   for (const v of aloft(S)) vills.push({ ...v });
@@ -157,28 +197,28 @@ export function serialize(S: State): string {
     vills: vills.map(packV),
     held: null,
     n: N,
-    h: b64(h),
-    land: b64(land),
-    tree: b64(stand.tree),
-    flower: b64(flower),
-    rock: b64(stand.rock),
+    h: packMap(h),
+    land: packMap(land),
+    tree: packMap(stand.tree),
+    flower: packMap(flower),
+    rock: packMap(stand.rock),
   });
 }
 
-/** Parse a v3 save, or return null if it isn't one (or is for another map size). */
+/** Parse a v3 save, or return null if it isn't one. It may be of a planet of another size than this one: good to look at, to check (`starts`) and to write down again, not to play. */
 export function deserialize(json: string): State | null {
   try {
     const o = JSON.parse(json);
-    if (!o || o.v !== 3 || o.n !== N) return null;
+    if (!o || o.v !== 3 || !(o.n > 0)) return null;
     const base = emptyState(o.seed);
     const S: State = { ...base, ...o };
-    S.h = new Int8Array(unb64(o.h).buffer);
-    S.land = o.land ? new Int8Array(unb64(o.land).buffer) : base.land;
-    S.tree = unb64(o.tree);
-    S.flower = unb64(o.flower);
-    S.rock = unb64(o.rock);
-    if (S.h.length !== N * N || S.tree.length !== N * N) return null;
-    if (S.land.length !== N * N) S.land = base.land;
+    S.h = new Int8Array(readMap(o.h).buffer);
+    S.land = o.land ? new Int8Array(readMap(o.land).buffer) : new Int8Array(o.n * o.n);
+    S.tree = readMap(o.tree);
+    S.flower = readMap(o.flower);
+    S.rock = readMap(o.rock);
+    if ([S.h, S.tree, S.flower, S.rock].some((m) => m.length !== o.n * o.n)) return null;
+    if (S.land.length !== o.n * o.n) S.land = new Int8Array(o.n * o.n);
     S.stat = { ...base.stat, ...(o.stat ?? {}) };
     S.q = remapQuest(o.q ?? 0, o.qv ?? 1);
     S.qv = QUEST_VERSION;

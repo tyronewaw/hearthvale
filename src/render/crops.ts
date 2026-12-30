@@ -2,7 +2,7 @@ import { BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttri
 import { Rng, hash2 } from '../sim/rng';
 import { ripeness } from '../sim/fields';
 import { burntAt } from '../sim/miracles';
-import { N, wd, type State } from '../sim/world';
+import { N, SMALL, wd, type State } from '../sim/world';
 import { sent, sight } from './casters';
 import { snowy } from './foliage';
 import { groundUniforms } from './ground';
@@ -212,11 +212,11 @@ export class Crops {
       return im;
     };
     const earth = glows(snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.8), 'patch');
-    this.soil = [mesh(soilGeo(26, 26), earth, 400), mesh(soilGeo(4, 16), earth, (N * N) / 2)];
+    this.soil = [mesh(soilGeo(26, 26), earth, 400), mesh(soilGeo(4, 16), earth, (SMALL * SMALL) / 2)];
     const mat = glows(windswept(worldMat(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }))), 'patch');
     // (how full its ears are goes with each clump: by season, or because a miracle has been at it)
     const swelling = (g: BufferGeometry, cap: number): BufferGeometry => g.setAttribute('swell', new InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(DynamicDrawUsage));
-    this.wheat = [mesh(swelling(wheatGeo(9, true), 24 * 400), mat, 24 * 400), mesh(swelling(wheatGeo(5, false), N * N * 3), mat, N * N * 3)];
+    this.wheat = [mesh(swelling(wheatGeo(9, true), 24 * 400), mat, 24 * 400), mesh(swelling(wheatGeo(5, false), SMALL * SMALL * 3), mat, SMALL * SMALL * 3)];
     castsShadow(this.wheat[1]!);
   }
 

@@ -17,13 +17,13 @@ const { page, errors, finish } = await openStage({ init: opts.strict ? strict : 
 const settle = (n, t = ms) => page.evaluate(([n, t]) => window.__settle(n, t), [n, t]);
 const look = (x, z, zoom, yaw) => page.evaluate(([x, z, zoom, yaw]) => { const r = window.__hv.rig; r.still(); r.fx = x; r.fz = z; r.zoom = zoom; r.yaw = yaw; r.apply(); window.__settle(12); }, [x, z, zoom, yaw]);
 const at = (x, z) => page.evaluate(([x, z]) => {
-  const hv = window.__hv, r = hv.rig, N = 128, wd = (a, b) => ((((b - a) % N) + N * 1.5) % N) - N / 2, wx = r.fx + wd(r.fx, x), wz = r.fz + wd(r.fz, z), V = r.camera.position.clone();
+  const hv = window.__hv, r = hv.rig, N = window.__hv.N, wd = (a, b) => ((((b - a) % N) + N * 1.5) % N) - N / 2, wx = r.fx + wd(r.fx, x), wz = r.fz + wd(r.fz, z), V = r.camera.position.clone();
   V.set(wx, hv.groundAt(x, z) - hv.bendDrop(wx, wz), wz).project(r.camera);
   return { x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
 }, [x, z]);
 
 const place = await page.evaluate(({ grown, tod, season, where }) => {
-  const hv = window.__hv, S = hv.sim().S, N = 128;
+  const hv = window.__hv, S = hv.sim().S, N = window.__hv.N;
   if (!grown) { hv.setTime(45); hv.ff(300); S.wood = 160; S.food = 200; hv.ff(90); }
   const year = 4 * 2; // (days in a year: two a season)
   let day = Math.floor(S.t / 150);

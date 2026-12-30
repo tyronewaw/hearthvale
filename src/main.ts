@@ -8,7 +8,8 @@ import { graveAt } from './render/graves';
 import { epitaph } from './ui/epitaph';
 import { BALANCE, RULES } from './sim/balance';
 import type { State } from './sim/world';
-import { SAVE_KEY, deserialize, keepSave, lastGood, openSave, serialize } from './sim/save';
+import { GO } from './planet-size';
+import { SAVE_KEY, deserialize, goodOfOtherSize, keepSave, lastGood, openSave, serialize, starts } from './sim/save';
 import { V2_KEY, migrateV2 } from './sim/migrate';
 import { Ambient, type Place } from './audio/ambient';
 import { Audio } from './audio/audio';
@@ -79,6 +80,8 @@ export interface HvDebug {
   throwHeld(vx: number, vz: number): { x: number; z: number } | null;
   /** Jump the clock to a time of day (0..1) on the current day, for screenshots. */
   timeOfDay(t: number): void;
+  /** How many tiles round the planet is. */
+  N: number;
   setTime(t: number): void;
   save(): void;
   /** Villager voice clips: how many are bundled, decoded and failed, and how many lines have played. */
@@ -95,9 +98,8 @@ const params = new URLSearchParams(location.search);
 const buildAnchor = (h: GroundHit): [number, number] => [wrap(h.vx - NEW_SIZE / 2), wrap(h.vz - NEW_SIZE / 2)];
 const newSeed = () => (Date.now() ^ (Math.random() * 0xffffff)) & 0xffffff;
 const sandbox = params.has('sandbox');
-/** What the page was opened again for, from the menu: to play straight on, or to begin a new world of this name. */
-const GO = 'hearthvale-go';
-const errand = ((): { play?: true; first?: true; fresh?: string } => {
+/** What the page was opened again for (see `GO`): to play straight on, to begin a new world of this name, or to open a good copy of one on a planet of another size. */
+const errand = ((): { play?: true; first?: true; fresh?: string; size?: number } => {
   try {
     const raw = sessionStorage.getItem(GO);
     sessionStorage.removeItem(GO);
@@ -129,7 +131,12 @@ function boot(): { sim: Sim; loaded: boolean; migrated?: boolean; lost?: boolean
       const { S, was, safe } = openSave(localStorage, runs);
       keep = safe;
       if (S && sim) return { sim, loaded: true };
-      if (was === 'unreadable' && lastGood(localStorage, runs) && sim) return { sim, loaded: true, rescued: true };
+      if ((was === 'unreadable' || errand.size) && lastGood(localStorage, runs) && sim) return { sim, loaded: true, rescued: true };
+      if (was === 'unreadable' && !errand.size && goodOfOtherSize(localStorage)) {
+        sessionStorage.setItem(GO, JSON.stringify({ size: goodOfOtherSize(localStorage) }));
+        keep = false; // (nothing is written on the way out)
+        location.reload();
+      }
       if (was === 'unreadable') return { sim: Sim.newWorld(newSeed()), loaded: false, lost: true };
       // No 3D save yet, but a world from the 2D prototype? Carry it over (the old save stays).
       const old = localStorage.getItem(V2_KEY);
@@ -395,8 +402,8 @@ interface Aim {
   grain?: { x: number; y: number };
   at?: Meet;
 }
-/** What the hand would take hold of at a screen point: whatever is under it, or else the nearest thing beside it. Of several, people come first and wheat last. */
-function pickThing(cx: number, cy: number): Aim {
+/** What the hand would take hold of at a screen point: whatever is under it, or else the nearest thing beside it. Of several, people come first and wheat last. With `more`, only trees and rocks count: a hand that is gathering them isn't after whoever stands among them. */
+function pickThing(cx: number, cy: number, more = false): Aim {
   // a home under the pointer hides what's behind it, and isn't mistaken for what's beside it
   const b = pickBuilding(cx, cy), c = rig.camera.position;
   let wall = 1e9;
@@ -410,14 +417,19 @@ function pickThing(cx: number, cy: number): Aim {
     const r = (o.at.off <= 1 ? 0 : o.at.off) + handicap;
     if (r < rank) [best, rank] = [o, r];
   };
+  if (more) {
+    const flora = pickFlora(cx, cy);
+    offer(flora && { flora, at: flora.at }, 0);
+    return best;
+  }
   offer(R.villagers.pick(rig.camera, rayAt(cx, cy)), 0, 1.35);
-  offer(pickStore(cx, cy), 0.05, 1.6, true); // (the piles stand right against the Hearth)
+  const grain = pickGrain(cx, cy), hit = controls.hover, inField = !!grain && grain.x === hit?.tx && grain.y === hit.tz, pile = pickStore(cx, cy);
+  // (the piles stand right against the Hearth; and a pile near the field's edge doesn't take a click meant for the wheat)
+  if (!inField || (pile && pile.at!.off <= 1)) offer(pile, 0.05, 1.6, true);
   const flora = pickFlora(cx, cy);
   offer(flora && { flora, at: flora.at }, 0.15);
-  const grain = pickGrain(cx, cy);
   // (somebody at work in the field, or a tree beside it, is easier to miss than wheat is; and the wheat right under the pointer isn't the barn's wall)
-  const hit = controls.hover;
-  offer(grain && { grain, at: grain.at }, 1.4, 1, !!grain && grain.x === hit?.tx && grain.y === hit.tz);
+  offer(grain && { grain, at: grain.at }, 1.4, 1, inField);
   return best;
 }
 
@@ -451,7 +463,7 @@ let aimed: Aim = {};
 function moreAt(cx: number, cy: number): Flora | null {
   const h = sim.S.held;
   if (!h || (h.k !== 'tree' && h.k !== 'rock') || loadSize(h) >= armfulMax(sim.S, h.k)) return null;
-  const { flora } = pickThing(cx, cy);
+  const { flora } = pickThing(cx, cy, true);
   return flora?.k === h.k && flora.at.off <= 1.5 ? flora : null;
 }
 /** Worked out every frame, so the hand and the light never lag behind the pointer. */
@@ -1628,7 +1640,7 @@ const menu: Menu = new Menu({
   open: async (id) => {
     if (!keep) throw new Error('there is an unread save in the way');
     const raw = await shelf.raw(id), S = raw ? deserialize(raw) : null;
-    if (!S || !new Sim(deserialize(raw!)!)) throw new Error('it does not open');
+    if (!S || !starts(deserialize(raw!)!, (W) => !!new Sim(W))) throw new Error('it does not open');
     const pic = (await shelf.list(null)).find((w) => w.id === id)?.pic ?? '';
     await putAway();
     sessionStorage.setItem(GO, JSON.stringify({ play: true }));
@@ -1655,7 +1667,7 @@ const menu: Menu = new Menu({
   fromFile: async (f) => {
     if (f.size > 4e7) throw new Error('too big');
     const S = deserialize(await f.text());
-    if (!S || !new Sim(S)) throw new Error('not a world');
+    if (!S || !starts(S, (W) => !!new Sim(W))) throw new Error('not a world');
     // (always as a world of its own, so that it never takes the place of a newer one)
     S.wid = newId(S.seed);
     return shelf.keep(serialize(S), Date.now(), null);
@@ -2114,6 +2126,7 @@ window.__hv = {
   save,
   physicsReady: () => !!physics,
   lastThrow: () => lastThrow,
+  N,
   groundAt: (x, z) => standY(sim.S, wrap(x), wrap(z)),
   bendDrop,
   stores: () => storeSpots(sim.S),

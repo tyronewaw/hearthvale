@@ -2,12 +2,29 @@ import { BALANCE } from './balance';
 import { QUEST_VERSION } from './defs';
 import { Rng } from './rng';
 import { isWater, setVertices, tileFlat } from './terrain';
-import { D4, D8, DAY, MAXH, N, clamp, idx, type State } from './world';
+import { D4, D8, DAY, MAXH, N, SMALL, clamp, idx, type State } from './world';
 
-/** Fraction of vertices that should end up above the sea. */
-const LAND_TARGET = 0.5;
-/** Fraction of the planet (sea and land alike) given over to hills and mountains; the rest of the land is plains. */
-const HIGH_SHARE = 0.24;
+/** What a planet is made of: how many patches of each kind of noise go round it, and how much of it is land and high ground. */
+interface Recipe {
+  /** Fraction of vertices above the sea, and of the whole planet given over to mountains. */
+  land: number;
+  high: number;
+  /** Continents and their coasts, broad to fine. */
+  coast: [number, number][];
+  range: [number, number];
+  step: number;
+  knoll: number;
+  /** Rolling country between plain and mountain (0 = none). */
+  downs: number;
+  groves: [number, number, number, number];
+}
+/** Planets as they were made before they grew. Tests and old seeds rely on it, so it stays as it is. */
+const LITTLE: Recipe = { land: 0.5, high: 0.24, coast: [[3, 0.5], [6, 0.29], [12, 0.14], [24, 0.07]], range: [4, 9], step: 5, knoll: 14, downs: 0, groves: [11, 26, 8, 22] };
+/**
+ * Twice as far round. The continents are twice as wide and long, not twice as many, so there is a country to spread over:
+ * broad plains, rolling downs, real mountain ranges, and long coasts. What grows on it keeps its size.
+ */
+const GREAT: Recipe = { land: 0.54, high: 0.22, coast: [[3, 0.5], [6, 0.27], [12, 0.13], [24, 0.065], [48, 0.035]], range: [6, 13], step: 9, knoll: 27, downs: 11, groves: [21, 51, 15, 43] };
 
 /**
  * Value noise that tiles with period 1 in both directions: the lattice indices wrap,
@@ -100,28 +117,30 @@ export function emptyState(seed: number): State {
 export function generateWorld(seed: number): State {
   const S = emptyState(seed);
   const R = new Rng(seed ^ 0x9e3779b9);
-  const n3 = periodicNoise(R, 3), n6 = periodicNoise(R, 6), n12 = periodicNoise(R, 12), n24 = periodicNoise(R, 24);
-  const range4 = periodicNoise(R, 4), range9 = periodicNoise(R, 9), step5 = periodicNoise(R, 5), knoll14 = periodicNoise(R, 14);
+  const W = N > SMALL ? GREAT : LITTLE;
+  const coast = W.coast.map(([p, a]) => [periodicNoise(R, p), a] as const), [n12, n24] = [coast.at(-2)![0], coast.at(-1)![0]];
+  const rangeA = periodicNoise(R, W.range[0]), rangeB = periodicNoise(R, W.range[1]), step5 = periodicNoise(R, W.step), knoll = periodicNoise(R, W.knoll);
+  const downs = W.downs ? periodicNoise(R, W.downs) : null;
 
   // 1. Where the land is.
   const e = new Float32Array(N * N);
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++) {
       const u = x / N, v = y / N;
-      e[y * N + x] = n3(u, v) * 0.5 + n6(u, v) * 0.29 + n12(u, v) * 0.14 + n24(u, v) * 0.07;
+      e[y * N + x] = coast.reduce((s, [f, a]) => s + f(u, v) * a, 0);
     }
 
-  // 2. Sea level at the quantile that leaves LAND_TARGET of the planet above water.
+  // 2. Sea level at the quantile that leaves the wanted share of the planet above water.
   const sorted = Float32Array.from(e).sort();
-  const q = sorted[Math.floor(sorted.length * (1 - LAND_TARGET))]!;
+  const q = sorted[Math.floor(sorted.length * (1 - W.land))]!;
   const emax = sorted[sorted.length - 1]!;
   // Wide level plains, on two broad steps, with a knoll here and there to look at; the high ground is gathered into a few
   // ranges, so mountains stand together at the edge of the plains instead of making every meadow bumpy.
   const high = Float32Array.from(e, (_, i) => {
     const u = (i % N) / N, v = ((i / N) | 0) / N;
-    return range4(u, v) * 0.66 + range9(u, v) * 0.34;
+    return rangeA(u, v) * 0.66 + rangeB(u, v) * 0.34;
   });
-  const peak = Float32Array.from(high).sort(), foot = peak[Math.floor(peak.length * (1 - HIGH_SHARE))]!, top = peak[peak.length - 1]!;
+  const peak = Float32Array.from(high).sort(), foot = peak[Math.floor(peak.length * (1 - W.high))]!, top = peak[peak.length - 1]!;
   for (let i = 0; i < N * N; i++) {
     const k = (e[i]! - q) / (emax - q);
     if (k <= 0) continue;
@@ -129,7 +148,8 @@ export function generateWorld(seed: number): State {
     const m = clamp((high[i]! - foot) / (top - foot), 0, 1) * smooth(0, 0.22, k);
     let h = 1 + (step5(u, v) * 0.68 + n12(v, u) * 0.24 + n24(v, u) * 0.08 > 0.535 && k > 0.16 ? 1 : 0);
     if (m > 0) h += Math.pow(m, 0.85) * MAXH * 1.15 + (n24(u, v) - 0.5) * 1.6 * smooth(0, 0.3, m);
-    else if (k > 0.2) h += smooth(0.74, 0.9, knoll14(u, v)) * 3;
+    else if (k > 0.2) h += smooth(0.74, 0.9, knoll(u, v)) * 3;
+    if (downs && m <= 0) h += smooth(0.56, 0.86, downs(u, v)) * 3.4 * smooth(0.1, 0.3, k);
     S.h[i] = clamp(Math.round(h), 1, MAXH);
   }
 
@@ -170,7 +190,7 @@ export function generateWorld(seed: number): State {
 
   // 4. Dressing: trees, flowers, rocks. Trees stand in groves with open meadows between them:
   // pines on high ground and in dark stands, broad-leaved trees low down, bushes along the edges.
-  const G = new Rng(seed ^ 0x51ed270b), grove9 = periodicNoise(G, 11), grove26 = periodicNoise(G, 26), pines = periodicNoise(G, 8), drifts = periodicNoise(G, 22);
+  const G = new Rng(seed ^ 0x51ed270b), grove9 = periodicNoise(G, W.groves[0]), grove26 = periodicNoise(G, W.groves[1]), pines = periodicNoise(G, W.groves[2]), drifts = periodicNoise(G, W.groves[3]);
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++) {
       if (isWater(S, x, y)) continue;
@@ -199,8 +219,34 @@ export function generateWorld(seed: number): State {
       S.flower[t] = 0;
       S.rock[t] = 0;
     }
+  if (N > SMALL) homeWood(S, new Rng(seed ^ 0x2f6b9a31));
   S.rngState = R.s;
   return S;
+}
+
+/** On a wide planet's plains the nearest wood can be a long walk off: then one stands a little way from the first homes, to build with. */
+function homeWood(S: State, R: Rng): void {
+  const [sx, sy] = S.start, REACH = 17, ENOUGH = 60, FAR = 12, SIZE = 5.5;
+  let near = 0;
+  for (let j = -REACH; j <= REACH; j++) for (let i = -REACH; i <= REACH; i++) if (Math.hypot(i, j) <= REACH && S.tree[idx(sx + i, sy + j)]) near++;
+  if (near >= ENOUGH) return;
+  // whichever way has the most dry land for it, and trees there already for choice
+  let best = -1, cx = 0, cy = 0;
+  const turn = R.next() * Math.PI * 2;
+  for (let a = 0; a < 16; a++) {
+    const x = Math.round(sx + Math.cos(turn + (a / 16) * Math.PI * 2) * FAR), y = Math.round(sy + Math.sin(turn + (a / 16) * Math.PI * 2) * FAR);
+    let n = 0;
+    for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) if (Math.hypot(i, j) <= SIZE && !isWater(S, x + i, y + j)) n += S.tree[idx(x + i, y + j)] ? 1.5 : 1;
+    if (n > best) [best, cx, cy] = [n, x, y];
+  }
+  const pines = R.next() < 0.35;
+  for (let j = -6; j <= 6; j++)
+    for (let i = -6; i <= 6; i++) {
+      const t = idx(cx + i, cy + j), r = Math.hypot(i, j) / (SIZE * (0.8 + 0.4 * R.next())), k = R.next(), chance = 0.62 * (1 - r * r);
+      if (R.next() >= chance || S.tree[t] || S.rock[t] || isWater(S, cx + i, cy + j)) continue;
+      if (D8.some(([dx, dy]) => isWater(S, cx + i + dx, cy + j + dy))) continue;
+      S.tree[t] = r > 0.75 && k < 0.5 ? 3 : k < (pines ? 0.75 : 0.15) ? 2 : 1;
+    }
 }
 
 /** Tile indices of each landmass (4-connected, wrapping), largest first. */

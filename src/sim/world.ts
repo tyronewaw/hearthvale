@@ -10,12 +10,32 @@ import type { Pet } from './pet';
  * vertices share the same index space. Every coordinate goes through `wrap`.
  */
 
-export const N = 128;
+export let N = 128;
+/** How many vertices round a new planet is, and one from before planets grew: a save keeps the size it was made with. */
+export const BIG = 256, SMALL = 128;
 /** Highest terrain level. Level 0 is the sea floor / sea. */
 export const MAXH = 9;
 /** Tiles per render/physics chunk side. */
 export const CHUNK = 16;
-export const CHUNKS = N / CHUNK;
+export let CHUNKS = N / CHUNK;
+/**
+ * Choose the planet's size. Once only, and before anything that draws or keeps maps is loaded (`src/boot.ts` does it
+ * before `main.ts`): shaders and tables are made to measure. A world of another size needs the page opened again.
+ */
+export function setSize(n: number): void {
+  N = n;
+  CHUNKS = n / CHUNK;
+}
+/** Do something with the rules for a planet of n×n for a moment: reading, checking or writing down a world of another size than the one in play. */
+export function ofSize<T>(n: number, what: () => T): T {
+  const was = N;
+  setSize(n);
+  try {
+    return what();
+  } finally {
+    setSize(was);
+  }
+}
 /** Seconds in one in-game day (as in the prototype). */
 export const DAY = 150;
 /** Fixed simulation step in seconds (10 Hz). */

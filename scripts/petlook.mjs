@@ -14,11 +14,11 @@ try {
     const hv = window.__hv, sim = hv.sim(), S = sim.S;
     sim.tick = () => {};
     const gone = [];
-    for (let j = -9; j <= 14; j++) for (let i = -9; i <= 9; i++) { const k = ((S.start[1] + 5 + j + 128) % 128) * 128 + ((S.start[0] + i + 128) % 128); if (S.tree[k]) { S.tree[k] = 0; gone.push(k); } }
+    for (let j = -9; j <= 14; j++) for (let i = -9; i <= 9; i++) { const k = ((S.start[1] + 5 + j + window.__hv.N) % window.__hv.N) * window.__hv.N + ((S.start[0] + i + window.__hv.N) % window.__hv.N); if (S.tree[k]) { S.tree[k] = 0; gone.push(k); } }
     sim.emit({ k: 'flora', tiles: gone });
     window.__plain = () => {
       // a level field to walk across
-      const tiles = [], at = (x, y) => ((y + 128) % 128) * 128 + ((x + 128) % 128), h = S.h[at(...S.start)];
+      const tiles = [], at = (x, y) => ((y + window.__hv.N) % window.__hv.N) * window.__hv.N + ((x + window.__hv.N) % window.__hv.N), h = S.h[at(...S.start)];
       for (let j = 3; j <= 30; j++) for (let i = -11; i <= 11; i++) { const k = at(S.start[0] + i, S.start[1] + j); S.h[k] = h; S.tree[k] = 0; tiles.push(k); }
       sim.emit({ k: 'terrain', tiles }); sim.emit({ k: 'flora', tiles });
     };

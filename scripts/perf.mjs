@@ -1,18 +1,20 @@
 // Performance probe: draw calls and triangles at three zooms on each quality tier, for a grown
 // village, and what the triangles are spent on. The clock is stepped by hand and few frames are
 // drawn, because software GL says nothing useful about real frame times.
-// Usage: node scripts/perf.mjs [--tier high|medium|low] [--parts] [--save crowd.json]
+// Usage: node scripts/perf.mjs [--tier high|medium|low] [--parts] [--seed 42] [--small] [--save crowd.json]
 //   With --save, a big village (SAVE=/tmp/crowd.json DAYS=14 npm run balance), against a budget of its own.
 import { openStage } from './stage.mjs';
 
-const argv = process.argv.slice(2), only = argv.includes('--tier') ? [argv[argv.indexOf('--tier') + 1]] : ['high', 'medium', 'low'], parts = argv.includes('--parts'), save = argv.includes('--save') ? argv[argv.indexOf('--save') + 1] : null;
+const argv = process.argv.slice(2), only = argv.includes('--tier') ? [argv[argv.indexOf('--tier') + 1]] : ['high', 'medium', 'low'], parts = argv.includes('--parts'), seed = argv.includes('--seed') ? argv[argv.indexOf('--seed') + 1] : 42, small = argv.includes('--small') ? '&n=128' : '', save = argv.includes('--save') ? argv[argv.indexOf('--save') + 1] : null;
 /** The most a tier may use at any zoom: [draw calls, thousand triangles]. */
 const BUDGET = save ? { high: [290, 4300], medium: [215, 2850], low: [185, 2200] } : { high: [250, 1950], medium: [180, 1200], low: [145, 1100] };
 /** What the god hand may add to that, and what a full armful of trees may add on top. */
 const HAND = [8, 50], ARMFUL = [16, 80];
+// a wide planet has more of itself in view, so more draw calls; hardly more triangles
+const WIDE = { high: [45, 0], medium: [90, 0], low: [115, 0] };
 let over = false;
 await Promise.all(only.map(async (q) => {
-  const { page, finish } = await openStage({ save, query: `&seed=42&q=${q}`, port: 4300 + ['high', 'medium', 'low'].indexOf(q) });
+  const { page, finish } = await openStage({ save, query: `&seed=${seed}&q=${q}${small}` });
   try {
     // the hand is only there once the loading screen has gone
     await page.evaluate(() => window.__settle(3));
@@ -27,13 +29,13 @@ await Promise.all(only.map(async (q) => {
       window.__settle(20);
       window.__step(16);
       // at three zooms with an empty hand, then with an armful of every kind of tree
-      for (const [zoom, load] of [[0.2], [0.45], [1], [0.2, 24], [1, 24]]) {
+      for (const [zoom, load] of [[0.2], [0.45], [1], ...(hv.N > 128 ? [[r.top]] : []), [0.2, 24], [1, 24]]) {
         S.held = load ? { k: 'tree', tree: 1, more: Array.from({ length: load - 1 }, (_, i) => ({ v: 1 + ((i + 1) % 4) })) } : null;
         r.fx = S.start[0]; r.fz = S.start[1]; r.zoom = zoom; r.apply();
         window.__settle(20);
         window.__step(16);
         if (!hv.renderer.hand.root.visible || (load && hv.renderer.whirl.pieces.length !== load)) throw new Error('the hand, or what it holds, is not on screen');
-        const i = hv.info(), row = { zoom, load, calls: i.calls, tris: i.triangles };
+        const i = hv.info(), row = { zoom, load, wide: hv.N > 128, calls: i.calls, tris: i.triangles };
         if (parts) {
           const by = {};
           hv.renderer.scene.traverseVisible((o) => {
@@ -57,9 +59,9 @@ await Promise.all(only.map(async (q) => {
       return { out, pop: S.popNow };
     }, { parts, big: !!save });
     for (const w of rows.out) {
-      const most = BUDGET[q].map((b, i) => b + HAND[i] + (w.load ? ARMFUL[i] : 0)), bad = w.calls > most[0] || w.tris / 1000 > most[1];
+      const most = BUDGET[q].map((b, i) => b + HAND[i] + (w.wide ? WIDE[q][i] : 0) + (w.load ? ARMFUL[i] : 0)), bad = w.calls > most[0] || w.tris / 1000 > most[1];
       over ||= bad;
-      console.log(`${q} zoom ${w.zoom}${w.load ? `, ${w.load} trees in hand` : ''}: ${w.calls} calls, ${(w.tris / 1000).toFixed(0)}k triangles${bad ? '  OVER BUDGET ' + most.join(' / ') + 'k' : ''}${w.by ? '\n   ' + w.by : ''}`);
+      console.log(`${q} zoom ${w.zoom.toFixed(2)}${w.load ? `, ${w.load} trees in hand` : ''}: ${w.calls} calls, ${(w.tris / 1000).toFixed(0)}k triangles${bad ? '  OVER BUDGET ' + most.join(' / ') + 'k' : ''}${w.by ? '\n   ' + w.by : ''}`);
     }
     console.log(`  ${q}: ${rows.pop} villagers`);
   } finally {
