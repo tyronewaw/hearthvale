@@ -1,5 +1,5 @@
 import {
-  Frustum, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type BufferGeometry, type Camera, type Color, type Material, type PerspectiveCamera, type Scene,
+  DoubleSide, Frustum, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type BufferGeometry, type Camera, type Color, type Material, type PerspectiveCamera, type Scene,
 } from 'three';
 import { bendDrop } from './bend';
 
@@ -55,7 +55,7 @@ export const sight = new Sight();
 
 /** Shadows are cast by the finer model within this far of the camera. */
 const CLOSE = 17;
-const unseen = new MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+const unseen = new MeshBasicMaterial({ colorWrite: false, depthWrite: false, shadowSide: DoubleSide }); // (a roof is an open shell: lit from outside, it must still stop the light)
 
 /** Draw a mesh in shadow maps only, `live(slice)` of it in each. */
 export function shadowOnly(m: InstancedMesh, live: (slice: number) => number): void {

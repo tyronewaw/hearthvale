@@ -88,7 +88,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   - `npm run folklook -- man:ac woman:bd:priest child@walk [--view front,side,mug] [--act …] [--seq 8]` → `shots/folk-<tag>.jpg` (letters are clothes and hair).
   - `npm run handlook -- [pose …] --view game,top,palm,thumb,close,front,nails [--god -1|1] [--power 1]` → `shots/hand.jpg`
   - `npm run playlook -- [hand stroke slap leash grab tree store gather gatherfilm palm knock crowd reach miracles draw folk nature]` (`gather --what tree,rock,grain,wood --belief 200 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
-  - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night] [--same] [--grow 0..5 [--red]]` (`--same` compares sizes; `--grow` shows a home turning into the next)
+  - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night] [--same] [--grow 0..5 [--red]] [--site farm [--red]] [--lod 1|2]` (`--same` compares sizes; `--grow` shows a home turning into the next, `--site` a work building going up, `--lod` the lighter models)
 - The test rack is `rack.html` (`src/rack/`): any creature, any movement, slow motion, close-ups. `node scripts/racksite.mjs [folder]` builds it as a site of its own.
 - `npm run voicesheet` rewrites the villager voice sheet (`voices/`) from `src/audio/voice-lines.json`; `npm run voices -- <zip or folder>` turns recordings (the user's, or `scripts/voicegen/` output) into game clips.
 - `npm run voicepreview` strings the clips together as the game plays them, for listening: `shots/voices-preview.mp3` (villagers) and `shots/pet-<kind>.mp3` (each pet's sounds at young pitch, then some at baby and grand pitch).
@@ -98,7 +98,8 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - **Models are made by Python scripts** (needs `numpy scipy scikit-image fast-simplification pillow`; the villagers also need
   `bpy xatlas meshoptimizer` and the data in `pip install --no-deps anny==0.6.2`; no GPU):
   - `scripts/creatures/creatures.py [monkey1 …]` the pets, `folk.py` the villagers, `hand.py` the god hand (10 s each; a pet takes longer, so name the ones you changed)
-  - `scripts/buildings/buildings.py [home5 …]` the buildings, `textures.py` their painted surfaces, `clay.py` the Red tribe's, `parts.py` what both share
+  - `scripts/buildings/buildings.py [home5 raft5 …]` the buildings, `textures.py` their painted surfaces. One process at a time. A building with a thatched roof has a second model,
+    `raft<name>`, its bare roof poles: build both whenever the roof changes
   - They write `src/assets/{creatures,folk,hand,buildings}` and `surfaces.webp`. Run `npm run uiart` afterwards for the menu pictures.
 - `npm run balance` runs a headless scripted player for `DAYS` (default 30; `LOAD=save.json` carries on from a save) and writes a day-by-day table to `shots/balance.txt`. It takes about 3 s.
 - Add `?fresh` to start a new world instead of loading the save, and `?nosave` to stop autosaving.
@@ -220,7 +221,7 @@ scripts/smoke.mjs  Playwright smoke test
 scripts/creatures/ sculpt.py (the clay kit), creatures.py (ape.py, ram.py, hen.py, chick.py, cock.py, muzzle.py, body.py, hair.py), hand.py, and the villagers: folk.py
               (human.py the base body, people.py ours, wardrobe.py + cloth.py clothes, tresses.py hair, gear.py + grip.py tools and hands, bake.py)
 design/sheets/ the 2D character sheets the models are held to
-scripts/buildings/ carpentry.py (the building kit), buildings.py, textures.py
+scripts/buildings/ carpentry.py (the building kit), thatching.py (straw, daub, timber), homes.py, workplaces.py, clay.py (the Red tribe's), parts.py (what they share), buildings.py, textures.py
 legacy/       the 2D prototype (design reference; do not edit)
 ```
 
@@ -273,7 +274,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Always check `--act trick,mischief,sleep,joy --view front,mug` after a change: raised arms, the open mouth and shut eyes are where faults show.
       Build several pets with one command; two running at once overwrite each other's `rig.json`.
     - **From a drawing** (phase 22). Each model is held to a 2D character sheet with rotations (`design/sheets/`, compare with `npm run turnaround`).
-      Done: all nine creatures and the five villagers (always drawn clothed). Drawn, not modelled: the soldier, the Red man and woman, the seven homes. Still to draw: work buildings, the Red tribe's buildings.
+      Done: all nine creatures, the five villagers (always drawn clothed), and every building of both tribes. Drawn, not modelled: the soldier, the Red man and woman.
       The chick's, cockerel's and old ram's sheets and all the people's were drawn by FLUX.2 klein 4B (Apache-2.0, runs on a CPU): first one front view from words alone, then the turnaround with that picture as its *only* reference
       (a second reference for the layout gets copied into the side views).
       - The old ram's beard has two bones of its own (`beard`, `beard1`) on the head, not the jaw, so it hangs and swings, and `trim` in rig.json thins the coloured edge of round feathers.
@@ -298,7 +299,7 @@ legacy/       the 2D prototype (design reference; do not edit)
       or the cloth beneath shows through in big dark holes. In `folklook` always give a body its clothes (letter a or b).
   - **Buildings** (`scripts/buildings/`): built like carpentry, straw by straw. Vertices carry a painted material (`surf`), baked shade and a
     tribe mask. Three levels of detail each.
-  - A model that hasn't arrived yet draws nothing and appears when it loads. Everything is precached for offline play (dist is about 25 MB).
+  - A model that hasn't arrived yet draws nothing and appears when it loads. Everything is precached for offline play (about 37 MB).
 - **Materials.** Always create world materials through `worldMat()`. CSM's `setupMaterial` replaces `onBeforeCompile`, so the order is CSM, then bend, then any `extendShader` patches. Shadow casters use `castsShadow(mesh)`, which sets the bent depth material; without it, shadows slide off away from the focus.
 - **Broken pixels.** A power or root of something below nothing, or the direction of nothing, is "not a number" on a real graphics card, and the glow turns each into a white spark that
   clings to a face. Software GL hides it, so nothing here shows it: the user's first recording did. The cause was vertex colours, which dip below nothing at a triangle's edge under multisampling
@@ -358,11 +359,16 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Village life** (phase 20, sim side in `village.ts`): people walk round buildings (`HOME_GIRTH`), boulders and trunks, visit the Hearth, chat in pairs, go home at
   dusk and gather at festivals. They look up at the hand and make way for the pet.
 - **Buildings** (phase 13: the user asked for buildings "like Populous: The Beginning"). These are *original* designs with that chunky, hand-built tribal feel, not copies of that game's art.
-  - **Models.** Layered thatch, wattle and daub with painted patterns, posts, porches and rope; the great lodge is a cluster of roofs in a
-    compound. See *Sculpted models*.
+  - **Models**, each held to its drawing (`design/sheets/`): thick shaggy thatch, smooth daub with bold blue zigzags, dark round posts tied with rope. The great lodge is one tall roof in tiers,
+    in a compound. The Red tribe's are flat-roofed clay in sand and ochre, so nobody mistakes one for the other.
+    - **Look from low down.** Under a roof you must never see sky: `closed()` (`thatching.py`) carries every wall up to the straw, and all thatch has an underside. Look down into the open-fronted ones (the pen, the Hearth) as well.
+    - A Hearth or Shrine faces where a player first looks from (`wayOf` in `village.ts`), and those who come to sit or pray keep to that side.
+    - Each work building has its own lamps after dark. Straw throws its shadow from both faces (`casters.ts`), or thin roofs let the sun through.
+    - Festival bunting hangs along the edge of the real roof (`eavesOf` in `housemodels.ts`), so a new roof needs nothing done.
   - **Tribe colours in one draw call.** Cloth, painted bands and flags carry a per-vertex mask; the instance colour only applies there: blue for
     ours, red for theirs, blending with belief.
-  - **Construction in stages.** Pegs, rope and materials from 0%, a scaffold, then the building itself from the ground up, some bays ahead of others, with a pale, freshly cut edge.
+  - **Construction in stages.** Pegs, rope and materials from 0%, a scaffold, then the building itself: posts and walls, the bare roof poles (`raft*`), and straw from the eaves up.
+    Far off, the poles are left out: they cost a draw call and can't be seen.
   - **Homes.** A new home rises from its frame over 1.4 s of *real* time (render dt is capped per frame, so slow frames would stall it). Growing a level throws a puff of dust.
   - **Bigger buildings (phase 14).** Work buildings placed from now on cover 2×2 tiles. `Struct.sz` is 2; older saves' buildings have no `sz` and stay 1×1 (`sizeOf`), so updating never breaks a village.
     - `footprint`/`footprintAt` give the tiles, all in `bmap`. `centreX/Y` give the middle.
@@ -480,6 +486,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - Quests have stable ids. Saves store `qv` (`QUEST_VERSION`); `remapQuest()` maps an index from an older chain to the same quest in today's chain (v2 saves and pre-phase-9 v3 saves use chain 1). New quests that land before the player's current one are skipped. When you change the chain, bump `QUEST_VERSION` and add the old id list to `CHAINS`.
 - **The pet pen** (phase 9) is a unique building (12 wood, no workers; `UNIQUE` in defs, also the Hearth). It needs a pet.
   - A tired pet within 30 tiles walks to the pen to sleep (unless it's told to Stay more than 8 tiles away). Asleep in the pen it rests ×`penRest` (2) and gains love.
+  - Its bed is in the barn's straw while it is little, and in front of the barn once it is too big to fit (`penBed`); a grown creature walks round the barn, not through it (`barnOf`), and no stake is driven in there (`stakeOf`).
   - Waking in the pen fertilises finished farms within `penFertR` (6) tiles for `fertSeconds`, and clears its droppings.
   - The pen's trough also works as the store when the pet is hungry, like the Hearth. The pet card's Pen button sends it home to Stay.
 - **More tricks** (phase 9): Level and Rise are learned by watching those blessings, and Build by watching you place two buildings, each within 10 tiles.
@@ -550,6 +557,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     A village of 1,939 people (`--save`): high 3.2–4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.
   - the villagers after their drawings: high 1.52–1.69M (175–217 calls); medium 0.89–1.05M; low about 0.96M. The big-village budgets were raised (4.55M / 3.2M / 2.47M), because `main`
     was already over them with a fresh `crowd.json` (924 people, bigger houses): the new villagers themselves add at most 4%, on high, right in among the crowd.
+  - the buildings after their drawings: with 924 people, high 3.75–4.34M (229–293 calls), medium 2.75–2.99M, low up to 2.46M.
   - phase 21 (pets with loose hair): high 1.54M–2.11M (222–228 calls); medium 0.90–1.13M (140–154); low 0.82–0.99M (111–124).
   - phase 20 (every model sculpted): high 1.53M–2.10M (222–228 calls); medium 0.90–1.12M (140–154); low 0.81–0.98M (111–129). Nose to nose with
     the pet adds up to 340k. Boulders past the trees' LOD distance use one light shape (`boulderGeo(seed, true)`).

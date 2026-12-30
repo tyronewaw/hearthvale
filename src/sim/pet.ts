@@ -11,10 +11,10 @@ import { bloom, festival, rain } from './blessings';
 import { STRUCTS, inPlay } from './defs';
 import { TODDLER, years } from './people';
 import { isWater, setVertices, tileFlat } from './terrain';
-import { builtPen, centreX, centreY, findTile, finish, girthOf, hearth, homeById, impress, sizeOf, spark, stepOut, structById, structOk, voice, type Ctx } from './village';
+import { builtPen, centreX, centreY, findTile, finish, girthOf, hearth, homeById, impress, sizeOf, spark, stepOut, structById, structOk, voice, wayOf, type Ctx } from './village';
 import { petCast } from './miracles';
 import { nudgeNature } from './nature';
-import { clamp, idx, nightF, tdist, wd, wrap, type Held, type State, type Vill } from './world';
+import { clamp, idx, nightF, tdist, wd, wrap, type Held, type State, type Vill, type Struct } from './world';
 
 export type PetKind = 'sheep' | 'monkey' | 'chicken';
 export type Habit = 'help' | 'plant' | 'dance' | 'play' | 'mischief';
@@ -283,11 +283,29 @@ export function petRise(c: PetCtx, x: number, y: number): boolean {
   return safeReshape(c, (touched) => setVertices(S, verts.filter(([vx, vy]) => S.h[idx(vx, vy)]! < 1), 1, touched));
 }
 
-/** The pet is in its pen (within a tile of the middle). */
-function penNear(S: State, P: Pet): boolean {
-  const pen = builtPen(S);
-  return !!pen && tdist(centreX(pen), centreY(pen), P.x, P.y) < 1.2;
+/** How far in front of its pen's middle it lies, by stage: a little one in the straw of the barn, a grown one across the yard. */
+const PEN_BED = [-0.34, 0.76, 1.3] as const;
+
+/** Where it lies down in its pen: whole inside the barn, or whole outside it. */
+export function penBed(c: Ctx, P: Pet, pen: Struct): [number, number] {
+  const S = c.S, way = wayOf(pen), at = (r: number): [number, number] => [wrap(centreX(pen) + Math.sin(way) * r), wrap(centreY(pen) + Math.cos(way) * r)];
+  for (let r: number = PEN_BED[petStage(P)]!; r > 0; r -= 0.3) {
+    const [x, y] = at(r), X = Math.floor(x), Y = Math.floor(y), t = idx(X, Y), b = c.bmap[t];
+    if (!(b && b !== pen) && !S.tree[t] && !S.rock[t] && !isWater(S, X, Y)) return [x, y];
+  }
+  return at(Math.min(0, PEN_BED[petStage(P)]!));
 }
+
+/** The barn of a pen, as something to walk round: its middle and how far out its walls are. */
+const barnOf = (pen: Struct): [number, number, number] => [wrap(centreX(pen) - Math.sin(wayOf(pen)) * 0.5), wrap(centreY(pen) - Math.cos(wayOf(pen)) * 0.5), 0.72];
+
+/** The pet is in its pen: in the barn, or lying in front of it. */
+function penNear(S: State, P: Pet, [x, y]: [number, number] = [P.x, P.y]): boolean {
+  const pen = builtPen(S);
+  return !!pen && tdist(centreX(pen), centreY(pen), x, y) < 1.2 + Math.max(0, PEN_BED[petStage(P)]!) / 2;
+}
+/** Where a stake holds it when told to stay. At home in its pen it needs none: a post driven through its own bed looks daft. */
+export const stakeOf = (S: State, P: Pet): [number, number] | null => (P.mode === 'stay' && P.post && !penNear(S, P, [P.post[0], P.post[1]]) ? [P.post[0], P.post[1]] : null);
 const STRUCTS_NAME = (S: State, id: number | undefined) => {
   const s = structById(S, id ?? null);
   return s ? STRUCTS[s.k].name.toLowerCase() : 'building';
@@ -417,9 +435,7 @@ export function startAct(c: PetCtx, id: PetActId): void {
   a.ty = wrap(tgt[1] + 0.5);
   const pen = a.pen ? builtPen(S) : undefined;
   if (pen) {
-    // sleep in the middle of the pen, whatever its size
-    a.tx = wrap(centreX(pen));
-    a.ty = wrap(centreY(pen));
+    [a.tx, a.ty] = penBed(c, P, pen);
   }
   // room for the whole of it to dance, lie down or stand about
   else if (id === 'dance' || id === 'sleep' || id === 'wander') [a.tx, a.ty] = openGround(c, P, id === 'sleep' && tgt[0] === Math.floor(P.x) && tgt[1] === Math.floor(P.y) ? P.x : a.tx, id === 'sleep' && tgt[0] === Math.floor(P.x) && tgt[1] === Math.floor(P.y) ? P.y : a.ty);
@@ -499,7 +515,7 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
     }
   } else if (a.id === 'sleep' && a.pen) {
     const pen = builtPen(S);
-    if (pen && tdist(centreX(pen), centreY(pen), P.x, P.y) < 1.2) {
+    if (pen && penNear(S, P)) {
       // the bedding goes on the fields: farms near the pen yield double for a while
       let n = 0;
       for (const s of S.structs)
@@ -881,7 +897,7 @@ const BULK = [0.26, 0.5, 0.78] as const;
 
 /**
  * Its next step from here towards (nx, ny), going round any building in the way. Null when what it wants
- * is in that building: it has arrived at the wall. (It does go into its pen, to sleep.)
+ * is in that building: it has arrived at the wall. (While it is little it does go into its pen's barn, to sleep.)
  */
 export function roundabout(c: PetCtx, P: Pet, A: PetAct, nx: number, ny: number, step: number): [number, number] | null {
   const X = Math.floor(nx), Y = Math.floor(ny);
@@ -891,9 +907,10 @@ export function roundabout(c: PetCtx, P: Pet, A: PetAct, nx: number, ny: number,
     const seen = new Set<unknown>();
     for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
       const b = c.bmap[idx(X + i, Y + j)];
-      if (!b || seen.has(b) || (b.kind === 'struct' && b.k === 'pen')) continue;
+      const pen = b?.kind === 'struct' && b.k === 'pen' ? b : null;
+      if (!b || seen.has(b) || (pen && petStage(P) === 0)) continue;
       seen.add(b);
-      const [bx, by, g] = girthOf(b), R = g + room;
+      const [bx, by, g] = pen ? barnOf(pen) : girthOf(b), R = g + room;
       if (tdist(nx, ny, bx, by) >= R) continue;
       if (tdist(A.tx, A.ty, bx, by) < R) {
         if (tdist(P.x, P.y, bx, by) > R - 0.3) return null;

@@ -108,6 +108,8 @@ class Model:
         self.parts = []
         self.M, self.t = np.eye(3), np.zeros(3)
         self.meta = {}
+        self.tops = []  # the tops of its walls, for `closed` to carry up to the roof
+        self.lit = 1.0  # how much of the shade under the eaves daub walls take (light bounces about there)
 
     # ---- placing ----
     def at(self, pos=(0, 0, 0), ry=0.0, rx=0.0, rz=0.0, s=1.0):
@@ -418,6 +420,7 @@ class Model:
                 if hit[3] is not None:
                     s += (1 - hit[3] / reach) * (0.45 if ground and hit[2] >= gi else 1.0)
             occ[a] = s / rays
+        occ = occ * np.where(K[first] == K_DAUB, self.lit, 1.0)
         sky = 1 - np.clip(occ * 1.25, 0, 1) * strength
         sky = np.clip(sky, 0.1, 1) ** 1.15
         shade = np.where((K == K_GLOW) | (K == K_RUNE), 1.0, sky[inv])

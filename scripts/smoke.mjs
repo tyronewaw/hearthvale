@@ -1111,6 +1111,14 @@ const sections = {
     await pg.evaluate(() => window.__hv.setTool('build'));
     await pg.keyboard.press('Escape');
     if (await pg.evaluate(() => !!document.querySelector('#menu.show') || window.__hv.tool() !== 'hand')) bad('Esc should have put the tool away first');
+    // a new world is a different one each time, and some begin with no wood in sight: go to the nearest
+    await pg.evaluate(() => {
+      const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128, wd = (a, b) => ((((b - a + N / 2) % N) + N) % N) - N / 2, x = (t) => (t % N) + 0.5, z = (t) => ((t / N) | 0) + 0.5;
+      let best = -1, near = Infinity;
+      S.tree.forEach((k, t) => { const d = k ? Math.hypot(wd(r.fx, x(t)), wd(r.fz, z(t))) : Infinity; if (d < near) { near = d; best = t; } });
+      if (near > 4) { r.fx = x(best); r.fz = z(best); r.apply(); }
+    });
+    await frames(pg, 3);
     const trees = await pg.evaluate(() => {
       const hv = window.__hv, S = hv.sim().S, r = hv.rig, N = 128, wd = (a, b) => ((((b - a + N / 2) % N) + N) % N) - N / 2, out = [];
       S.tree.forEach((k, t) => {
@@ -1352,18 +1360,22 @@ const sections = {
     if (!pen) errors.push('pet: could not build a pen');
     else {
       await pg.evaluate(([x, y]) => { const hv = window.__hv, S = hv.sim().S, P = S.pet;
-        P.x = P.px = x + 0.5; P.y = P.py = y + 0.5; P.mode = 'stay'; P.post = [x + 0.5, y + 0.5]; P.need.energy = 20;
-        P.act = { id: 'sleep', ph: 'do', tx: x + 0.5, ty: y + 0.5, t: 999, go: 0, tile: [x, y], pen: true };
-        window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.92 * 150);
+        // tired, a little way off: it walks home and lies down by itself
+        P.x = P.px = x - 2; P.y = P.py = y - 2; P.mode = 'free'; P.act = null; P.calm = 0; P.need = { food: 100, fun: 100, energy: 5 };
+        window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.88 * 150);
+        for (let i = 0; i < 400 && !(P.act?.id === 'sleep' && P.act.ph === 'do'); i++) { window.__hv.sim().tick(); P.need.energy = Math.min(P.need.energy, 8); }
         const r = hv.rig; r.fx = x + 0.5; r.fz = y + 0.5; r.zoom = 0.12; r.apply(); }, pen);
       await frames(pg, 10);
       await snap(pg, 'pet-pen-night');
+      // a grown one is too big for the barn: all of it lies outside
+      const bed = await pg.evaluate(([x, y]) => { const P = window.__hv.sim().S.pet; return { act: P.act?.id, pen: !!P.act?.pen, off: Math.hypot(P.x - x - 1, P.y - y - 1) }; }, pen);
+      if (bed.act !== 'sleep' || !bed.pen || bed.off < 0.8 || bed.off > 2) errors.push(`pet: not in bed by its barn ${JSON.stringify(bed)}`);
       const e0 = await pg.evaluate(() => window.__hv.sim().S.pet.need.energy);
       await pg.evaluate(() => window.__hv.ff(30));
       const e1 = await pg.evaluate(() => window.__hv.sim().S.pet.need.energy);
       if (!(e1 > e0 + 20)) errors.push(`pet: no faster rest in the pen (${e0} -> ${e1})`);
       await pg.evaluate(([x, y]) => { const S = window.__hv.sim().S, P = S.pet; window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.45 * 150);
-        P.x = P.px = x + 0.5; P.y = P.py = y + 1.2; P.act = { id: 'wander', ph: 'do', tx: P.x, ty: P.y, t: 99, go: 0, tile: [x, y + 1] }; }, pen);
+        P.act = { id: 'wander', ph: 'do', tx: P.x, ty: P.y, t: 99, go: 0, tile: [x, y + 1] }; }, pen);
       await frames(pg, 10);
       await snap(pg, 'pet-pen-day');
     }

@@ -90,7 +90,7 @@ try {
       S.rains = []; S.fest = 0; S.rival.fest = 0; hv.setTool('hand');
       if (name === 'rain') { hv.sim().burst('water', x, y, 0, 0); hv.setTool('water'); }
       if (name === 'bloom') hv.sim().burst('verdant', x, y, 0, 0);
-      if (name === 'festival') hv.sim().useTool('fest', x, y);
+      if (name === 'festival') S.fest = 30;
       if (name === 'redfest') S.rival.fest = 30;
       if (name === 'ghost') { hv.setTool('build'); document.getElementById('s-farm')?.click(); }
       if (!ui) for (const e of document.querySelectorAll('body > *:not(canvas)')) e.style.visibility = 'hidden';

@@ -1,7 +1,7 @@
 // Renders every building (seven sizes of home, the work buildings, a building site at several
 // stages, and the Red tribe's homes, hearth and shrine) into one sheet, shots/buildings.jpg, for reviewing building art.
-// Usage: npm run buildshots [-- --size 420] [--only 'Hut,Farm'] [--cols 3] [--yaw 0.5] [--near 0.6] [--up 1.25] [--night] [--same] [--grow 2 [--red]]
-// --same draws every home from the same distance, to compare their sizes; --grow shows a home of that size (0..5) turning into the next.
+// Usage: npm run buildshots [-- --size 420] [--only 'Hut,Farm'] [--cols 3] [--yaw 0.5] [--near 0.6] [--up 1.25] [--night] [--same] [--grow 2 [--red]] [--site lumber [--red]] [--lod 1|2]
+// --same draws every home from the same distance, to compare their sizes; --grow shows a home of that size (0..5) turning into the next, --site a work building going up.
 import { writeFileSync } from 'node:fs';
 import { openStage } from './stage.mjs';
 
@@ -18,9 +18,13 @@ const ITEMS = [
 ].filter((i) => !only || only.split(',').includes(i.label));
 const grow = arg('--grow'), red = process.argv.includes('--red');
 if (grow) ITEMS.splice(0, 99, ...[0.06, 0.2, 0.42, 0.55, 0.7, 0.9].map((up) => ({ label: `${Math.round(up * 100)}%`, home: { lv: +grow, up, tribe: +red, bel: 0, clay: red } })));
+const site = arg('--site');
+if (site) ITEMS.splice(0, 99, ...[0.1, 0.3, 0.5, 0.68, 0.82, 0.95].map((prog) => ({ label: `${site} ${Math.round(prog * 100)}%`, struct: { k: site, prog, tribe: +red, sz: 2, clay: red } })));
 const { page, finish } = await openStage({ width: size, height: size });
+await page.evaluate(() => window.__step(16));
+await page.waitForFunction(() => window.__hv.ready, null, { timeout: 60000, polling: 100 }); // nothing is drawn before that
 try {
-  const sheet = await page.evaluate(async ({ items, same, s, cols, night, yaw, near, high }) => {
+  const sheet = await page.evaluate(async ({ items, same, s, cols, night, yaw, near, high, lod }) => {
     const hv = window.__hv, sim = hv.sim(), S = sim.S, [x, y] = S.start, cv = document.getElementById('cv');
     const out = document.createElement('canvas'), o = out.getContext('2d');
     out.width = s * cols;
@@ -37,6 +41,7 @@ try {
       window.__settle(60); // let a new home finish rising
       // turned so that the front is `yaw` round from the camera
       const B = hv.renderer.buildings, ms = it.home ? (it.home.clay ? B.clayHomes : B.homes)[it.home.lv] : it.struct ? (it.struct.clay ? B.clayStructs : B.structs)[it.struct.k] : null;
+      if (lod && ms) ms.m[0].geometry = ms.m[lod].geometry; // the lighter shape, seen close to
       const e = ms?.m.find((m) => m.count)?.instanceMatrix.array, a = (e ? Math.atan2(e[8], e[10]) : 0) + yaw;
       const g = r.fy, apply = r.apply;
       r.apply = r.update = () => { cam.position.set(r.fx + Math.sin(a) * wide * 2.1 * near, g + wide * high * near, r.fz + Math.cos(a) * wide * 2.1 * near); cam.lookAt(r.fx, g + wide * 0.42, r.fz); cam.updateMatrixWorld(); };
@@ -53,7 +58,7 @@ try {
       o.shadowBlur = 0;
     });
     return out.toDataURL('image/jpeg', 0.92).split(',')[1];
-  }, { items: ITEMS, same: process.argv.includes('--same'), s: size, cols: Number(arg('--cols', 6)), night: process.argv.includes('--night'), yaw: Number(arg('--yaw', 0.5)), near: Number(arg('--near', 1)), high: Number(arg('--up', 1.25)) });
+  }, { items: ITEMS, same: process.argv.includes('--same'), s: size, cols: Number(arg('--cols', 6)), night: process.argv.includes('--night'), yaw: Number(arg('--yaw', 0.5)), near: Number(arg('--near', 1)), high: Number(arg('--up', 1.25)), lod: Number(arg('--lod', 0)) });
   writeFileSync('shots/buildings.jpg', Buffer.from(sheet, 'base64'));
 } finally {
   await finish();

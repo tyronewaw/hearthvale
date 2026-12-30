@@ -34,7 +34,8 @@ export async function openStage({ width = 1280, height = 800, scale = 1, query =
   if (save) await page.addInitScript((s) => localStorage.setItem('hearthvale-v3', s), readFileSync(save, 'utf8'));
   await page.goto(`http://localhost:${port}/?nohelp&sandbox&nopet${save ? '' : '&fresh'}&nosave${save ? query.replace(/&seed=\d+/, '') : query}`);
   await page.waitForFunction(() => window.__hv?.sim, null, { timeout: 60000, polling: 100 });
-  await page.evaluate(() => window.__hv.renderer.ready);
+  await page.evaluate(() => window.__step(16));
+  await page.waitForFunction(() => window.__hv.ready, null, { timeout: 90000, polling: 100 }); // its first picture, with everything hidden shown at once, is over
   const finish = async () => {
     await browser.close();
     await server.close();

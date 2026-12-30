@@ -15,7 +15,7 @@ Every third-party asset shipped with the game is listed here. Only add CC0 asset
 - The villagers' clothes (cut and draped by `wardrobe.py` with Blender's cloth simulation), hair, hats, tools, painted skin and
   every movement (`src/render/folk-clips.ts`, written by hand; no motion capture) are the game's own too.
 - Character sheets (`design/sheets/*.webp`): 2D drawings the models are based on, made for this game from our own descriptions with an
-  image generator (OpenAI's gpt-image-2 through the owner's ElevenLabs account; the chick, the cockerel, the old ram and all the people with
+  image generator (OpenAI's gpt-image-2 through the owner's ElevenLabs account; the chick, the cockerel, the old ram, all the people and all the buildings with
   Black Forest Labs' FLUX.2 klein 4B, whose weights are Apache-2.0, run on our own machine). They guide the sculpting and aren't shipped with the game.
 - Tool icons: drawn for this game as SVG (`src/ui/icons.ts`).
 - Building pictures and pet portraits (`src/assets/ui/*.webp`): rendered from the game's own models by `scripts/uiart.mjs`.
