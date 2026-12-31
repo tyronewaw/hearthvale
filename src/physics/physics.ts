@@ -17,6 +17,10 @@ export interface Flyer {
   wet: boolean;
   /** Seconds since it last struck something hard. */
   hit: number;
+  /** It is touching the ground (or a wall). */
+  down: boolean;
+  /** Put down for somebody here: that is where it counts as having landed. */
+  to?: { x: number; z: number };
 }
 
 /** Something struck the ground (or a building) hard. */
@@ -56,6 +60,9 @@ export interface FlyerPose {
 }
 
 const STEP = 1 / 60;
+/** How the air slows a thing's flight and its spin, and how the ground does while it is touching it. */
+const AIR = [0.05, 0.6] as const;
+const DRAG: Record<Held['k'], readonly [number, number]> = { v: [1.4, 3], tree: [1.2, 3], rock: [1, 1.8], food: [6, 9], wood: [6, 9], grain: [6, 9] };
 /** Capsule centre above a villager's feet. */
 export const VILL_CENTRE = 0.25;
 
@@ -79,6 +86,9 @@ export class Physics {
   impacts: Impact[] = [];
   /** Buildings near the last throw. */
   private walls: Collider[] = [];
+  get wallCount(): number {
+    return this.walls.length;
+  }
   /** The pet: a kinematic ball that thrown things bounce off (it can be nudged, never picked up). */
   private petBody: RigidBody | null = null;
   private petR = 0;
@@ -142,13 +152,13 @@ export class Physics {
     }
   }
 
-  /** Throw (or drop) an object from torus position (x, y, z) with a velocity. */
-  launch(obj: Held, x: number, y: number, z: number, vx: number, vy: number, vz: number, thrown: boolean, spin = 0, q?: { x: number; y: number; z: number; w: number }): void {
+  /** Throw (or drop) an object from torus position (x, y, z) with a velocity. `to`: who or what it is put down for, however far it then rolls. */
+  launch(obj: Held, x: number, y: number, z: number, vx: number, vy: number, vz: number, thrown: boolean, spin = 0, q?: { x: number; y: number; z: number; w: number }, to?: { x: number; z: number }): void {
     const R = this.R;
     const px = this.ax + wd(this.ax, x), pz = this.az + wd(this.az, z);
     const body = this.world.createRigidBody(
       R.RigidBodyDesc.dynamic().setTranslation(px, y, pz).setLinvel(vx, vy, vz).setCcdEnabled(true)
-        .setAngularDamping(0.6).setLinearDamping(0.05),
+        .setLinearDamping(AIR[0]).setAngularDamping(AIR[1]),
     );
     if (q) body.setRotation(q, true);
     if (obj.k === 'v') {
@@ -163,7 +173,7 @@ export class Physics {
       this.world.createCollider(R.ColliderDesc.ball(s).setDensity(2.5).setFriction(0.7).setRestitution(obj.k === 'rock' ? 0.38 : 0.1), body);
       if (obj.k === 'rock' && thrown) body.setAngvel({ x: vz * 3, y: 0, z: -vx * 3 }, true);
     }
-    this.flyers.push({ obj, body, thrown, t: 0, still: 0, wet: false, hit: 1 });
+    this.flyers.push({ obj, body, thrown, t: 0, still: 0, wet: false, down: false, hit: 1, to: thrown ? undefined : to });
   }
 
   /** Buildings round a throw, for it to bounce off. A gentle drop lands where it's put, so it gets none. */
@@ -236,6 +246,14 @@ export class Physics {
           f.hit = 0;
           this.impacts.push({ k: f.obj.k, x: wrap(p.x), y: p.y, z: wrap(p.z), force, thrown: f.thrown });
         }
+        // what has come down brakes on the ground: a sack or a basket is no ball, and people dig their heels in
+        const down = !f.wet && force > 0.1;
+        if (down !== f.down && !f.wet) {
+          f.down = down;
+          const [lin, ang] = down ? DRAG[f.obj.k] : AIR;
+          f.body.setLinearDamping(lin);
+          f.body.setAngularDamping(ang);
+        }
         const slow = Math.hypot(v.x, v.y, v.z) < 0.3 && Math.hypot(w.x, w.y, w.z) < 1.5;
         f.still = slow ? f.still + STEP : 0;
       }
@@ -244,7 +262,7 @@ export class Physics {
       const p = f.body.translation();
       const done = f.still > 0.3 || f.t > 8 || p.y < SEA_FLOOR - 3;
       if (!done) return true;
-      out.push({ obj: f.obj, x: wrap(p.x), z: wrap(p.z), thrown: f.thrown });
+      out.push({ obj: f.obj, x: f.to?.x ?? wrap(p.x), z: f.to?.z ?? wrap(p.z), thrown: f.thrown });
       this.world.removeRigidBody(f.body);
       return false;
     });

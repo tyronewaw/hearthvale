@@ -4,7 +4,7 @@
 //        npm run smoke -- --no-build
 //        npm run smoke -- --only=pet,rival   (just these sections, while fixing one)
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { execSync } from 'node:child_process';
+import { execSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer as createHttp } from 'node:http';
 import { createRequire } from 'node:module';
@@ -1766,6 +1766,18 @@ const sections = {
   },
 
   // ---------- legacy prototype ----------
+  // ---------- where the hand, the mouse and the view once disagreed (a script of its own, with the clock stepped by hand) ----------
+  slips: async () => {
+    const said = [];
+    const code = await new Promise((done) => {
+      const p = spawn(process.execPath, ['scripts/handcheck.mjs']);
+      for (const s of [p.stdout, p.stderr]) s.on('data', (d) => said.push(String(d)));
+      p.on('close', done);
+    });
+    console.log(said.join('').trimEnd());
+    if (code) errors.push(`slips: ${said.join('').split('\n').filter((l) => l.startsWith('FAULT')).join('; ') || `the check stopped (${code})`}`);
+  },
+
   legacy: async () => {
     const leg = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     // The prototype loads its font from Google; a blocked font request is not a game error.

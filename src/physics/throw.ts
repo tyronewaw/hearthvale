@@ -13,6 +13,9 @@ export const THROW = {
   minSpeed: 2.5,
   /** Fastest throw (units/s). */
   maxSpeed: 16,
+  /** By the mouse (view heights a second): slower than this, letting go puts a thing down however far that is on the land; this fast is the hardest throw. */
+  flickMin: 0.6,
+  flickMax: 5,
   /** Throws arc upward: base lift plus a share of the speed. */
   lift: 2.5,
   liftPerSpeed: 0.3,
@@ -24,9 +27,11 @@ export const THROW = {
  * Velocity to launch with when the hand lets go, from its recent trail. Returns the
  * velocity and whether it counts as a throw (fast enough), as in the prototype's release().
  * `stillFor`: a gap this long means the hand had stopped; make it longer when frames are slow.
+ * `flick`: how fast the mouse itself was going (view heights a second). It alone then says whether this is a throw and how hard, so that
+ * it feels the same from high up, where a small movement crosses a field, as from close to; the trail still says which way.
  * `sure`: the mouse is known to be swinging. Close in, the same flick covers less land, so a slow one still flies, just not far.
  */
-export function throwVelocity(trail: readonly TrailPoint[], now: number, stillFor: number = THROW.stillFor, sure = false): { vx: number; vy: number; vz: number; thrown: boolean } {
+export function throwVelocity(trail: readonly TrailPoint[], now: number, stillFor: number = THROW.stillFor, sure = false, flick?: number): { vx: number; vy: number; vz: number; thrown: boolean } {
   const still = { vx: 0, vy: 0, vz: 0, thrown: false };
   if (trail.length < 2) return still;
   const last = trail[trail.length - 1]!;
@@ -47,8 +52,9 @@ export function throwVelocity(trail: readonly TrailPoint[], now: number, stillFo
     }
   }
   const sp = Math.hypot(vx, vz);
-  if (sp < THROW.minSpeed && !(sure && sp > 0.05)) return still;
-  const s = Math.min(Math.max(sp, THROW.minSpeed), THROW.maxSpeed);
+  if (flick === undefined ? sp < THROW.minSpeed && !(sure && sp > 0.05) : sp < 0.02 || (flick < THROW.flickMin && !sure)) return still;
+  const hard = flick === undefined ? sp : THROW.minSpeed + ((flick - THROW.flickMin) / (THROW.flickMax - THROW.flickMin)) * (THROW.maxSpeed - THROW.minSpeed);
+  const s = Math.min(Math.max(hard, THROW.minSpeed), THROW.maxSpeed);
   vx *= s / sp;
   vz *= s / sp;
   return { vx, vy: THROW.lift + s * THROW.liftPerSpeed, vz, thrown: true };

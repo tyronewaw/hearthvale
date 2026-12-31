@@ -377,6 +377,17 @@ export class PetView {
     this.bubble.removeFromParent();
   }
 
+  /** The view has passed the planet's seam: everything laid out round it moves over with it. */
+  shift(dx: number, dz: number): void {
+    this.centre.x += dx;
+    this.centre.z += dz;
+    this.headAt.x += dx;
+    this.headAt.z += dz;
+    this.group.position.x += dx;
+    this.group.position.z += dz;
+    this.group.updateMatrixWorld(true);
+  }
+
   update(S: State, fx: number, fz: number, time: number, alpha: number, camDist = 10, day = 1, eye = this.headAt): void {
     const P: Pet | null = S.pet, dt = Math.min(0.1, Math.max(0, time - this.lastTime));
     this.lastTime = time;

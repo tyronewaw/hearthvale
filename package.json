@@ -16,6 +16,7 @@
     "perf": "node scripts/perf.mjs",
     "wonderlook": "node scripts/wonderlook.mjs",
     "playlook": "node scripts/playlook.mjs",
+    "handcheck": "node scripts/handcheck.mjs",
     "petlook": "node scripts/petlook.mjs",
     "racklook": "node scripts/racklook.mjs",
     "turnaround": "node scripts/turnaround.mjs",
