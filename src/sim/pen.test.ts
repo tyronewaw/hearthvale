@@ -218,6 +218,7 @@ describe('older saves', () => {
     sim.S.q = 9; // "A real village" in the first chain
     const o = JSON.parse(serialize(sim.S));
     delete o.qv;
+    delete o.qd; // (nor which were done: they came in a fixed order)
     o.pet.seen = { bloom: 1, rain: 0, fest: 0 };
     const S = deserialize(JSON.stringify(o))!;
     expect(QUESTS[S.q]!.id).toBe('village');

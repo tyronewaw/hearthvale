@@ -14,7 +14,7 @@ import { stepHomes } from './homes';
 import { ADULT, bornAgo, fixPeople, nameOf, stepPeople, years } from './people';
 import { allFrom, gatherNext, grabGrain, isLoad, takeFrom, type Taken } from './gather';
 import { HandOnLand, flyTossed, knock, stepPalm, type Knocked } from './palm';
-import { QUESTS } from './quests';
+import { stepQuests } from './quests';
 import {
   PETS, feedPet, fixPet, mkPet, penBed, petCatch, stepPet, stepPoos, teach, watchLearn, type Habit, type Leash, type PetCtx, type PetKind,
 } from './pet';
@@ -237,14 +237,14 @@ export class Sim implements Ctx, PetCtx {
     // Quests: each finished one gives prayer power.
     if ((this.tm.q -= dt) <= 0) {
       this.tm.q = 0.5;
-      while (S.q < QUESTS.length && QUESTS[S.q]!.ok(S)) {
-        const Q = QUESTS[S.q]!;
-        givePower(S, Q.r);
-        this.emit({ k: 'toast', big: true, msg: `Quest done: ${Q.t}` + (Q.r ? ` (+${Q.r} prayer power)` : '') });
+      const { done, moved } = stepQuests(S);
+      if (done.length) {
+        const sum = done.reduce((n, Q) => n + Q.r, 0), names = done.map((Q) => Q.t), last = names.pop()!;
+        givePower(S, sum);
+        this.emit({ k: 'toast', big: true, msg: `Quest${names.length ? 's' : ''} done: ${names.length ? `${names.join(', ')} and ` : ''}${last}` + (sum ? ` (+${sum} prayer power)` : '') });
         this.emit({ k: 'sfx', id: 'magic' });
-        S.q++;
-        this.emit({ k: 'ui' });
       }
+      if (done.length || moved) this.emit({ k: 'ui' });
       // The goal counts as soon as the village gets there, whatever quests are still open.
       if (S.popNow >= BALANCE.goal && !S.won) {
         S.won = true;
