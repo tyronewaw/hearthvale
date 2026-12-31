@@ -6,6 +6,7 @@ import type { PetKind } from '../sim/pet';
 import rigFile from '../assets/creatures/rig.json';
 import { bent } from './bend';
 import { groundUniforms } from './ground';
+import { Build } from './creature-build';
 import { IRIS, lockDetail, lockMaterial, lockUniforms, unpackLocks } from './locks';
 import { extendShader, worldMat } from './materials';
 
@@ -558,10 +559,13 @@ export class Creature {
   private locks: SkinnedMesh | null = null;
   private layers: number;
   private mats: Material[] = [];
+  /** What its feeding and its work do to the resting body. */
+  readonly clay: Build;
 
   private constructor(name: string, buf: ArrayBuffer, layers: number) {
     const rig = (this.rig = RIGS[name]!);
     this.layers = layers;
+    this.clay = new Build(rig.bones);
     const [nv, ni, cv, ci] = new Uint32Array(buf, 0, 4) as unknown as [number, number, number, number];
     const [skin, at] = unpack(buf, 16, nv, ni), bones: Bone[] = [];
     rig.bones.forEach(([n, p, x, y, z], i) => {
@@ -635,7 +639,20 @@ export class Creature {
     if (!url || !RIGS[name]) return null;
     const r = await fetch(url);
     if (!r.ok) throw new Error(`${name}: ${r.status}`);
-    return new Creature(name, await r.arrayBuffer(), layers);
+    const c = new Creature(name, await r.arrayBuffer(), layers);
+    // (a breath between each, so that growing up doesn't hold the game up)
+    for (const [g, points] of [[c.skin.geometry], [c.fur?.geometry], [c.locks?.geometry, ['lk0', 'lk1', 'lk2', 'lk3']]] as [BufferGeometry | undefined, string[]?][]) {
+      if (!g) continue;
+      await new Promise((f) => setTimeout(f, 0));
+      c.clay.take(g, points);
+    }
+    return c;
+  }
+
+  /** Give it the body its feeding and its work have earned it (each -1 to 1), arms and all. */
+  shape(fat: number, brawn: number): void {
+    this.clay.set(fat, brawn);
+    for (const s of ['L', 'R']) this.bone['arm' + s]!.position.copy(this.rest['arm' + s]!).sub(this.rest['clav' + s]!).add(new Vector3(...this.clay.joint('arm' + s)));
   }
 
   /** For the test rack: all of it, only its skin, or a ghost of its skin (to see the skeleton through). */

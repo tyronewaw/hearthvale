@@ -238,7 +238,7 @@ export class PetView {
       this.creature = c;
       this.have = key;
       this.anim = new Animator(c, kind, stage);
-      this.feel(c);
+      this.felt = null;
       this.group.add(c.root);
       old?.dispose();
     }).catch((e) => console.warn('The pet could not be loaded', e));
@@ -249,6 +249,16 @@ export class PetView {
   /** A loop of rope round its neck while it's on the leash, and how far out it lies all the way round. */
   private noose: { mesh: Mesh; out: number[]; mid: Vector3; turn: Quaternion } | null = null;
   leashed = false;
+
+  /** How fat and how strong it was when its lumps were last measured. */
+  private felt: [number, number] | null = null;
+  /** Its body follows how it is fed and worked, a hair's breadth at a time; the hand and the rope feel for it again when it has changed enough. */
+  private shape(c: Creature, fat: number, brawn: number): void {
+    if (c.clay.off(fat, brawn) > (this.felt ? 0.025 : 0)) c.shape(fat, brawn);
+    if (this.felt && Math.max(Math.abs(fat - this.felt[0]), Math.abs(brawn - this.felt[1])) < 0.2) return;
+    this.felt = [fat, brawn];
+    this.feel(c);
+  }
 
   /** Measure the lumps from the skin: what each bone mostly moves. */
   private feel(c: Creature): void {
@@ -272,6 +282,7 @@ export class PetView {
 
   /** Lay the loop snugly round the neck: outside the skin and most of the coat, all the way round. */
   private tieNeck(c: Creature): void {
+    this.noose?.mesh.removeFromParent();
     this.noose?.mesh.geometry.dispose();
     const neck = c.rest.neck!, up = c.rest.head!.clone().sub(neck), long = up.length(), turn = new Quaternion().setFromUnitVectors(UP, up.normalize()), back = turn.clone().invert();
     const mid = up.clone().multiplyScalar(long * 0.3), P = c.skin.geometry.getAttribute('position'), p = new Vector3(), N = 24, near = Array.from({ length: N }, () => [] as number[]);
@@ -439,6 +450,7 @@ export class PetView {
     this.group.updateMatrixWorld();
     const c = this.creature;
     if (c && this.anim) {
+      this.shape(c, (this.anim.fat = P.fat ?? 0), (this.anim.brawn = P.brawn ?? 0));
       const T = this.touch, s = Math.sin(this.group.rotation.y), cs = Math.cos(this.group.rotation.y);
       const look = T.hand && T.hand.distanceTo(this.group.position) < 5 * sc + 3 ? this.group.worldToLocal(T.hand.clone()) : null;
       this.anim.calm = this.calm;

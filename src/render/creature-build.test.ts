@@ -59,6 +59,16 @@ describe.each(NAMES)('the body of %s', (name) => {
     expect(fat.front).toBeGreaterThan(mid.front * 1.2);
     expect(thin.x).toBeLessThan(mid.x * 0.9);
   });
+  it('has its shoulders further apart strong, and closer together thin', () => {
+    build.set(0, 1);
+    const [l] = build.joint('armL'), [r] = build.joint('armR');
+    expect(l).toBeGreaterThan(0.01);
+    expect(r).toBeCloseTo(-l, 5);
+    build.set(-1, 0);
+    expect(build.joint('armL')[0]).toBeLessThan(-0.005);
+    build.set(0, 0);
+    expect(build.joint('armL')).toEqual([0, 0, 0]);
+  });
   it('keeps its face, hands and feet', () => {
     for (const [f, b] of [[1, 1], [-1, -1], [1, -1]] as const) {
       build.set(f, b);

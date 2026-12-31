@@ -16,10 +16,10 @@ const shares = (fat: number, brawn: number): number[] => [Math.max(0, fat), Math
 
 /** How much thicker each length of limb gets, and where along it the swell is. */
 const LIMBS: { from: string; to: string; mid: number; by: Record<Way, number> }[] = [
-  { from: 'arm', to: 'fore', mid: 0.42, by: { plump: 0.3, thin: -0.3, strong: 0.42, soft: -0.12 } },
-  { from: 'fore', to: 'hand', mid: 0.3, by: { plump: 0.18, thin: -0.24, strong: 0.32, soft: -0.08 } },
-  { from: 'thigh', to: 'shin', mid: 0.4, by: { plump: 0.34, thin: -0.28, strong: 0.26, soft: 0.04 } },
-  { from: 'shin', to: 'foot', mid: 0.35, by: { plump: 0.16, thin: -0.22, strong: 0.24, soft: -0.04 } },
+  { from: 'arm', to: 'fore', mid: 0.4, by: { plump: 0.3, thin: -0.36, strong: 0.62, soft: -0.16 } },
+  { from: 'fore', to: 'hand', mid: 0.3, by: { plump: 0.2, thin: -0.3, strong: 0.45, soft: -0.1 } },
+  { from: 'thigh', to: 'shin', mid: 0.4, by: { plump: 0.4, thin: -0.36, strong: 0.24, soft: 0.05 } },
+  { from: 'shin', to: 'foot', mid: 0.35, by: { plump: 0.2, thin: -0.3, strong: 0.26, soft: -0.05 } },
 ];
 
 /** One mesh that follows the body: where its points are, and how far each way takes them. */
@@ -65,24 +65,32 @@ export class Build {
     const H = this.p('hips'), S = this.p('spine'), C = this.p('chest'), N = this.p('neck'), long = C[1] - H[1];
     // the line up the middle of it
     const u = Math.max(0, Math.min(1, (y - H[1]) / long)), zc = H[2] + (C[2] - H[2]) * u, r = z - zc, front = smooth(-0.02, 0.09, r);
-    const belly = bump(y, S[1] + long * 0.02, long * 0.72), breast = bump(y, C[1] + (N[1] - C[1]) * 0.35, long * 0.62), waist = bump(y, S[1], long * 0.5), throat = smooth(C[1] + (N[1] - C[1]) * 0.55, N[1], y);
+    // (a baby is round all the way up)
+    const belly = bump(y, H[1] + long * (long < 0.2 ? 0.62 : 0.5), long * (long < 0.2 ? 1 : 0.62)), breast = bump(y, C[1] + (N[1] - C[1]) * 0.45, long * 0.58), waist = bump(y, S[1], long * 0.45), throat = smooth(C[1] + (N[1] - C[1]) * 0.55, N[1], y);
     let sx = 0, sz = 0, dy = 0, dz = 0;
     if (way === 'plump') {
-      sx = 0.36 * belly + 0.08 * breast + 0.2 * throat;
-      sz = 0.3 * belly + 0.06 * breast + 0.16 * throat;
-      dz = 0.045 * belly * front;
-      dy = -0.03 * belly * front;
+      // a paunch that hangs in front and rolls over the hips
+      sx = 0.44 * belly + 0.06 * breast + 0.12 * throat;
+      sz = 0.3 * belly + 0.14 * throat;
+      // (less for one that has a good round belly already, or it comes to a point)
+      const lean = 1 - 0.8 * smooth(0.35, 0.95, r / long);
+      dz = 0.56 * long * belly * front * lean;
+      dy = (0.05 - 0.27 * lean) * long * belly * front;
     } else if (way === 'thin') {
-      sx = -0.24 * waist - 0.1 * belly - 0.1 * breast - 0.14 * throat;
-      sz = -0.26 * waist * (0.4 + 0.6 * front) - 0.08 * belly - 0.12 * throat;
+      // hollow under the ribs, and narrow all the way up
+      sx = -0.18 * waist - 0.18 * belly - 0.22 * breast - 0.24 * throat;
+      sz = -0.24 * waist * (0.3 + 0.7 * front) - 0.16 * belly - 0.14 * breast - 0.2 * throat;
     } else if (way === 'strong') {
-      sx = 0.26 * breast - 0.05 * waist + 0.3 * throat;
-      sz = 0.2 * breast + 0.2 * throat;
-      dy = 0.012 * breast;
+      // a wedge: broad and deep above, drawn in below
+      sx = 0.3 * breast - 0.13 * waist + 0.24 * throat;
+      sz = 0.22 * breast - 0.08 * belly * front + 0.26 * throat;
+      dz = 0.13 * long * breast * front;
+      // (the shoulders slope, or they look like armour)
+      dy = 0.07 * long * breast * (1 - 1.9 * Math.min(1, Math.abs(x) / this.p('armL')[0]));
     } else {
-      sx = -0.09 * breast + 0.07 * belly;
-      sz = -0.1 * breast + 0.1 * belly * front;
-      dy = -0.012 * breast;
+      sx = -0.12 * breast + 0.08 * belly;
+      sz = -0.14 * breast + 0.12 * belly * front;
+      dy = -0.06 * long * breast;
     }
     out[0] = x * sx;
     out[1] = dy;
@@ -138,16 +146,28 @@ export class Build {
     let normal: Part['normal'] = null;
     const index = g.getIndex()?.array;
     if (index && points[0] === 'position') {
+      // (not all of the way: a coat this deep softens the shape under it, and a pale breast turned up to the sun would glow)
       const attr = g.getAttribute('normal') as BufferAttribute, flat = facing(rest[0]!, index);
       normal = {
         attr, rest: (attr.array as Float32Array).slice(),
         ways: ways.map(([D]) => {
           const to = rest[0]!.map((v, k) => v + D![k]!), n = facing(to, index);
-          return n.map((v, k) => v - flat[k]!);
+          return n.map((v, k) => (v - flat[k]!) * 0.7);
         }),
       };
     }
     this.parts.push({ points: attrs, rest, ways, normal });
+  }
+
+  /** How far a joint has moved with the flesh round it: broad shoulders carry their arms further apart. */
+  joint(name: string): [number, number, number] {
+    const at = this.p(name), to: [number, number, number] = [0, 0, 0], o = [0, 0, 0];
+    this.now.forEach((k, i) => {
+      if (!k) return;
+      this.torso(WAYS[i]!, ...at, o);
+      for (let j = 0; j < 3; j++) to[j]! += o[j]! * k;
+    });
+    return to;
   }
 
   /** How far it is now from the body asked for. */
