@@ -23,6 +23,11 @@ await Promise.all(only.map(async (q) => {
     const rows = await page.evaluate(({ parts, big }) => {
       const hv = window.__hv, S = hv.sim().S, r = hv.rig, out = [];
       hv.ff(big ? 20 : 150 * 6);
+      // everyone who can be spared at prayer, with all the light that rises from them
+      window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.3 * 150);
+      S.fest = 0;
+      hv.sim().callToPrayer(2);
+      hv.ff(25);
       window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.45 * 150);
       // (once unmeasured, so that far buildings have already changed to their light models)
       r.fx = S.start[0]; r.fz = S.start[1]; r.zoom = 0.2; r.apply();
@@ -56,14 +61,14 @@ await Promise.all(only.map(async (q) => {
         for (const x of v instanceof Map ? v.values() : Object.values(v)) if (x && typeof x === 'object' && JSONish(x, o, d + 1)) return true;
         return false;
       }
-      return { out, pop: S.popNow };
+      return { out, pop: S.popNow, praying: S.praying };
     }, { parts, big: !!save });
     for (const w of rows.out) {
       const most = BUDGET[q].map((b, i) => b + HAND[i] + (w.wide ? WIDE[q][i] : 0) + (w.load ? ARMFUL[i] : 0)), bad = w.calls > most[0] || w.tris / 1000 > most[1];
       over ||= bad;
       console.log(`${q} zoom ${w.zoom.toFixed(2)}${w.load ? `, ${w.load} trees in hand` : ''}: ${w.calls} calls, ${(w.tris / 1000).toFixed(0)}k triangles${bad ? '  OVER BUDGET ' + most.join(' / ') + 'k' : ''}${w.by ? '\n   ' + w.by : ''}`);
     }
-    console.log(`  ${q}: ${rows.pop} villagers`);
+    console.log(`  ${q}: ${rows.pop} villagers, ${rows.praying} praying`);
   } finally {
     await finish();
   }

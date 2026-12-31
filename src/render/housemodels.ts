@@ -22,7 +22,7 @@ export interface Model {
 }
 
 type Level = 0 | 1 | 2 | 3 | 4 | 5 | 6;
-export type HouseName = `home${Level}` | `red${Level | 'hearth' | 'shrine'}` | StructKind | `raft${string}` | 'totem' | 'site' | 'scaffold' | 'log' | 'pannier';
+export type HouseName = `home${Level}` | `red${Level | 'hearth' | 'shrine'}` | StructKind | `raft${string}` | 'totem' | 'site' | 'scaffold' | 'log' | 'pannier' | 'prayerpole' | 'prayercloth';
 
 const model = (name: HouseName): Model => ({ ...(meta as unknown as Record<string, Omit<Model, 'geo'>>)[name]!, geo: [new BufferGeometry(), new BufferGeometry(), new BufferGeometry()] });
 
@@ -42,6 +42,9 @@ export const SCAFFOLD = model('scaffold');
 /** A log and a basket of food, for the store's piles and armfuls. */
 export const LOG = model('log');
 export const PANNIER = model('pannier');
+/** The prayer banner: its pole, and the cloth with the bar it hangs from (its middle is at nothing). */
+export const PRAYER_POLE = model('prayerpole');
+export const PRAYER_CLOTH = model('prayercloth');
 
 const linear = Uint16Array.from({ length: 256 }, (_, i) => {
   const c = i / 255;
@@ -91,7 +94,7 @@ function unpack(buf: ArrayBuffer, g: BufferGeometry): void {
 
 /** Fetch every building's models. */
 export async function loadHouses(): Promise<void> {
-  const all: [string, Model][] = [...HOMES.map((m, i) => [`home${i}`, m] as [string, Model]), ...CLAY_HOMES.map((m, i) => [`red${i}`, m] as [string, Model]), ...Object.entries(CLAY_STRUCTS).map(([k, m]) => [`red${k}`, m] as [string, Model]), ...Object.entries(STRUCT_MODELS), ...HOME_RAFTERS.flatMap((m, i) => (m ? [[`rafthome${i}`, m] as [string, Model]] : [])), ...Object.entries(RAFTERS).map(([k, m]) => [`raft${k}`, m] as [string, Model]), ['totem', TOTEM], ['site', SITE], ['scaffold', SCAFFOLD], ['log', LOG], ['pannier', PANNIER]];
+  const all: [string, Model][] = [...HOMES.map((m, i) => [`home${i}`, m] as [string, Model]), ...CLAY_HOMES.map((m, i) => [`red${i}`, m] as [string, Model]), ...Object.entries(CLAY_STRUCTS).map(([k, m]) => [`red${k}`, m] as [string, Model]), ...Object.entries(STRUCT_MODELS), ...HOME_RAFTERS.flatMap((m, i) => (m ? [[`rafthome${i}`, m] as [string, Model]] : [])), ...Object.entries(RAFTERS).map(([k, m]) => [`raft${k}`, m] as [string, Model]), ['totem', TOTEM], ['site', SITE], ['scaffold', SCAFFOLD], ['log', LOG], ['pannier', PANNIER], ['prayerpole', PRAYER_POLE], ['prayercloth', PRAYER_CLOTH]];
   await Promise.all(all.flatMap(([name, m]) => m.geo.map(async (g, lod) => {
     const url = FILES[`../assets/buildings/${name}${lod}.bin`];
     if (url) unpack(await new Response((await fetch(url)).body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), g);

@@ -282,6 +282,14 @@ export const BALANCE = {
   thanks: 14,
   /** Prayer power a second from each person at prayer (a priest gives priestFaith). */
   prayFaith: 0.1,
+  /**
+   * Prayer as a choice (sim/prayer.ts). Through the day only the first `trickle` believers give power by themselves; more has to be
+   * prayed for. The banner's three heights call these `shares` of those who can come. They tire after `tire` seconds on their knees
+   * and must rest for `rest`. Each hears it within `hear` tiles of the fire or a Shrine. Being called makes nobody believe much more
+   * (`belief` a second). Elders who decide for themselves raise it below, and lower it above, these parts of a full bar (`elders`),
+   * and leave it alone for `yours` seconds after you have pulled it.
+   */
+  prayer: { trickle: 55, shares: [0, 0.25, 0.5], tire: 60, rest: 120, hear: 34, rows: 14, belief: 0.1, elders: [0.34, 0.85], yours: 120 },
   /** How much prayer power can gather: with no believers, and for each one. */
   powerBase: 90,
   powerPerBelief: 1.25,

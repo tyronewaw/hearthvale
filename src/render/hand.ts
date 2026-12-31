@@ -10,7 +10,7 @@ import { unpack } from './creature';
 import { groundUniforms } from './ground';
 import { extendShader, worldMat } from './materials';
 
-export type HandPose = 'open' | 'reach' | 'point' | 'write' | 'grip' | 'hold' | 'pinch' | 'club' | 'stroke' | 'slap' | 'cup' | 'tip' | 'lay' | 'offer' | 'knock' | 'beat';
+export type HandPose = 'open' | 'reach' | 'point' | 'write' | 'grip' | 'hold' | 'pinch' | 'club' | 'stroke' | 'slap' | 'cup' | 'tip' | 'lay' | 'offer' | 'knock' | 'beat' | 'tug';
 
 /** Joint angles in radians. */
 interface Pose {
@@ -53,6 +53,8 @@ const POSES: Record<HandPose, Pose> = {
   // knuckles at a door, and the side of a fist on the ground
   knock: { f: [[1.0, 1.72, 0.85], [0.94, 1.75, 0.85], [1.04, 1.72, 0.88], [1.14, 1.62, 0.88]], t: [0.6, 0.7, 0.8], spread: 0.25, swing: 0.34, opp: 0.85, pitch: 0.12, roll: -0.55, yaw: 0.05 },
   beat: { f: [[1.3, 1.66, 0.92], [1.36, 1.7, 0.95], [1.4, 1.7, 0.95], [1.4, 1.62, 0.95]], t: [0.62, 0.72, 0.85], spread: 0.2, swing: 0.32, opp: 0.85, pitch: -0.28, roll: -0.35, yaw: 0.25 },
+  // a corner of cloth held fast between the thumb and the side of the first finger
+  tug: { f: [[0.86, 1.2, 0.7], [1.0, 1.3, 0.75], [1.08, 1.3, 0.78], [1.12, 1.24, 0.78]], t: [0.5, 0.5, 0.35], spread: 0.4, swing: 0.28, opp: 0.9, pitch: -0.16, roll: -0.5, yaw: 0.42 },
   slap: { f: [[0.06, 0.1, 0.06], [0.05, 0.08, 0.05], [0.07, 0.1, 0.06], [0.1, 0.12, 0.08]], t: [0.1, 0.1, 0.1], spread: 0.35, swing: 0.12, opp: 0.05, pitch: 0.05, roll: 1.2, yaw: 0 },
 };
 
@@ -77,7 +79,7 @@ const LADEN: ReadonlySet<HandPose> = new Set<HandPose>(['hold', 'pinch', 'club',
 /** Poses of an empty hand looking for something: the pointer is at its fingertips, so what it points at is never under it. */
 const TIPS: ReadonlySet<HandPose> = new Set<HandPose>(['open', 'reach']);
 /** Poses that touch what is below: main has worked out where they go, roofs and all. */
-const TOUCHING: ReadonlySet<HandPose> = new Set<HandPose>(['write', 'lay', 'knock', 'beat']);
+const TOUCHING: ReadonlySet<HandPose> = new Set<HandPose>(['write', 'lay', 'knock', 'beat', 'tug']);
 /**
  * How far it comes straight up rather than towards the eye (0..1), when the eye is seen `y` up from it (the height of a direction).
  * Coming towards the eye keeps it under the pointer, but from low down it would fly at your face.
@@ -435,14 +437,14 @@ export class Hand {
       this.vel.set(0, 0, 0);
       this.ready = true;
     }
-    const k = 1 - Math.exp(-dt * (pose === 'write' ? 60 : pose === 'knock' || pose === 'beat' ? 42 : pose === 'lay' ? 30 : 22)); // (a finger that draws keeps to its line)
+    const k = 1 - Math.exp(-dt * (pose === 'write' || pose === 'tug' ? 60 : pose === 'knock' || pose === 'beat' ? 42 : pose === 'lay' ? 30 : 22)); // (a finger that draws keeps to its line)
     const prev = this.pos.clone();
     this.pos.lerp(target, k);
     this.vel.lerp(prev.sub(this.pos).multiplyScalar(-1 / Math.max(dt, 1e-3)), 1 - Math.exp(-dt * 8));
 
     // from low down you would look straight up its sleeve, so the arm hangs lower the lower the eye is
     let nod = POSES[pose].pitch;
-    if (under && !touch && !LADEN.has(pose) && !TOUCHING.has(pose) && pose !== 'slap') nod = Math.max(nod, 0.6 - Math.asin(Math.max(-0.2, Math.min(1, (under.eye.y - target.y) / Math.max(0.1, under.eye.distanceTo(target))))));
+    if (under && !touch && !LADEN.has(pose) && (!TOUCHING.has(pose) || pose === 'tug') && pose !== 'slap') nod = Math.max(nod, 0.6 - Math.asin(Math.max(-0.2, Math.min(1, (under.eye.y - target.y) / Math.max(0.1, under.eye.distanceTo(target))))));
 
     // blend joint angles toward the pose; the outer fingers follow a moment after the index
     const P = POSES[pose], C = this.cur, rate = (r: number) => 1 - Math.exp(-dt * r), b = rate(14);
@@ -451,7 +453,7 @@ export class Hand {
     for (const key of ['spread', 'swing', 'opp', 'pitch', 'roll', 'yaw'] as const) C[key] += ((key === 'pitch' ? nod : (key === 'yaw' && touch ? POSES.stroke : P)[key]) - C[key]) * b; // (over the creature the arm comes in from the side, clear of its face)
 
     // (nor should a tree beside what it reaches for come between you and it)
-    uClear.value += ((pose === 'write' ? 1.4 * scale : TIPS.has(pose) && !touch ? scale : 0) - uClear.value) * b;
+    uClear.value += ((pose === 'write' ? 1.4 * scale : (TIPS.has(pose) && !touch) || pose === 'tug' ? scale : 0) - uClear.value) * b;
     if (uClear.value < 0.01) uClear.value = 0;
 
     // no living hand is ever quite still: the fingers breathe, and trail as it moves
@@ -482,7 +484,7 @@ export class Hand {
     this.root.position.copy(this.pos).sub(this.reachOut);
     const s = Math.sin(yaw), c = Math.cos(yaw);
     // (a finger drawing on the ground keeps its wrist up, however fast it goes)
-    const ease = pose === 'write' || pose === 'knock' || pose === 'beat' ? 0.2 : pose === 'lay' ? 0.3 : 1, fwdV = -(this.vel.x * -s + this.vel.z * -c) * ease, sideV = (this.vel.x * c - this.vel.z * s) * ease;
+    const ease = pose === 'write' || pose === 'knock' || pose === 'beat' ? 0.2 : pose === 'lay' || pose === 'tug' ? 0.3 : 1, fwdV = -(this.vel.x * -s + this.vel.z * -c) * ease, sideV = (this.vel.x * c - this.vel.z * s) * ease;
     // lie along whatever it's over: the slope of a hill, or the curve of a pet's back
     this.lean.slerp(tq.setFromUnitVectors(UP, normal ?? UP), 1 - Math.exp(-dt * 12));
     this.root.quaternion.setFromAxisAngle(UP, yaw).premultiply(this.lean);
@@ -501,11 +503,11 @@ export class Hand {
     else if (pose === 'stroke' || touch) tv.set(0, -0.085, -0.2).applyMatrix4(this.wrist.matrixWorld).sub(this.root.position); // the hollow of the palm
     else if (pose === 'write') this.tip(0, tv).sub(this.root.position); // the fingertip
     else if (pose === 'pinch' || pose === 'club') tv.copy(this.grip).sub(this.root.position).setY(0);
-    else if (pose === 'reach') tv.copy(this.tip(0, tv)).add(this.tip(THUMB, tv2)).multiplyScalar(0.5).sub(this.root.position); // in the gap between finger and thumb
+    else if (pose === 'reach' || pose === 'tug') tv.copy(this.tip(0, tv)).add(this.tip(THUMB, tv2)).multiplyScalar(0.5).sub(this.root.position); // in the gap between finger and thumb
     else if (TIPS.has(pose)) tv.copy(this.tip(0, tv)).add(this.tip(1, tv2)).multiplyScalar(0.5).sub(this.root.position); // between the first two fingertips
     else tv.set(0, 0, 0);
     this.writing = pose === 'write' ? Math.min(1, this.writing + dt * 7) : 0;
-    this.reachOut.lerp(tv, this.writing === 1 ? 1 : rate(pose === 'stroke' || pose === 'write' || pose === 'lay' || pose === 'knock' || pose === 'beat' ? 20 : 10));
+    this.reachOut.lerp(tv, this.writing === 1 ? 1 : rate(pose === 'stroke' || pose === 'write' || pose === 'lay' || pose === 'knock' || pose === 'beat' || pose === 'tug' ? 20 : 10));
     // the fingertip is on the line exactly, once it is down
     if (this.writing === 1) {
       this.root.position.copy(this.pos).sub(this.reachOut);

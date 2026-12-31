@@ -116,6 +116,8 @@ function star(x: CanvasRenderingContext2D, col: string, points: number, R: numbe
 /** A soft thought cloud with a painting in it, and two puffs trailing down to the pet. */
 /** Steps the rim of a deed's disc runs down in. */
 const RIM = 20;
+/** How solid the disc of a deed is: it says its piece without hiding what is behind it (the user: "2d sprites for that work well, less opacity"). */
+const FAINT = 0.7;
 function bubbleTexture(key: string, left = 0): CanvasTexture {
   const S = 256, c = document.createElement('canvas'), x = c.getContext('2d')!;
   c.width = c.height = S;
@@ -478,6 +480,7 @@ export class PetView {
     if (key) {
       this.bubble.material.map = this.bubbleTex[key + left] ??= bubbleTexture(key, left / RIM);
       this.bubble.material.needsUpdate = true;
+      this.bubble.material.opacity = left ? FAINT : 1;
       const bx = hx + 0.3 * sc, bz = hz, by = crown + 0.14 * sc;
       this.bubble.position.set(bx, by - bendDrop(bx, bz), bz);
       this.bubble.scale.setScalar(0.46 * Math.max(1, sc * 0.75));
