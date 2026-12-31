@@ -97,6 +97,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - Close looks, all with the clock stepped by hand (`scripts/stage.mjs`), so each is quick and repeatable; usage at the top of each script:
   - `npm run petlook -- monkey1 --act idle,eat@1.2,dance --view front,side,back,face,head,mug,profile,hand,palm,foot [--seq 8] [--size 900] [--tod 0.93] [--calm] [--al -1|1]` → `shots/pet-<name>.jpg`
   - `npm run racklook -- monkey1 --moves walk,yawn,eat [--frames 7] [--cols 7] [--zoom 0.35]` → a contact sheet of movements from the test rack.
+  - `node scripts/uiart.mjs --only monkey0,monkey,monkey2` redraws just those menu portraits.
   - `npm run turnaround -- monkey1 [--rows turn,face] [--no-sheet]` puts a creature under its drawing in `design/sheets/`, turned the same ways.
   - `npm run folklook -- man:ac woman:bd:priest child@walk [--view front,side,mug] [--act …] [--seq 8]` → `shots/folk-<tag>.jpg` (letters are clothes and hair).
   - `npm run foodlook -- [store door hand far field ages reap carry shoot over] --save village.json|new [--food 0] [--at x,y] [--yaw 1.8]` → `shots/food-*.jpg`: hunger and harvest, from the sunny side and from in front.
@@ -205,6 +206,7 @@ src/render/   three.js only, and it reads sim state
   creature-anim.ts the pets' poses and gaits, blended, with springs for ears, tail, comb and belly, and where they look;
               each of the nine has its own way of standing (`stance`) and walking (`GAIT`)
   creature-pose.ts what a pose is, and the helpers that shape movement (`keys`, `stroke`, `tremor`…)
+  creature-tail.ts the monkey's tail: how it carries it for each thing it does, on springs (see *The monkey's tail*)
   creature-idle.ts the little things it does while it stands about: stretch, yawn, scratch, shake
   pet-props.ts what it holds: its meal, sticks, seeds, a watering can
   pets.ts     PetView: which creature, where, how big, what it is feeling; footprints, nature, thought bubble, pick()
@@ -316,6 +318,10 @@ legacy/       the 2D prototype (design reference; do not edit)
       - `S.crane` holds the head up off the chest while the skin is laid, so the throat is whole; `S.zip` gives the lips weights from the
         seam itself, so a mouth truly shuts; `settle()` smooths its corners; `nod()` scatters locks with the head back, so fur grows under the chin.
       - `hair.within` keeps a lock's colour to its own patch; `clump` and `root` (rig.json) set how locks gather and how dark they are at the root.
+    - **The monkey's tail** (the user: "Add a tail to monkey otherwise its an ape"). Fourteen joints (`TAIL` in `ape.py`), drawn into the three sheets first. `tailOf` (`creature-tail.ts`) says how it wants to lie
+      for each act; springs take it there, so it trails and swings, lies on the ground, and turns aside from house walls (`walls`). Standing or walking, it carries it on the side it is watched from (`Mood.eye`, `choose`), because straight behind nobody sees it from the front.
+      The old `tail0..4` angles in the poses move only the birds' and lambs' tails.
+      A tail (or anything else) is added to a drawn sheet by sketching a plain tube over each view and asking the picture maker to finish it: asked in words alone, it leaves it out of the front and back views.
     - **Movement** (phase 22): the user said some looked "like yoga poses". Nothing is held: a stretch creeps on and trembles, the two sides are never alike,
       and each part sets off after the one before. Look at `racklook` sheets after any change, babies too.
   - **The hand** (`hand.py`): each joint has two bones, one that turns fully and one that turns half as far and swells, so a bent finger
