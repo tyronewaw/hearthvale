@@ -8,6 +8,8 @@ export interface Place {
   trees: number;
   fire: number;
   rain: number;
+  /** How many are praying together near here: they hum. */
+  prayer: number;
   night: number;
   /** 0 spring, 1 summer, 2 autumn, 3 winter. */
   season: number;
@@ -25,6 +27,7 @@ interface Bed {
 export class Ambient {
   private beds: Record<'wind' | 'surf' | 'leaves' | 'rain', Bed> | null = null;
   private bus: GainNode | null = null;
+  private hum: { g: GainNode; swell: GainNode } | null = null;
   private birdT = 2;
   private cricketT = 1;
   private crackT = 0;
@@ -65,6 +68,7 @@ export class Ambient {
       s.start(0, offset);
       return { g, f };
     };
+    this.hum = this.choir(ac);
     this.beds = { wind: bed('bandpass', 380, 0.6, 0), surf: bed('lowpass', 800, 0.3, 2.1), leaves: bed('bandpass', 2600, 0.5, 4.3), rain: bed('highpass', 1500, 0.2, 5.6) };
   }
 
@@ -84,6 +88,9 @@ export class Ambient {
     set(B.surf.f.frequency, 380 + wash * 1300);
     set(B.leaves.g.gain, on * p.trees * near * (p.season === 3 ? 0.06 : 0.2) * (0.25 + gust * 0.9));
     set(B.rain.g.gain, on * p.rain * (0.15 + near * 0.35));
+    // the hum swells and sinks with the wave of the prayer
+    set(this.hum!.g.gain, on * Math.min(1, p.prayer) * (0.25 + near * 0.75) * 0.16, 1.4);
+    set(this.hum!.swell.gain, 0.62 + 0.38 * Math.sin((this.t / 6.4) * Math.PI * 2), 0.5);
     if (quiet) return;
     if ((this.birdT -= rdt) <= 0) {
       this.birdT = 1.2 + Math.random() * 5;
@@ -98,6 +105,34 @@ export class Ambient {
       this.crackT = 0.05 + Math.random() * 0.3;
       if (p.fire * near > 0.1) this.crackle(o.ac, now, p.fire * near);
     }
+  }
+
+  /** A crowd humming with their mouths closed: four low notes, two voices to each and never quite in tune, through the shape of a throat. */
+  private choir(ac: AudioContext): { g: GainNode; swell: GainNode } {
+    const g = ac.createGain(), swell = ac.createGain(), low = ac.createBiquadFilter(), throat = ac.createBiquadFilter();
+    g.gain.value = 0;
+    low.type = 'lowpass';
+    low.frequency.value = 520;
+    low.Q.value = 0.5;
+    throat.type = 'peaking';
+    throat.frequency.value = 290;
+    throat.Q.value = 1.1;
+    throat.gain.value = 8;
+    low.connect(throat).connect(swell).connect(g).connect(this.bus!);
+    for (const [f, v] of [[98, 0.3], [146.8, 0.26], [196, 0.2], [293.7, 0.07]] as const) for (const [off, rate] of [[-5, 0.19], [6, 0.27]] as const) {
+      const o = ac.createOscillator(), a = ac.createGain(), sway = ac.createOscillator(), deep = ac.createGain();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.detune.value = off;
+      sway.frequency.value = rate + f / 900;
+      deep.gain.value = 9;
+      sway.connect(deep).connect(o.detune);
+      a.gain.value = v;
+      o.connect(a).connect(low);
+      o.start();
+      sway.start();
+    }
+    return { g, swell };
   }
 
   private pan(ac: AudioContext, at: number): AudioNode {

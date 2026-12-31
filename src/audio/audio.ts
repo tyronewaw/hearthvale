@@ -174,6 +174,51 @@ export class Audio {
     this.note(f * 2.01, ac.currentTime, 0.25, 'sine', 0.012);
   }
 
+  /** The prayer banner as it is pulled: the rope ticks over the wood, `u` (0..1) the way up. */
+  hoist(u: number): void {
+    const ac = this.ready();
+    if (!ac) return;
+    const t = ac.currentTime, f = 210 + u * 120;
+    this.slide(f * 1.12, f, t, 0.07, 'triangle', 0.07);
+    this.noise(t, 0.035, 1500 + u * 900, 0.12);
+  }
+
+  /** The prayer banner runs up (or down) its pole: the rope through the ring, then a call on the horn that climbs with it, or two notes falling. */
+  banner(level: number, was: number, vol: number): void {
+    const ac = this.ready();
+    if (!ac) return;
+    const t = ac.currentTime, up = level > was;
+    for (let i = 0; i < 6; i++) this.noise(t + i * 0.055, 0.05, (up ? 900 : 1300) + (up ? 1 : -1) * i * 90, 0.1 * vol);
+    this.noise(t + 0.36, 0.22, 420, 0.22 * vol);
+    const horn = (f: number, at: number, d: number, v: number) => {
+      const o = ac.createOscillator(), o2 = ac.createOscillator(), f1 = ac.createBiquadFilter(), g = ac.createGain();
+      o.type = o2.type = 'sawtooth';
+      for (const [x, k] of [[o, 1], [o2, 1.004]] as const) {
+        x.frequency.setValueAtTime(f * 0.94 * k, at);
+        x.frequency.exponentialRampToValueAtTime(f * k, at + 0.12);
+        x.connect(f1);
+        x.start(at);
+        x.stop(at + d + 0.1);
+      }
+      f1.type = 'lowpass';
+      f1.frequency.setValueAtTime(260, at);
+      f1.frequency.linearRampToValueAtTime(980, at + 0.2);
+      f1.frequency.linearRampToValueAtTime(420, at + d);
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(v * vol, at + 0.1);
+      g.gain.setValueAtTime(v * vol, at + d * 0.6);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + d);
+      f1.connect(g).connect(this.master!);
+    };
+    if (!up) {
+      horn(196, t + 0.3, 0.45, 0.07);
+      return horn(147, t + 0.7, 0.8, 0.07);
+    }
+    horn(147, t + 0.35, 0.5, 0.1);
+    horn(220, t + 0.8, level > 1 ? 0.5 : 1.3, 0.11);
+    if (level > 1) horn(294, t + 1.25, 1.5, 0.11);
+  }
+
   /** Knuckles on wood, on a wall, on the earth, and the Hearth's great slow drum. `n` counts the beats. */
   knock(what: string, n: number, vol: number): void {
     const ac = this.ready();

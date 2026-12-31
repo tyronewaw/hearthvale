@@ -7,10 +7,12 @@ import { AT, KEYS, PARAMS } from './folk-rig';
 
 export type ClipId =
   | 'stand' | 'idle' | 'idleB' | 'hips' | 'talk' | 'listen' | 'laugh' | 'lean' | 'walk' | 'haul' | 'tote' | 'staff' | 'cradle' | 'rock' | 'sit' | 'warm' | 'till' | 'sow' | 'chop' | 'hammer' | 'fish'
-  | 'pray' | 'kneel' | 'bow' | 'wave' | 'cheer' | 'clap' | 'danceA' | 'danceB' | 'danceC' | 'court' | 'hug' | 'mourn' | 'last' | 'held' | 'fly' | 'swim' | 'dazed' | 'awe' | 'cower' | 'skip' | 'lug' | 'beg' | 'hungry' | 'spent' | 'reap';
+  | 'pray' | 'kneel' | 'bow' | 'wave' | 'cheer' | 'clap' | 'danceA' | 'danceB' | 'danceC' | 'court' | 'hug' | 'mourn' | 'last' | 'held' | 'fly' | 'swim' | 'dazed' | 'awe' | 'cower' | 'skip' | 'lug' | 'beg' | 'hungry' | 'spent' | 'reap' | 'vigil' | 'vigilB' | 'bowB';
 
 /** The one moving: how fast (body heights a second), and what kind of body. */
-export interface Mover { v: number; kid: number; old: number; fem: number }
+export interface Mover { v: number; kid: number; old: number; fem: number;
+  /** -1..1: what sets this one's prayer apart from the next one's (only close by, where each is worked out afresh). */
+  own?: number }
 
 interface Clip {
   /** Seconds a loop takes (walks go by the distance covered instead). */
@@ -518,13 +520,54 @@ const CLIPS: Record<ClipId, Clip> = {
       p.set('hang', 0).face(0.2, 0.08 * pos(sin(u * 5)), 0.2, 0, 0.9);
     },
   },
+  // called by the banner: hands to the heart, both arms swept up to the sky, and the brow to the ground. A crowd does it as one, in a wave (prayers.ts)
+  vigil: {
+    len: 6.4, ease: 0.7, pose: (p, u, m) => {
+      easy(p, m);
+      const own = m.own ?? 0, low = (1 - 0.45 * m.old) * (0.9 + 0.1 * own), up = VIG_UP(u), late = VIG_UP(u - 0.03), d = VIG_DOWN(u) * low, l = VIG_DOWN(u - 0.025) * low, rest = pos(1 - late - l);
+      knees(p, 0.25 * rest + d);
+      breathe(p, u * 2, 0.6 * rest);
+      p.turn('hips', 0.04 - 0.05 * up + 0.98 * d).turn('spine', 0.06 - 0.14 * up + 0.42 * d).turn('chest', 0.1 - 0.24 * up + 0.3 * d).turn('neck', 0.12 - 0.2 * late + 0.02 * l).turn('head', 0.2 * rest - 0.4 * late + 0.1 * l, 0.09 * own * (1 - l));
+      for (const s of ['L', 'R'] as const) {
+        const a = Math.max(late, l), side = s === 'L' ? own : -own;
+        p.arm(s, mix(0.7, mix(2.5 + 0.26 * own + 0.12 * side, 2.75, l), a), mix(0.2, mix(0.44 - 0.2 * own, 0.16, l), a), mix(2.0, mix(0.22, 0.25, l), a), mix(0.5, 0, a), mix(0.1, mix(0.7, 1.4, l), a), mix(-0.1, -0.3, a)).reach(s, 0.018, -0.18, 0.5, pos(1 - a * 1.6)).fingers(s, 0.1, 0.02);
+        p.shoulder(s, 0.16 * late);
+      }
+      p.set('hang', 0).face(0.3 + 0.3 * late, 0.32 * late * (0.6 + 0.4 * sin(u * 6)), 0.6 * late, 0, 0.85 * Math.max(rest, l));
+    },
+  },
+  // the quiet ones among them: hands kept to the heart, the face lifted while the others reach, and a deep nod for a bow
+  vigilB: {
+    len: 6.4, ease: 0.7, pose: (p, u, m) => {
+      easy(p, m);
+      const own = m.own ?? 0, late = VIG_UP(u - 0.04), d = VIG_DOWN(u - 0.02) * 0.42, l = VIG_DOWN(u - 0.045) * 0.42;
+      knees(p, 0.2 + 0.3 * d);
+      breathe(p, u * 2, 0.7);
+      p.turn('hips', 0.05 + 0.62 * d).turn('spine', 0.05 - 0.05 * late + 0.6 * d).turn('chest', 0.1 - 0.12 * late + 0.5 * d).turn('neck', 0.1 - 0.16 * late + 0.3 * l).turn('head', 0.18 - 0.36 * late + 0.4 * l, 0.1 * own);
+      for (const s of ['L', 'R'] as const) p.arm(s, 0.7, 0.2, 2.0, 0.5, 0.1, -0.1).reach(s, 0.018, -0.18 + 0.03 * late, 0.5, 1).fingers(s, 0.1, 0.02);
+      p.set('hang', 0).face(0.35, 0.15 * late, 0.5 * late, 0, 1 - 0.5 * late);
+    },
+  },
+  // too frightened to look down for long: half bent, a glance up, and down again
+  bowB: {
+    len: 4.4, ease: 0.7, pose: (p, u, m) => {
+      easy(p, m);
+      const d = 0.34 + 0.26 * BOW(u), l = 0.34 + 0.26 * BOW(u - 0.03), peek = pos(sin(u - 0.62)) * (1 - BOW(u));
+      knees(p, d);
+      breathe(p, u * 3, 0.8);
+      p.turn('hips', 0.02 + 0.8 * d).turn('spine', 0.1 + 0.5 * d).turn('chest', 0.12 + 0.3 * d).turn('neck', 0.2 * l - 0.3 * peek).turn('head', 0.35 * l - 0.6 * peek, 0.12 * peek);
+      for (const s of ['L', 'R'] as const) p.arm(s, 0.9, 0.15, 1.9, 0.4, 0.2, -0.1).reach(s, 0.02, -0.1, 0.42, 1).fingers(s, 0.5, 0.05);
+      p.shoulder('L', 0.2).shoulder('R', 0.2).set('hang', 0).face(-0.3, 0.1, 0.3 * peek, 0, 0.6 * (1 - peek));
+    },
+  },
   // down with the brow to the ground, up with the arms wide, again and again
   bow: {
     len: 4.4, ease: 0.7, pose: (p, u, m) => {
       easy(p, m);
+      // (the hips stay up and the back round: laid any flatter, a frightened crowd looks like a field of the dead)
       const d = BOW(u), l = BOW(u - 0.025);
-      knees(p, d);
-      p.turn('hips', 0.02 + 1.0 * d).turn('spine', -0.05 + 0.45 * d).turn('chest', -0.08 + 0.35 * d).turn('neck', -0.05 + 0.1 * l).turn('head', -0.22 + 0.2 * l);
+      knees(p, 0.62 * d);
+      p.turn('hips', 0.02 + 0.98 * d).turn('spine', -0.05 + 0.62 * d).turn('chest', -0.08 + 0.42 * d).turn('neck', -0.05 + 0.1 * l).turn('head', -0.22 + 0.2 * l);
       for (const s of ['L', 'R'] as const) p.arm(s, mix(2.55, 2.75, l), mix(0.35, 0.15, l), mix(0.3, 0.25, l), 0, mix(0.9, 1.4, l), mix(-0.2, -0.3, l)).fingers(s, 0.12, 0.05);
       p.set('hang', 0).face(0.3, 0.15 * (1 - d), 0.4 * (1 - d), 0, 0.8 * l);
     },
@@ -755,7 +798,8 @@ const HAM_UP = track([0, 0.05], [0.1, 0.12], [0.48, 1], [0.56, 0.98], [0.72, 0],
 const HAM_HIT = track([0, 0], [0.68, 0], [0.735, 1], [0.88, 0]);
 const FISH = track([0, 0], [0.5, 0], [0.54, 0.22], [0.58, 0.02], [0.62, 0.25], [0.655, 0.05], [0.7, 1], [0.8, 0.85], [0.92, 0]);
 const PRAY = track([0, 0], [0.12, 0.02], [0.4, 1], [0.66, 0.97], [0.9, 0]);
-const BOW = track([0, 0], [0.12, 0], [0.42, 1], [0.62, 1], [0.9, 0]);
+const BOW = track([0, 0], [0.12, 0], [0.42, 1], [0.55, 1], [0.86, 0]);
+const VIG_UP = track([0, 0], [0.14, 0], [0.34, 1], [0.52, 0.97], [0.63, 0.25], [0.7, 0]), VIG_DOWN = track([0, 0], [0.5, 0], [0.7, 1], [0.84, 1], [0.985, 0.02]);
 const JUMP = track([0, 0], [0.3, 0], [0.5, 1], [0.7, 0], [0.99, 0]);
 const DIP = track([0, 0.3], [0.2, 1], [0.32, 0.1], [0.5, 0], [0.7, 0.15], [0.8, 0.85], [0.92, 0.35]);
 const LAND = track([0, 0], [0.26, 0], [0.34, 0.6], [0.6, 0.55], [0.72, 0.15], [0.8, 0]);

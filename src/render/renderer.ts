@@ -1,21 +1,21 @@
 import {
-  Box3, Color, ConeGeometry, CylinderGeometry, Frustum, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, PointLight,
-  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, NoToneMapping, Quaternion, Scene, type Ray, Vector3, WebGLRenderer, type Fog, type Object3D,
+  Box3, Color, DoubleSide, ConeGeometry, CylinderGeometry, Frustum, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, PointLight,
+  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, NoToneMapping, Quaternion, Raycaster, Scene, type Ray, Vector3, WebGLRenderer, type Fog, type Object3D,
 } from 'three';
 import type { FlyerPose } from '../physics/physics';
 import { Hand, type HandPose, type Under } from './hand';
-import { HOMES, STRUCT_MODELS } from './housemodels';
+import { CLAY_HOMES, CLAY_STRUCTS, HOMES, STRUCT_MODELS, type Model } from './housemodels';
 import type { ToolId } from '../sim/defs';
 import type { SimEvent } from '../sim/events';
 import { petPulls } from '../sim/pet';
 import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
 import { hash2 } from '../sim/rng';
 import { isWater } from '../sim/terrain';
-import { centreX, centreY, sizeOf } from '../sim/village';
+import { centreX, centreY, sizeOf, wayOf } from '../sim/village';
 import { CHUNK, CHUNKS, N, SMALL, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
-import { Buildings, scaleFor, type Plan } from './buildings';
+import { Buildings, homeYaw, scaleFor, type Plan } from './buildings';
 import type { CameraRig } from './camera-rig';
 import { Clouds } from './clouds';
 import { turnLeaves } from './particles';
@@ -23,7 +23,9 @@ import { Flora, crownColour, rockColour } from './flora';
 import { Grass } from './grass';
 import { GroundMaps, groundUniforms } from './ground';
 import { setClearView, hazeAt, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
+import { Banner } from './banner';
 import { Goods } from './goods';
+import { Prayers } from './prayers';
 import { Graves } from './graves';
 import { Leash } from './leash';
 import { aimed, castsShadow, worldMat } from './materials';
@@ -92,6 +94,7 @@ export interface ViewState {
   warn: { x: number; z: number; r: number } | null;
 }
 
+const UPWARD = new Vector3(0, 1, 0);
 const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(1, 1, 1);
 
 const heldFrom = new Vector3(), heldTurn = new Quaternion(), q4a = new Vector3(), rope = new Vector3(), LAMP = new Color('#ffd9a0');
@@ -135,6 +138,12 @@ export class GameRenderer {
   /** A paving stone goes down here. */
   onStone: ((x: number, z: number) => void) | null = null;
   private goods: Goods;
+  /** The prayer banner by the Hearth. */
+  banner: Banner;
+  private prayers: Prayers;
+  /** For asking a building's model whether it stands in the way (`screened`). */
+  private sight = new Raycaster();
+  private screen = new Mesh(undefined, new MeshBasicMaterial({ side: DoubleSide }));
   private plan: RoadPlan;
   private graves: Graves;
   private leash: Leash;
@@ -235,6 +244,8 @@ export class GameRenderer {
     this.whirl = new Whirl(this.scene);
     this.whirl.seat = (i, n, out) => this.hand.seat(i, n, out);
     this.goods = new Goods(this.scene);
+    this.banner = new Banner(this.scene);
+    this.prayers = new Prayers(this.scene);
     this.plan = new RoadPlan(this.scene);
     this.maps.roads.onStone = (x, z) => {
       this.particles.emit('puff', x, surfaceY(this.S, x, z) + 0.03, z, 1);
@@ -327,6 +338,21 @@ export class GameRenderer {
       if (p.y < y && y > standY(this.S, wrap(p.x), wrap(p.z)) + 0.05) return { at: p, top: y };
     }
     return null;
+  }
+
+  /** Is a building near (x, z) drawn in the way, less than `far` along the ray? Asked of the models themselves, so whatever can be seen past a roof can be taken hold of. */
+  screened(ray: Ray, far: number, x: number, z: number): boolean {
+    const S = this.S, { fx, fz } = this.rig, mesh = this.screen;
+    this.sight.ray.copy(ray);
+    this.sight.far = far;
+    const blocks = (cx: number, cz: number, m: Model, yaw: number, k: number) => {
+      if (tdist(cx, cz, x, z) > 4) return false;
+      const wx = fx + wd(fx, cx), wz = fz + wd(fz, cz);
+      mesh.geometry = m.geo[1];
+      mesh.matrixWorld.compose(v3.set(wx, surfaceY(S, wrap(cx), wrap(cz)) - bendDrop(wx, wz), wz), q4.setFromAxisAngle(UPWARD, yaw), s3.setScalar(k));
+      return this.sight.intersectObject(mesh, false).length > 0;
+    };
+    return S.structs.some((s) => s.prog >= 1 && blocks(centreX(s), centreY(s), (s.clay && CLAY_STRUCTS[s.k]) || STRUCT_MODELS[s.k], wayOf(s), scaleFor(sizeOf(s)))) || S.homes.some((h) => h.up < 0.42 && blocks(h.x + 0.5, h.y + 0.5, (h.clay ? CLAY_HOMES : HOMES)[h.lv]!, homeYaw(h), 1)); // (one whose roof is off is no screen)
   }
 
   /** Light up what the hand would take hold of, and let it go out gently when the pointer moves off. */
@@ -620,6 +646,7 @@ export class GameRenderer {
       this.rocks.setColorAt(nr, rockColour(tint(at)));
       put(this.rocks, nr++, x, y, z, q, (0.7 + size * 0.25) * sc);
     };
+    this.banner.update(S, fx, fz, time, view.dt, (x, y, z) => this.rig.camera.position.distanceTo(v3.set(x, y - bendDrop(x, z), z)), this.rig.camera.position, this.prayers);
     this.goods.begin(S, fx, fz);
     this.goods.sites(S, fx, fz, this.rig.dist);
     this.goods.harvest(S, fx, fz, view.dt);
@@ -791,6 +818,7 @@ export class GameRenderer {
       if (S.land[idx(Math.floor(x), Math.floor(z))]! < -62) this.particles.emit('ember', x, standY(S, x, z) + 0.04, z, 1);
     }
     this.particles.update(view.dt, fx, fz, 1 - this.sky.night);
+    this.prayers.update(S, fx, fz, time, view.dt, this.rig.dist, this.banner.foot ? this.banner.sun : null, view.handTarget ? this.hand.grip : null);
 
     const dist = this.rig.dist, fog = this.scene.fog as Fog;
     fog.near = dist * 0.95;

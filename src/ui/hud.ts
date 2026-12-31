@@ -9,11 +9,14 @@ import { News, same } from './news';
 import { panelScale } from './scale';
 import { recall } from '../prefs';
 import { blueHomes, tribePop } from '../sim/village';
-import { QUESTS } from '../sim/quests';
+import { QUESTS, questsDone } from '../sim/quests';
 import { WANTS, askFor, dailyPower, might, powerCap, prayerPower, wants } from '../sim/belief';
 import { ADULT, ELDER, years } from '../sim/people';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** The pale part of the power bar is what so many seconds more will bring. */
+const SOON = 30;
 
 /** What Build can put down: a home, any workplace, a road; or it takes things down. */
 export type BuildPick = StructKind | 'home' | 'road' | 'clear';
@@ -183,7 +186,7 @@ export class Ui {
   /** The quest panel: the current quest, or all done. */
   drawQuest(S: State): void {
     const done = S.q >= QUESTS.length, Q = QUESTS[Math.min(S.q, QUESTS.length - 1)]!;
-    $('qn').textContent = done ? 'All quests done' : `Quest ${S.q + 1} of ${QUESTS.length}`;
+    $('qn').textContent = done ? 'All quests done' : questsDone(S) ? `Quests: ${questsDone(S)} of ${QUESTS.length} done` : 'Your first quest';
     $('qt').textContent = done ? 'The valley sings' : Q.t;
     $('qx').textContent = done ? 'Your world is yours to keep tending.' : Q.x;
   }
@@ -336,11 +339,14 @@ export class Ui {
     const cap = powerCap(S), daily = dailyPower(S), prayer = prayerPower(S), full = S.faith >= cap - 0.5;
     $('hf').textContent = String(Math.floor(S.faith));
     $('hfb').style.width = Math.min(100, (S.faith / cap) * 100) + '%';
+    $('hfs').style.width = Math.min(100, ((S.faith + (daily + prayer) * SOON) / cap) * 100) + '%';
     $('hfr').textContent = full ? 'full' : `+${(daily + prayer).toFixed(1)}`;
+    $('hfn').textContent = S.praying ? `power, ${S.praying} praying` : 'prayer power';
     $('power').classList.toggle('full', full);
     $('power').classList.toggle('praying', S.praying > 0);
     $('power').title = `Prayer power pays for miracles. You can hold ${cap}: more belief makes room for more.\n` +
-      `Every second your people give ${daily.toFixed(1)}` + (S.praying ? `, and ${S.praying} at prayer give ${prayer.toFixed(1)}` : '. People at prayer give much more');
+      `Every second your people give ${daily.toFixed(1)}` + (S.praying ? `, and ${S.praying} at prayer give ${prayer.toFixed(1)}.` : '. People at prayer give much more.') +
+      `\nThe pale part of the bar is what ${SOON} seconds more will bring. Pull up the prayer banner beside the Hearth to fill it faster.`;
     $('hb').textContent = String(Math.round(S.belief));
     $('hbel').title = `Belief: how many of your people believe in you, and how much.\nMore of it brings prayer power faster, and your miracles reach ${Math.round((might(S) - 1) * 100)}% further.\nMiracles, gifts and prayer raise it.`;
     $('hfo').textContent = String(Math.floor(S.food));

@@ -3,7 +3,7 @@
  * and Pocket, a magpie who hopes you won't. They speak now and then, one at a time, and never nag.
  */
 export type Voice = 'glim' | 'pocket';
-export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm' | 'kindwork' | 'cruelwork' | 'kindgift' | 'cruelgift';
+export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm' | 'kindwork' | 'cruelwork' | 'kindgift' | 'cruelgift' | 'called' | 'dreaded' | 'allcalled' | 'letgo' | 'brimful';
 
 const LINES: Record<Moment, [Voice, string][]> = {
   throw: [['pocket', 'Ha! Look at them go. Further next time.'], ['glim', 'Oh! They landed softly… but do ask first.'], ['pocket', 'Mine would have cleared the roof.'], ['glim', 'I shut my eyes for that one.']],
@@ -32,6 +32,11 @@ const LINES: Record<Moment, [Voice, string][]> = {
   cruelwork: [['pocket', 'Warm in here, is it not?'], ['glim', 'They built all that. It took them years.'], ['pocket', 'Again. I blinked.'], ['glim', 'It will grow back. Things do. That is not a reason.']],
   kindgift: [['glim', 'Something new has come to your hand. You earned it by being gentle.'], ['pocket', 'A reward for good behaviour. How very dull.']],
   cruelgift: [['pocket', 'Feel that? Something wicked just arrived. Try it. Try it now.'], ['glim', 'I hoped that one would stay away.']],
+  called: [['glim', 'They came because you asked. Don\'t keep them long.'], ['pocket', 'Look at them drop everything. Higher, go on.']],
+  dreaded: [['pocket', 'Look how fast they run when they are afraid. Nobody wants to be last.'], ['glim', 'They came. They would not look up, though. Did you see?']],
+  allcalled: [['pocket', 'Higher. The wheat can wait.'], ['glim', 'All of them? Then who is minding the bread?']],
+  letgo: [['glim', 'Up they get. Some of them have been kneeling on a stone.'], ['pocket', 'Back to work, then. Pity.']],
+  brimful: [['glim', 'You can hold no more, and they are still on their knees. Let the banner down.'], ['pocket', 'Full to the brim. So use it on something.']],
   kindly: [['glim', 'Your hand is starting to shine. Had you noticed?']],
   cheekily: [['pocket', 'Your fingertips have gone a lovely scorched black.']],
   hungry: [['glim', 'Your friend is hungry. Bring it a basket from the store.'], ['pocket', 'That stomach. I can hear it from here.']],
