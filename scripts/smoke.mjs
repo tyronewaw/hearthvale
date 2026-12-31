@@ -38,7 +38,29 @@ const loaded = (pg) => pg.waitForFunction(() => window.__hv?.ready && document.q
   const at = await pg.evaluate((frames) => ({ frames, hidden: document.hidden, focus: document.hasFocus(), url: location.search, state: document.readyState, hv: !!window.__hv, ready: window.__hv?.ready, loading: document.querySelector('#loading')?.className, says: document.body.innerText.slice(0, 200), errand: sessionStorage.getItem('hearthvale-go')?.slice(0, 120) }), frames).catch((x) => String(x));
   throw new Error(`${e.message.split('\n')[0]} The page: ${JSON.stringify(at)}`);
 });
+/** Every shader is built behind the loading screen: one built later is a frame that hangs. What such late ones were for, told by what is drawn with them. */
+const lateOnes = () => {
+  const R = window.__hv?.renderer, out = [];
+  if (!R) return out;
+  const whose = (o) => Object.entries(R).find(([k, v]) => k !== 'scene' && v && typeof v === 'object' && Object.values(v).flat(2).some((x) => x === o || x?.mesh === o || (x === o.parent && x !== R.scene)))?.[0] ?? '?';
+  for (const m of R.plain) if (m.instanceColor) out.push(`${whose(m)}: coloured only now (${Object.keys(m.geometry.attributes).join('/')})`);
+  if (!R.late) return out;
+  for (const p of R.gl.info.programs) {
+    if (R.built.has(p.cacheKey)) continue;
+    const who = new Set();
+    R.scene.traverse((o) => { for (const m of [o.material, o.customDepthMaterial].flat()) if (m && [...(R.gl.properties.get(m).programs?.values() ?? [])].includes(p)) who.add(`${o.name || o.type} (${whose(o)}, ${m.type}, ${Object.keys(o.geometry?.attributes ?? {}).join('/')})`); });
+    out.push([...who].slice(0, 2).join(' and ') || p.name || p.type);
+  }
+  return out;
+};
+
 function watch(page, label, ignore = () => false) {
+  // (asked as the page is put away, when it has been through the most)
+  const shut = page.close.bind(page);
+  page.close = async (...a) => {
+    errors.push(...(await page.evaluate(lateOnes)).map((l) => `${label}: not made ready behind the loading screen: ${l}`));
+    return shut(...a);
+  };
   page.on('console', (m) => {
     if (m.type() === 'error' && !ignore(m.text())) errors.push(`${label}: ${m.text()}`);
   });
@@ -489,6 +511,58 @@ const sections = {
 
   // ---------- prayer as a choice ----------
   // the banner calls people from their work to their knees, power gathers faster, night and a festival come first, and it is kept in the save
+  // what comes up round the Hearth: a kind god's pool, a cruel god's glass
+  hearth: async () => {
+    const pg = await newPage('hearth');
+    await open(pg, '&seed=42&nohelp&nopet&nosave');
+    const ok = (what, good, r) => { if (!good) errors.push(`hearth: ${what}: ${JSON.stringify(r)}`); };
+    /** Be this god, let the Hearth catch up at once or not, then look at the people and point at the fire. */
+    const be = async (nature, atOnce) => {
+      await pg.evaluate(([nature, atOnce]) => {
+        const hv = window.__hv, S = hv.sim().S;
+        S.nature = nature;
+        if (atOnce) hv.renderer.buildings.of = null;
+      }, [nature, atOnce]);
+      await frames(pg, 6);
+    };
+    const look = async (nature) => {
+      const at = await pg.evaluate((nature) => {
+        const hv = window.__hv, S = hv.sim().S, r = hv.rig, h = S.structs.find((s) => s.k === 'hearth' && !s.tribe), x = h.x + 1, y = h.y + 1;
+        let seen = 0;
+        // a morning, a minute of it: where those with nothing to do sit down
+        hv.setTime((Math.floor(S.t / 150) + 1.3) * 150);
+        for (let i = 0; i < 60; i++) {
+          S.nature = nature; S.food = 900; hv.ff(1);
+          for (const v of S.vills) if (!v.tribe && v.spot && Math.hypot(v.spot[0] - x, v.spot[1] - y) < 4.5) seen++;
+        }
+        hv.timeOfDay(0.42);
+        r.still(); r.fx = x; r.fz = y; r.zoom = 0.05; r.yaw = 0.5; r.apply();
+        const V = r.camera.position.clone().set(x, hv.groundAt(x, y) - hv.bendDrop(x, y) + 0.5, y).project(r.camera);
+        return { seen, x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
+      }, nature);
+      await pg.mouse.move(at.x - 30, at.y); await pg.mouse.move(at.x, at.y, { steps: 3 });
+      await pg.waitForTimeout(400); await frames(pg, 6);
+      return { ...at, ...(await pg.evaluate(() => ({ grown: window.__hv.grown(), tip: document.getElementById('tip').textContent, talk: document.querySelector('.cloth.show p')?.textContent ?? '' }))) };
+    };
+    await be(0, true);
+    const plain = await look(0);
+    ok('a plain Hearth for a god who is nobody yet', plain.grown === 0 && /Store/.test(plain.tip) && !/spring|teeth/.test(plain.tip), plain);
+    await be(1, false);
+    const soon = await pg.evaluate(() => window.__hv.grown());
+    ok('it comes up slowly, never at once', soon > 0 && soon < 0.3, soon);
+    await be(1, true);
+    const kind = await look(1);
+    ok('a pool for a kind god, and the Hearth says so', kind.grown === 1 && /no spring here/.test(kind.tip), kind);
+    await snap(pg, 'hearth-kind');
+    await be(-1, true);
+    const cruel = await look(-1);
+    ok('black glass for a cruel one', cruel.grown === -1 && /grew teeth/.test(cruel.tip), cruel);
+    await snap(pg, 'hearth-cruel');
+// (how much nearer to the water than to the glass is measured on hundreds of people in hearthside.test.ts: here there are too few to tell)
+    ok('people come and sit by either', kind.seen > 20 && cruel.seen > 20, { kind: kind.seen, cruel: cruel.seen });
+    console.log('hearth:', { soon: +soon.toFixed(2), plain: plain.nearest, kind: kind.nearest, cruel: cruel.nearest });
+    await pg.close();
+  },
   prayer: async () => {
     const pg = await newPage('prayer');
     await open(pg, '&seed=42&nohelp&nopet&nosave');
@@ -1732,6 +1806,9 @@ const sections = {
       await open(pg, `&seed=42&nohelp&nopet&q=${tier}`);
       await pg.waitForTimeout(600);
       await shot(pg, `quality-${tier}`, () => { window.__hv.setTime(0.42 * 150); });
+      // every shader is built behind the loading screen: one built later is a frame that hangs
+      const late = await pg.evaluate(() => window.__hv.renderer.late);
+      if (late) errors.push(`q=${tier}: ${late} shaders were only built once play had begun`);
       console.log(`q=${tier} renderer.info`, await pg.evaluate(() => window.__hv.info()));
       await pg.close();
     }

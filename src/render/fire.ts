@@ -34,7 +34,10 @@ export function flameMaterial(): MeshBasicMaterial {
   float hot = clamp(f * 0.95 - h * 1.05 - abs(x) * 0.6 + (n2 - 0.5) * 1.1, 0.0, 1.0);
   vec3 fire = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.52, 0.10), smoothstep(0.0, 0.45, hot));
   fire = mix(fire, vec3(1.0, 0.86, 0.46), smoothstep(0.45, 1.0, hot));
-  diffuseColor = vec4(fire * (0.9 + 0.4 * hot), f * 0.85);`);
+  diffuseColor = vec4(fire * (0.9 + 0.4 * hot), f * 0.85);
+#ifdef USE_INSTANCING_COLOR
+  diffuseColor.rgb *= vColor.rgb; // clear and golden, or low and sullen (see the Hearth in buildings.ts)
+#endif`);
   });
 }
 

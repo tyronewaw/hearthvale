@@ -7,9 +7,22 @@
 import { BALANCE } from './balance';
 import { feeling } from './belief';
 import { influenceField, type Ctx } from './village';
-import { N, idx, wd, type State, type Vill } from './world';
+import { N, idx, wd, wrap, type State, type Vill } from './world';
 
 const B = BALANCE.land;
+
+/** How strongly somewhere of this reach colours the tiles round it: full by the door, fading to nothing at the edge of their land. Every home of a size has the same one, so it is worked out once. */
+const brushes = new Map<string, { R: number; k: Float32Array }>();
+function brush(r: number, fx: number, fy: number): { R: number; k: Float32Array } {
+  const key = `${r} ${fx} ${fy}`;
+  let b = brushes.get(key);
+  if (!b) {
+    const R = Math.ceil(r), w = 2 * R + 1, k = new Float32Array(w * w);
+    for (let y = -R, i = 0; y <= R; y++) for (let x = -R; x <= R; x++, i++) k[i] = Math.min(1, Math.max(0, (1 - Math.hypot(x + 0.5 - fx, y + 0.5 - fy) / r) * 2.2));
+    brushes.set(key, (b = { R, k }));
+  }
+  return b;
+}
 
 /** What the land would come to, left alone: each home colours its surroundings, and the strongest feeling wins. */
 export function landGoal(S: State): Float32Array {
@@ -27,13 +40,15 @@ export function landGoal(S: State): Float32Array {
   };
   for (const v of S.vills) add(v);
   const stamp = (cx: number, cy: number, r: number, f: number) => {
-    const to = f > 0 ? love : dread, R = Math.ceil(r);
-    for (let y = -R; y <= R; y++)
-      for (let x = -R; x <= R; x++) {
-        // full strength by the door, fading to nothing at the edge of their land
-        const t = idx(Math.floor(cx) + x, Math.floor(cy) + y), d = Math.hypot(wd(cx, Math.floor(cx) + x + 0.5), wd(cy, Math.floor(cy) + y + 0.5)) / r, k = Math.abs(f) * 100 * Math.min(1, Math.max(0, (1 - d) * 2.2));
-        if (k > to[t]!) to[t] = k;
+    const to = f > 0 ? love : dread, X = Math.floor(cx), Y = Math.floor(cy), { R, k } = brush(r, cx - X, cy - Y), full = Math.abs(f) * 100;
+    for (let y = -R, i = 0; y <= R; y++) {
+      const row = idx(0, Y + y);
+      for (let x = -R; x <= R; x++, i++) {
+        if (!k[i]) continue;
+        const t = row + wrap(X + x), v = full * k[i]!;
+        if (v > to[t]!) to[t] = v;
       }
+    }
   };
   for (const b of S.homes) {
     const h = b.tribe === 0 ? homes.get(b.id) : undefined;
@@ -42,7 +57,10 @@ export function landGoal(S: State): Float32Array {
   for (const s of S.structs) if (s.tribe === 0 && n) stamp(s.x + (s.sz ?? 1) / 2, s.y + (s.sz ?? 1) / 2, s.k === 'hearth' ? 7 : 4, all / n);
   // where love and dread meet the ground stays plain, and both stop short of the Red tribe's land
   const red = S.rival ? influenceField(S, 1) : null;
-  for (let t = 0; t < love.length; t++) love[t] = red && red[t]! > -1 ? 0 : Math.abs(love[t]! - dread[t]!) < 12 ? 0 : love[t]! > dread[t]! ? love[t]! : -dread[t]!;
+  for (let t = 0; t < love.length; t++) {
+    const l = love[t]!, d = dread[t]!;
+    if (l || d) love[t] = (red && red[t]! > -1) || Math.abs(l - d) < 12 ? 0 : l > d ? l : -d;
+  }
   return love;
 }
 
@@ -51,7 +69,9 @@ export function stepLand(c: Ctx, dt: number): void {
   const S = c.S, goal = landGoal(S), slow = Math.floor(S.t / B.fade) !== Math.floor((S.t - dt) / B.fade);
   let moved = false;
   for (let t = 0; t < goal.length; t++) {
-    const now = S.land[t]!, to = Math.round(goal[t]!), d = to - now;
+    const now = S.land[t]!, g = goal[t]!;
+    if (!now && !g) continue; // (most of the planet)
+    const to = Math.round(g), d = to - now;
     if (!d) continue;
     // growing stronger, or turning from one to the other, happens before your eyes; forgetting takes longer
     if (now * d < 0 && now * to >= 0 && !slow) continue;

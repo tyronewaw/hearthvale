@@ -1,5 +1,5 @@
 import {
-  Bone, DoubleSide, FrontSide, BufferAttribute, BufferGeometry, Color, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, MeshDepthMaterial,
+  Bone, DoubleSide, FrontSide, BufferAttribute, BufferGeometry, Color, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial,
   MeshStandardMaterial, SRGBColorSpace, Skeleton, SkinnedMesh, SphereGeometry, Vector2, Vector3, type Material,
 } from 'three';
 import type { PetKind } from '../sim/pet';
@@ -522,6 +522,23 @@ float ldRelief(vec3 q) { return crNoise(q * vec3(9.0, 26.0, 9.0)) * 0.10 * uLid.
 }
 
 export const eyeState = { uPupil: { value: 0.46 } };
+
+/** Triangles that cast shadows as creatures do, furred and feathered: drawn once behind the loading screen, so that the shaders are there when a creature is chosen. */
+export function shadowStub(): Group {
+  const g = new BufferGeometry(), out = new Group();
+  for (const [k, item] of [['position', 3], ['normal', 3], ['color', 3], ['skinWeight', 4]] as const) g.setAttribute(k, new BufferAttribute(new Float32Array(3 * item), item));
+  g.setAttribute('skinIndex', new BufferAttribute(new Uint8Array(12), 4));
+  for (const plume of [false, true]) {
+    const m = new SkinnedMesh(g, new MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: plume ? DoubleSide : FrontSide, alphaToCoverage: plume })), b = new Bone();
+    m.add(b);
+    m.bind(new Skeleton([b]), new Matrix4());
+    m.frustumCulled = false;
+    m.castShadow = true;
+    m.customDepthMaterial = bent(new MeshDepthMaterial());
+    out.add(m);
+  }
+  return out;
+}
 
 /**
  * One creature: a skinned, sculpted body with a coat of hair, living eyes and lids, on a

@@ -7,6 +7,7 @@ import { season, tdist, wd, wrap, type State } from '../sim/world';
 import { sheafGeo, wheatColour } from './crops';
 import { snowy } from './foliage';
 import { HOMES, LOG, PANNIER, STRUCT_MODELS } from './housemodels';
+import { coloured, shadeWhere } from './casters';
 import { extendShader, castsShadow, glows, worldMat } from './materials';
 import { surfaceY } from './scale';
 import { surfaced } from './surfaces';
@@ -79,6 +80,7 @@ export class Goods {
       m.frustumCulled = false;
       m.receiveShadow = true;
       castsShadow(m);
+      shadeWhere(m);
       scene.add(m);
       return m;
     }) as unknown as [InstancedMesh, InstancedMesh];
@@ -86,11 +88,13 @@ export class Goods {
     this.sheaves.frustumCulled = false;
     this.sheaves.receiveShadow = true;
     castsShadow(this.sheaves);
+    shadeWhere(coloured(this.sheaves));
     scene.add(this.sheaves);
     this.empties = new InstancedMesh(emptyBasket(), this.straw, EMPTIES.length);
     this.empties.frustumCulled = false;
     this.empties.receiveShadow = true;
     castsShadow(this.empties);
+    shadeWhere(this.empties);
     scene.add(this.empties);
   }
 
