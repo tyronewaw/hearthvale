@@ -46,7 +46,8 @@ b{font-weight:700}
 #power p b{font-size:22px;font-variant-numeric:lining-nums tabular-nums}
 #power p span{font-size:14px;color:var(--mist);white-space:nowrap}
 #power p em{margin-left:auto;font-style:normal;font-size:14px;color:#a9d6ff;font-variant-numeric:lining-nums tabular-nums}
-#power .meter i{background:linear-gradient(#b5dcff,#5b9be6)}
+#power .meter{position:relative}#power .meter i{position:absolute;inset:0 auto 0 0;background:linear-gradient(#b5dcff,#5b9be6)}
+#power .meter #hfs{background:rgba(190,222,255,.34)}#power.praying .meter #hfs{background:rgba(255,216,140,.6)}#power.praying #hfn{color:#ffdc96}#power.praying.full .meter #hfb{background:linear-gradient(#ffe9b8,#f2bd57)}
 #power.full .meter i{background:linear-gradient(#e8f5ff,#86bff5)}
 /* what they ask for: little hanging flags, fuller the more they want it */
 #wants{margin-top:10px;padding-top:9px;border-top:1px solid rgba(243,232,208,.16)}

@@ -487,6 +487,51 @@ const sections = {
     await pg.close();
   },
 
+  // ---------- prayer as a choice ----------
+  // the banner calls people from their work to their knees, power gathers faster, night and a festival come first, and it is kept in the save
+  prayer: async () => {
+    const pg = await newPage('prayer');
+    await open(pg, '&seed=42&nohelp&nopet&nosave');
+    const ok = (what, good, r) => { if (!good) errors.push(`prayer: ${what}: ${JSON.stringify(r)}`); };
+    let r = await pg.evaluate(() => {
+      const hv = window.__hv, sim = hv.sim(), S = sim.S;
+      hv.setTime(150 * 1.3);
+      S.food = 900; S.wood = 300;
+      for (let i = 0; i < 30; i++) { S.food = 900; S.wood = 300; hv.ff(10); }
+      hv.setTime((Math.floor(S.t / 150) + 1.32) * 150);
+      S.faith = 0;
+      hv.ff(2);
+      return { people: S.popNow, praying: S.praying, foot: !!hv.renderer.banner.foot };
+    });
+    ok('a banner stands by the Hearth, and nobody is called yet', r.foot && r.people > 12, r);
+    const look = () => pg.evaluate(() => {
+      const { S } = window.__hv.sim(), R = window.__hv.renderer, w = (id) => parseFloat(document.getElementById(id).style.width) || 0;
+      return { called: S.vills.filter((v) => v.vigil).length, kneeling: S.vills.filter((v) => v.vigil && v.st === 'pray').length, workers: S.vills.filter((v) => v.vigil && v.st === 'work').length, grown: S.vills.filter((v) => !v.tribe && S.t - v.born > 240).length, faith: S.faith, y: R.banner.y, fill: w('hfb'), soon: w('hfs'), toast: document.getElementById('toast').textContent };
+    });
+    const before = await look();
+    await pg.evaluate(() => { const hv = window.__hv, r = hv.rig, f = hv.renderer.banner.foot; r.still(); r.fx = f.x + 1; r.fz = f.z + 1; r.zoom = 0.08; r.yaw = 0.7; r.apply(); hv.sim().callToPrayer(2); });
+    await frames(pg, 4);
+    await pg.evaluate(() => window.__hv.ff(22));
+    await frames(pg, 40);
+    r = await look();
+    // (half of those who can: how many are grown by now varies a little from run to run, and mothers with babies stay)
+    ok('people come and kneel', r.called >= Math.max(2, r.grown * 0.35) && r.kneeling >= Math.min(3, r.called) && !r.workers, r);
+    ok('power gathers, and the bar shows what is coming', r.faith > before.faith + 5 && r.soon > r.fill, { before, r });
+    ok('the cloth climbs the pole', r.y > before.y + 0.5, { before: before.y, now: r.y });
+    ok('it is said', /banner is up/i.test(r.toast), r.toast);
+    await snap(pg, 'prayer-called');
+    r = await pg.evaluate(() => {
+      const hv = window.__hv, S = hv.sim().S, n = () => S.vills.filter((v) => v.vigil).length, day = Math.floor(S.t / 150), out = {};
+      S.fest = 20; hv.ff(2); out.festival = n();
+      S.fest = 0; hv.setTime((day + 0.93) * 150); hv.ff(3); out.night = n();
+      hv.setTime((day + 1.35) * 150); hv.ff(20); out.morning = n();
+      hv.sim().callToPrayer(0); hv.ff(4); out.down = n();
+      return out;
+    });
+    ok('a festival and the night come first, they come back in the morning, and go home when it is let down', !r.festival && !r.night && r.morning > 2 && !r.down, r);
+    await pg.close();
+  },
+
   // ---------- gathering an armful ----------
   // hunger and harvest: Water on green shoots, a sheaf taken by hand, farmers bringing it in, and empty baskets
   food: async () => {

@@ -98,6 +98,7 @@ export function emptyState(seed: number): State {
     fam: 2,
     belief: 0,
     praying: 0,
+    call: 0,
     mood: 1,
     wants: {},
     asked: {},

@@ -33,6 +33,8 @@ export type SimEvent =
   | { k: 'life'; ev: 'born' | 'wed' | 'fading' | 'died' | 'again' | 'arrive' | 'thanks'; id: number; x: number; y: number }
   /** Your nature has opened (or closed) some miracles. */
   | { k: 'gifts'; tier: number; more: boolean }
+  /** The prayer banner went to another height (sim/prayer.ts): by your hand, or by the elders of a village that decides for itself. */
+  | { k: 'call'; level: 0 | 1 | 2; was: 0 | 1 | 2; elders?: true }
   /** A tool unlocked, a quest finished… anything the toolbar should redraw for. */
   | { k: 'ui' }
   /** Something must fly (the monkey flinging a villager, or what the palm sweeps along): physics or an arc takes it. */

@@ -1,5 +1,5 @@
 // Plays the things that go wrong between the hand, the mouse and the view, with a real mouse and the clock stepped by hand, and says how each went.
-//   node scripts/handcheck.mjs [--kinds monkey,sheep --size 0.05 (for touch)] [--only feed,guest,seam,horizon,follow,wall,ground,crowd,flick,rest,creature,small,house,touch] [--tag before]      pictures: shots/hc-*.jpg
+//   node scripts/handcheck.mjs [--kinds monkey,sheep --size 0.05 (for touch)] [--only feed,guest,seam,horizon,follow,wall,ground,crowd,flick,rest,creature,small,house,touch,banner] [--tag before]      pictures: shots/hc-*.jpg
 import { writeFileSync } from 'node:fs';
 import { openStage } from './stage.mjs';
 const o = {}; const av = process.argv.slice(2); for (let i = 0; i < av.length; i += 2) o[av[i].slice(2)] = av[i + 1];
@@ -252,6 +252,41 @@ await part('small', async () => {
     T.look(v.x, v.y, 0.1); window.__knocks = 0; const sim = window.__hv.sim(), k = sim.knock.bind(sim); window.__log = []; const g = sim.grab.bind(sim); sim.grab = (id) => { const ok = g(id); window.__log.push([id === window.__red.id ? 'the one' : 'another', ok]); return ok; }; sim.knock = (...a) => { window.__knocks++; window.__log.push(['knock', a[0]?.kind ?? 'ground', a[1].toFixed(1), a[2].toFixed(1), window.__red.x.toFixed(1), window.__red.y.toFixed(1), window.__red.in, window.__red.dizzy.toFixed(1)]); return k(...a); }; window.__hv.speed?.(0); return T.px(v.x, v.y, 0.3); });
   if (!r) say('Clicking a Red person you may not take does nothing else', false, 'there was no Red person about');
   else { await page.mouse.move(r[0], r[1]); await step(2); const q = await ev(() => T.px(window.__red.x, window.__red.y, 0.3)); await page.mouse.move(q[0], q[1]); await step(1); await page.mouse.down(); await step(1); await page.mouse.up(); await step(80); const k = await ev(() => [window.__knocks, window.__hv.sim().S.held?.k ?? null]); say('Clicking a Red person you may not take does nothing else', k[0] === 0 && k[1] === null, `knocks ${k[0]}, held ${k[1]} ${JSON.stringify(await ev(() => window.__log))}`); }
+});
+
+// The prayer banner by the Hearth: taken hold of wherever its cloth can be seen, pulled up and down, clicked up a step, and let be.
+await part('banner', async () => {
+  const at = (side = 0, up = 0) => ev(([side, up]) => { const hv = window.__hv, r = hv.rig, B = hv.renderer.banner, F = B.foot, wx = r.fx + T.wd(r.fx, F.x) + B.across.x * B.half.w * side * B.size, wz = r.fz + T.wd(r.fz, F.z) + B.across.z * B.half.w * side * B.size, v = r.camera.position.clone().set(wx, F.y + (B.y + B.half.h * up) * B.size - hv.bendDrop(wx, wz), wz).project(r.camera); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; }, [side, up]);
+  const call = (n) => ev((n) => { const s = window.__hv.sim(); if (n !== undefined) s.callToPrayer(n); return s.S.call; }, n), over = () => ev(() => document.getElementById('tip').innerText.includes('prayer banner'));
+  const drag = async (p, dy, steps = 14) => { await page.mouse.move(...p); await step(12); await page.mouse.down(); await step(3); for (let i = 1; i <= steps; i++) { await page.mouse.move(p[0], p[1] + (dy * i) / steps); await step(1); } await step(6); };
+  const wrong = []; let views = 0, blind = 0;
+  for (const zoom of [0.02, 0.15, 0.3, 0.5]) for (const yaw of [0.7, 2.27, 3.84, 5.41]) {
+    await call(0);
+    await ev(([zoom, yaw]) => { const F = window.__hv.renderer.banner.foot; T.look(F.x, F.z, zoom, yaw); window.__settle(120); }, [zoom, yaw]);
+    // (somewhere on the cloth that can be seen: from some sides the Hearth's roof hangs before part of it)
+    let p = null;
+    for (const [a, b] of [[0, 0], [0.6, 0.6], [-0.6, 0.6], [0.6, -0.5], [-0.6, -0.5], [0, 0.8]]) { const q = await at(a, b); await page.mouse.move(...q); await step(14); if (await over()) { p = q; break; } }
+    if (!p) { blind++; if (o.look) await shot(`banner-blind-${zoom}-${yaw}`); continue; }
+    views++;
+    await drag(p, -260); const held = await ev(() => window.__hv.renderer.banner.held !== null); if (o.look) await shot(`banner-up-${zoom}-${yaw}`); await page.mouse.up(); await step(90);
+    const up = await call(); let q = await at(0, 0.2);
+    await drag(q, 260); await page.mouse.up(); await step(90); const down = await call();
+    if (!held || up !== 2 || down !== 0) wrong.push(`zoom ${zoom} yaw ${yaw}: held ${held}, up ${up}, down ${down}`);
+  }
+  say('Pulling the prayer banner up and down', views >= 12 && !wrong.length, `${views - wrong.length} of ${views} views right, out of sight in ${blind}${wrong.length ? `: ${wrong.join('; ')}` : ''}`);
+  await call(0); await ev(() => { const F = window.__hv.renderer.banner.foot; T.look(F.x, F.z, 0.15, 0.7); window.__settle(60); });
+  const got = [], p = async () => { const q = await at(); await page.mouse.move(...q); await step(20); return q; };
+  for (let i = 0; i < 3; i++) { await p(); await page.mouse.down(); await step(6); await page.mouse.up(); await step(90); got.push(await call()); }
+  say('A click takes it up a step, and from the top down again', got.join() === '1,2,0', got.join());
+  await drag(await p(), -200); await page.keyboard.press('Escape'); await step(3); await page.mouse.up(); await step(60);
+  const esc = await ev(() => [window.__hv.sim().S.call, window.__hv.menuOpen(), window.__hv.renderer.banner.held]);
+  say('Esc in the middle of a pull puts it back', esc.join() === '0,false,', JSON.stringify(esc));
+  const q = await p(), f = await ev(() => window.__hv.rig.fx); await page.mouse.down({ button: 'right' }); for (let i = 1; i <= 8; i++) { await page.mouse.move(q[0] + i * 12, q[1] - i * 12); await step(1); } await page.mouse.up({ button: 'right' }); await step(60);
+  say('The right button moves the land and leaves it alone', (await call()) === 0 && Math.abs((await ev(() => window.__hv.rig.fx)) - f) > 0.05, `call ${await call()}`);
+  // the Hearth itself still answers to a knock
+  const h = await ev(() => { const hv = window.__hv, S = hv.sim().S, H = S.structs.find((s) => s.k === 'hearth' && s.tribe === 0), sim = hv.sim(); T.look(H.x + 0.5, H.y + 0.5, 0.15); window.__k = 0; const k = sim.knock; sim.knock = (...a) => { window.__k++; delete sim.knock; return k.apply(sim, a); }; window.__settle(60); return T.px(H.x + 0.5, H.y + 0.5, 0.5); });
+  await page.mouse.move(...h); await step(20); await page.mouse.down(); await step(4); await page.mouse.up(); await step(120);
+  say('A click on the Hearth still knocks', (await ev(() => window.__k)) === 1 && (await call()) === 0, `knocks ${await ev(() => window.__k)}, call ${await call()}`);
 });
 
 await part('house', async () => {
