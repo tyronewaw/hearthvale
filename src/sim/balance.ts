@@ -25,16 +25,20 @@ export const BALANCE = {
   foodBase: 0.1,
   foodPerHome: 0.002,
   foodEatPerPop: 0.006,
-  /** Food that counts as fully fed for home growth (proto). */
-  foodFull: 60,
   /**
-   * Growth never drops below this share when the store is empty. The prototype stopped
-   * growth outright at 0 food; the cosy rule is that hunger only slows growth.
+   * The fields (sim/fields.ts): seconds for a tile of wheat to ripen with four farmers hoeing (times `farmSeason`), and the share of
+   * that speed it grows at with nobody there; how grown a new field is; seconds to cut a tile; the
+   * sheaves a farmer carries at once, and how far off the Hearth's store may be before they keep it at the farm; seconds to shoot up.
+   * `plenty` is the food that keeps everybody fed (so much, and so much a head): under it fewer children are born, and at nothing
+   * none are, as in the prototype, unless hardly any are left: then `few` times as many as in a fed village, while under `young` of us are children.
+   * So a hungry village waits, but never dies out. Nobody ever starves.
    */
-  hungerFloor: 0.25,
-  /** Per worker per second (proto). */
-  farmerFood: 0.11,
+  farm: { ripen: 100, own: 0.4, start: [0.1, 0.6], reap: 5, load: 4, haul: 16, shoot: 1.4, plenty: [18, 0.3], few: 0.35, young: 0.075 },
+  // Hunger, which is only ever seen, never died of: it begins once the store is so far below plenty (0 full, 1 empty), then
+  // up to so many of us carry empty baskets, `crowd` of them waiting round the food pile. A gift to a house feeds it `fed` seconds.
+  hunger: { from: 0.55, most: 0.8, crowd: 26, fed: 150 },
   farmSeason: [0.8, 1.1, 1.4, 0.35],
+  /** Per fisher per second (proto). */
   fisherFood: 0.13,
   priestFaith: 0.25,
 
@@ -144,7 +148,7 @@ export const BALANCE = {
    */
   miracles: {
     pour: 6, least: 0.1, rest: 45, spur: 60, will: 1.25,
-    water: { share: 0.06, least: 20, pourR: 1.15, throwR: 4.5, seconds: 25, dry: 60, ripe: 90 },
+    water: { share: 0.06, least: 20, pourR: 1.15, throwR: 4.5, seconds: 25, dry: 60 },
     heal: { share: 0.15, pourR: 2.3, throwR: 7 },
     shield: { share: 0.25, most: 7, seconds: 90, gustR: 6 },
     fire: { share: 0.15, wall: 14, bounces: 4, most: 60 },
@@ -174,13 +178,12 @@ export const BALANCE = {
   scoop: 20,
   /**
    * Gathering with the hand. Pairs run from the first believers to a village full of them (see handPower).
-   * `most` is the armful, `every` the seconds between one thing and the next, `regrow` how long cut wheat
-   * takes to ripen, `grainFood` the food in a tile of it, `pour` how much leaves the hand at a time.
+   * `most` is the armful, `every` the seconds between one thing and the next, `grainFood` the food in a tile of wheat, `pour` how much leaves the hand at a time.
    */
   gather: {
     radius: [1.4, 4.6], every: [0.11, 0.03],
     most: { tree: [6, 24], rock: [4, 16], grain: [8, 48], food: [40, 200], wood: [40, 200] },
-    scoop: 10, regrow: 120, grainFood: 2, pour: { grain: 1, food: 10, wood: 10 },
+    scoop: 10, grainFood: 4, pour: { grain: 1, food: 10, wood: 10 },
   },
   /** An armful of people: this many and one more for every `people` of the root of your belief, up to the last. Seconds between one and the next. */
   crowd: { least: 3, people: 2.5, most: 12, every: 0.17 },

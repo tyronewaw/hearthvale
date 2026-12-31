@@ -19,6 +19,7 @@
     "petlook": "node scripts/petlook.mjs",
     "racklook": "node scripts/racklook.mjs",
     "turnaround": "node scripts/turnaround.mjs",
+    "foodlook": "node scripts/foodlook.mjs",
     "folklook": "node scripts/folklook.mjs",
     "handlook": "node scripts/handlook.mjs",
     "petshots": "node scripts/petshots.mjs",

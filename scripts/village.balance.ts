@@ -104,7 +104,7 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
         if (best && sim.grabTree(...best)) sim.drop(H.x + 0.5, H.y + 0.5);
       }
       const farms = S.structs.filter((s) => s.k === 'farm' && s.tribe === 0), lumbers = S.structs.filter((s) => s.k === 'lumber' && s.tribe === 0);
-      const want = farms.length < 1 + Math.floor(S.popNow / 60) || (S.food < 30 && farms.length < 2 + S.popNow / 25) ? 'farm' : lumbers.length < 1 + Math.floor(S.popNow / 150) ? 'lumber'
+      const want = process.env.FARMS !== '0' && farms.length < 1 + Math.floor(S.popNow / (Number(process.env.PER) || 60)) || (process.env.FARMS !== '0' && S.food < 30 && farms.length < 2 + S.popNow / 25) ? 'farm' : lumbers.length < 1 + Math.floor(S.popNow / 150) ? 'lumber'
         : (S.wants.play ?? 0) > 0.4 ? 'nursery' : (S.wants.pray ?? 0) > 0.4 ? 'shrine' : null;
       if (H && want && S.wood >= STRUCTS[want].wood && S.structs.filter((s) => s.tribe === 0 && s.prog < 1).length < 2) {
         // look outwards from the Hearth for the nearest spot with room (as a player would)

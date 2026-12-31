@@ -118,6 +118,8 @@ export interface Home {
   /** Which way its door faces (radians), once it has been put or turned that way; the next, bigger house may be turned to a new road. */
   turn?: number;
   next?: number;
+  /** You fed them with your own hand: nobody here goes hungry until then (sim seconds). */
+  fed?: number;
   /** You turned it yourself: it stays that way. */
   set?: true;
   /** Built by the Red tribe, their way: in clay. It stays so when they join us. */
@@ -170,7 +172,7 @@ export interface Vill {
   sk: number;
   /** Heading in radians (atan2 of movement in x/y). */
   face: number;
-  st: '' | 'sit' | 'work' | 'rest' | 'pray' | 'mourn';
+  st: '' | 'sit' | 'work' | 'rest' | 'pray' | 'mourn' | 'beg';
   t: number;
   dizzy: number;
   wave: number;
@@ -179,6 +181,8 @@ export interface Vill {
   spotT: number;
   /** Carrying building materials (builders). */
   carry: number;
+  /** How many sheaves of cut wheat a farmer has on the shoulder. */
+  sheaf: number;
   goal: [number, number] | null;
   chop: [number, number] | null;
   plant: [number, number] | null;
@@ -326,8 +330,8 @@ export interface State {
   structs: Struct[];
   vills: Vill[];
   held: Held | null;
-  /** Crop tiles the hand has reaped, and when (in `t`) each is ripe again. */
-  cut: Record<number, number>;
+  /** How grown the wheat on each crop tile is, 0 just cut to 1 ripe (sim/fields.ts). */
+  grown: Record<number, number>;
   /** Things the hand threw or dropped that are still in the air (physics owns their motion). */
   flying: Held[];
   totem: [number, number] | null;
@@ -343,9 +347,10 @@ export interface State {
   zones: Zone[];
   /** And what is still on its way down, and when it lands. */
   strikes: Strike[];
-  /** Until when (world seconds) each tile is burnt, too wet to grow again by more Water, or has wheat standing ripe whatever the season. */
+  /** Until when (world seconds) each tile is burnt, or too wet to grow again by more Water. */
   burnt: Record<number, number>;
   wet: Record<number, number>;
+  /** Wheat that a miracle is making shoot up, and when each tile began. */
   ripe: Record<number, number>;
   /** When each miracle is ready again, and how long it was to rest. */
   rest: Partial<Record<MiracleId, [number, number]>>;

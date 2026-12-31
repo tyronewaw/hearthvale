@@ -2,7 +2,7 @@ import type { Habit } from './pet';
 import type { Held } from './world';
 
 /** Messages from the sim to the outside world (renderer, UI, audio). Drained each frame. */
-export type SparkKind = 'heart' | 'spark' | 'leaf' | 'puff' | 'star' | 'note' | 'zzz' | 'bang' | 'splash' | 'faith';
+export type SparkKind = 'heart' | 'spark' | 'leaf' | 'puff' | 'star' | 'note' | 'zzz' | 'bang' | 'splash' | 'faith' | 'chaff';
 
 /** What a miracle does at one place: see sim/miracles.ts, and render/wonders.ts for how each looks. */
 export type Strike = 'splash' | 'heal' | 'gust' | 'blaze' | 'bolt' | 'link' | 'crackle' | 'meteor' | 'wood' | 'firework' | 'douse' | 'snuff' | 'fizzle' | 'cheer';

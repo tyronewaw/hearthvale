@@ -33,6 +33,8 @@ const NAMES = [
   'tw', 'tx', 'ty', 'tz', 'lw', 'ld',
   // how much the tool slides through the fist to rest its foot on the ground, and how far above the ground that foot is
   'tg', 'th',
+  // something broad held between both hands instead: how much, and how far it is tipped away from them
+  'lap', 'lp',
   // the face: five shapes and where the eyes look (left, up)
   'blink', 'smile', 'jaw', 'brow', 'frown', 'eyeX', 'eyeY',
 ] as const;
@@ -47,7 +49,7 @@ const ARM = SIDES.map((s) => I['af' + s]!) as [number, number];
 const REACH = SIDES.map((s) => I['rw' + s]!) as [number, number];
 const FOOT = SIDES.map((s) => I['fx' + s]!) as [number, number];
 const [X, Yy, Z, YAW, TIP, ROLL, HIP] = [I.x!, I.y!, I.z!, I.yaw!, I.tip!, I.roll!, I.hipP!];
-const HANG = I.hang!, KNEEL = I.kneel!, TW = I.tw!, LW = I.lw!, TG = I.tg!, TH = I.th!;
+const HANG = I.hang!, KNEEL = I.kneel!, TW = I.tw!, LW = I.lw!, TG = I.tg!, TH = I.th!, LAP = I.lap!, LP = I.lp!;
 /** From the fist to the foot of a long tool, as they are modelled (gear.py). */
 const BUTT = 0.14;
 
@@ -378,6 +380,16 @@ export function solve(rig: Rig, P: ArrayLike<number>, out: Bones, ground?: Array
       v5.crossVectors(shaft, v4).normalize();
       basis(shaft, v5, q[T]!).multiply(TOOL);
     }
+  }
+  // ---- a basket hangs level between the hands, whatever the wrists do
+  if (P[LAP]! > 0.001) {
+    const [L, A] = rig.arms;
+    v3.copy(L.palm).applyQuaternion(q[L.hand]!).add(p[L.hand]!);
+    v4.copy(A.palm).applyQuaternion(q[A.hand]!).add(p[A.hand]!);
+    v5.subVectors(v3, v4).normalize();
+    basis(v5, YA, q1).multiply(q2.setFromAxisAngle(XA, P[LP]!));
+    q[T]!.slerp(q1, Math.min(1, P[LAP]!));
+    p[T]!.lerp(v3.add(v4).multiplyScalar(0.5), Math.min(1, P[LAP]!));
   }
   // ---- long hair hangs down the back whichever way the head tips
   const tail = B.tail!, head = B.head!;

@@ -31,7 +31,13 @@ class Gear:
     def add(self, v, f, col, tint=0.0, kind=PLAIN, tris=None, far=0.3):
         """`col`, `tint`: a colour and how far the wearer's own colour applies, or functions of the points."""
         v, f = np.asarray(v, float), np.asarray(f, int)
-        self.bits.append(dict(v=v, f=f, col=col, tint=tint, kind=kind, tris=tris or len(f), far=far))
+        self.bits.append(dict(v=v, f=f, col=col, tint=tint, kind=kind, tris=tris or len(f), far=far, afar=False))
+        return self
+
+    def afar(self, v, f, col):
+        """The shape seen from far off, made by hand in place of a simplified one. All gear shares one model there, so every thing carried costs what all of them cost: keep it to 40 triangles."""
+        self.add(v, f, col)
+        self.bits[-1]["afar"] = True
         return self
 
 
@@ -438,7 +444,146 @@ def baby():
     return g
 
 
-ALL = dict(strawhat=strawhat, cap=cap, reedhat=reedhat, headband=headband, headdress=headdress, hoe=hoe, axe=axe, rod=rod, mallet=mallet, staff=staff, planks=planks, baby=baby)
+def basket():
+    """An empty harvest basket (design/sheets/food-props.webp), held in both hands: the origin is the middle of its rim, y up."""
+    g = Gear(FIST)
+    R0, H = 0.118, 0.082
+    rows, stakes = 6, 11
+    wall = lambda t: R0 * (0.66 + 0.34 * t**0.6)
+    # withies laid round and round, in front of one stake and behind the next, each row the other way about
+    a = np.linspace(0, 2 * np.pi, stakes * 4 + 1)
+    tones = ["#dfba7c", "#b98a50", "#d2a767", "#a87843", "#e2c084", "#bd8f55"]
+    for k in range(rows):
+        t = (k + 0.5) / rows
+        # (an odd number of stakes, so one spiral of cane would do the same)
+        r = wall(t) + 0.0042 * np.sin(a * stakes + np.pi * k)
+        ring = tube(np.stack([np.sin(a) * r, 0 * a - H * (1 - t), np.cos(a) * r], 1), H / rows * 0.60, 5, 1.0, (0, 1, 0))
+        def cane(p, c=rgb(tones[k]), k=k):
+            q = np.arctan2(p[:, 0], p[:, 2])
+            deep = 0.5 - 0.5 * np.sin(q * stakes + np.pi * k) * np.sign(np.hypot(p[:, 0], p[:, 2]) - wall((k + 0.5) / rows))
+            return c * (1 - 0.42 * deep)[:, None] * (0.9 + 0.2 * noise(p, 60, 3))[:, None]
+        g.add(*ring, cane, far=0.22)
+    # the floor: a coil
+    rr = np.linspace(0.004, 0.70 * R0, 11)
+    v, f = lathe(rr, -H + 0.004 + 0.0022 * (np.arange(11) % 2), 22)
+    f = np.asarray(f)
+    f = f if np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])[:, 1].sum() > 0 else f[:, ::-1]
+    v, f = np.concatenate([v, v - [0, 0.007, 0]]), np.concatenate([f, f[:, ::-1] + len(v)])
+    g.add(v, f, lambda p: rgb("#b48a52") * (0.62 + 0.5 * ((np.hypot(p[:, 0], p[:, 2]) / 0.0158) % 1 > 0.5))[:, None], far=0.2)
+    # the rolled rim and its cord
+    a = np.linspace(0, 2 * np.pi, 65)
+    g.add(*tube(np.stack([np.sin(a) * R0, 0.004 + 0 * a, np.cos(a) * R0], 1), 0.0125, 7, up=(0, 1, 0)),
+          lambda p: np.where((((np.arctan2(p[:, 0], p[:, 2]) * 8 / np.pi + p[:, 1] * 40) % 1) < 0.3)[:, None], rgb("#744a26"), rgb("#ecd19a")), far=0.2)
+    for s in (-1, 1):
+        w = np.linspace(-1, 1, 9)
+        k = np.sqrt(np.clip(1 - w**2, 0, 1))
+        g.add(*tube(np.stack([s * (R0 + 0.004 + 0.032 * k), 0.004 + 0.012 * k, w * 0.036], 1), 0.0075, 6, up=(0, 1, 0)), flat("#dcbc80", 0.3), far=0.3)
+    rand = np.random.default_rng(5)
+    for _ in range(6):
+        q, z = rand.uniform(0, 6.28), rand.uniform(0, 0.06)
+        b, bf = F.ball((np.sin(q) * z, -H + 0.012, np.cos(q) * z), 0.005, 5, (1.6, 0.8, 1.0))
+        g.add(b, bf, flat("#f2c84f"), far=0.0)
+    # far off: a cup, light outside and dark within
+    v, f = lathe([0.076, 0.128, 0.092, 0.001], [-0.082, 0.008, 0.004, -0.060], 6)
+    return g.afar(v, f, lambda p: np.where((p[:, 1] > 0)[:, None], rgb("#ecd19a"), np.where((np.hypot(p[:, 0], p[:, 2]) < 0.03)[:, None], rgb("#5a3c20"), rgb("#b98a50"))))
+
+
+def ear(root, way, ln=0.075, w=0.0125):
+    """One heavy ear of wheat: grains two by two, coming to a point, and a few beards."""
+    way = T.unit(np.asarray(way, float))
+    t = np.linspace(0, 1, 9)
+    r = w * np.array([0.35, 0.95, 0.72, 1.05, 0.75, 1.0, 0.66, 0.74, 0.08])
+    side = T.unit(np.cross(way, [0.3, 0.2, 1.0]))
+    m = [tube(np.asarray(root) + way * (t * ln)[:, None], r, 5, 0.75, side)]
+    for k in (-1, 0, 1):
+        a = np.asarray(root) + way * ln * (0.62 + 0.1 * k)
+        m.append(tube(np.stack([a, a + (way + side * 0.32 * k) * ln * 0.75]), [0.0022, 0.0006], 3))
+    return F.merge(*m)
+
+
+def bundle(at, way, ln, waist, spread, n=30, ears=40, seed=4):
+    """A sheaf lying along `way`, its middle at `at`: (its heart, single stalks, band, ears)."""
+    way = T.unit(np.asarray(way, float))
+    a1 = T.unit(np.cross(way, [0, 1, 0.01]))
+    a2 = np.cross(a1, way)
+    rand = np.random.default_rng(seed)
+    t = np.linspace(-1, 1, 11)
+    prof = np.interp(t, [-1, -0.55, -0.1, 0.1, 0.55, 1], [waist * 1.55, waist * 1.2, waist, waist, waist * 1.3, spread])
+    v, f = lathe(np.r_[0.001, prof, 0.001], np.r_[-1, t, 1.0] * ln / 2, n, lambda v, a, u: v * np.where(np.arange(n) % 2, 1.0, 0.90)[None, :, None] ** np.array([1, 0, 1]))
+    put = lambda q: np.asarray(at) + q[:, :1] * a1 + q[:, 1:2] * way + q[:, 2:] * a2
+    stalks = (put(v), out(put(v), f))
+    # single stalks over it, each its own length and tone
+    straws = []
+    for i in range(46):
+        q, w = i * 2.39996, rand.uniform(0.9, 1.06)
+        rr = prof * w
+        wob = q + 0.18 * np.sin(t * 2 + i)
+        y = np.linspace(-1 - rand.uniform(0, 0.07), 0.95, 11) * ln / 2
+        straws.append(tube(put(np.stack([np.sin(wob) * rr, y, np.cos(wob) * rr], 1)[::2]), rand.uniform(0.0042, 0.0062), 4))
+    a = np.linspace(0, 2 * np.pi, 17)
+    band = tube(put(np.stack([np.sin(a) * waist * 1.02, 0 * a, np.cos(a) * waist * 1.02], 1)), 0.0095, 6, 1.6, way)
+    heads = []
+    for i in range(ears):
+        k, q = np.sqrt((i + 0.5) / ears), i * 2.39996
+        root = np.array([np.sin(q) * k * spread, ln / 2 - 0.03 - 0.025 * k + rand.uniform(-0.012, 0.012), np.cos(q) * k * spread])
+        d = np.array([np.sin(q) * k * 0.75, 1.0, np.cos(q) * k * 0.75])
+        heads.append(ear(put(root[None])[0], d[0] * a1 + d[1] * way + d[2] * a2 - np.array([0, 0.18 * k, 0])))
+    return stalks, straws, band, F.merge(*heads)
+
+
+def sheaf():
+    """Cut wheat over the shoulder, ears behind."""
+    g = Gear(SHOULDER)
+    s, ss, b, e = bundle((-0.092, 0.112, -0.05), (-0.42, 0.40, -1), 0.55, 0.050, 0.115)
+    straw = lambda p: rgb("#dcb25a") * (0.62 + 0.62 * noise(p, np.array([110.0, 90.0, 6.0]), 3))[:, None]
+    g.add(*s, lambda p: straw(p) * 0.6, tris=300, far=0.4)
+    for i, q in enumerate(ss):
+        g.add(*q, rgb(["#f3d489", "#d9a94c", "#e8c06a", "#c08c38"][i % 4]), far=0.3)
+    g.add(*b, flat("#9a6c2c", 0.4, 90), far=0.3)
+    g.add(*e, lambda p: rgb("#f0bd45") * (0.72 + 0.5 * noise(p, 80, 2))[:, None], tris=2600, far=0.22)
+    way = T.unit(np.array([-0.42, 0.40, -1]))
+    at = lambda u: np.array([-0.092, 0.112, -0.05]) + way * u
+    v, f = tube([at(-0.29), at(0), at(0.25), at(0.37)], [0.075, 0.050, 0.115, 0.05], 5)
+    return g.afar(v, f, lambda p: np.where((((p - at(0)) @ way) > 0.2)[:, None], rgb("#f0bd45"), rgb("#cfa14c")))
+
+
+def sickle():
+    """A curved iron blade on a short handle bound with cord."""
+    g = Gear(FIST)
+    g.add(*handle(-0.055, 0.082, 0.0105, 0.0120, 0.0, 4), wood("#b07a48"))
+    g.add(*tube([(-0.002, 0.07, 0), (-0.011, 0.098, 0)], [0.0085, 0.0045], 6), flat("#77828c"), far=0.0)
+    g.add(*lashing(0.068, 0.0135, 3), flat("#dcc08a", 0.3), far=0.0)
+    n = 15
+    t = np.linspace(0, 1, n)
+    rout = 0.128 * (1 - 0.06 * t)
+    wide = 0.040 * np.interp(t, [0, 0.12, 0.5, 0.85, 1], [0.35, 0.8, 1.0, 0.72, 0.06])
+    ang = np.linspace(-2.45, 1.05, n)  # measured round the blade's middle, 0 straight up
+    mid = np.array([0.193, 0.068])
+    pt = lambda r: np.stack([mid[0] + np.cos(ang) * r, mid[1] + np.sin(ang) * r], 1)  # (y, z)
+    o, i = pt(rout), pt(rout - wide)
+    th = 0.0045
+    rows = [np.c_[np.full(n, x), q] for x, q in ((-th, o), (th, o), (0.0006, i), (-0.0006, i))]
+    v = np.concatenate(rows)
+    f = []
+    for r in range(4):
+        p, q = r * n, ((r + 1) % 4) * n
+        for k in range(n - 1):
+            f += [[p + k, q + k, q + k + 1], [p + k, q + k + 1, p + k + 1]]
+    f += [[0, n, 2 * n], [0, 2 * n, 3 * n]]
+    f = np.asarray(f)
+    v = v[f].reshape(-1, 3)
+    inner = np.repeat(np.linalg.norm(v[:, 1:].reshape(-1, 3, 2) - mid, axis=2) < 0.104, 1, 0).reshape(-1)
+    f = np.arange(len(v)).reshape(-1, 3)
+    # each face looks away from the middle line of the blade
+    cr = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+    line = mid + (v[f].mean(1)[:, 1:] - mid) * (0.108 / np.maximum(np.linalg.norm(v[f].mean(1)[:, 1:] - mid, axis=1), 1e-6))[:, None]
+    away = np.c_[v[f].mean(1)[:, 0] * 40, v[f].mean(1)[:, 1:] - line]
+    f = np.where(((cr * away).sum(1) < 0)[:, None], f[:, ::-1], f)
+    v = np.stack([v[:, 1 + 1], v[:, 1], -v[:, 0]], 1)  # it lies flat: the curve opens the way the sickle sweeps
+    return g.add(v, f, np.where(inner[:, None], rgb("#dfe7ec"), rgb("#4d5760")), far=0.5)
+
+
+ALL = dict(strawhat=strawhat, cap=cap, reedhat=reedhat, headband=headband, headdress=headdress, hoe=hoe, axe=axe, rod=rod, mallet=mallet, staff=staff, planks=planks, baby=baby, basket=basket, sheaf=sheaf, sickle=sickle)
 
 
 def write(name):
@@ -454,18 +599,24 @@ def write(name):
         occ = [dict(v=(v[u] - p.skull) / s, f=inv.reshape(-1, 3))]
     reach = 0.35 if g.slot == HEAD else 0.05
     levels = [[], [], []]  # in the hand, across the square, and from afar
+    own = any(b["afar"] for b in g.bits)
+    g.bits.sort(key=lambda b: b["afar"])
     solids = [dict(v=b["v"], f=b["f"]) for b in g.bits]
     for i, b in enumerate(g.bits):
         n = C.normals(b["v"], b["f"])
         col = b["col"](b["v"]) if callable(b["col"]) else np.broadcast_to(np.asarray(b["col"], float), (len(b["v"]), 3))
         tint = np.broadcast_to(np.asarray(b["tint"], float), (len(b["v"]),))
-        ao = K.shadow([solids[i], *occ, *[s for j, s in enumerate(solids) if j != i]], reach, 48)
+        ao = K.shadow([solids[i], *occ, *[s for j, s in enumerate(solids) if j != i and not g.bits[j]["afar"] and not b["afar"]]], reach, 48)
         m = dict(v=b["v"], f=b["f"], n=n, a=dict(c=np.clip(col * F.shaded(ao)[:, None] * 0.8, 0, 1), t=tint[:, None]))
         for l in (0, 1, 2):
             tris = int(b["tris"] * (1, b["far"], b["far"] * 0.22)[l])
+            if b["afar"]:
+                tris = len(b["f"]) if l == 2 else 0
+            elif own and l == 2:
+                tris = 0
             if tris < 4:
                 continue
-            q = K.simplify(m, tris)
+            q = m if b["afar"] else K.simplify(m, tris)
             levels[l].append((b["kind"], q))
     packed = []
     for ms in levels:

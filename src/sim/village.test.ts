@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import { BMAX } from './defs';
+import { plenty } from './fields';
+import { bornAgo } from './people';
 import { Sim, growthMultiplier, homeGrowth } from './sim';
 import { calcCrops, destroyStruct, fields, footprint, land, levelFor, mkV, moveTo, newHome, placeStruct, popCount, rebuildMap, recheck, sizeOf, validSite } from './village';
 import { emptyState } from './worldgen';
@@ -59,7 +61,7 @@ describe('fields and levels', () => {
 describe('home growth', () => {
   it('is faster for bigger homes and near trees', () => {
     const sim = flatSim(), S = sim.S;
-    S.food = BALANCE.foodFull;
+    S.food = plenty(S);
     S.t = DAY * 0.5; // spring
     const b = newHome(sim, 20, 20, BMAX[6]);
     const sm = growthMultiplier(S);
@@ -69,9 +71,9 @@ describe('home growth', () => {
     expect(homeGrowth(S, b, sm)).toBeCloseTo(g0 * 1.3);
   });
 
-  it('rain ×2.5, cheers ×1.5, festival ×2, and hunger slows it (but never stops it)', () => {
+  it('rain ×2.5, cheers ×1.5, festival ×2, and hunger slows it (nothing in the store, no children)', () => {
     const sim = flatSim(), S = sim.S;
-    S.food = BALANCE.foodFull;
+    S.food = plenty(S);
     const b = newHome(sim, 1, 1, 1);
     const base = homeGrowth(S, b, growthMultiplier(S));
     S.rains.push({ x: N - 2, y: N - 2, t: 10 }); // within 5, across the seam
@@ -83,10 +85,22 @@ describe('home growth', () => {
     S.fest = 10;
     expect(homeGrowth(S, b, growthMultiplier(S))).toBeCloseTo(base * 2);
     S.fest = 0;
-    S.food = BALANCE.foodFull / 2;
+    S.food = plenty(S) / 2;
     expect(homeGrowth(S, b, growthMultiplier(S))).toBeCloseTo(base * 0.5);
     S.food = 0;
-    expect(homeGrowth(S, b, growthMultiplier(S))).toBeCloseTo(base * BALANCE.hungerFloor); // cosy: slowed, never stopped
+    for (const v of S.vills) v.born = bornAgo(S, 10); // (children enough)
+    expect(homeGrowth(S, b, growthMultiplier(S))).toBe(0);
+  });
+
+  it('with nothing in the store a village with hardly a child left still has a few, so it never dies out', () => {
+    const sim = flatSim(), S = sim.S;
+    newHome(sim, 20, 20, BMAX[5]);
+    S.food = 0;
+    for (const v of S.vills) v.born = bornAgo(S, 30);
+    const few = growthMultiplier(S);
+    expect(few).toBeGreaterThan(0);
+    S.food = plenty(S);
+    expect(few).toBeLessThan(growthMultiplier(S) * 0.5);
   });
 
   it('a full home sends settlers out to found new homes', () => {

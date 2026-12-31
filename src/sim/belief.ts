@@ -9,6 +9,7 @@
  */
 import { BALANCE } from './balance';
 import { BMAX, TOOL, type ToolId } from './defs';
+import { plenty } from './fields';
 import { ADULT, TODDLER, years } from './people';
 import { centreX, centreY, spark, type Ctx } from './village';
 import { aloft, clamp, tdist, type State, type Vill, type WantId } from './world';
@@ -122,7 +123,7 @@ function needs(c: Ctx, ours: Vill[]): Record<WantId, number> {
   }
   const site = S.structs.some((s) => s.tribe === 0 && s.prog < 1), tight = Math.max(0, pop - room * 0.92);
   return {
-    food: clamp(1 - S.food / (18 + pop * 0.3), 0, 1),
+    food: clamp(1 - S.food / plenty(S), 0, 1),
     wood: clamp(1 - S.wood / 24, 0, 1) * (site ? 0.9 : 0.55),
     homes: clamp((roofless + tight) / Math.max(5, pop * 0.2), 0, 1),
     children: pop < 8 ? 0 : clamp(1 - kids / (pop * 0.2), 0, 1) * 0.8,
