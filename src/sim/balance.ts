@@ -214,6 +214,11 @@ export const BALANCE = {
    * open, and how far back they close. `old`: the furthest an older save may begin.
    */
   nature: { step: 0.01, every: 45, saved: 2, back: 0.67, same: 120, ahead: 0.15, window: 1200, shy: 3, tier: [[0.4, 0.25], [0.85, 0.65]], old: 0.39 },
+  /**
+   * What grows round our Hearth by itself (`bloom` in nature.ts): the nature it begins and is finished at, how near people come to a kind god's
+   * water and how far they keep from a cruel one's glass, and how long they stay (all beside a plain Hearth).
+   */
+  hearth: { from: 0.08, to: 0.9, near: 0.92, far: 1.3, stay: 1.25, flee: 0.6 },
   /** At its fullest, kindness impresses the Red tribe this much more, and mischief hurries builders this much. */
   kindImpress: 0.3,
   cheekyBuild: 0.4,

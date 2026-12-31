@@ -43,3 +43,17 @@ export function stepTier(S: State): number {
   const now = far >= N.tier[1][0] || (had === 2 && far >= N.tier[1][1]) ? 2 : far >= N.tier[0][0] || (had >= 1 && far >= N.tier[0][1]) ? 1 : 0;
   return (S.tier = now * way || 0);
 }
+
+const H = BALANCE.hearth;
+
+/**
+ * What a nature has brought up round the Hearth, by itself: 1 is all the water a kind god gets, −1 all the glass that
+ * grows for a cruel one, and 0 the bare stones of a god who is nobody in particular.
+ */
+export const bloom = (nature: number): number => Math.sign(nature) * Math.max(0, Math.min(1, (Math.abs(nature) - H.from) / (H.to - H.from))) || 0;
+
+/** How far from the fire people keep, beside a plain Hearth. */
+export const roomByFire = (nature: number): number => 1 + bloom(nature) * (nature < 0 ? 1 - H.far : H.near - 1);
+
+/** How long they stay there, beside a plain Hearth. */
+export const besideFire = (nature: number): number => 1 + bloom(nature) * (nature < 0 ? 1 - H.flee : H.stay - 1);

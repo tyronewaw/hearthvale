@@ -3,11 +3,12 @@ import {
   PlaneGeometry, PointLight, Quaternion, Vector3, Vector4, type Scene,
 } from 'three';
 import { STRUCT_KINDS, type StructKind } from '../sim/defs';
+import { bloom } from '../sim/nature';
 import { hash2 } from '../sim/rng';
 import { NEW_SIZE, sizeOf, wayOf } from '../sim/village';
 import { SMALL, tdist, wd, wrap, type Home, type State } from '../sim/world';
 import { bent } from './bend';
-import { ballOf, Casters, sent, sight } from './casters';
+import { ballOf, Casters, coloured, sent, sight } from './casters';
 import { Crops } from './crops';
 import { groundUniforms } from './ground';
 import { CLAY_HOMES, HOME_RAFTERS, RAFTERS, CLAY_STRUCTS, HOMES, SCAFFOLD, SITE, STRUCT_MODELS, TOTEM, loadHouses, type Model } from './housemodels';
@@ -17,7 +18,7 @@ import { flameGeo, flameMaterial } from './fire';
 import { snowy } from './foliage';
 import type { Particles } from './particles';
 import { surfaceY } from './scale';
-import { builtDepth, loadSurfaces, surfaced, uLit } from './surfaces';
+import { builtDepth, loadSurfaces, surfaced, uBloom, uLit } from './surfaces';
 
 const m4 = new Matrix4(), l4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), v3b = new Vector3(), up = new Vector3(0, 1, 0);
 const BLUE_CRYSTAL = new Color('#86dcff'), RED_CRYSTAL = new Color(1.5, 0.42, 0.2);
@@ -48,6 +49,11 @@ const polesTo = (k: number, h: number, m: Model | null | undefined) => {
   const to = Math.min(1.05, k * 1.35 + 0.1) * h;
   return m && k > 0 && to > (m.low ?? 0) + 0.16 ? to : 0;
 };
+
+/** Seconds the Hearth takes to go from bare stones to all that a nature can bring up there. */
+const BLOOM = 40;
+/** The Hearth's fire under a kind god and a cruel one, beside a plain fire. */
+const CLEAR = new Color(1.0, 1.08, 1.22), SULLEN = new Color(0.80, 0.50, 0.42);
 
 /** Seconds a new home takes to rise from its frame. */
 const RISE = 1.4;
@@ -88,8 +94,8 @@ class Kind {
 
   /** `poles`: a bare roof frame, too thin to tell from the scaffold round it when far off, so it is left out there. */
   constructor(scene: Scene, private model: Model, mat: MeshLambertMaterial, private cap: number, private poles = false) {
-    this.m = model.geo.map((g) => im(scene, g, mat, cap, false));
-    this.cast = new Casters(scene, model.geo[1], model.geo[2], cap, builtDepth);
+    this.m = model.geo.map((g) => coloured(im(scene, g, mat, cap, false)));
+    this.cast = new Casters(scene, model.geo[1], model.geo[2], cap, builtDepth, true);
   }
 
   draw(at: Matrix4, lod: number, c: Color): void {
@@ -220,6 +226,9 @@ export class Buildings {
   leap = 0;
   private fireLight = new PointLight('#ff8f4a', 0, 7, 1.6);
   private emberT = 0;
+  private sootT = 0;
+  /** Whose Hearth `uBloom` stands for: a world just opened shows what it is at once. */
+  private of: State | null = null;
   private smokeT = new Map<number, number>();
 
   constructor(scene: Scene, private particles: Particles, private straw: [number, number]) {
@@ -243,11 +252,11 @@ export class Buildings {
     const pg = new PlaneGeometry(1, 1);
     pg.rotateX(-Math.PI / 2);
     this.poolMat = bent(new MeshBasicMaterial({ map: poolTexture(), transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending }));
-    this.pools = im(scene, pg, this.poolMat, SMALL * SMALL / 4, false);
+    this.pools = coloured(im(scene, pg, this.poolMat, SMALL * SMALL / 4, false));
     this.pools.renderOrder = 2;
-    this.flames = im(scene, flameGeo(), flameMaterial(), 64, false);
+    this.flames = coloured(im(scene, flameGeo(), flameMaterial(), 64, false));
     this.flames.renderOrder = 3;
-    this.crystals = im(scene, crystalGeo(), crystalMaterial(), 128, false);
+    this.crystals = coloured(im(scene, crystalGeo(), crystalMaterial(), 128, false));
     this.crops = new Crops(scene);
     this.totem = im(scene, TOTEM.geo[0], tmat, 1, true);
     this.totem.setColorAt(0, BLUE_C);
@@ -321,6 +330,10 @@ export class Buildings {
       const d = Math.hypot(e[12]! - camX, e[14]! - camZ);
       return d < this.straw[0] ? 0 : d < this.straw[1] ? 1 : 2;
     };
+    // what comes up at the Hearth follows the god's nature slowly, so nothing there ever jumps
+    const due = bloom(S.nature);
+    uBloom.value = this.of === S ? uBloom.value + Math.max(-dt / BLOOM, Math.min(dt / BLOOM, due - uBloom.value)) : due;
+    this.of = S;
     const view = 70; // only emit smoke near the camera
     const smoke = (id: number, model: Model, base: Matrix4, x: number, y: number) => {
       if (!model.smoke || tdist(x, y, fx, fz) > view) return;
@@ -444,12 +457,20 @@ export class Buildings {
         this.pools.setMatrixAt(np++, l4);
       }
       if (model.fire) {
-        l4.compose(v3.set(...model.fire), q4.identity(), s3.setScalar(model.fireSize ?? 1).multiply(v3b.set(1 + this.leap * 0.25, 1 + this.leap * 1.1, 1 + this.leap * 0.25))).premultiply(base);
+        const soul = s.tribe === 1 ? 0 : uBloom.value;
+        l4.compose(v3.set(...model.fire), q4.identity(), s3.setScalar(model.fireSize ?? 1).multiply(v3b.set(1 + this.leap * 0.25, (1 + this.leap * 1.1) * (1 + (soul > 0 ? 0 : 0.34) * soul), 1 + this.leap * 0.25))).premultiply(base);
         if ((this.emberT -= dt) <= 0 && tdist(s.x, s.y, fx, fz) < 40) {
           this.emberT = 0.22;
           v3.setFromMatrixPosition(l4);
           this.particles.emit('ember', v3.x, v3.y + 0.35, v3.z, 1);
         }
+        if (soul < -0.2 && (this.sootT -= dt) <= 0 && tdist(s.x, s.y, fx, fz) < 40) {
+          // a cruel god's fire smoulders
+          this.sootT = 0.42 + soul * 0.2;
+          v3.setFromMatrixPosition(l4);
+          this.particles.emit('soot', v3.x, v3.y + 0.42, v3.z, 1);
+        }
+        this.flames.setColorAt(nf, tmpC.copy(WARM).lerp(soul > 0 ? CLEAR : SULLEN, Math.abs(soul)));
         this.flames.setMatrixAt(nf++, l4);
         const p = new Vector3().setFromMatrixPosition(l4);
         const d = Math.hypot(p.x - fx, p.z - fz);
@@ -459,7 +480,7 @@ export class Buildings {
           nearHearth = p.clone().addScaledVector(v3.set(p.x - base.elements[12]!, 0, p.z - base.elements[14]!), 0.55);
         }
         if (night > 0.05 && np < this.pools.instanceMatrix.count) {
-          l4.compose(v3.set(p.x, base.elements[13]! + 0.04, p.z), q4.identity(), s3.setScalar(3.4));
+          l4.compose(v3.set(p.x, base.elements[13]! + 0.04 - 0.028 * Math.min(1, Math.abs(soul) * 8), p.z), q4.identity(), s3.setScalar(3.4)); // (under the pool, or the scorched ground, where there is one)
           this.pools.setColorAt(np, WARM);
           this.pools.setMatrixAt(np++, l4);
         }

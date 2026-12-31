@@ -3,7 +3,7 @@
  * and Pocket, a magpie who hopes you won't. They speak now and then, one at a time, and never nag.
  */
 export type Voice = 'glim' | 'pocket';
-export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm' | 'kindwork' | 'cruelwork' | 'kindgift' | 'cruelgift' | 'called' | 'dreaded' | 'allcalled' | 'letgo' | 'brimful';
+export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm' | 'kindwork' | 'cruelwork' | 'kindgift' | 'cruelgift' | 'called' | 'dreaded' | 'allcalled' | 'letgo' | 'brimful' | 'spring' | 'spines';
 
 const LINES: Record<Moment, [Voice, string][]> = {
   throw: [['pocket', 'Ha! Look at them go. Further next time.'], ['glim', 'Oh! They landed softly… but do ask first.'], ['pocket', 'Mine would have cleared the roof.'], ['glim', 'I shut my eyes for that one.']],
@@ -39,6 +39,8 @@ const LINES: Record<Moment, [Voice, string][]> = {
   brimful: [['glim', 'You can hold no more, and they are still on their knees. Let the banner down.'], ['pocket', 'Full to the brim. So use it on something.']],
   kindly: [['glim', 'Your hand is starting to shine. Had you noticed?']],
   cheekily: [['pocket', 'Your fingertips have gone a lovely scorched black.']],
+  spring: [['glim', 'It is coming up by itself. They have not even dug.'], ['pocket', 'A puddle. You did all that for a puddle.']],
+  spines: [['pocket', 'Ooh. We have spikes. I did not even ask for spikes.'], ['glim', 'The children used to sit just there.']],
   hungry: [['glim', 'Your friend is hungry. Bring it a basket from the store.'], ['pocket', 'That stomach. I can hear it from here.']],
   died: [['glim', 'A long life, well lived. Listen, they are telling stories about it.'], ['pocket', 'I… was fond of that one. Do not tell anybody.']],
   night: [['glim', 'They leave the fires lit for you.'], ['pocket', 'Everyone asleep. So… what shall we move?']],

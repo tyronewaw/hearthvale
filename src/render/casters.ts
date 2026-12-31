@@ -1,12 +1,12 @@
 import {
-  DoubleSide, Frustum, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type BufferGeometry, type Camera, type Color, type Material, type PerspectiveCamera, type Scene,
+  Color, DoubleSide, Frustum, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type BufferGeometry, type Camera, type Material, type PerspectiveCamera, type Scene,
 } from 'three';
 import { bendDrop } from './bend';
 
 /** One shadow map, and the stretch of the view (in depth from the camera) that it shades. */
 interface Slice { camera: Camera; lo: number; hi: number }
 
-const v3 = new Vector3(), far3 = new Vector3(), m4 = new Matrix4();
+const v3 = new Vector3(), far3 = new Vector3(), mid = new Vector3(), m4 = new Matrix4();
 
 /**
  * What can be seen this frame, and what can throw a shadow into it. Everything in the world is
@@ -19,6 +19,8 @@ class Sight {
   readonly eye = new Vector3();
   readonly ahead = new Vector3(0, 0, -1);
   private sun = new Vector3(0, 1, 0);
+  /** Goes up by one each time the view is worked out again. */
+  turn = 0;
 
   /** Each frame, once the camera and the sun are where they will be. */
   look(cam: PerspectiveCamera, sun: Vector3): void {
@@ -27,6 +29,7 @@ class Sight {
     this.eye.setFromMatrixPosition(cam.matrixWorld);
     cam.getWorldDirection(this.ahead);
     this.sun.copy(sun);
+    this.turn++;
   }
 
   /** Whether a ball of radius r standing at (x, y, z) on the unbent world shows. */
@@ -63,16 +66,46 @@ export function shadowOnly(m: InstancedMesh, live: (slice: number) => number): v
   m.onBeforeShadow = (_r, _o, _c, cam) => void (m.count = live(sight.slices.findIndex((s) => s.camera === cam)));
 }
 
-/** All of a mesh stands between these two distances from the camera: leave it out of the shadow maps that only shade nearer or further than that. */
-export function shadeBetween(m: InstancedMesh, from: number, to: number): void {
-  let n = 0;
+/** The most copies worth asking one by one (beyond that, some of them are sure to be everywhere). */
+const ASK = 256;
+
+/**
+ * Leave a mesh out of the shadow maps that none of its copies' shadows fall in.
+ * `from` and `to`: all of them stand between these two distances from the camera, which is quicker to tell.
+ */
+export function shadeWhere(m: InstancedMesh, from = 0, to = 1e9): void {
+  let n = 0, turn = -1, maps = 0;
+  const falls = (): number => {
+    const all = (1 << sight.slices.length) - 1, a = m.instanceMatrix.array;
+    if (m.count > ASK) return all;
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+    const ball = m.geometry.boundingSphere!;
+    let bits = 0;
+    for (let i = 0; i < m.count && bits !== all; i++) {
+      m4.fromArray(a, i * 16);
+      const big = m4.getMaxScaleOnAxis(), c = mid.copy(ball.center).applyMatrix4(m4);
+      // (a crown stands higher than a ball lying on the ground: its shadow runs further)
+      bits |= sight.shades(c.x, c.y, c.z, Math.max(ball.radius * big, (c.y - a[i * 16 + 13]!) / 2) + 0.1);
+    }
+    return bits;
+  };
   m.onBeforeShadow = (_r, _o, _c, cam) => {
-    const s = sight.slices.find((e) => e.camera === cam);
     n = m.count;
+    const i = sight.slices.findIndex((e) => e.camera === cam), s = sight.slices[i];
+    if (!s || sight.slices.length < 2) return;
     // (things off to the side are less deep into the picture than they are far away, and shadows run on a little)
-    if (s && (s.hi < from * 0.72 - 6 || s.lo > to + 6)) m.count = 0;
+    if (s.hi < from * 0.72 - 6 || s.lo > to + 6) return void (m.count = 0);
+    if (turn !== sight.turn) [turn, maps] = [sight.turn, falls()];
+    if (!(maps & (1 << i))) m.count = 0;
   };
   m.onAfterShadow = () => void (m.count = n);
+}
+
+/** Drawn in shadow maps only: in the picture there is nothing to draw. */
+export function castUnseen(m: InstancedMesh): void {
+  let n = 0;
+  m.onBeforeRender = () => void ([n, m.count] = [m.count, 0]);
+  m.onAfterRender = () => void (m.count = n);
 }
 
 /**
@@ -82,8 +115,8 @@ export function shadeBetween(m: InstancedMesh, from: number, to: number): void {
 export class Casters {
   private meshes: { m: InstancedMesh; n: number; live: number }[] = [];
 
-  /** `near` casts close to the camera, `far` everywhere else. */
-  constructor(scene: Scene, near: BufferGeometry, far: BufferGeometry, private cap: number, depth: Material) {
+  /** `near` casts close to the camera, `far` everywhere else. `tinted`: they are added with colours. */
+  constructor(scene: Scene, near: BufferGeometry, far: BufferGeometry, private cap: number, depth: Material, tinted = false) {
     // the last of them is for those close by, in the first shadow map
     const maps = sight.slices.length;
     for (let j = 0; j < (maps && near !== far ? maps + 1 : maps); j++) {
@@ -92,6 +125,7 @@ export class Casters {
       m.castShadow = true;
       m.customDepthMaterial = depth;
       m.visible = false;
+      if (tinted) coloured(m);
       shadowOnly(m, (s) => (s === i ? rec.live : 0));
       scene.add(m);
       this.meshes.push(rec);
@@ -116,6 +150,13 @@ export class Casters {
       k.n = 0;
     }
   }
+}
+
+const PLAIN = new Color(1, 1, 1);
+/** A mesh whose copies will have colours of their own has them from the start: given them later, it would need another shader, in the middle of the game. */
+export function coloured<T extends InstancedMesh>(m: T): T {
+  m.setColorAt(0, PLAIN);
+  return m;
 }
 
 /** Send the first n copies of a mesh to the graphics card, and no more. */

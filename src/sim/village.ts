@@ -5,7 +5,7 @@
  */
 import { canReach, drown, letGo, raise, served } from './building';
 import { FRONT, ROAD, byRoad, roadAt, type RoadNet } from './roads';
-import { nudgeNature } from './nature';
+import { besideFire, nudgeNature, roomByFire } from './nature';
 import { BALANCE, RULES } from './balance';
 import { BMAX, BN, BTH, LODGE, STRUCTS, ROLE_NAME, UNIQUE, type StructKind } from './defs';
 import type { SimEvent, SparkKind } from './events';
@@ -564,10 +564,10 @@ function stepSettler(c: Ctx, w: Vill, dt: number, cx: number, cy: number): void 
 export function fireside(c: Ctx, w: Vill, ring: boolean): [number, number] | null {
   const S = c.S, H = w.tribe === 1 ? rivalHearth(S) : hearth(S);
   if (!H) return null;
-  const front = Math.PI / 2 - wayOf(H);
+  const front = Math.PI / 2 - wayOf(H), room = w.tribe === 1 ? 1 : roomByFire(S.nature);
   for (let i = 0; i < 8; i++) {
     // dancers go all the way round; those who come to sit keep to the side where the fire shows
-    const a = ring ? (w.id + i * 0.37) * 2.39996 : front + (c.rng.next() - 0.5) * 4, r = sizeOf(H) / 2 + (ring ? 0.7 + (w.id % 3) * 0.6 : 0.5 + c.rng.next() * (1.1 + Math.min(1.4, S.popNow / 700)));
+    const a = ring ? (w.id + i * 0.37) * 2.39996 : front + (c.rng.next() - 0.5) * 4, r = room * (sizeOf(H) / 2 + (ring ? 0.7 + (w.id % 3) * 0.6 : 0.5 + c.rng.next() * (1.1 + Math.min(1.4, S.popNow / 700))));
     const x = wrap(centreX(H) + Math.cos(a) * r), y = wrap(centreY(H) + Math.sin(a) * r), X = Math.floor(x), Y = Math.floor(y);
     if (w.tribe === 0 && storeSpots(S).some((s) => tdist(s.x, s.y, x, y) < 0.7)) continue; // not in the grain
     if (!isWater(S, X, Y) && !c.bmap[idx(X, Y)] && !S.tree[idx(X, Y)] && !S.rock[idx(X, Y)]) return [x, y];
@@ -763,7 +763,7 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
         const at = fireside(c, w, false);
         if (at) {
           w.spot = at;
-          w.spotT = hearthFar(S, w, b) / 0.7 + BALANCE.visitSeconds * (0.6 + R.next());
+          w.spotT = hearthFar(S, w, b) / 0.7 + BALANCE.visitSeconds * (0.6 + R.next()) * (w.tribe === 1 ? 1 : besideFire(S.nature));
           [w.tx, w.ty] = at;
           return;
         }
