@@ -42,14 +42,17 @@ export class Build {
   private trunk: number[];
   private limb: (number | null)[];
   private side: number[];
+  /** Bones that ride on the body without changing: the tail, or a tuft of one. */
+  private rides: boolean[];
 
-  constructor(private bones: readonly BoneRow[]) {
+  constructor(bones: readonly BoneRow[]) {
     for (const [n, , x, y, z] of bones) this.at.set(n, [x, y, z]);
     this.trunk = bones.map(([n]) => (/^(hips|spine|chest)$/.test(n) ? 1 : n === 'neck' ? 0.45 : /^clav/.test(n) ? 1 : 0));
     this.limb = bones.map(([n]) => {
       const i = LIMBS.findIndex((l) => n === l.from + 'L' || n === l.from + 'R');
       return i < 0 ? null : i;
     });
+    this.rides = bones.map(([n]) => /^tail/.test(n));
     this.side = bones.map(([n]) => (n.endsWith('R') ? -1 : 1));
   }
 
@@ -94,6 +97,11 @@ export class Build {
       const w = wts[i * 4 + k]!, b = idx[i * 4 + k]!;
       if (!w) continue;
       body += w * this.trunk[b]!;
+      if (this.rides[b]) {
+        this.torso(way, ...this.p('tail0'), o);
+        oy += o[1]! * w;
+        oz += o[2]! * w;
+      }
       const li = this.limb[b];
       if (li === null || li === undefined) continue;
       const L = LIMBS[li]!, s = this.side[b]! > 0 ? 'L' : 'R', a = this.p(L.from + s), e = this.p(L.to + s);
@@ -110,7 +118,8 @@ export class Build {
       oy += o[1]! * body;
       oz += o[2]! * body;
     }
-    out[0] = ox;
+    // two thighs may meet in the middle, but never pass through one another
+    out[0] = Math.sign(ox) === -Math.sign(x) ? Math.sign(ox) * Math.min(Math.abs(ox), Math.abs(x) * 0.42) : ox;
     out[1] = oy;
     out[2] = oz;
   }

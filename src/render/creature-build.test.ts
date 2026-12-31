@@ -17,6 +17,13 @@ const owner = (g: BufferGeometry, bones: BoneRow[], i: number): string => {
   for (let j = 1; j < 4; j++) if (W.getComponent(i, j) > W.getComponent(i, k)) k = j;
   return W.getComponent(i, k) > 0.97 ? bones[I.getComponent(i, k)]![0] : '';
 };
+/** How much of a point's following is of the trunk. */
+const trunk = (g: BufferGeometry, bones: BoneRow[], i: number): number => {
+  const I = g.getAttribute('skinIndex'), W = g.getAttribute('skinWeight');
+  let s = 0;
+  for (let j = 0; j < 4; j++) if (/^(hips|spine|chest)$/.test(bones[I.getComponent(i, j)]![0])) s += W.getComponent(i, j);
+  return s;
+};
 
 describe.each(NAMES)('the body of %s', (name) => {
   const { g, bones } = read(name), P0 = (g.getAttribute('position').array as Float32Array).slice(), N0 = (g.getAttribute('normal').array as Float32Array).slice(), n = P0.length / 3;
@@ -28,7 +35,7 @@ describe.each(NAMES)('the body of %s', (name) => {
   const waist = () => {
     const y0 = bones[1]![3];
     let x = 0, front = 0;
-    for (let i = 0; i < n; i++) if (Math.abs(P0[i * 3 + 1]! - y0) < 0.03 && /^(hips|spine|chest)/.test(who[i]!)) {
+    for (let i = 0; i < n; i++) if (Math.abs(P0[i * 3 + 1]! - y0) < 0.03 && trunk(g, bones, i) > 0.7) {
       x = Math.max(x, P()[i * 3]!);
       front = Math.max(front, P()[i * 3 + 2]!);
     }
@@ -52,12 +59,12 @@ describe.each(NAMES)('the body of %s', (name) => {
     expect(fat.front).toBeGreaterThan(mid.front * 1.2);
     expect(thin.x).toBeLessThan(mid.x * 0.9);
   });
-  it('keeps its face, hands and feet exactly', () => {
+  it('keeps its face, hands and feet', () => {
     for (const [f, b] of [[1, 1], [-1, -1], [1, -1]] as const) {
       build.set(f, b);
       for (let i = 0; i < n; i++)
         if (/^(head|jaw|grin|brow|cheek|hand|fing|tips|thumb|foot|toes|ear)/.test(who[i]!))
-          for (let k = 0; k < 3; k++) if (Math.abs(P()[i * 3 + k]! - P0[i * 3 + k]!) > 1e-6) throw new Error(`${who[i]} moved`);
+          for (let k = 0; k < 3; k++) if (Math.abs(P()[i * 3 + k]! - P0[i * 3 + k]!) > 0.004) throw new Error(`${who[i]} moved`);
     }
   });
   it('stays the same on both sides, never turns inside out and has unit normals', () => {

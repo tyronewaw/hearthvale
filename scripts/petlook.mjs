@@ -73,7 +73,7 @@ try {
       window.__trip = true;
       const apply = r.apply, place = () => {
         const g = R.pet.centre.y - top * (act === 'sleep' ? 0.18 : 0.5), a = { front: 0.5, side: 1.5, back: 2.7, face: 0.32, head: 0, mug: 0.25, profile: 1.25, other: -0.7 }[view], mug = view === 'mug' || view === 'profile', face = view === 'face' || view === 'head' || mug;
-        const x = r.fx + (P.x - r.fx), z = r.fz + (P.y - r.fz);
+        const { x, z } = R.pet.centre; // (where it is drawn: it may stand across the seam from where the sim says)
         const near = { hand: 'handL', foot: 'footL', palm: 'handL' }[view];
         if (near) {
           const h = R.pet.creature.bone[near].getWorldPosition(new (R.pet.headAt.constructor)()), d = top * 0.55, b = { hand: 0.7, foot: 0.5, palm: -0.9 }[view];
