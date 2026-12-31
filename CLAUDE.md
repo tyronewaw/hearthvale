@@ -644,7 +644,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Red villagers can be picked up only inside our influence (`inInfluence`: our homes 3 + level tiles, buildings 5, Hearth 8). Put down inside it, they join; Red wanderers standing in it join by chance.
   - **Unity.** When no Red homes or villagers are left, `rival.united` is set and their buildings become ours. `popCount` and the goal count only our tribe, and converts count once they've joined.
   - **Look.** Red villagers wear terracotta (`TRIBE_RED`). Every home carries a pennant: ours blue, theirs red, blending to blue with belief. The HUD's "Red tribe" row shows their number and jumps the camera there, which meets the "Neighbours" quest.
-  - **Quests.** "Neighbours", "A warm welcome" and "One people" (chain version 3; version 5 added "The first road").
+  - **Quests.** "Neighbours", "A warm welcome" and "One people" (chain version 3; version 5 added "The first road", version 6 "Tools down", which shows you the prayer banner).
   - **Borders** (phase 11). `influenceSources(S, tribe)` defines each tribe's land, and `inInfluence` and `influenceField` both read it.
     - `influenceField` is r − d per vertex. Its 0 contour is exactly where `inInfluence` changes; a test checks this.
     - `render/border.ts` uploads a tribe's field only when its sources change (checked twice a second); the shader paints the daubs. They show more strongly while you build or bless.

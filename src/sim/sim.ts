@@ -475,6 +475,7 @@ export class Sim implements Ctx, PetCtx {
     this.yours = this.S.t + BALANCE.prayer.yours;
     const was = this.S.call;
     this.S.call = level;
+    if (level) this.S.hinted.prayed = 1;
     if (level !== was) this.emit({ k: 'call', level, was });
     return true;
   }

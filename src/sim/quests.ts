@@ -32,6 +32,7 @@ export const QUESTS: readonly Quest[] = [
   { id: 'goodpet', t: 'Good creature', x: 'Stroke your creature just after it helps, plants or dances, while the sign over its head still shows. It will do that more often.', ok: (S) => S.stat.taught > 0, r: 25 },
   { id: 'pen', t: 'Home sweet pen', x: 'Build a Creature pen. Yours sleeps there, rests faster and fertilises farms nearby.', ok: (S) => has(S, 'pen'), r: 20 },
   { id: 'belief', t: 'Believers', x: 'Every villager who believes in you adds to your prayer power. Reach 50 belief with miracles, gifts and a helpful creature.', ok: (S) => S.belief >= 50, r: 30 },
+  { id: 'prayer', t: 'Tools down', x: 'With the Hand, take hold of the tall banner beside the Hearth and pull it up. People leave their work to pray, and your power fills faster. Let it down when you have enough.', ok: (S) => !!S.hinted.prayed, r: 20 },
   { id: 'village', t: 'A real village', x: `Reach ${BALANCE.goal / 5} villagers.`, ok: (S) => S.popNow >= BALANCE.goal / 5, r: 40 },
   { id: 'welcome', t: 'A warm welcome', x: 'Win over someone from the Red tribe: build big homes near them, use miracles on their land, or carry a wanderer into your land.', ok: (S) => !S.rival || S.rival.joined > 0 || S.rival.united, r: 30 },
   { id: 'shrine', t: 'A place to pray', x: 'Build a Shrine and give it a priest. Your people will come and pray there too.', ok: (S) => roleCount(S, 'priest') > 0, r: 40 },
@@ -48,6 +49,7 @@ const CHAINS: Record<number, readonly string[]> = {
   2: ['pet', 'hello', 'drop', 'throw', 'room', 'builder', 'farmer', 'timber', 'goodpet', 'pen', 'village', 'shrine', 'tricks', 'lodge', 'goal'],
   3: ['pet', 'hello', 'drop', 'throw', 'room', 'neighbours', 'builder', 'farmer', 'timber', 'goodpet', 'pen', 'village', 'welcome', 'shrine', 'tricks', 'lodge', 'unite', 'goal'],
   4: ['pet', 'hello', 'drop', 'match', 'throw', 'room', 'family', 'neighbours', 'builder', 'farmer', 'timber', 'goodpet', 'pen', 'belief', 'village', 'welcome', 'shrine', 'nursery', 'tricks', 'lodge', 'unite', 'goal'],
+  5: ['pet', 'hello', 'drop', 'match', 'throw', 'room', 'family', 'neighbours', 'builder', 'farmer', 'road', 'timber', 'goodpet', 'pen', 'belief', 'village', 'welcome', 'shrine', 'nursery', 'tricks', 'lodge', 'unite', 'goal'],
   [QUEST_VERSION]: QUESTS.map((q) => q.id),
 };
 

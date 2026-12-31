@@ -4,6 +4,7 @@ import { dailyPower, prayerPower } from './belief';
 import { ADULT, years } from './people';
 import { hungry } from './hunger';
 import { bannerSays, bannerSpot, mayCall, atVigil } from './prayer';
+import { QUESTS, remapQuest } from './quests';
 import { Sim } from './sim';
 import { deserialize, serialize } from './save';
 import { centreX, centreY, hearth, newHome, placeStruct, storeSpots } from './village';
@@ -346,5 +347,32 @@ describe('what is said about it', () => {
     sim.S.t = Math.floor(sim.S.t / DAY) * DAY + DAY * 0.4;
     sim.S.fest = 20;
     expect(bannerSays(sim.S)).toMatch(/festival/);
+  });
+});
+
+describe('the quest that shows you the banner', () => {
+  const at = QUESTS.findIndex((q) => q.id === 'prayer');
+  it('comes right after belief is explained, and is met by pulling it up', () => {
+    expect(QUESTS[at - 1]?.id).toBe('belief');
+    const sim = village();
+    expect(QUESTS[at]!.ok(sim.S)).toBe(false);
+    sim.callToPrayer(0);
+    expect(QUESTS[at]!.ok(sim.S)).toBe(false);
+    sim.callToPrayer(1);
+    sim.callToPrayer(0);
+    expect(QUESTS[at]!.ok(sim.S)).toBe(true);
+  });
+  it('is not met by the elders pulling it for you', () => {
+    const sim = village();
+    sim.setHands('them');
+    sim.S.faith = 0;
+    run(sim, 5);
+    expect(sim.S.call).toBe(1);
+    expect(QUESTS[at]!.ok(sim.S)).toBe(false);
+  });
+  it('leaves older saves at the quest they were on', () => {
+    const was = ['pet', 'hello', 'drop', 'match', 'throw', 'room', 'family', 'neighbours', 'builder', 'farmer', 'road', 'timber', 'goodpet', 'pen', 'belief', 'village'];
+    expect(QUESTS[remapQuest(was.indexOf('village'), 5)]!.id).toBe('village');
+    expect(QUESTS[remapQuest(was.indexOf('belief'), 5)]!.id).toBe('belief');
   });
 });
