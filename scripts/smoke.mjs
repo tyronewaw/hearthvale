@@ -269,7 +269,8 @@ const sections = {
         await desk.mouse.down();
         if ((await desk.evaluate(() => window.__hv.sim().S.held?.k)) === 'v') return { ...t, ...again };
         await desk.mouse.up();
-        await desk.keyboard.press('Escape'); // (whatever it took instead goes back down)
+        // (whatever it took instead goes back down; with an empty hand Esc would open the menu, and every later try would hit that)
+        if (await desk.evaluate(() => !!window.__hv.sim().S.held)) await desk.keyboard.press('Escape');
         missed.push(t.id);
         await frames(desk, 3);
       }
