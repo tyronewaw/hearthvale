@@ -42,6 +42,12 @@ export interface ControlsHost {
   drop(hit: GroundHit | null): void;
   /** Is the pet under this screen point? */
   overPet(clientX: number, clientY: number): boolean;
+  /** Take hold of the prayer banner, if that is what is at this screen point. */
+  seize(clientX: number, clientY: number): boolean;
+  /** The banner is pulled along with the pointer (pixels). */
+  haul(dx: number, dy: number): void;
+  /** Let go of it: only clicked, pulled (going `flick` view heights a second, down is more), or never mind. */
+  letHaul(how: 'click' | 'pulled' | 'back', flick: number): void;
   /** Slap the pet. */
   petSlap(from: { x: number; y: number }, to: { x: number; y: number }): void;
   /** The hand is on the pet and has rubbed it this many pixels further. */
@@ -102,7 +108,7 @@ interface Drag {
   rep: boolean;
   /** The land held under the pointer while panning. */
   grab: Hold | null;
-  mode: 'pan' | 'orbit' | 'carry' | 'gather' | 'load' | 'pet' | 'cast' | 'draw' | 'build' | 'palm' | null;
+  mode: 'pan' | 'orbit' | 'carry' | 'gather' | 'load' | 'pet' | 'cast' | 'draw' | 'build' | 'palm' | 'haul' | null;
   /** Held still over a villager long enough: others nearby come up too. */
   crowd: boolean;
   /** Taken for a walk since the press, so it is one person being carried and not a hold. */
@@ -130,6 +136,8 @@ const HOLD_DELAY = 380;
 const HOLD_EVERY = 140;
 /** A press shorter than this, that hardly moved, is a click: what it picked up stays in the hand. */
 const CLICK = 260;
+/** The banner stays where it is until then, so a slow click is one too: less than this long, and no more than a few pixels off. */
+const HAUL_CLICK = 600, HAUL_STILL = 6;
 /** Two clicks of the right button this close together fly down to the place. */
 const TWICE = 380;
 /** Held this long, a press on something gathers (or, with a full hand, pours) instead of picking one up (or putting all down). */
@@ -266,6 +274,11 @@ export class Controls {
     return this.drag?.mode === 'build';
   }
 
+  /** It has hold of the prayer banner. */
+  get hauling(): boolean {
+    return this.drag?.mode === 'haul';
+  }
+
   get carrying(): boolean {
     return this.drag?.mode === 'carry';
   }
@@ -372,6 +385,10 @@ export class Controls {
         this.drag.mode = 'pet';
         this.drag.moved = true;
         this.drag.touch = new Touch(e.clientX, e.clientY, this.drag.t0);
+      } else if (this.host.seize(e.clientX, e.clientY)) {
+        this.drag.mode = 'haul';
+        this.drag.moved = true;
+        this.handled = performance.now();
       } else {
         const got = this.host.tryGrab(e.clientX, e.clientY);
         if (got) {
@@ -434,7 +451,11 @@ export class Controls {
       // carried off before anybody else came up: one person it is
       if (d.mode === 'carry' && d.crowd && Math.hypot(dx, dy) > 45) d.crowd = false;
       if (Math.hypot(dx, dy) > 14) d.strayed = true;
-      if (d.mode === 'pet') {
+      if (d.mode === 'haul') {
+        // (a click that slips a little is still a click; then it goes from where the pointer has got to)
+        if (!d.strayed && Math.hypot(dx, dy) > HAUL_STILL) d.strayed = true;
+        if (d.strayed && P0) this.host.haul(e.clientX - P0.x, e.clientY - P0.y);
+      } else if (d.mode === 'pet') {
         // rubbing praises; a swipe across it is a slap (a hard one lands at once, any other when the button is up)
         d.touch!.add(e.clientX, e.clientY, nowT);
         if (d.touch!.hard && !d.rep) {
@@ -551,6 +572,13 @@ export class Controls {
       if (!cancel && (touch || (d.mode === 'load' && (quick || (d.v >= 0.45 && stamp(e) - d.vt <= 60))))) this.host.unload(false);
       return;
     }
+    if (d?.mode === 'haul') {
+      this.handled = performance.now();
+      this.pointer = { x: e.clientX, y: e.clientY };
+      this.updateHover();
+      this.host.letHaul(cancel || (!d.strayed && stamp(e) - d.t0 > HAUL_CLICK) ? 'back' : d.strayed ? 'pulled' : 'click', this.flick.y);
+      return;
+    }
     if (d?.mode === 'palm') {
       this.handled = performance.now();
       if (!d.moved && !cancel) this.host.knock(e.clientX, e.clientY);
@@ -645,7 +673,10 @@ export class Controls {
       if (!e.repeat && !this.drag && !this.pinch && this.pointer) this.startDrawing(this.pointer.x, this.pointer.y, -1, 'key');
     } else if (k === 'escape' || k === 'backspace') {
       if (this.drawing) this.stopDrawing(true);
-      else this.host.cancel();
+      else if (this.hauling) {
+        this.drag = null;
+        this.host.letHaul('back', 0);
+      } else this.host.cancel();
     } else if (k === 'r' && this.host.tool() === 'build') this.host.buildTurn();
     else if (k === 'pageup' || k === 'pagedown') {
       e.preventDefault();

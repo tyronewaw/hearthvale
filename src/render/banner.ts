@@ -35,6 +35,9 @@ export class Banner {
   private v = 0;
   /** The height the hand holds it at, while it has hold of it. */
   held: number | null = null;
+  /** How much bigger than it is it is drawn, from further off, and which way the cloth's width lies (x and z). */
+  size = 1;
+  readonly across = { x: 1, z: 0 };
   private pole: InstancedMesh;
   private cloth: InstancedMesh;
   private uSwing = { value: new Vector3() };
@@ -117,9 +120,11 @@ export class Banner {
     this.pole.castShadow = this.cloth.castShadow = d < 40;
     // from further off it is a little bigger than it is, so it can still be told how high it hangs
     const size = big * (1 + 0.4 * Math.min(1, Math.max(0, (d - 18) / 30)));
+    this.size = size;
     s3.setScalar(size);
     this.sun.set(x, y + TOP * Math.max(size, 0.6), z);
     if (this.held === null) this.turn(Math.atan2(eye.x - x, eye.z - z), dt);
+    [this.across.x, this.across.z] = [Math.cos(TURN + this.swung), -Math.sin(TURN + this.swung)];
     this.uTurn.value = this.swung;
     this.uDread.value += ((light.glow > 0.05 ? light.dread : 0) - this.uDread.value) * Math.min(1, dt);
     c1.copy(GOLD).lerp(EMBER, light.dread);

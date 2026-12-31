@@ -174,6 +174,15 @@ export class Audio {
     this.note(f * 2.01, ac.currentTime, 0.25, 'sine', 0.012);
   }
 
+  /** The prayer banner as it is pulled: the rope ticks over the wood, `u` (0..1) the way up. */
+  hoist(u: number): void {
+    const ac = this.ready();
+    if (!ac) return;
+    const t = ac.currentTime, f = 210 + u * 120;
+    this.slide(f * 1.12, f, t, 0.07, 'triangle', 0.07);
+    this.noise(t, 0.035, 1500 + u * 900, 0.12);
+  }
+
   /** The prayer banner runs up (or down) its pole: the rope through the ring, then a call on the horn that climbs with it, or two notes falling. */
   banner(level: number, was: number, vol: number): void {
     const ac = this.ready();
