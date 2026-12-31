@@ -9,7 +9,7 @@ import { News, same } from './news';
 import { panelScale } from './scale';
 import { recall } from '../prefs';
 import { blueHomes, tribePop } from '../sim/village';
-import { QUESTS } from '../sim/quests';
+import { QUESTS, questsDone } from '../sim/quests';
 import { WANTS, askFor, dailyPower, might, powerCap, prayerPower, wants } from '../sim/belief';
 import { ADULT, ELDER, years } from '../sim/people';
 
@@ -186,7 +186,7 @@ export class Ui {
   /** The quest panel: the current quest, or all done. */
   drawQuest(S: State): void {
     const done = S.q >= QUESTS.length, Q = QUESTS[Math.min(S.q, QUESTS.length - 1)]!;
-    $('qn').textContent = done ? 'All quests done' : `Quest ${S.q + 1} of ${QUESTS.length}`;
+    $('qn').textContent = done ? 'All quests done' : questsDone(S) ? `Quests: ${questsDone(S)} of ${QUESTS.length} done` : 'Your first quest';
     $('qt').textContent = done ? 'The valley sings' : Q.t;
     $('qx').textContent = done ? 'Your world is yours to keep tending.' : Q.x;
   }

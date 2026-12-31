@@ -1,7 +1,6 @@
 import { BALANCE } from './balance';
-import { QUEST_VERSION } from './defs';
 import { freeTile } from './gather';
-import { remapQuest } from './quests';
+import { fixQuests } from './quests';
 import { isWater } from './terrain';
 import { BLANK, footprint } from './village';
 import { DAY, N, SMALL, aloft, ofSize, idx, type Held, type State, type Vill } from './world';
@@ -220,8 +219,7 @@ export function deserialize(json: string): State | null {
     if ([S.h, S.tree, S.flower, S.rock].some((m) => m.length !== o.n * o.n)) return null;
     if (S.land.length !== o.n * o.n) S.land = new Int8Array(o.n * o.n);
     S.stat = { ...base.stat, ...(o.stat ?? {}) };
-    S.q = remapQuest(o.q ?? 0, o.qv ?? 1);
-    S.qv = QUEST_VERSION;
+    fixQuests(S, o);
     S.held = null;
     S.flying = [];
     // (fields used to be ripe by the calendar: now every tile grows by itself, and theirs are part grown)
