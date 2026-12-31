@@ -1064,10 +1064,10 @@ function called(level: number, was: number, elders: boolean): void {
   audio.banner(level, was, b ? nearness(b.x, b.z) : 0.5);
   if (elders) return; // (they know what they are doing)
   const night = nightF(S.t) > 0.35;
-  if (level && (S.fest > 0 || night)) ui.toast(S.fest > 0 ? 'The banner is up. They will come when the festival is over' : 'The banner is up. They will come in the morning');
-  else if (level && !was) ui.toast('The banner is up. Tools down, knees down');
-  else if (level > was) ui.toast('Higher. As many as can be spared are coming to pray');
-  else if (!level) ui.toast('The banner is down. Back to work, everyone');
+  if (level && (S.fest > 0 || night)) ui.answer(S.fest > 0 ? 'The banner is up. They will come when the festival is over' : 'The banner is up. They will come in the morning');
+  else if (level && !was) ui.answer('The banner is up. Tools down, knees down');
+  else if (level > was) ui.answer('Higher. As many as can be spared are coming to pray');
+  else if (!level) ui.answer('The banner is down. Back to work, everyone');
   if (!night) conscience.note(!level ? 'letgo' : level > 1 ? 'allcalled' : 'called');
 }
 

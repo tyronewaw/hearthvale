@@ -262,6 +262,20 @@ describe('the prayer banner', () => {
   });
 });
 
+describe('what ends a prayer', () => {
+  it('lets go of somebody whose last walk begins, or who is taken indoors', () => {
+    const sim = village();
+    sim.callToPrayer(2);
+    run(sim, 25);
+    const [a, b] = sim.S.vills.filter((v) => v.vigil && v.st === 'pray');
+    a!.end = BALANCE.farewell * 3;
+    b!.in = true;
+    run(sim, 2);
+    expect(a!.vigil).toBeUndefined();
+    expect(!!b!.vigil && b!.in).toBe(false); // (called out again, perhaps, but never both)
+  });
+});
+
 describe('elders who decide for themselves', () => {
   const led = () => {
     const sim = village();

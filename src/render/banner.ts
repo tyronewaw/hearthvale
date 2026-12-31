@@ -5,15 +5,18 @@
 import { InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type Scene } from 'three';
 import { bannerSpot } from '../sim/prayer';
 import { wd, type State } from '../sim/world';
+import { sight } from './casters';
 import { snowy } from './foliage';
 import { PRAYER_CLOTH, PRAYER_POLE } from './housemodels';
 import { castsShadow, extendShader, glows, worldMat } from './materials';
 import { surfaceY } from './scale';
 import { surfaced } from './surfaces';
 
-const m4 = new Matrix4(), q4 = new Quaternion(), ONE = new Vector3(1, 1, 1), at = new Vector3(), Y = new Vector3(0, 1, 0);
+const m4 = new Matrix4(), q4 = new Quaternion(), s3 = new Vector3(), at = new Vector3(), Y = new Vector3(0, 1, 0);
 /** Turned a little, so its folds catch the light from where you first look. */
 const TURN = 0.32;
+/** From this high up it is a few pixels, and sinks away: from the very top every draw call counts (`npm run perf`). */
+const GONE = [62, 78] as const;
 
 export class Banner {
   /** The pole's foot in world units, x and z on the torus and y not bent. Null while there is no Hearth of ours. */
@@ -77,11 +80,15 @@ export class Banner {
     this.lean += (Math.abs(speed) * 0.05 - this.lean) * Math.min(1, dt * 6);
     this.uSwing.value.set(time, speed, this.lean);
     const x = fx + wd(fx, p.x), z = fz + wd(fz, p.y), d = far(x, y + 1.5, z), lod = d < 13 ? 0 : d < 32 ? 1 : 2;
+    const big = Math.min(1, Math.max(0, (GONE[1] - d) / (GONE[1] - GONE[0])));
+    this.pole.visible = this.cloth.visible = big > 0 && (sight.sees(x, y + 1.5, z, 1.7) || sight.shades(x, y + 1.5, z, 1.7) > 0);
+    this.pole.castShadow = this.cloth.castShadow = d < 40;
+    s3.setScalar(big);
     this.pole.geometry = PRAYER_POLE.geo[lod]!;
     this.cloth.geometry = PRAYER_CLOTH.geo[lod]!;
     q4.setFromAxisAngle(Y, TURN);
-    this.pole.setMatrixAt(0, m4.compose(at.set(x, y, z), q4, ONE));
-    this.cloth.setMatrixAt(0, m4.compose(at.set(x, y + this.y, z), q4, ONE));
+    this.pole.setMatrixAt(0, m4.compose(at.set(x, y, z), q4, s3));
+    this.cloth.setMatrixAt(0, m4.compose(at.set(x, y + this.y * big, z), q4, s3));
     this.pole.instanceMatrix.needsUpdate = this.cloth.instanceMatrix.needsUpdate = true;
   }
 }

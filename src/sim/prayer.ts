@@ -69,6 +69,8 @@ const key = (x: number, y: number): string => `${x.toFixed(2)},${y.toFixed(2)}`;
 export function stepPrayer(c: Ctx, yours: boolean): void {
   const S = c.S;
   if (S.hands === 'them' && !yours && hearth(S)) elders(c);
+  // (their last walk, or somebody taking them indoors, ends it at once)
+  for (const v of S.vills) if (v.vigil && (v.end > 0 || v.in)) delete v.vigil;
   if (!heard(S)) return;
   const H = hearth(S);
   if (!H) return;
