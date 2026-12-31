@@ -367,8 +367,10 @@ export interface State {
   pet: Pet | null;
   /** Pet droppings that fertilise the ground when they fade. */
   poos: { x: number; y: number; t: number }[];
-  /** Index of the current quest. */
+  /** The quest on show (its place in QUESTS), since when, and the ids of all that are done. */
   q: number;
+  qAt: number;
+  qd: string[];
   /** Quest-chain version `q` refers to (QUEST_VERSION). */
   qv: number;
   /** What kind of god you have been: −1 (mischievous) to 1 (kind). Never a punishment, only a look and small gifts. */

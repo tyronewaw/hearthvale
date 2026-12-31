@@ -17,6 +17,7 @@ import { powerCap, wants } from '../src/sim/belief';
 import { ADULT, ELDER, years } from '../src/sim/people';
 import { deserialize, serialize } from '../src/sim/save';
 import { whyNot } from '../src/sim/building';
+import { QUESTS } from '../src/sim/quests';
 import { hearth, startle, tribePop, workersAt } from '../src/sim/village';
 import { BIG, DAY, TICK, idx, tdist, wrap, setSize, type Hands } from '../src/sim/world';
 
@@ -30,6 +31,8 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
   const rows: string[] = ['day   pop homes  sett maxLv   food   wood  power    cap belief  bel%  pray  farms  work   red joined  kid% old%  couples nurs shrn love% dread% nature  mood  want   homes by size   road hearth lumber sites'];
   const PRAY = process.env.PRAY ?? '0', bar = { day: 0, full: 0, low: 0, knelt: 0, off: 0, wait: 0, longest: 0 };
   const want = { n: 0, got: 0, spent: 0 };
+  const met: Record<string, number> = {}, show = { q: 0, t: 0, most: 0, of: '' };
+  let won = 0;
   if (process.env.TRICKLE) Object.assign(BALANCE.prayer, { trickle: Number(process.env.TRICKLE) });
   let next = 0, prayed = 0, act = 5, turn = 0;
   /** One deed of the sort this god does, near one of their homes. */
@@ -100,6 +103,12 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
       else if (PRAY === 'use') sim.callToPrayer(full > 0.9 ? 0 : full < 0.4 ? 2 : S.call);
     }
     const t = i * TICK;
+    if (i % 10 === 0) {
+      for (const id of S.qd) met[id] ??= Math.round(t / 60);
+      if (S.won) won ||= t / 60;
+      if (S.q !== show.q) [show.q, show.t] = [S.q, t];
+      else if (S.qd.length < QUESTS.length - 1 && t - show.t > show.most) [show.most, show.of] = [t - show.t, QUESTS[S.q]?.id ?? ''];
+    }
     if (STYLE === 'busy') S.nature = Math.sign((S.tier = Number(process.env.TIER ?? 2))); // (its gifts stay with it)
     if (t >= act) {
       act = t + Number(process.env.EVERY ?? (STYLE === 'busy' ? 12 : 15));
@@ -168,6 +177,8 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
   const cap = S.homes.filter((b) => b.tribe === 0).reduce((n, b) => n + BMAX[b.lv]!, 0);
   const pct = (n: number) => `${Math.round((n / Math.max(1, bar.day)) * 100)}%`;
   rows.push(`past 100 people the bar was full ${pct(bar.full)} of the time and too low for the dearest miracle ${pct(bar.low)}, ${bar.longest} s at the longest; ${pct(bar.knelt)} of them were on their knees` + (want.n ? `; ${want.got} of ${want.n} tries were more than Water, ${((want.spent / bar.day) * 60).toFixed(2)} bars spent a minute` : ''));
+  rows.push(`goal ${won ? `reached at minute ${won.toFixed(0)}` : 'not reached'}; ${S.qd.length} of ${QUESTS.length} quests done, still open: ${QUESTS.filter((q) => !S.qd.includes(q.id)).map((q) => q.id).join(', ') || 'none'}; longest on show ${Math.round(show.most)} s (${show.of})`);
+  rows.push(`quests by minute: ${Object.entries(met).map(([k, m]) => `${k} ${m}`).join(', ')}`);
   rows.push(`home capacity ${cap}, best pop ${S.best}`);
   mkdirSync('shots', { recursive: true });
   writeFileSync(process.env.OUT ?? process.env.OUT ?? 'shots/balance.txt', rows.join('\n') + '\n');

@@ -87,6 +87,8 @@ export function emptyState(seed: number): State {
     pet: null,
     poos: [],
     q: 0,
+    qAt: 0,
+    qd: [],
     qv: QUEST_VERSION,
     nature: 0,
     good: 0,

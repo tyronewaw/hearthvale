@@ -543,6 +543,8 @@ legacy/       the 2D prototype (design reference; do not edit)
     Meteors (`chiselled`, `pitted`) glow only where they face the way they fall. Fireworks take their colours in turn, or two running come out alike.
   - Using any miracle near the creature teaches it.
 - **Quests** are the prototype's chain plus new ones. "A real village" asks for goal/5 (200) and the last quest for the goal (1000). Reaching the goal wins whatever quests are still open. Each gives faith, and finishing them all shows the win screen (play continues).
+  - **Any order** (`stepQuests`). Every unfinished quest is checked, not only the one on show: `S.qd` holds the ids done, `S.q` the one suggested, `S.qAt` since when. After `PATIENCE` (ten minutes) it steps aside for the next and
+    comes round again. Several met at once are paid in one message. Quests about a creature wait until you have one. Reaching the goal wins whatever else is open.
   - Quests have stable ids. Saves store `qv` (`QUEST_VERSION`); `remapQuest()` maps an index from an older chain to the same quest in today's chain (v2 saves and pre-phase-9 v3 saves use chain 1). New quests that land before the player's current one are skipped. When you change the chain, bump `QUEST_VERSION` and add the old id list to `CHAINS`.
 - **The pet pen** (phase 9) is a unique building (12 wood, no workers; `UNIQUE` in defs, also the Hearth). It needs a pet.
   - A tired pet within 30 tiles walks to the pen to sleep (unless it's told to Stay more than 8 tiles away). Asleep in the pen it rests ×`penRest` (2) and gains love.
