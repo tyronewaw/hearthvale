@@ -45,6 +45,7 @@ export class Banner {
   private uSun = { value: new Vector4() };
   private goal = 0;
   private pace = 0;
+  private maps = 0;
   private uTurn = { value: 0 };
   private uDread = { value: 0 };
 
@@ -77,6 +78,9 @@ export class Banner {
       m.frustumCulled = false;
       m.receiveShadow = true;
       castsShadow(m);
+      // only into the shadow maps its shadow falls in
+      m.onBeforeShadow = (_r, _o, _c, cam) => void (m.count = sight.slices.length && !(this.maps & (1 << sight.slices.findIndex((e) => e.camera === cam))) ? 0 : 1);
+      m.onAfterShadow = () => void (m.count = 1);
       scene.add(m);
       return m;
     };
@@ -108,7 +112,8 @@ export class Banner {
     this.uSwing.value.set(time, speed, this.lean);
     const x = fx + wd(fx, p.x), z = fz + wd(fz, p.y), d = far(x, y + 1.5, z), lod = d < 13 ? 0 : d < 32 ? 1 : 2;
     const big = Math.min(1, Math.max(0, (GONE[1] - d) / (GONE[1] - GONE[0])));
-    this.pole.visible = this.cloth.visible = big > 0 && (sight.sees(x, y + 1.5, z, 1.7) || sight.shades(x, y + 1.5, z, 1.7) > 0);
+    this.maps = sight.shades(x, y + 1.6, z, 1.8);
+    this.pole.visible = this.cloth.visible = big > 0 && (sight.sees(x, y + 1.6, z, 1.8) || this.maps > 0);
     this.pole.castShadow = this.cloth.castShadow = d < 40;
     // from further off it is a little bigger than it is, so it can still be told how high it hangs
     const size = big * (1 + 0.4 * Math.min(1, Math.max(0, (d - 18) / 30)));

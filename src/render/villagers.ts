@@ -206,8 +206,8 @@ export class Villagers {
   private carries(v: Vill, body: number, clip: ClipId, d: number): Partial<Look> {
     const trade = body === CHILD || v.type !== 'worker' ? undefined : TRADES[v.role], gear: number[] = [];
     if (trade) gear.push(gearId(trade[0]));
-    // (with a sickle in the hand or a sheaf on the shoulder, the hoe has been left at the farm)
-    if (trade && !v.sheaf && clip !== 'reap') gear.push(gearId(clip === 'till' ? 'hoe' : trade[1]) + (trade[2].includes(clip) ? 0 : SLUNG));
+    // (with a sickle in the hand or a sheaf on the shoulder, the hoe has been left at the farm; and called to prayer, they lay everything down)
+    if (trade && !v.sheaf && !v.vigil && clip !== 'reap') gear.push(gearId(clip === 'till' ? 'hoe' : trade[1]) + (trade[2].includes(clip) ? 0 : SLUNG));
     if (!trade && v.st === 'work' && body !== CHILD) gear.push(gearId('mallet') + (clip === 'hammer' ? 0 : SLUNG)); // working on their own house
     if (clip === 'reap') gear.push(gearId('sickle'));
     if (d < 55 && (clip === 'lug' || clip === 'beg' || clip === 'hungry' || clip === 'spent')) gear.push(gearId('basket')); // (further off it is smaller than a pixel)
@@ -233,7 +233,7 @@ export class Villagers {
     const sight = hand && gd < 5 ? hand : P && pd < 5 ? eye.set(P.x, 1.1 + P.stage * 0.5 + surfaceY(S, x, z), P.y) : undefined;
     // nothing in the store: those off work have an empty basket with them, and hold it up to the hand
     const bare = !v.arms && !v.carry && v.type !== 'worker' && v.grief <= 0 && !v.rush && S.fest <= 0 && hungry(S, v, v.home ? this.homes.get(v.home) : undefined);
-    if (v.mv) return { clip: v.arms ? 'cradle' : v.carry ? 'haul' : bare ? 'lug' : tool && v.type === 'worker' ? (v.role === 'priest' || v.role === 'fisher' ? 'staff' : 'tote') : kid && v.rush === 0 && r(20) < 0.3 ? 'skip' : 'walk', look: sight ?? this.passing(f, near) };
+    if (v.mv) return { clip: v.arms ? 'cradle' : v.carry ? 'haul' : bare && !v.vigil ? 'lug' : tool && v.type === 'worker' && !v.vigil ? (v.role === 'priest' || v.role === 'fisher' ? 'staff' : 'tote') : kid && v.rush === 0 && r(20) < 0.3 ? 'skip' : 'walk', look: sight ?? this.passing(f, near) };
     if (v.dizzy > 0.4) return { clip: 'dazed' };
     if (v.call?.why === 'fear') return { clip: 'cower', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined };
     // moved along by the great hand: they turn round to see what it was
