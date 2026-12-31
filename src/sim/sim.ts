@@ -473,8 +473,9 @@ export class Sim implements Ctx, PetCtx {
   callToPrayer(level: 0 | 1 | 2): boolean {
     if (![0, 1, 2].includes(level) || !bannerSpot(this.S)) return false;
     this.yours = this.S.t + BALANCE.prayer.yours;
-    if (level !== this.S.call) this.emit({ k: 'ui' });
+    const was = this.S.call;
     this.S.call = level;
+    if (level !== was) this.emit({ k: 'call', level, was });
     return true;
   }
 

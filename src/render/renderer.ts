@@ -25,6 +25,7 @@ import { GroundMaps, groundUniforms } from './ground';
 import { setClearView, hazeAt, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
 import { Banner } from './banner';
 import { Goods } from './goods';
+import { Prayers } from './prayers';
 import { Graves } from './graves';
 import { Leash } from './leash';
 import { aimed, castsShadow, worldMat } from './materials';
@@ -138,6 +139,7 @@ export class GameRenderer {
   private goods: Goods;
   /** The prayer banner by the Hearth. */
   banner: Banner;
+  private prayers: Prayers;
   private plan: RoadPlan;
   private graves: Graves;
   private leash: Leash;
@@ -239,6 +241,7 @@ export class GameRenderer {
     this.whirl.seat = (i, n, out) => this.hand.seat(i, n, out);
     this.goods = new Goods(this.scene);
     this.banner = new Banner(this.scene);
+    this.prayers = new Prayers(this.scene);
     this.plan = new RoadPlan(this.scene);
     this.maps.roads.onStone = (x, z) => {
       this.particles.emit('puff', x, surfaceY(this.S, x, z) + 0.03, z, 1);
@@ -786,6 +789,7 @@ export class GameRenderer {
       if (S.land[idx(Math.floor(x), Math.floor(z))]! < -62) this.particles.emit('ember', x, standY(S, x, z) + 0.04, z, 1);
     }
     this.particles.update(view.dt, fx, fz, 1 - this.sky.night);
+    this.prayers.update(S, fx, fz, time, view.dt, this.rig.dist, view.handTarget ? this.hand.grip : null);
 
     const dist = this.rig.dist, fog = this.scene.fog as Fog;
     fog.near = dist * 0.95;

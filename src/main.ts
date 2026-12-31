@@ -18,7 +18,7 @@ import { TOOL, inPlay } from './sim/defs';
 import { barTools, hasMiracle } from './sim/miracles';
 import { lately } from './sim/nature';
 import { Sim } from './sim/sim';
-import { feeling, reach } from './sim/belief';
+import { powerCap, feeling, reach } from './sim/belief';
 import { ADULT, ELDER, TODDLER, familyOf, nameOf, roomFor, years } from './sim/people';
 import { ripeness } from './sim/fields';
 import { armfulMax, gatherEvery, gatherRadius, isLoad, loadSize, reapable } from './sim/gather';
@@ -29,7 +29,7 @@ import type { Plan } from './render/buildings';
 import { brought, facing, lacking, outlook, planRoad, plots, roadBit, whyNot } from './sim/building';
 import { NEW_SIZE, centreX, centreY, fields, girthOf, inInfluence, landFor, rivalHearth, sizeOf, startle, storeSpots, workersAt } from './sim/village';
 import { hAt, isWater } from './sim/terrain';
-import { DAY, N, TICK, aloft, idx, season, tdist, wd, wrap } from './sim/world';
+import { nightF, DAY, N, TICK, aloft, idx, season, tdist, wd, wrap } from './sim/world';
 import { bendDrop } from './render/bend';
 import { CameraRig } from './render/camera-rig';
 import { treeKind } from './render/flora';
@@ -1058,6 +1058,19 @@ function showLesson(rdt: number): void {
   });
 }
 
+/** The prayer banner went up or down. */
+function called(level: number, was: number, elders: boolean): void {
+  const b = R.banner.foot, S = sim.S;
+  audio.banner(level, was, b ? nearness(b.x, b.z) : 0.5);
+  if (elders) return; // (they know what they are doing)
+  const night = nightF(S.t) > 0.35;
+  if (level && (S.fest > 0 || night)) ui.toast(S.fest > 0 ? 'The banner is up. They will come when the festival is over' : 'The banner is up. They will come in the morning');
+  else if (level && !was) ui.toast('The banner is up. Tools down, knees down');
+  else if (level > was) ui.toast('Higher. As many as can be spared are coming to pray');
+  else if (!level) ui.toast('The banner is down. Back to work, everyone');
+  if (!night) conscience.note(!level ? 'letgo' : level > 1 ? 'allcalled' : 'called');
+}
+
 /** Things the two voices notice by themselves: your nature showing on the hand, a hungry pet, nightfall. */
 let wasNight = R.sky.night > 0.5;
 function observe(): void {
@@ -1067,11 +1080,12 @@ function observe(): void {
   else if (S.tier < 0) conscience.note('cheekily');
   if (night && !wasNight) conscience.note('night');
   wasNight = night;
+  if (S.call && S.praying > 3 && S.faith >= powerCap(S) - 0.5) conscience.note('brimful', true);
   if (S.pet && S.pet.need.food < 22) conscience.note('hungry');
 }
 
 /** What's near the camera, a few times a second, for the sound of the place. */
-const place: Place = { dist: 20, sea: 0, trees: 0, fire: 0, rain: 0, night: 0, season: 0 };
+const place: Place = { dist: 20, sea: 0, trees: 0, fire: 0, rain: 0, prayer: 0, night: 0, season: 0 };
 let placeT = 0;
 function soundscape(rdt: number): void {
   if ((placeT -= rdt) <= 0) {
@@ -1086,7 +1100,7 @@ function soundscape(rdt: number): void {
     const H = S.structs.find((s) => s.k === 'hearth' && s.tribe === 0);
     Object.assign(place, {
       dist: rig.dist, sea: Math.min(1, (sea / 48) * 1.8), trees: Math.min(1, (trees / 48) * 4), season: season(S.t), night: R.sky.night,
-      fire: H ? Math.max(0, 1 - tdist(H.x + 0.5, H.y + 0.5, rig.fx, rig.fz) / 9) : 0, rain: S.rains.reduce((m, r) => Math.max(m, 1 - tdist(r.x, r.y, rig.fx, rig.fz) / 14), 0),
+      fire: H ? Math.max(0, 1 - tdist(H.x + 0.5, H.y + 0.5, rig.fx, rig.fz) / 9) : 0, prayer: S.vills.reduce((n, v) => n + (v.vigil && v.st === 'pray' ? Math.max(0, 1 - tdist(v.x, v.y, rig.fx, rig.fz) / 18) : 0), 0) / 14, rain: S.rains.reduce((m, r) => Math.max(m, 1 - tdist(r.x, r.y, rig.fx, rig.fz) / 14), 0),
     });
   }
   ambient.update(rdt, place, paused);
@@ -2041,6 +2055,7 @@ function frame(now: number): void {
       // the pet's clips replace its synthesised calls; without them (or with voices off) the synth plays
       if (!voices.say(e.id, e.x, e.y, e.who, listener(), 1, e.stage) && e.fallback) audio.sfx(e.fallback);
     }
+    else if (e.k === 'call') called(e.level, e.was, !!e.elders);
     else if (e.k === 'ui') {
       redrawBar();
       ui.drawQuest(sim.S);

@@ -3,7 +3,7 @@ import { BALANCE } from './balance';
 import { dailyPower, prayerPower } from './belief';
 import { ADULT, years } from './people';
 import { hungry } from './hunger';
-import { bannerSpot, mayCall, atVigil } from './prayer';
+import { bannerSays, bannerSpot, mayCall, atVigil } from './prayer';
 import { Sim } from './sim';
 import { deserialize, serialize } from './save';
 import { centreX, centreY, hearth, newHome, placeStruct, storeSpots } from './village';
@@ -298,5 +298,28 @@ describe('elders who decide for themselves', () => {
     sim.callToPrayer(0);
     run(sim, 10, () => (sim.S.faith = 5));
     expect(sim.S.call).toBe(0);
+  });
+});
+
+describe('what is said about it', () => {
+  it('tells the world outside when the banner changes height, and only then', () => {
+    const sim = village();
+    sim.drain();
+    sim.callToPrayer(1);
+    sim.callToPrayer(1);
+    sim.callToPrayer(0);
+    expect(sim.drain().filter((e) => e.k === 'call')).toEqual([{ k: 'call', level: 1, was: 0 }, { k: 'call', level: 0, was: 1 }]);
+  });
+  it('says what the banner is asking, and why nobody comes', () => {
+    const sim = village();
+    expect(bannerSays(sim.S)).toMatch(/pull it up/i);
+    sim.callToPrayer(1);
+    run(sim, 30);
+    expect(bannerSays(sim.S)).toMatch(/\d+ of your people/);
+    sim.S.t = Math.floor(sim.S.t / DAY) * DAY + DAY * 0.95;
+    expect(bannerSays(sim.S)).toMatch(/morning/);
+    sim.S.t = Math.floor(sim.S.t / DAY) * DAY + DAY * 0.4;
+    sim.S.fest = 20;
+    expect(bannerSays(sim.S)).toMatch(/festival/);
   });
 });

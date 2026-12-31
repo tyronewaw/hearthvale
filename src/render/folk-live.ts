@@ -12,7 +12,7 @@ import { writeFace } from './folk-bake';
 const PLANTED: ReadonlySet<ClipId> = new Set<ClipId>(['stand', 'idle', 'idleB', 'hips', 'talk', 'listen', 'laugh', 'lean', 'rock', 'till', 'sow', 'chop', 'hammer', 'fish', 'pray', 'wave', 'clap', 'court', 'hug', 'mourn', 'awe', 'cower', 'beg', 'hungry', 'reap']);
 /** How much of a glance each act allows (1 unless named). */
 const GLANCE: Partial<Record<ClipId, number>> = {
-  till: 0.15, sow: 0.3, chop: 0, hammer: 0.1, fish: 0.4, pray: 0, kneel: 0, bow: 0, last: 0, mourn: 0, swim: 0, fly: 0, held: 0.4, dazed: 0, cower: 0.2, hug: 0, danceA: 0.4, danceB: 0, danceC: 0.5, cradle: 0.4, rock: 0.35, warm: 0.3,
+  till: 0.15, sow: 0.3, chop: 0, hammer: 0.1, fish: 0.4, pray: 0, kneel: 0, bow: 0, vigil: 0, last: 0, mourn: 0, swim: 0, fly: 0, held: 0.4, dazed: 0, cower: 0.2, hug: 0, danceA: 0.4, danceB: 0, danceC: 0.5, cradle: 0.4, rock: 0.35, warm: 0.3,
 };
 /** Numbers that only mean something while a weight is up: [weight, first, how many]. */
 const HELD: [number, number, number][] = [[AT.rwL!, AT.rxL!, 3], [AT.rwR!, AT.rxR!, 3], [AT.tw!, AT.tx!, 3], [AT.lw!, AT.ld!, 1], [AT.tg!, AT.th!, 1], [AT.lap!, AT.lp!, 1]];

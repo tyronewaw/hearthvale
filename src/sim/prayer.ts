@@ -143,5 +143,15 @@ function elders(c: Ctx): void {
   const S = c.S, full = S.faith / powerCap(S), food = S.food / plenty(S), was = S.call;
   if (!was && full < P.elders[0] && food > 0.5 && S.popNow >= 12) S.call = 1;
   else if (was && (full > P.elders[1] || food < 0.25)) S.call = 0;
-  if (was !== S.call) c.emit({ k: 'ui' });
+  if (was !== S.call) c.emit({ k: 'call', level: S.call, was, elders: true });
+}
+
+/** What the banner is asking for just now, in a line for whoever points at it. */
+export function bannerSays(S: State): string {
+  if (!S.call) return 'Pull it up and your people lay down their tools and pray. The higher it goes, the more of them come.';
+  if (S.fest > 0) return 'Nobody is praying during the festival. They will come when it is over.';
+  if (nightF(S.t) > 0.35) return 'They are at home for the night. They will come in the morning.';
+  const n = S.vills.reduce((k, v) => k + (v.vigil ? 1 : 0), 0);
+  if (!n) return S.vills.some((v) => mayCall(S, v)) ? 'They are laying down their tools.' : 'Everyone who could come is tired from praying. They need a rest first.';
+  return `${n} of your people ${n === 1 ? 'has' : 'have'} left their work to pray.${S.call === 1 ? ' Pull it higher and more will come.' : ' They tire, and take it in turns.'}`;
 }

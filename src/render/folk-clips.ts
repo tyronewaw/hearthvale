@@ -7,7 +7,7 @@ import { AT, KEYS, PARAMS } from './folk-rig';
 
 export type ClipId =
   | 'stand' | 'idle' | 'idleB' | 'hips' | 'talk' | 'listen' | 'laugh' | 'lean' | 'walk' | 'haul' | 'tote' | 'staff' | 'cradle' | 'rock' | 'sit' | 'warm' | 'till' | 'sow' | 'chop' | 'hammer' | 'fish'
-  | 'pray' | 'kneel' | 'bow' | 'wave' | 'cheer' | 'clap' | 'danceA' | 'danceB' | 'danceC' | 'court' | 'hug' | 'mourn' | 'last' | 'held' | 'fly' | 'swim' | 'dazed' | 'awe' | 'cower' | 'skip' | 'lug' | 'beg' | 'hungry' | 'spent' | 'reap';
+  | 'pray' | 'kneel' | 'bow' | 'wave' | 'cheer' | 'clap' | 'danceA' | 'danceB' | 'danceC' | 'court' | 'hug' | 'mourn' | 'last' | 'held' | 'fly' | 'swim' | 'dazed' | 'awe' | 'cower' | 'skip' | 'lug' | 'beg' | 'hungry' | 'spent' | 'reap' | 'vigil';
 
 /** The one moving: how fast (body heights a second), and what kind of body. */
 export interface Mover { v: number; kid: number; old: number; fem: number }
@@ -518,6 +518,22 @@ const CLIPS: Record<ClipId, Clip> = {
       p.set('hang', 0).face(0.2, 0.08 * pos(sin(u * 5)), 0.2, 0, 0.9);
     },
   },
+  // called by the banner: hands to the heart, both arms swept up to the sky, and the brow to the ground. A crowd does it as one, in a wave (prayers.ts)
+  vigil: {
+    len: 6.4, ease: 0.7, pose: (p, u, m) => {
+      easy(p, m);
+      const up = VIG_UP(u), late = VIG_UP(u - 0.03), d = VIG_DOWN(u) * (1 - 0.35 * m.old), l = VIG_DOWN(u - 0.025) * (1 - 0.35 * m.old), rest = pos(1 - late - l);
+      knees(p, 0.25 * rest + d);
+      breathe(p, u * 2, 0.6 * rest);
+      p.turn('hips', 0.04 - 0.05 * up + 0.98 * d).turn('spine', 0.06 - 0.14 * up + 0.42 * d).turn('chest', 0.1 - 0.24 * up + 0.3 * d).turn('neck', 0.12 - 0.2 * late + 0.02 * l).turn('head', 0.2 * rest - 0.4 * late + 0.1 * l);
+      for (const s of ['L', 'R'] as const) {
+        const a = Math.max(late, l);
+        p.arm(s, mix(0.7, mix(2.62, 2.75, l), a), mix(0.2, mix(0.42, 0.16, l), a), mix(2.0, mix(0.22, 0.25, l), a), mix(0.5, 0, a), mix(0.1, mix(0.7, 1.4, l), a), mix(-0.1, -0.3, a)).reach(s, 0.018, -0.18, 0.5, pos(1 - a * 1.6)).fingers(s, 0.1, 0.02);
+        p.shoulder(s, 0.16 * late);
+      }
+      p.set('hang', 0).face(0.3 + 0.3 * late, 0.32 * late * (0.6 + 0.4 * sin(u * 6)), 0.6 * late, 0, 0.85 * Math.max(rest, l));
+    },
+  },
   // down with the brow to the ground, up with the arms wide, again and again
   bow: {
     len: 4.4, ease: 0.7, pose: (p, u, m) => {
@@ -756,6 +772,7 @@ const HAM_HIT = track([0, 0], [0.68, 0], [0.735, 1], [0.88, 0]);
 const FISH = track([0, 0], [0.5, 0], [0.54, 0.22], [0.58, 0.02], [0.62, 0.25], [0.655, 0.05], [0.7, 1], [0.8, 0.85], [0.92, 0]);
 const PRAY = track([0, 0], [0.12, 0.02], [0.4, 1], [0.66, 0.97], [0.9, 0]);
 const BOW = track([0, 0], [0.12, 0], [0.42, 1], [0.62, 1], [0.9, 0]);
+const VIG_UP = track([0, 0], [0.14, 0], [0.34, 1], [0.52, 0.97], [0.63, 0.25], [0.7, 0]), VIG_DOWN = track([0, 0], [0.5, 0], [0.7, 1], [0.84, 1], [0.985, 0.02]);
 const JUMP = track([0, 0], [0.3, 0], [0.5, 1], [0.7, 0], [0.99, 0]);
 const DIP = track([0, 0.3], [0.2, 1], [0.32, 0.1], [0.5, 0], [0.7, 0.15], [0.8, 0.85], [0.92, 0.35]);
 const LAND = track([0, 0], [0.26, 0], [0.34, 0.6], [0.6, 0.55], [0.72, 0.15], [0.8, 0]);
