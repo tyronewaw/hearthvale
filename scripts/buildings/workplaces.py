@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from thatching import *  # noqa: F401,F403
 from thatching import A, K_CLOTH, K_DAUB, K_GLOW, K_PLAIN, K_RUNE, K_STONE, K_STRAW, K_WOOD, TAU, Model, Wall, math, np, rgb, seg, vnoise
+import hearthside
 
 
 def fishes(m, x, y, z, L=0.15, seed=0, ry=0.0):
@@ -150,14 +151,18 @@ def cap(m, y, r, H, *, n=14, top=0.04):
 
 
 def boulders(m, R, n, size, seed, *, z=0.0, skip=0.0):
-    """Big rounded stones set side by side in a ring, open at the front by `skip`."""
+    """Big rounded stones set side by side in a ring, open at the front by `skip`. Returns how each was made."""
     k = n if m.lod < 2 else n // 2
     rnd = np.random.default_rng(seed)
+    laid = []
     for i in range(k):
         b = skip + (i + 0.5) / k * (TAU - 2 * skip)
         s = size * rnd.uniform(0.88, 1.12)
         wide = (TAU - 2 * skip) * R / k * 0.56
-        m.rock((math.sin(b) * R, s * 0.36, z + math.cos(b) * R), (wide, s * 0.74, s), seed * 40 + i, GREYS[rnd.integers(5)], ry=b, sub=seg(m, 2, 1, 0))
+        laid.append(((math.sin(b) * R, s * 0.36, z + math.cos(b) * R), (wide, s * 0.74, s), seed * 40 + i, GREYS[rnd.integers(5)], b, seg(m, 2, 1, 0)))
+        pos, half, key, col, b, sub = laid[-1]
+        m.rock(pos, half, key, col, ry=b, sub=sub)
+    return laid
 
 
 def trodden(m, r, z=0.0, col="#a8875c"):
@@ -170,7 +175,7 @@ def hearth(lod):
     carved gods hold up."""
     m = Model(lod)
     trodden(m, 1.0)
-    boulders(m, 0.985, 23, 0.125, 7)
+    stones = boulders(m, 0.985, 23, 0.125, 7)
     # the shelter: a curved wall, painted, with cloth hung along the top of it
     cz, h = -0.44, 0.80
     s = Screen(m, 0.47, 1.62, h, cz, 5)
@@ -216,6 +221,8 @@ def hearth(lod):
         lantern(m, (0.34, 0.76, -0.22), 1.5, 0.04)
     for i, a in enumerate((1.05, -1.05)):
         bench(m, math.sin(a) * 0.74, 0.12 + math.cos(a) * 0.62, a, 0.42, 20 + i)
+    hearthside.spring(m, stones)
+    hearthside.glass(m, stones)
     m.meta = dict(smoke=None, fire=[0, 0.12, z], fireSize=0.95, r=1.15, h=1.85)
     return m
 

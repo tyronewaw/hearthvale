@@ -89,6 +89,8 @@ function unpack(buf: ArrayBuffer, g: BufferGeometry): void {
   g.setAttribute('color', new BufferAttribute(col, 3, true));
   g.setAttribute('surf', new BufferAttribute(surf, 3));
   g.setAttribute('tint', new BufferAttribute(tint, 1));
+  // when each part comes up out of the ground, if it does (`Model.growing`)
+  if (at < b.length) g.setAttribute('grow', new BufferAttribute(plane(new Int8Array(nv), 1), 1, true));
   g.setIndex(new BufferAttribute(nv > 65535 ? index : Uint16Array.from(index), 1));
 }
 

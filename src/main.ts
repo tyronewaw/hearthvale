@@ -16,7 +16,7 @@ import { Audio } from './audio/audio';
 import { Voices, type Listener } from './audio/voices';
 import { TOOL, inPlay } from './sim/defs';
 import { barTools, hasMiracle } from './sim/miracles';
-import { lately } from './sim/nature';
+import { bloom, lately } from './sim/nature';
 import { Sim } from './sim/sim';
 import { powerCap, feeling, reach } from './sim/belief';
 import { ADULT, ELDER, TODDLER, familyOf, nameOf, roomFor, years } from './sim/people';
@@ -1137,6 +1137,7 @@ let wasNight = R.sky.night > 0.5;
 function observe(): void {
   if (frameNo % 30 || paused) return;
   const S = sim.S, night = R.sky.night > 0.5;
+  if (Math.abs(bloom(S.nature)) > 0.15) conscience.note(S.nature > 0 ? 'spring' : 'spines');
   if (S.tier > 0) conscience.note('kindly');
   else if (S.tier < 0) conscience.note('cheekily');
   if (night && !wasNight) conscience.note('night');
@@ -1949,6 +1950,9 @@ function homeNews(b: Home): string {
   return `<br>Size ${b.lv + 1} of ${LODGE + 1}. ${b.pop < need ? `With ${need} people here they will build a ${next}` : `They will soon start on a ${next}`}`;
 }
 
+/** What the village says of what has come up round its Hearth. */
+const hearthNews = (nature: number): string => (Math.abs(bloom(nature)) < 0.15 ? '' : `<br><i>${nature > 0 ? 'There was no spring here when we came' : 'The stones grew teeth. We sit further back now'}</i>`);
+
 /** Tooltip for whatever is under the pointer (the prototype's hover()). */
 function tooltip(): string | null {
   const ptr = controls.pointer, hit = controls.hover, S = sim.S;
@@ -2035,7 +2039,7 @@ function tooltip(): string | null {
         '<br>Put a couple down here and they will hope for a baby';
     return `<b>${D.name}</b>${building}<br>${n} of ${D.cap} ${D.role}s` +
       (b.k === 'shrine' && b.prog >= 1 ? `<br>${S.praying ? `${S.praying} of your people are praying now` : 'People off work come here to pray by day'}` : '') +
-      (b.k === 'hearth' ? `<br>Store: ${Math.floor(S.food)} food, ${Math.floor(S.wood)} wood` : '') +
+      (b.k === 'hearth' ? `<br>Store: ${Math.floor(S.food)} food, ${Math.floor(S.wood)} wood${hearthNews(S.nature)}` : '') +
       (b.fert > 0 ? '<br>Fertilised: the wheat grows twice as fast' : '');
   }
   return null;

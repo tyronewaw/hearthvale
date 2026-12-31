@@ -19,7 +19,7 @@ import struct
 
 import numpy as np
 
-K_PLAIN, K_STRAW, K_WOOD, K_STONE, K_DAUB, K_FLAG, K_CLOTH, K_RINGS, K_WICKER, K_PATTERN, K_GLOW, K_HIDE, K_RUNE = range(13)
+K_PLAIN, K_STRAW, K_WOOD, K_STONE, K_DAUB, K_FLAG, K_CLOTH, K_RINGS, K_WICKER, K_PATTERN, K_GLOW, K_HIDE, K_RUNE, K_WATER, K_GLASS = range(15)
 REP = 2.0
 A = np.asarray
 TAU = math.tau
@@ -109,7 +109,22 @@ class Model:
         self.M, self.t = np.eye(3), np.zeros(3)
         self.meta = {}
         self.tops = []  # the tops of its walls, for `closed` to carry up to the roof
+        self.grow = 0.0  # when what is being made now comes up out of the ground (see `growing`)
         self.lit = 1.0  # how much of the shade under the eaves daub walls take (light bounces about there)
+
+    def growing(self, when):
+        """`with m.growing(0.3):` — what is made in here is not always there. It comes up out of the ground once the village's god
+        has gone this far (0 to 1) towards kindness, or below nothing towards cruelty (`bloom` in src/sim/nature.ts)."""
+        m = self
+
+        class Growing:
+            def __enter__(g):
+                g.old, m.grow = m.grow, when
+                return m
+
+            def __exit__(g, *_):
+                m.grow = g.old
+        return Growing()
 
     # ---- placing ----
     def at(self, pos=(0, 0, 0), ry=0.0, rx=0.0, rz=0.0, s=1.0):
@@ -143,7 +158,7 @@ class Model:
         else:
             n = (A(N, float) @ self.M.T)[F.reshape(-1)]
             n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
-        self.parts.append((P, F, A(uv, float).reshape(-1, 2), C, kind, tint, n))
+        self.parts.append((P, F, A(uv, float).reshape(-1, 2), C, kind, tint, n, self.grow))
 
     # ---- shapes ----
     def grid(self, P, uv, col, kind=K_PLAIN, tint=0, crease=50.0, flip=False, warp=None):
@@ -383,13 +398,31 @@ class Model:
     def bake(self, rays=48, reach=0.95, ground=True, strength=0.76):
         """Flatten the parts and darken colours where little sky is seen."""
         import mathutils  # noqa: F401  (comes with bpy)
-        from mathutils.bvhtree import BVHTree
         P = np.concatenate([p[0][p[1]].reshape(-1, 3) for p in self.parts])
         N = np.concatenate([p[6] for p in self.parts])
         C = np.concatenate([p[3][p[1]].reshape(-1, 3) for p in self.parts])
         UV = np.concatenate([p[2][p[1]].reshape(-1, 2) for p in self.parts])
         K = np.concatenate([np.full(len(p[1]) * 3, p[4]) for p in self.parts])
         T = np.concatenate([np.full(len(p[1]) * 3, p[5]) for p in self.parts])
+        G = np.concatenate([np.full(len(p[1]) * 3, round(p[7] * 127) or np.sign(p[7])) for p in self.parts]).astype(int)
+        side = np.sign(G)
+        occ = np.zeros(len(P))
+        for s in np.unique(side):
+            # what is always there takes no shade from what may never grow, nor a spring from the glass
+            own, near = side == s, (side == s) | (side == 0)
+            occ[own] = self._shaded(P[near], N[near], own[near], rays, reach, ground)
+        occ = occ * np.where(K == K_DAUB, self.lit, 1.0)
+        sky = 1 - np.clip(occ * 1.25, 0, 1) * strength
+        sky = np.clip(sky, 0.1, 1) ** 1.15
+        shade = np.where((K == K_GLOW) | (K == K_RUNE), 1.0, sky)
+        # light that gets into a corner has bounced off warm things
+        warm = np.stack([shade ** 0.9, shade, shade ** 1.08], 1)
+        self.flat = (P, N, UV, srgb(lin(C) * warm), K, T, G)
+        return self
+
+    def _shaded(self, P, N, own, rays, reach, ground):
+        """How much stands in the way of the sky at the corners picked by `own`, among all the triangles in P."""
+        from mathutils.bvhtree import BVHTree
         q = np.round(np.concatenate([P * 2048, N * 60], 1)).astype(int)
         _, first, inv = np.unique(q, axis=0, return_index=True, return_inverse=True)
         inv = inv.reshape(-1)
@@ -412,7 +445,9 @@ class Model:
         o = p + n * 0.006
         cast, occ, gi = tree.ray_cast, np.zeros(len(p)), len(tris) - 2
         o_, d_ = o.tolist(), d.tolist()
-        for a in range(len(p)):
+        wanted = np.zeros(len(p), bool)
+        wanted[inv[own]] = True
+        for a in np.flatnonzero(wanted).tolist():
             s = 0.0
             oa = o_[a]
             for v in d_[a]:
@@ -420,18 +455,11 @@ class Model:
                 if hit[3] is not None:
                     s += (1 - hit[3] / reach) * (0.45 if ground and hit[2] >= gi else 1.0)
             occ[a] = s / rays
-        occ = occ * np.where(K[first] == K_DAUB, self.lit, 1.0)
-        sky = 1 - np.clip(occ * 1.25, 0, 1) * strength
-        sky = np.clip(sky, 0.1, 1) ** 1.15
-        shade = np.where((K == K_GLOW) | (K == K_RUNE), 1.0, sky[inv])
-        # light that gets into a corner has bounced off warm things
-        warm = np.stack([shade ** 0.9, shade, shade ** 1.08], 1)
-        self.flat = (P, N, UV, srgb(lin(C) * warm), K, T)
-        return self
+        return occ[inv][own]
 
     def pack(self) -> bytes:
-        P, N, UV, C, K, T = self.flat
-        rows = np.concatenate([np.round(P * 2048), np.round(N * 127), np.round(UV * 1024), np.round(C * 255), (K + 128 * T)[:, None]], 1).astype(int)
+        P, N, UV, C, K, T, G = self.flat
+        rows = np.concatenate([np.round(P * 2048), np.round(N * 127), np.round(UV * 1024), np.round(C * 255), (K + 128 * T)[:, None], G[:, None]], 1).astype(int)
         if np.abs(rows[:, 6:8]).max() > 32767:
             raise SystemExit("texture coordinates out of range")
         vs, ix = np.unique(rows, axis=0, return_inverse=True)
@@ -448,7 +476,7 @@ class Model:
             d = np.diff(a, prepend=0) & (256**w - 1)
             return d.astype("<u4").view("u1").reshape(-1, 4)[:, :w].T.tobytes()
         cols = [plane(vs[:, i], 2) for i in (0, 1, 2, 6, 7)] + [plane(vs[:, i] & 255, 1) for i in (3, 4, 5, 8, 9, 10, 11)]  # position, u, v; normal, colour, kind
-        return gzip.compress(struct.pack("<II", nv, len(ix)) + b"".join(cols) + plane(ix, 3), 9, mtime=0)
+        return gzip.compress(struct.pack("<II", nv, len(ix)) + b"".join(cols) + plane(ix, 3) + (plane(vs[:, 12] & 255, 1) if G.any() else b""), 9, mtime=0)
 
     @property
     def tris(self):

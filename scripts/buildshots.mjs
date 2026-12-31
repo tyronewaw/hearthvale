@@ -1,6 +1,6 @@
 // Renders every building (seven sizes of home, the work buildings, a building site at several
 // stages, and the Red tribe's homes, hearth and shrine) into one sheet, shots/buildings.jpg, for reviewing building art.
-// Usage: npm run buildshots [-- --size 420] [--only 'Hut,Farm'] [--cols 3] [--yaw 0.5] [--near 0.6] [--up 1.25] [--night] [--same] [--grow 2 [--red]] [--site lumber [--red]] [--lod 1|2]
+// Usage: npm run buildshots [-- --size 420] [--only 'Hut,Farm'] [--cols 3] [--yaw 0.5] [--near 0.6] [--up 1.25] [--night] [--same] [--grow 2 [--red]] [--site lumber [--red]] [--lod 1|2] [--nature [--gods -1,1]]
 // --same draws every home from the same distance, to compare their sizes; --grow shows a home of that size (0..5) turning into the next, --site a work building going up.
 import { writeFileSync } from 'node:fs';
 import { openStage } from './stage.mjs';
@@ -16,6 +16,8 @@ const ITEMS = [
   { label: 'Red hearth', struct: { k: 'hearth', prog: 1, tribe: 1, sz: 2, clay: true } },
   { label: 'Red shrine', struct: { k: 'shrine', prog: 1, tribe: 1, sz: 2, clay: true } },
 ].filter((i) => !only || only.split(',').includes(i.label));
+// --nature: our Hearth under gods from the cruellest to the kindest
+if (process.argv.includes('--nature')) ITEMS.splice(0, 99, ...(arg('--gods', '-1,-0.7,-0.35,0.35,0.7,1')).split(',').map((n) => ({ label: `nature ${n}`, nature: +n, struct: { k: 'hearth', prog: 1, tribe: 0, sz: 2 } })));
 const grow = arg('--grow'), red = process.argv.includes('--red');
 if (grow) ITEMS.splice(0, 99, ...[0.06, 0.2, 0.42, 0.55, 0.7, 0.9].map((up) => ({ label: `${Math.round(up * 100)}%`, home: { lv: +grow, up, tribe: +red, bel: 0, clay: red } })));
 const site = arg('--site');
@@ -35,6 +37,8 @@ try {
       S.t = 3 * 150 + (night ? 0.93 : 0.42) * 150;
       S.homes = it.home ? [{ kind: 'home', id: 900000 + i, x, y, pop: 2, tb: 1, up: 0, land: 6, ...it.home }] : [];
       S.structs = it.struct ? [{ kind: 'struct', id: 900000 + i, x, y, fert: 0, ...it.struct }] : [];
+      S.nature = it.nature ?? 0;
+      hv.renderer.buildings.of = null; // (what its nature brings up is there at once)
       S.totem = it.totem ? [x, y] : null;
       const c = it.struct?.sz === 2 ? 1 : 0.5, r = hv.rig, cam = r.camera, wide = same || it.home?.lv + (it.home?.up > 0) >= 6 ? 2.3 : it.struct ? 1.6 : [0.75, 1.0, 1.15, 1.35, 1.55, 1.8][(it.home?.lv ?? 1) + (it.home?.up > 0)];
       r.fx = x + c; r.fz = y + c; r.zoom = 0; r.yaw = 0.6; r.apply();
