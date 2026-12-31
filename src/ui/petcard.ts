@@ -1,6 +1,6 @@
 import { HABITS, HNAME, PETS, STAGES, TRICKS, TRICK_NAME, alignment, petStage, type Leash, type PetKind } from '../sim/pet';
+import { bodyWord, grown } from '../sim/raise';
 import { builtPen } from '../sim/village';
-import { BALANCE } from '../sim/balance';
 import { inPlay } from '../sim/defs';
 import type { State } from '../sim/world';
 import { picture } from './icons';
@@ -76,11 +76,11 @@ export class PetCard {
     $('petMood').textContent = (n.food < 30 ? 'Hungry' : n.energy < 22 ? 'Sleepy' : n.fun < 25 ? 'Bored' : P.love > 75 ? 'Adores you' : P.love < 30 ? 'Sulking' : 'Content') +
       ', ' + (A ? HNAME[A.id].toLowerCase() : 'taking it easy');
     const al = alignment(P);
-    $('petAlign').textContent = al > 0.6 ? 'Nature: kind' : al < -0.4 ? 'Nature: cheeky' : 'Nature: balanced';
-    const nx = [BALANCE.petYoung, BALANCE.petGrand][st];
+    const nature = al > 0.6 ? 'Nature: kind' : al < -0.4 ? 'Nature: cheeky' : 'Nature: balanced', body = bodyWord(P), up = grown(P);
+    $('petAlign').textContent = body ? `${body}. ${nature}` : nature;
     $('petStage').textContent = STAGES[st]!;
-    $('petXp').textContent = nx ? `${Math.floor((P.xp / nx) * 100)}% grown` : 'fully grown';
-    $('pnX').style.width = (nx ? Math.min(100, (P.xp / nx) * 100) : 100) + '%';
+    $('petXp').textContent = up < 1 ? `${Math.floor(up * 100)}% grown` : 'fully grown';
+    $('pnX').style.width = up * 100 + '%';
     $('pnF').style.width = n.food + '%';
     $('pnE').style.width = n.energy + '%';
     $('pnU').style.width = n.fun + '%';

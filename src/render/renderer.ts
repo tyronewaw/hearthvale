@@ -7,7 +7,8 @@ import { Hand, type HandPose, type Under } from './hand';
 import { CLAY_HOMES, CLAY_STRUCTS, HOMES, STRUCT_MODELS, type Model } from './housemodels';
 import type { ToolId } from '../sim/defs';
 import type { SimEvent } from '../sim/events';
-import { petPulls } from '../sim/pet';
+import { alignment, petPulls } from '../sim/pet';
+import { petSize } from '../sim/raise';
 import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
 import { hash2 } from '../sim/rng';
 import { isWater } from '../sim/terrain';
@@ -28,6 +29,8 @@ import { Banner } from './banner';
 import { Goods } from './goods';
 import { Prayers } from './prayers';
 import { Graves } from './graves';
+import { Scar } from './scars';
+import { leaves, Treads } from './treads';
 import { Leash } from './leash';
 import { aimed, castsShadow, worldMat } from './materials';
 import { Miracles, type Landed } from './miracle';
@@ -148,6 +151,7 @@ export class GameRenderer {
   private screen = new Mesh(undefined, new MeshBasicMaterial({ side: DoubleSide }));
   private plan: RoadPlan;
   private graves: Graves;
+  private treads = new Treads();
   private leash: Leash;
   private stake: Mesh;
   /** The season the loose leaves were last coloured for. */
@@ -254,6 +258,7 @@ export class GameRenderer {
       this.onStone?.(x, z);
     };
     this.graves = new Graves(this.scene);
+    this.treads.show(this.scene);
     this.leash = new Leash(this.scene);
     rig.shifted = (dx, dz) => this.shift(dx, dz);
     rig.roofs = (x, z) => this.roofsAt(x, z);
@@ -396,8 +401,23 @@ export class GameRenderer {
   step(x: number, y: number, z: number, stage: number, wet: boolean): void {
     if (wet) this.particles.emit('splash', x, WATER_Y + 0.05, z, 3);
     else if (stage) this.particles.emit('puff', x, y + 0.02, z, stage);
+    this.tread(x, y, z, wet);
     const d = Math.hypot(wd(this.rig.fx, x), wd(this.rig.fz, z));
     if (stage === 2 && d < 10 && this.rig.dist < 22) this.rig.shake(0.3 * (1 - d / 10));
+  }
+
+  /** Its nature shows where it has trodden: flowers behind a kind one, burnt grass behind a cruel one. */
+  private tread(x: number, y: number, z: number, wet: boolean): void {
+    const P = this.S.pet, left = P && !wet ? leaves(alignment(P)) : '';
+    if (!left) return;
+    const size = petSize(P!), G = this.maps;
+    if (left === 'flowers') this.treads.plant(x, z, size, this.S.t, (a, b) => !G.sandy(a, b, surfaceY(this.S, a, b)) && !G.kept(a, b));
+    else {
+      this.wonders.scars.dab(Scar.soot, x, z, 0.5 + 0.13 * size, 0.62, 0.1);
+      this.wonders.scars.dab(Scar.glow, x, z, 0.45 + 0.1 * size, 0.5, 0);
+      this.particles.emit('ember', x, y + 0.04, z, 2);
+      this.particles.emit('soot', x, y + 0.05, z, 1);
+    }
   }
 
   /** Something struck the ground: dust, crumbs and a jolt you feel. */
@@ -678,6 +698,7 @@ export class GameRenderer {
     this.goods.sites(S, fx, fz, this.rig.dist);
     this.goods.harvest(S, fx, fz, view.dt);
     this.graves.update(S, fx, fz, this.rig.dist);
+    this.treads.update(S, fx, fz, this.rig.dist);
     const h = S.held, load = isLoad(h) ? h : null, heap = load && (load.k === 'v' || loadSize(load) > (load.k === 'food' || load.k === 'wood' ? 20 : load.k === 'grain' ? 0 : 1) || !!view.whirl) ? load : null;
     if (h && view.handTarget) {
       const g = this.hand.grip, gx = wrap(g.x), gz = wrap(g.z);

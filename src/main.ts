@@ -1161,7 +1161,13 @@ function observe(): void {
   if (night && !wasNight) conscience.note('night');
   wasNight = night;
   if (S.call && S.praying > 3 && S.faith >= powerCap(S) - 0.5) conscience.note('brimful', true);
-  if (S.pet && S.pet.need.food < 22) conscience.note('hungry');
+  if (S.pet) {
+    const { fat = 0, brawn = 0, need } = S.pet;
+    if (fat > 0.45) conscience.note('fat');
+    else if (fat < -0.45) conscience.note('thin');
+    if (brawn > 0.45) conscience.note('strong');
+    if (need.food < 22) conscience.note('hungry');
+  }
 }
 
 /** What's near the camera, a few times a second, for the sound of the place. */

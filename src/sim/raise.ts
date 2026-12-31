@@ -15,6 +15,9 @@ export function petSize(P: Pick<Pet, 'xp'>): number {
   return a! + (b! - a!) * clamp((P.xp - ends[st]!) / (ends[st + 1]! - ends[st]!), 0, 1);
 }
 
+/** How near it is to its next age, or to its full size once it is grand (0 to 1). */
+export const grown = (P: Pick<Pet, 'xp'>): number => Math.min(1, P.xp / (P.xp < BALANCE.petYoung ? BALANCE.petYoung : BALANCE.petGrand * (P.xp < BALANCE.petGrand ? 1 : R.full)));
+
 /** A meal worth `n`: whatever it had no need of goes to fat. Give it before the meal has filled it. */
 export function fatten(P: Pet, n: number): void {
   const full = clamp((P.need.food - R.enough) / (100 - R.enough), 0, 1);

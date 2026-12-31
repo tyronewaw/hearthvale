@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import { feedPet, type Pet, type PetKind } from './pet';
-import { bodyWord, petSize } from './raise';
+import { bodyWord, grown, petSize } from './raise';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
 import { newHome } from './village';
@@ -37,6 +37,12 @@ describe('it grows a little all the time', () => {
     expect(at(0)).toBe(1);
     expect(at(BALANCE.petGrand * 2)).toBe(at(1e6));
     expect(at(1e6)).toBeGreaterThan(3);
+  });
+  it('says how far its age has come, and is not done at the start of the last one', () => {
+    expect([0, BALANCE.petYoung / 2, BALANCE.petYoung].map((xp) => grown({ xp }))).toEqual([0, 0.5, BALANCE.petYoung / BALANCE.petGrand]);
+    expect(grown({ xp: BALANCE.petGrand })).toBeLessThan(1);
+    expect(grown({ xp: BALANCE.petGrand * 2 })).toBe(1);
+    expect(grown({ xp: 1e6 })).toBe(1);
   });
   it('changes height by little when its shape changes', () => {
     // (how tall the models stand at a scale of 1: src/assets/creatures/rig.json)

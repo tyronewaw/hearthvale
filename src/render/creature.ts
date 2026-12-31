@@ -643,8 +643,7 @@ export class Creature {
     // (a breath between each, so that growing up doesn't hold the game up)
     for (const [g, points] of [[c.skin.geometry], [c.fur?.geometry], [c.locks?.geometry, ['lk0', 'lk1', 'lk2', 'lk3']]] as [BufferGeometry | undefined, string[]?][]) {
       if (!g) continue;
-      await new Promise((f) => setTimeout(f, 0));
-      c.clay.take(g, points);
+      for (const _ of c.clay.knead(g, points, g === c.fur?.geometry && !!c.rig.curl && !c.rig.plume)) await new Promise((f) => setTimeout(f, _ ?? 0));
     }
     return c;
   }

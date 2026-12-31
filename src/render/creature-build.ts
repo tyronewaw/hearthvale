@@ -28,6 +28,8 @@ interface Part {
   rest: Float32Array[];
   ways: Float32Array[][];
   normal: { attr: BufferAttribute; rest: Float32Array; ways: Float32Array[] } | null;
+  /** Where its curls are worked out (x, y, z, and how far it was turned there): more fleece grows over a belly, it isn't stretched. */
+  laid: { attr: BufferAttribute; rest: Float32Array } | null;
 }
 
 /**
@@ -133,30 +135,43 @@ export class Build {
   }
 
   /** Shape this geometry from now on. `points` are the attributes that hold places on the body (a lock of hair has four). */
-  take(g: BufferGeometry, points: readonly string[] = ['position']): void {
+  take(g: BufferGeometry, points?: readonly string[], fleece?: boolean): void {
+    for (const _ of this.knead(g, points, fleece)) void _;
+  }
+
+  /** The same, a few milliseconds at a time: growing up mustn't hold the game up. */
+  *knead(g: BufferGeometry, points: readonly string[] = ['position'], fleece = false): Generator<void> {
     const I = g.getAttribute('skinIndex').array, W = g.getAttribute('skinWeight').array, attrs = points.map((k) => g.getAttribute(k) as BufferAttribute), rest = attrs.map((a) => (a.array as Float32Array).slice()), out = [0, 0, 0];
-    const ways = WAYS.map((way) => rest.map((P) => {
-      const D = new Float32Array(P.length);
-      for (let i = 0; i < P.length / 3; i++) {
-        this.move(way, P[i * 3]!, P[i * 3 + 1]!, P[i * 3 + 2]!, I, W, i, out);
-        D.set(out, i * 3);
+    const ways: Float32Array[][] = [];
+    for (const way of WAYS) {
+      const to: Float32Array[] = [];
+      for (const P of rest) {
+        const D = new Float32Array(P.length);
+        for (let i = 0; i < P.length / 3; i++) {
+          this.move(way, P[i * 3]!, P[i * 3 + 1]!, P[i * 3 + 2]!, I, W, i, out);
+          D.set(out, i * 3);
+          if (i % 6000 === 5999) yield;
+        }
+        to.push(D);
+        yield;
       }
-      return D;
-    }));
+      ways.push(to);
+    }
     let normal: Part['normal'] = null;
     const index = g.getIndex()?.array;
     if (index && points[0] === 'position') {
       // (not all of the way: a coat this deep softens the shape under it, and a pale breast turned up to the sun would glow)
-      const attr = g.getAttribute('normal') as BufferAttribute, flat = facing(rest[0]!, index);
-      normal = {
-        attr, rest: (attr.array as Float32Array).slice(),
-        ways: ways.map(([D]) => {
-          const to = rest[0]!.map((v, k) => v + D![k]!), n = facing(to, index);
-          return n.map((v, k) => (v - flat[k]!) * 0.7);
-        }),
-      };
+      const attr = g.getAttribute('normal') as BufferAttribute, flat = facing(rest[0]!, index), turned: Float32Array[] = [];
+      yield;
+      for (const [D] of ways) {
+        const n = facing(rest[0]!.map((v, k) => v + D![k]!), index);
+        turned.push(n.map((v, k) => (v - flat[k]!) * 0.7));
+        yield;
+      }
+      normal = { attr, rest: (attr.array as Float32Array).slice(), ways: turned };
     }
-    this.parts.push({ points: attrs, rest, ways, normal });
+    const lay = fleece ? (g.getAttribute('laid') as BufferAttribute) : null;
+    this.parts.push({ points: attrs, rest, ways, normal, laid: lay && { attr: lay, rest: (lay.array as Float32Array).slice() } });
   }
 
   /** How far a joint has moved with the flesh round it: broad shoulders carry their arms further apart. */
@@ -178,7 +193,7 @@ export class Build {
   /** Give it this body. */
   set(fat: number, brawn: number): void {
     const s = (this.now = shares(fat, brawn)), used = s.map((k, i) => [k, i] as const).filter(([k]) => k);
-    for (const { points, rest, ways, normal } of this.parts) {
+    for (const { points, rest, ways, normal, laid } of this.parts) {
       points.forEach((a, j) => {
         const P = a.array as Float32Array;
         P.set(rest[j]!);
@@ -188,6 +203,16 @@ export class Build {
         }
         a.needsUpdate = true;
       });
+      if (laid) {
+        const L = laid.attr.array as Float32Array, B = laid.rest, P = points[0]!.array as Float32Array, P0 = rest[0]!;
+        for (let i = 0; i < P.length / 3; i++) {
+          const dx = P[i * 3]! - P0[i * 3]!, dy = P[i * 3 + 1]! - P0[i * 3 + 1]!, a = B[i * 4 + 3]!, c = Math.cos(a), t = Math.sin(a);
+          L[i * 4] = B[i * 4]! + c * dx - t * dy;
+          L[i * 4 + 1] = B[i * 4 + 1]! + t * dx + c * dy;
+          L[i * 4 + 2] = B[i * 4 + 2]! + P[i * 3 + 2]! - P0[i * 3 + 2]!;
+        }
+        laid.attr.needsUpdate = true;
+      }
       if (!normal) continue;
       const N = normal.attr.array as Float32Array;
       N.set(normal.rest);
