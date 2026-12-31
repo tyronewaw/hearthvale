@@ -1,8 +1,11 @@
 // Finds stutter: flies round a grown village and times what the main thread does in every frame, then names the frames that ran long and what they were busy with.
 // The graphics card is not timed (there is none here), but what is sent to it is counted. Times are this machine's: compare them with each other, not with a real PC.
-// Usage: npm run hitches -- [--save village.json] [--frames 1200] [--q high] [--still] [--out]      (make a village with: SAVE=/tmp/village.json DAYS=6 npm run balance)
+// --check fails if a shader is built while playing, or if the game's own work or the whole frame runs past MOST.
+// Usage: npm run hitches -- [--save village.json] [--frames 1200] [--q high] [--still] [--out] [--check]      (make a village with: SAVE=/tmp/village.json DAYS=6 npm run balance)
 import { openStage } from './stage.mjs';
 
+/** The most milliseconds, on the slow machine this runs on: one step of the game's rules (99 in 100), and all a frame's work (95 in 100: a frame at 60 a second is 16.7). */
+const MOST = { step: 6, frame: 16.7 };
 const argv = process.argv.slice(2), opts = {};
 for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) opts[argv[i].slice(2)] = argv[i + 1]?.startsWith('--') || argv[i + 1] === undefined ? true : argv[++i];
 const { page, finish } = await openStage({
@@ -56,6 +59,12 @@ try {
   for (const x of rows) console.log(`${x.n.padEnd(20)} most ${x.max.toFixed(1).padStart(6)} ms   usually ${x.mid.toFixed(2).padStart(6)}   ran in ${String(x.on).padStart(5)} frames, ${x.each.toFixed(2)} ms each`);
   const sent = log.map((f) => f.sent / 1024);
   console.log(`sent to the card: usually ${mid([...sent]).toFixed(0)} kB a frame, most ${Math.max(...sent).toFixed(0)} kB; ${log.filter((f) => f.sent > 1024 * 1024).length} frames over 1 MB; shaders built in ${log.filter((f) => f.made).length} frames`);
+  if (opts.check) {
+    const steps = log.map((f) => f.spent.sim ?? 0).filter((x) => x > 0.05).sort((a, b) => a - b), step = steps[Math.floor(steps.length * 0.99)] ?? 0, frame = Number(at(0.95)), made = log.filter((f) => f.made).length;
+    const bad = [step > MOST.step && `a step of the game takes ${step.toFixed(1)} ms (at most ${MOST.step})`, frame > MOST.frame && `a frame takes ${frame} ms (at most ${MOST.frame})`, made && `shaders were built in ${made} frames`].filter(Boolean);
+    console.log(bad.length ? 'TOO SLOW: ' + bad.join('; ') : `smooth: a step ${step.toFixed(1)} of ${MOST.step} ms, a frame ${frame} of ${MOST.frame} ms, no shader built while playing`);
+    if (bad.length) process.exitCode = 1;
+  }
   console.log('longest frames:');
   for (const f of [...log].sort((a, b) => b.ms - a.ms).slice(0, 12)) console.log(`  #${f.i} ${f.ms.toFixed(1)} ms, ${(f.sent / 1024).toFixed(0)} kB${f.made ? `, ${f.made} shaders` : ''}: ` + Object.entries(f.spent).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', '));
 } finally {
