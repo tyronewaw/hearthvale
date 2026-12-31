@@ -262,6 +262,17 @@ describe('the prayer banner', () => {
   });
 });
 
+describe('where they kneel', () => {
+  it('a few people kneel together before the fire, not scattered all round it', () => {
+    const sim = village(3), S = sim.S;
+    sim.callToPrayer(2);
+    run(sim, 25);
+    const at = S.vills.filter((v) => v.vigil && v.st === 'pray');
+    expect(at.length).toBeGreaterThan(3);
+    for (const v of at) expect(Math.min(...at.filter((o) => o !== v).map((o) => tdist(o.x, o.y, v.x, v.y)))).toBeLessThan(1);
+  });
+});
+
 describe('what ends a prayer', () => {
   it('lets go of somebody whose last walk begins, or who is taken indoors', () => {
     const sim = village();

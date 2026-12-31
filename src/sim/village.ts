@@ -1041,7 +1041,7 @@ export function goOut(c: Ctx, night: number): void {
       v.t = c.rng.next() * 2;
     } else if (night <= 0.35 && !party && home.length && (have > want || c.rng.next() < 0.06)) {
       // someone by the door goes in, and before long somebody else comes out
-      const v = folk.find((o) => !o.in && !o.spot && o.dizzy <= 0 && tdist(o.x, o.y, b.x + 0.5, b.y + 0.5) < HOME_GIRTH[b.lv]! + 0.4);
+      const v = folk.find((o) => !o.in && !o.spot && !o.vigil && o.dizzy <= 0 && tdist(o.x, o.y, b.x + 0.5, b.y + 0.5) < HOME_GIRTH[b.lv]! + 0.4);
       if (v) v.in = true;
     }
   }
