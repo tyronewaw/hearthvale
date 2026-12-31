@@ -244,6 +244,7 @@ export class GameRenderer {
     this.leash = new Leash(this.scene);
     rig.shifted = (dx, dz) => this.shift(dx, dz);
     rig.roofs = (x, z) => this.roofsAt(x, z);
+    this.pet.walls = (x, z, reach) => this.wallsBy(x, z, reach);
     const post = new CylinderGeometry(0.045, 0.03, 0.62, 8), wood = snowy(worldMat(new MeshLambertMaterial({ color: '#7a5634' })), 0.6);
     this.stake = new Mesh(post, wood);
     castsShadow(this.stake);
@@ -261,6 +262,15 @@ export class GameRenderer {
     this.clods.frustumCulled = false;
     this.scene.add(this.clods);
     if (q.tier !== 'low') this.scene.add((this.lamp = new PointLight('#ffd9a0', 0, 7, 1.5)));
+  }
+
+  /** The buildings close to a place (the walls, inside the eaves), for a tail to keep out of. Not the pen, which is its own, nor one it stands in. */
+  private wallsBy(x: number, z: number, reach: number): { x: number; z: number; r: number }[] {
+    const S = this.S, near: { x: number; z: number; r: number }[] = [];
+    const add = (bx: number, bz: number, r: number) => { const dx = wd(x, bx), dz = wd(z, bz), d = Math.hypot(dx, dz); if (d < reach + r && d > r * 0.9) near.push({ x: dx, z: dz, r }); };
+    for (const h of S.homes) add(h.x + 0.5, h.y + 0.5, HOMES[h.lv]!.r * 0.85);
+    for (const s of S.structs) if (s.k !== 'pen') add(centreX(s), centreY(s), STRUCT_MODELS[s.k].r * scaleFor(sizeOf(s)) * 0.85);
+    return near;
   }
 
   /** What the hand must not sink into: the land, the roofs near it, and (unless it means to touch it) the creature. */

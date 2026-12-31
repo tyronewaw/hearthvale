@@ -90,7 +90,7 @@ function cast(): void {
   if (age < 3) stands = [new Stand(scene, kind, age, layers, 0, 0)];
   else {
     // in a row square to where you look from, youngest first
-    const r = [0, 1, 2].map(radiusOf), gap = 0.22;
+    const r = [0, 1, 2].map((s) => radiusOf(s, kind)), gap = 0.22;
     let x = -(row = r.reduce((sum, a) => sum + a * 2, gap * 2)) / 2;
     stands = r.map((a, stage) => {
       const at = x + a;

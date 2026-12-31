@@ -15,6 +15,10 @@ def unit(v):
     return v / np.linalg.norm(v)
 
 
+def unit_rows(v):
+    return v / np.linalg.norm(v, axis=1, keepdims=True)
+
+
 class Hand:
     """The left hand's own space: u down the hand from the wrist, v across it towards the thumb, w out of its back."""
 
@@ -132,21 +136,37 @@ AGE = [
          J=dict(hip=(0.056, 0.185, -0.008), knee=(0.070, 0.116, 0.016), ankle=(0.072, 0.050, -0.012), toe=(0.080, 0.026, 0.050),
                 spine=(0, 0.272, 0.0), chest=(0, 0.368, -0.004), neck=(0, 0.452, -0.008), head=(0, 0.53, -0.004),
                 shoulder=(0.098, 0.412, -0.008), elbow=(0.158, 0.328, -0.020), wrist=(0.205, 0.250, 0.008)),
+         tail=dict(root=(0, 0.214, -0.074), long=0.70, r=(0.0270, 0.0195, 0.0175, 0.0150), th=(1.35, 1.1, 1.35, 2.1, 3.3)),
          hand=dict(size=0.086, r=0.136, long=0.72, curl=0.34, spread=0.13), foot=(0.043, 0.110, 0.0152, 0.0185),
          head=dict(mz=(0.048, 0.031, 0.037, -0.0020, 0.0535), lip=-0.0095, up=11.0, end=0.030, eye=(0.0338, 0.0390, 0.0632, 0.0202), nose=(0.0190, 0.0910, 0.54), inner=0.60, turn=0.80)),
     dict(hs=1.2,
          J=dict(hip=(0.094, 0.312, -0.010), knee=(0.122, 0.186, 0.034), ankle=(0.120, 0.064, -0.016), toe=(0.134, 0.032, 0.090),
                 spine=(0, 0.425, -0.008), chest=(0, 0.560, -0.010), neck=(0, 0.690, 0.006), head=(0, 0.752, 0.058),
                 shoulder=(0.204, 0.660, -0.014), elbow=(0.290, 0.446, -0.034), wrist=(0.322, 0.268, 0.022)),
+         tail=dict(root=(0, 0.318, -0.094), long=0.96, r=(0.0420, 0.0275, 0.0240, 0.0200), th=(1.25, 0.95, 1.2, 1.9, 3.0)),
          hand=dict(size=0.146, r=0.146, long=0.82, curl=0.46, spread=0.09), foot=(0.064, 0.150, 0.0215, 0.0262),
          head=dict(mz=(0.0700, 0.0600, 0.0610, -0.0230, 0.0790), lip=-0.0400, up=6.0, end=0.050, eye=(0.0340, 0.0590, 0.0775, 0.0200), nose=(0.0310, 0.1270, 1.12), inner=1.0, turn=1.00)),
     dict(hs=1.24,
          J=dict(hip=(0.108, 0.322, -0.040), knee=(0.150, 0.192, 0.030), ankle=(0.146, 0.066, -0.030), toe=(0.162, 0.033, 0.080),
                 spine=(0, 0.438, -0.026), chest=(0, 0.575, -0.004), neck=(0, 0.706, 0.040), head=(0, 0.772, 0.104),
                 shoulder=(0.232, 0.676, 0.012), elbow=(0.332, 0.462, -0.004), wrist=(0.378, 0.284, 0.058)),
+         tail=dict(root=(0, 0.322, -0.100), long=0.96, r=(0.0490, 0.0310, 0.0265, 0.0205), th=(1.20, 0.90, 1.15, 1.8, 2.8)),
          hand=dict(size=0.156, r=0.150, long=0.82, curl=0.46, spread=0.09), foot=(0.070, 0.158, 0.0225, 0.0275),
          head=dict(mz=(0.0600, 0.0600, 0.0590, -0.0230, 0.0790), lip=-0.0420, up=1.5, end=0.046, eye=(0.0335, 0.0590, 0.0775, 0.0172), nose=(0.0290, 0.1260, 1.36), inner=1.0, turn=1.02)),
 ]
+
+
+TAIL = 14  # how many bones it has: enough to curl right round
+
+
+def tail_line(T, n=TAIL):
+    """The joints of a tail as it is modelled: out behind and a little down, clear of the legs. (The game curls it.)"""
+    at, out = np.array(T["root"], float), []
+    for i in range(n + 1):
+        out.append(at.copy())
+        th = np.interp(i / (n - 1), np.linspace(0, 1, 5), T["th"])
+        at = at + np.array([0, -math.cos(th), -math.sin(th)]) * T["long"] / n
+    return out
 
 
 def monkey(stage):
@@ -160,7 +180,9 @@ def monkey(stage):
     hp, sp, ch, nk, hd = J["hip"], J["spine"], J["chest"], J["neck"], J["head"]
     sh, el, wr = J["shoulder"], J["elbow"], J["wrist"]
     kn, an = J["knee"], J["ankle"]
-    Body(S, tail=[], jaw=(0, 0.004 * hs, pick(0.006, 0.014) * hs), pelvis=(0, hp[1] + 0.02, hp[2]), hand=H(0.64, 0, 0.02), **J)
+    T = Q["tail"]
+    tl = tail_line(T)
+    Body(S, tail=tl, jaw=(0, 0.004 * hs, pick(0.006, 0.014) * hs), pelvis=(0, hp[1] + 0.02, hp[2]), hand=H(0.64, 0, 0.02), **J)
     S.joint("tips", H(0.64 + hq["long"] * 0.46, 0, -0.05), "fing", sym=True)
     S.joint("thumb", H(0.12, 0.28, -0.05), "hand", sym=True)
     ex, ey, ez, er = G["eye"]
@@ -214,6 +236,11 @@ def monkey(stage):
         S.limb(kn, an, 0.062, 0.047, "shin", 0.03, sym=True)
     fw, fl, ft, fb = Q["foot"]
     foot(S, an, fw, fl, ft, fb)
+
+    # ---- the tail that makes it a monkey ----
+    trs = np.interp(np.linspace(0, 1, TAIL + 1), np.linspace(0, 1, 4), T["r"])
+    for i in range(TAIL):
+        S.limb(tl[i], tl[i + 1], trs[i], trs[i + 1], f"tail{i}", pick(0.030, 0.045) if i == 0 else 0.005)
 
     # ---- the head ----
     mx, my, mzr, mc, mz0 = G["mz"]
@@ -359,11 +386,29 @@ def monkey(stage):
                 top, low = nk[1] + 0.10, hp[1] - 0.02
                 u = np.clip((p[:, 1] - low) / (top - low), 0, 1)
                 ragged = (P.noise(26, 21) - 0.5) * 0.050 + (P.noise(60, 22) - 0.5) * 0.024
-                sad = P.mask(ax_ - 0.190 * u ** 0.62 * (1 - 0.30 * np.clip((u - 0.78) / 0.22, 0, 1)) + ragged, 0.012) * P.mask(p[:, 2] - lerp(hp, nk, 0.5)[2] + 0.020 + ragged, 0.03) * P.mask(low - p[:, 1], 0.012)
+                sad = P.mask(ax_ - 0.190 * u ** 0.62 * (1 - 0.30 * np.clip((u - 0.78) / 0.22, 0, 1)) + ragged, 0.012) * P.mask(p[:, 2] - lerp(hp, nk, 0.5)[2] + 0.020 + ragged, 0.03) * P.mask(low - p[:, 1], 0.012) * np.clip((p[:, 2] + 0.165) / 0.03, 0, 1)  # (not on down the tail)
                 P.colour(sad, "#8f877c")
                 P.locks(sad, 0.076, "#d0c7b6", 0.06)
                 for t, long in ((0.62, 0.074), (0.80, 0.050), (0.96, 0.030)):  # worn short above the knuckles it walks on
                     P.locks(P.ball(lerp(el, wr, t), (0.095, 0.050, 0.095), 0.02, sym=True), long, None, 0.10)
+        # ---- the tail: hair laid along it, warmer and longer towards the end ----
+        a_, b_ = np.array(tl[:-1]), np.array(tl[1:])
+        t_ = np.clip(np.einsum("nij,ij->ni", p[:, None] - a_[None], b_ - a_) / ((b_ - a_) ** 2).sum(1), 0, 1)
+        i_ = np.linalg.norm(p[:, None] - (a_ + t_[..., None] * (b_ - a_)), axis=2).argmin(1)
+        ts = (i_ + t_[np.arange(len(p)), i_]) / TAIL
+        way = unit_rows(b_ - a_)[i_]
+        tw = np.clip((P.bw * np.isin(P.bi, [k for k, b in enumerate(P.bones) if b.startswith("tail")])).sum(1) * 1.5 - 0.25, 0, 1)
+        P.lie(tw, way + np.array([0, -0.12, 0]))
+        tip_ = P.mask(pick(0.80, 0.80, 0.84) - ts + (P.noise(30, 31) - 0.5) * pick(0.10, 0.10, 0.07), pick(0.09, 0.09, 0.05)) * tw
+        rust_ = np.clip((ts - pick(0.25, 0.06, 0.08)) / pick(0.5, 0.40, 0.4), 0, 1) * tw
+        P.locks(tw, pick(0.022, 0.030, 0.038), None, pick(0.03, 0.01))
+        P.colour(rust_ * pick(0.25, 0.75, 0.8), russet)
+        P.locks(rust_ * pick(0.3, 0.8, 0.7), pick(0.022, 0.028, 0.034), pick("#8a6248", "#99623f", "#955532"))
+        P.colour(tip_ * pick(0.85, 0.35, 0.9), pick(russet, russet, "#b9b0a2"))
+        P.locks(tip_, pick(0.032, 0.030, 0.050), pick("#a0653f", "#a86a43", "#e4dccd"), pick(0.10, 0.03, 0.02))
+        P.fine = P.fine * (1 - pick(0.25, 0.25, 0.4) * tw)
+        last = np.clip((n * way).sum(1) * 1.6 - 0.5, 0, 1) * (ts > 0.93) * tw  # and it ends in a point
+        P.locks(last, pick(0.042, 0.046, 0.074), None, 0.6)
         # ---- the head's own hair: short round the face, swept back over the skull ----
         hb = np.clip(P.of("head", "jaw", "brow", "cheek", "grin", "ear") * 1.6 - 0.3, 0, 1)
         P.lie(hb, np.stack([side * np.minimum(1, np.abs(z[:, 0]) * 12) * 0.42, flat(-0.35), np.where(z[:, 1] > 0.05, -0.8, -0.35)], 1))
@@ -547,5 +592,5 @@ def monkey(stage):
         P.made(tooth > 0.5, "tooth")
     v = H.v * (1 if H.v[2] > 0 else -1)
     return S, paint, dict(eyes=eyes, lid=(pick("#f0b78e", "#cf9763", "#8f6c52"),) * 4, coat=pick(0.036, 0.045), teeth=[round(float(q), 4) for q in (mx * 0.59 * hs, (mzr - 0.015 * iq) * hs, hd[2] + (mz0 - 0.006 * iq) * hs, 0.205)], strand=pick(1.25, 1.0), gape=pick(0.32, 0.40), head=round(hs, 3), grip=[round(float(x), 3) for x in v],
-                          spread=pick(0.55, 0.42), ease=0.03, crane=pick((0, 0.045, 0.012), (0, 0.085, 0.02)), clump=pick(0.0, 1.0), root=pick(0.86, 0.62), warm=0.2, skin=48000, shell=7000, grain=pick(0.30, 0.85),
+                          spread=pick(0.55, 0.42), ease=0.03, crane=pick((0, 0.045, 0.012), (0, 0.085, 0.02)), clump=pick(0.0, 1.0), root=pick(0.86, 0.62), warm=0.2, skin=50500, shell=7600, grain=pick(0.30, 0.85),
                           tress=pick(dict(gap=0.17, wide=0.24, least=0.0066, short=0.02, wild=0.16, weight=1.0, curl=0.10), dict(gap=0.155, wide=0.36, short=0.024, least=0.0080, most=0.0150, wild=0.12, weight=1.1, curl=0.05)))

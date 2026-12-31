@@ -36,10 +36,10 @@ try {
       const [st] = __rack.stands(), c = st.view.creature, cam = __rack.cam, sun = __rack.scene.children.find((o) => o.isDirectionalLight), at = sun.target.position;
       for (const o of __rack.scene.children) if (o === st.group || o.material?.isShadowMaterial) o.visible = false;
       if (rest) {
-        // as it was sculpted, filling the picture
-        for (const [name, up, x, y, z] of c.rig.bones) { const b = c.bone[name], u = c.rig.bones[up]; b.quaternion.identity(); b.position.set(x - (u?.[2] ?? 0), y - (u?.[3] ?? 0), z - (u?.[4] ?? 0)); }
+        // as it was sculpted, filling the picture (but a long tail as it carries it)
+        for (const [name, up, x, y, z] of c.rig.bones) { const b = c.bone[name], u = c.rig.bones[up]; if (!/^tail\d/.test(name) || !c.bone.tail8) b.quaternion.identity(); b.position.set(x - (u?.[2] ?? 0), y - (u?.[3] ?? 0), z - (u?.[4] ?? 0)); }
         window.__at = null;
-        const h = st.tall * 1.1, mid = st.y + st.tall * 0.52, d = Math.max(h, (st.tall * 0.98) / cam.aspect) / 2 / Math.tan((cam.fov * Math.PI) / 360);
+        const h = st.tall * 1.1, mid = st.y + st.tall * 0.52, d = Math.max(h, (st.tall * (c.bone.tail8 ? 1.4 : 0.98)) / cam.aspect) / 2 / Math.tan((cam.fov * Math.PI) / 360);
         cam.position.set(Math.sin(yaw) * d, mid + d * 0.03, Math.cos(yaw) * d);
         cam.lookAt(0, mid, 0);
         cam.updateMatrixWorld();

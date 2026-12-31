@@ -99,8 +99,8 @@ function plankDoor(on: Group, k: number): Group {
 
 const UP = new Vector3(0, 1, 0), a = new Vector3(), b = new Vector3(), s3 = new Vector3(), q4 = new Quaternion(), m4 = new Matrix4();
 
-/** How wide a stand is for each age. */
-export const radiusOf = (stage: number): number => 0.62 * PET_STAGE_SCALE[stage]! + 0.1;
+/** How wide a stand is for each age: a monkey's has room for its tail. */
+export const radiusOf = (stage: number, kind: PetKind): number => (kind === 'monkey' ? 0.88 : 0.62) * PET_STAGE_SCALE[stage]! + 0.1;
 
 /** One creature on a turntable, in a little flat world of its own, played by the same code that plays it in the game. */
 export class Stand {
@@ -137,7 +137,7 @@ export class Stand {
     this.P.xp = [0, BALANCE.petYoung, BALANCE.petGrand][stage]!;
     this.y = surfaceY(this.S, HOME, HOME);
     this.tall = 0.95 * k;
-    this.radius = radiusOf(stage);
+    this.radius = radiusOf(stage, kind);
     this.view = new PetView(scene, layers);
     this.bits = new Particles(scene, 200);
     // what falls from its hands is told in its own world, like everything else about it

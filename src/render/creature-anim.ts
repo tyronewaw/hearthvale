@@ -4,8 +4,9 @@ import { PETS, type PetAct, type PetKind } from '../sim/pet';
 import type { Creature } from './creature';
 import { eyeState } from './creature';
 import { FIDGET, FIDGET_IN, fidget, fidgetSecs, fidgeting } from './creature-idle';
+import { Tail } from './creature-tail';
 import {
-  type Body, type Mood, type Side, type V3, ARM, LID, LOW, PARTS, PI, Pose, TIP, TOP,
+  type Body, type Mood, type Side, type V3, ARM, LID, LOW, PARTS, PI, Pose, TIP, TOP, TRUNK,
   abs, cos, drift, floorMod, hash, keys, max, min, mix, partOf, sin, smooth, through, tremor,
 } from './creature-pose';
 
@@ -45,6 +46,8 @@ export class Animator {
   private blink = 2;
   private wobble = { x: 0, v: 0, at: 0 };
   private tailLag = 0;
+  /** A long tail moves by itself (creature-tail.ts); a short one by the poses. */
+  private tail: Tail | null;
   private lastSpeed = 0;
   private sink: number | null = null;
   /** Ears are loose at the root: they come along after the head. */
@@ -61,6 +64,7 @@ export class Animator {
     this.hipY = r.hips!.y;
     this.legL = r.thighL!.y;
     this.H = r.head!;
+    this.tail = Tail.on(c) ? new Tail(c, stage) : null;
   }
 
   private brow: [number, number] = [0, 0];
@@ -399,9 +403,15 @@ export class Animator {
     }
 
     // ---- tail and ears trail behind ----
+    let total = 1e-6;
+    for (const o of this.w.values()) total += o.w[TRUNK]!;
     this.tailLag += (max(-1, min(1, m.turn * 0.25)) - this.tailLag) * (1 - Math.exp(-m.dt * 6));
     const wag = m.joy * 0.5 + (m.speed > 0.05 ? 0.16 : 0.1), rate = m.joy > 0.1 ? 11 : m.speed > 0.05 ? 5 : 1.5;
-    for (let i = 0; i < 5; i++) {
+    if (this.tail) {
+      const on = (['joy', 'hurt'] as const).map((k) => ({ act: k, t: this.feel[k].t, w: this.feel[k].w })), left = (1 - on[0]!.w) * (1 - on[1]!.w);
+      on[0]!.w *= 1 - on[1]!.w;
+      this.tail.update([...[...this.w].map(([act, o]) => ({ act, t: o.t, w: (o.w[TRUNK]! / total) * left })), ...on], m, this.phase);
+    } else for (let i = 0; i < 5; i++) {
       const b = bone['tail' + i];
       if (b) b.quaternion.multiply(q1.setFromEuler(e1.set(sin(m.time * rate * 0.7 - i * 0.6) * 0.05, sin(m.time * rate - i * 0.7) * wag - this.tailLag * 0.35, 0)));
     }
