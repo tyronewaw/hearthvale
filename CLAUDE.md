@@ -83,7 +83,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   `--save crowd.json` measures a big village instead, against budgets of its own (make one with `SAVE=/tmp/crowd.json DAYS=14 npm run balance`).
 - `npm run wonderlook -- fire bolt [--how pour,throw] [--tod 0.93] [--zoom 0.2] [--every 5] [--save village.json] [--at open|fields|village|wood]` films miracles used with a
   real mouse, a contact sheet each: `shots/wonder-<name>-<pour|throw>.jpg`. Look at day *and* night after any change.
-- `npm run handcheck -- [--only feed,guest,seam,horizon,follow,wall,ground,crowd,flick,rest,creature,small,house]` plays the places where the hand, the mouse and the view once disagreed, in 40 seconds, and says how each went (smoke section `slips`).
+- `npm run handcheck -- [--only feed,guest,seam,horizon,follow,wall,ground,crowd,flick,rest,creature,small,house,touch]` plays the places where the hand, the mouse and the view once disagreed, in under two minutes, and says how each went (smoke section `slips`).
   Run it after any change to `controls.ts`, `camera-rig.ts`, `hand.ts`, `physics.ts` or `throw.ts`.
 - `npm run buildshots` renders every building (home levels, work buildings, a site at three stages, Red homes) into `shots/buildings.png`, for reviewing building art.
 - `npm run petshots` renders every pet species at every growth stage into `shots/pets-growth.jpg` (3×3), for reviewing pet art.
@@ -418,7 +418,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     - Rendering: a 2×2 building is drawn at its centre, ×1.55. The great lodge gets a compound (palisade of pointed stakes, carved gate with a banner, fire pit and drying rack; a plain ring when far away). A great lodge always has its 5×5 to itself, so the yard never overlaps anything.
   - **LOD.** Close, middle and far models by distance from the camera. Empty instanced meshes are hidden, since they would still cost a draw call.
 - **The mouse is Black & White 2's** (its manual: https://archive.org/stream/manual_BLACK_AND_WHITE_2/BLACK_AND_WHITE_2_djvu.txt). A right click never does anything to the world. Smoke section `buttons` tries every button on everything and checks no land height changes.
-  - Left is the hand or the tool: click picks up and keeps, click puts down, click as it swings throws, press-pull-release carries, hold gathers or pours; on open ground it lays the hand down, on a home or the Hearth a click knocks; rub the creature to stroke, swipe hard to slap.
+  - Left is the hand or the tool: click picks up and keeps, click puts down, click as it swings throws, press-pull-release carries, hold gathers or pours; on open ground it lays the hand down, on a home or the Hearth a click knocks; stroke the creature gently, swing swiftly to slap.
   - Right-drag moves the land, a double right-click flies there. Middle-drag turns and tilts. Hold G to draw. Keys: 1 Hand, 2 Build, 3 Totem, 4 Water, 5 Festival, 6 to 8 the gifts; Esc and Backspace empty the hand or go back to it.
   - Presses are timed by the event's own clock (`stamp`), so a slow frame can't turn a click into a hold.
 - **Reshaping is off** (`RULES.shaping` in `balance.ts`): `inPlay(id)` in `defs.ts` keeps its tools, blessings, drawn shapes and creature tricks out of the bar, Help and quests. Older saves keep their land exactly.
@@ -446,7 +446,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     Pointing at a building, an empty hand goes to the very spot, wall or roof (`roof()` gives the spot and how high the building is); a laden one goes above it.
     A laden hand goes straight up instead. On the creature its arm comes in from the side, clear of the face. Judge it over land with `playlook hand` (positive "under by" is buried), never only in mid-air with `handlook`.
   - **Things you do with it** (phase 20, as in Black & White 2): pull up trees and rocks (a tug, then roots and clods), scoop food and wood from the
-    store's piles, hold a blessing as a ball of light and pour it (hold the button) or throw it, rub the pet to stroke it, swipe hard to slap.
+    store's piles, hold a blessing as a ball of light and pour it (hold the button) or throw it, stroke the pet gently, swing swiftly to slap it.
     What you carry swings on its weight (`swing.ts`).
   - **Drawing blessings** (phase 23): hold G and draw. Water is a zigzag or a spiral, Festival a star, a loop is Heal or Fire, a W Shield or Lightning, a peak Verdant or Meteor (which of the two depends on the god; Level a square, when shaping is on).
     - `gesture.ts` compares the stroke, evened out and turned level, with every way of drawing each shape (the "$1" method) and with lookalikes that mean nothing.
@@ -498,7 +498,8 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **Terrain triangles are split along B–D** ((x+1,z)→(x,z+1)) everywhere: the mesh, `hAt`, `surfaceY` and Rapier. A test checks the Rapier surface equals `surfaceY`.
 - **Water physics.** Bodies below `WATER_Y` get buoyancy and heavy damping, so they bob up. The first contact makes a splash. Villagers who land in water become swimmers and paddle to shore (sim `swimPlan`).
 - **The pet** follows the prototype's B&W2-style rules.
-  - **What the hand meant** is worked out in one place, `input/touch.ts`: one straight pass off its body is a slap at any ordinary speed, to and fro is a stroke, a bare click is a pat (friendly, teaches nothing).
+  - **What the hand meant** is worked out in one place, `input/touch.ts`, by Black & White 2's rule (its manual: "slowly up and down his body to stroke him", "swiftly move the Hand left to right, as if slapping him"): **speed decides**. Moved gently it strokes, each swift swing across it is a slap there and then, to and fro or not, and a bare click is a pat (friendly, teaches nothing).
+    All of it is measured in the creature's own size on the screen, a swing may set out from the ground beside it (`BESIDE`), and nothing purrs in the first `STROKE_AFTER` ms. More smacks on one press count for less. `handcheck -- --only touch` plays twelve ways of touching it at six sizes: run it after any change.
     Each act can be taught once (`Pet.told`). The sign over its head shows what it just did and drains over the time left to teach it.
   - **Growing up** comes from care, banked up to a limit (`BALANCE.petAge`, `petCare`, `petCareMost`): about two hours looked after, four left alone. No fuss or feast hurries it.
   - It takes only what touches it, and nothing when full (`petFull`). Food held out over it is eaten from the hand (`handFed` in main). Told to stay, it keeps to its rope.
@@ -508,7 +509,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **It takes its time** (the user: it "seems to run about doing stuff constantly too really quickly"). After each thing it does it stands about for `petCalm` seconds (`Pet.calm`), which is when its idle movements show. It sleeps 30 to 60 s,
     and lies down, dances and stands only where its whole body has room (`openGround`, `ROOM` by stage), never half inside a home. The leash cuts a rest short.
   - It walks round buildings (`roundabout`, `BULK` by stage, `girthOf` in village.ts), squeezes through tight gaps and stops at a wall it can't pass. Its pen is open to it.
-  - With the Hand: rub the pet to stroke, swipe hard to scold. It's never picked up, but sweeping the open hand through it nudges it, and it's a kinematic ball in physics, so thrown things bounce off it.
+  - With the Hand: stroke it gently, or swing swiftly across it to slap. It's never picked up, but sweeping the open hand through it nudges it, and it's a kinematic ball in physics, so thrown things bounce off it.
   - Leash: Free / Follow (walks to `sim.handGround`, set each frame from the hover point) / Stay / Send (pick a spot).
   - Monkey mischief flings villagers through a `launch` event that physics flies. Those landings are `quiet` and don't count as the player's throws.
   - New worlds open the choose screen after the help.

@@ -190,7 +190,7 @@ describe('teaching by touch', () => {
     sim.drain();
     sim.stroke(1.5);
     expect(P.w.plant).toBeCloseTo(w);
-    expect(sim.drain()).toContainEqual({ k: 'lesson', habit: 'plant', good: true });
+    expect(sim.drain()).toContainEqual(expect.objectContaining({ k: 'lesson', habit: 'plant', good: true }));
   });
 
   it('keenness runs from never to always, with a new pet in the middle', () => {

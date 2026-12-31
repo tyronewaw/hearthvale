@@ -865,7 +865,7 @@ export function teach(c: PetCtx, good: boolean, how = 1): Habit | null {
     P.told = S.t;
     if (P.act?.id === recent && P.act.ph === 'do') P.act.taught = true; // (one it is only setting out to do is a new lesson)
   }
-  if (recent) c.emit({ k: 'lesson', habit: recent, good });
+  if (recent) c.emit({ k: 'lesson', habit: recent, good, was: P.w[recent], now: taught(P, recent, good, how) });
   if (good) {
     care(P, 3 * how);
     P.love = Math.min(100, P.love + 8 * how);
@@ -880,14 +880,14 @@ export function teach(c: PetCtx, good: boolean, how = 1): Habit | null {
       P.last = null;
     }
   } else {
-    P.love = Math.max(0, P.love - (recent === 'mischief' ? 2 : 7));
+    P.love = Math.max(0, P.love - (recent === 'mischief' ? 2 : 7) * Math.min(1, how));
     spark(c, P.x, P.y, 'puff', 3);
     sfx(c, 'scold');
     petVoice(c, 'sad');
     if (recent) {
       P.w[recent] = taught(P, recent, false, how);
       P.last = null;
-    } else if (unfair) toast(c, `${P.name} looks hurt. It wasn't doing anything wrong`);
+    } else if (unfair && how >= 1) toast(c, `${P.name} looks hurt. It wasn't doing anything wrong`);
   }
   if (P.act && P.act.id === 'sleep') P.act = P.act.ph === 'do' ? { ...P.act, step: 1, t: BALANCE.petRise[P.stage]! } : null;
   return recent;

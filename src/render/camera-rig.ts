@@ -153,12 +153,15 @@ export class CameraRig {
     if (this.roofs) {
       // (it looks ahead along its own way, or a quick turn beside a tall house brings it into the thatch before it has risen)
       const p = this.camera.position, W = this.eyeWas, mx = wd(W.x, p.x), mz = wd(W.z, p.z), m = Math.hypot(mx, mz), far = Math.min(AHEAD.most, (m / Math.max(dt, 0.001)) * AHEAD.time);
-      let roof = this.roofs(p.x, p.z);
+      const here = this.roofs(p.x, p.z);
+      let roof = here;
       if (m > 1e-4) for (let k = 1; k <= 4; k++) roof = Math.max(roof, this.roofs(p.x + (mx / m) * far * (k / 4), p.z + (mz / m) * far * (k / 4)));
       W.x = p.x;
       W.z = p.z;
-      const want = Math.max(0, roof + 0.3 - (p.y - this.lift));
+      const flat = p.y - this.lift, want = Math.max(0, roof + 0.3 - flat);
       this.lift += (want - this.lift) * (1 - Math.exp(-dt * 6));
+      // (rising gently is for the eye's comfort, but it is never let into the straw, however late it saw it coming)
+      this.lift = Math.max(this.lift, here + 0.12 - flat);
       if (this.lift < 0.002) this.lift = 0;
       this.apply();
     }
