@@ -63,6 +63,9 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 
   - phase 31: prayer as a choice (road map 19): a banner by the Hearth calls people from their work to pray. See *Prayer as a choice*.
 
+  - phase 32: quests in any order (road map 15), and a Hearth that shows what you are (road map 6): a lily pool for a kind god, black glass for a cruel one. See *The Hearth shows what you are*.
+  - phase 33: smooth at a thousand people (road map 5). See *Big villages*; `npm run crowd` fails when a big village gets slow.
+
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
 ## Commands
@@ -70,7 +73,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, rival, tiers, pwa, update, slips, prayer, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, rival, tiers, pwa, update, slips, prayer, hearth, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow. Each section has a browser of its own: in one, they share one software graphics card and a page can wait two minutes for another's pictures.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -83,6 +86,8 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `node scripts/icons.mjs` regenerates `public/icons/*.png` from `scripts/hut.webp` (made by `uiart`).
 - `npm run perf` checks draw calls and triangles against the budgets on every tier at three zooms (`--parts` breaks them down), with a grown village, and a wide planet from its furthest out too (`--small`, `--seed 7`).
   `--save crowd.json` measures a big village instead, against budgets of its own (make one with `SAVE=/tmp/crowd.json DAYS=14 npm run balance`).
+- `npm run crowd` grows a village of about a thousand (or `-- --save yours.json`), checks what is drawn on every tier and times the game's work: 70 s. Run it after touching the sim's
+  step, `villagers.ts`, `casters.ts` or anything drawn in numbers.
 - `npm run wonderlook -- fire bolt [--how pour,throw] [--tod 0.93] [--zoom 0.2] [--every 5] [--save village.json] [--at open|fields|village|wood]` films miracles used with a
   real mouse, a contact sheet each: `shots/wonder-<name>-<pour|throw>.jpg`. Look at day *and* night after any change.
 - `npm run handcheck -- [--only feed,guest,seam,horizon,follow,wall,ground,crowd,flick,rest,creature,small,house,banner]` plays the places where the hand, the mouse and the view once disagreed, in 40 seconds, and says how each went (smoke section `slips`).
@@ -98,7 +103,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   - `npm run foodlook -- [store door hand far field ages reap carry shoot over] --save village.json|new [--food 0] [--at x,y] [--yaw 1.8]` → `shots/food-*.jpg`: hunger and harvest, from the sunny side and from in front.
   - `npm run handlook -- [pose …] --view game,top,palm,thumb,close,front,nails [--god -1|1] [--power 1]` → `shots/hand.jpg`
   - `npm run playlook -- [hand stroke slap leash grab tree store gather gatherfilm palm knock crowd reach miracles draw folk nature]` (`gather --what tree,rock,grain,wood --belief 200 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
-  - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night] [--same] [--grow 0..5 [--red]] [--site farm [--red]] [--lod 1|2]` (`--same` compares sizes; `--grow` shows a home turning into the next, `--site` a work building going up, `--lod` the lighter models)
+  - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night] [--same] [--grow 0..5 [--red]] [--site farm [--red]] [--lod 1|2] [--nature [--gods 1,-1,0.3]]` (`--nature` shows the Hearth of gods of each kind, `--same` compares sizes; `--grow` shows a home turning into the next, `--site` a work building going up, `--lod` the lighter models)
 - The test rack is `rack.html` (`src/rack/`): any creature, any movement, slow motion, close-ups. `node scripts/racksite.mjs [folder]` builds it as a site of its own.
 - `npm run voicesheet` rewrites the villager voice sheet (`voices/`) from `src/audio/voice-lines.json`; `npm run voices -- <zip or folder>` turns recordings (the user's, or `scripts/voicegen/` output) into game clips.
 - `npm run voicepreview` strings the clips together as the game plays them, for listening: `shots/voices-preview.mp3` (villagers) and `shots/pet-<kind>.mp3` (each pet's sounds at young pitch, then some at baby and grand pitch).
@@ -149,7 +154,7 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
               habit-weighted action choice, species help/mischief, tricks, stages, leash, droppings,
               petCatch (trees dropped on it are snacks, gently dropped villagers are playmates)
   miracles.ts the eight miracles: cost, rest, pouring (`startPour`/`stepPour`/`endPour`), thrown (`burst`), and what is left standing or on its way (`stepMiracles`)
-  nature.ts   how good or evil you are: a slow scale with inertia, and the gifts it opens (`stepTier`)
+  nature.ts   how good or evil you are: a slow scale with inertia, the gifts it opens (`stepTier`), and how far the Hearth has changed (`bloom`)
   blessings.ts the older effects some miracles and the creature's tricks still use
   quests.ts   the quest chain (prototype's 13 + pen + tricks), stable ids, remapQuest() for older saves
   migrate.ts  migrateV2(): the prototype's 64² save set into a cleared basin at the planet's centre
@@ -239,7 +244,7 @@ scripts/smoke.mjs  Playwright smoke test
 scripts/creatures/ sculpt.py (the clay kit), creatures.py (ape.py, ram.py, hen.py, chick.py, cock.py, muzzle.py, body.py, hair.py), hand.py, and the villagers: folk.py
               (human.py the base body, people.py ours, wardrobe.py + cloth.py clothes, tresses.py hair, gear.py + grip.py tools and hands, bake.py)
 design/sheets/ the 2D character sheets the models are held to
-scripts/buildings/ carpentry.py (the building kit), thatching.py (straw, daub, timber), homes.py, workplaces.py, clay.py (the Red tribe's), parts.py (what they share), buildings.py, textures.py
+scripts/buildings/ carpentry.py (the building kit), thatching.py (straw, daub, timber), homes.py, workplaces.py, hearthside.py (what comes up round the Hearth), clay.py (the Red tribe's), parts.py (what they share), buildings.py, textures.py
 legacy/       the 2D prototype (design reference; do not edit)
 ```
 
@@ -346,7 +351,8 @@ legacy/       the 2D prototype (design reference; do not edit)
   - A tree makes way for the camera only if it really covers the middle of the picture, and goes from the top down.
   - Trees sink away in the last of the haze (`hazeAt` in `foliage.ts`, the bend included), so none stands on the planet's edge as a pale cut-out.
   - Slow work (shore distance, worn paths, borders) is a generator given a little time each frame (`spread.ts`). `stage.mjs` stops the clock, so there it all runs at once.
-  - `GameRenderer.warm()` draws everything once behind the loading screen, hidden things included, so no shader is built in mid-game. A new material must exist by then; a new creature goes through `prepare`.
+  - `GameRenderer.warm()` draws everything once behind the loading screen, hidden things included, so no shader is built in mid-game. A new material must exist by then; a new creature goes through `prepare`,
+    and `shadowStub()` stands in for its shadow. Copies that will have colours need them from the start (`coloured()`), or the first farm or harvest builds a shader. Every smoke page checks this as it closes (`lateOnes`).
 - **Hashes are unsigned.** `hash2` returns a uint32, so always shift it with `>>>`, never `>>`. A signed shift makes negative indices into palette arrays.
 - **Day/night timing** follows the prototype: night before 0.2 and after 0.81 (`nightF`). The sun rises at 0.245 and sets at 0.765, and its light fades to zero at the horizon, so the swap to the moon is invisible.
 - **What you see in the sky** (phase 24, `sky.ts` and `SKY_GLSL`). The key light and the bodies you see are separate: light never comes from below 17° (`LIGHT_LOW`),
@@ -383,6 +389,8 @@ legacy/       the 2D prototype (design reference; do not edit)
     sets how fast prayer power gathers, how much can be held and how mighty miracles are. The village asks for what it lacks (`WANTS`, flags in the HUD).
 - **Homes grow in seven steps** (`BN`: tiny tent for one, tepee, small hut, medium hut, large house, longhouse, great lodge). The land sets how far a home could go
   (`Home.land`, `BTH`), its people have to want the room (`homeNeeds`) and work it up (`homeWork`), carrying the timber themselves.
+- **Big villages: the work of a second is shared out.** Each job done once a second has a step of its own (`turn(k)` in `sim.tick`); a new one takes a number of its own too, or they pile up
+  and one step in eleven catches. `land.ts` adds up feelings from ready-made brushes. `shadeWhere()` leaves a mesh out of every shadow map none of its copies' shadows fall in: give it to anything that `castsShadow`.
 - **Big villages.** `casters.ts` culls shadow casters per shadow map, far homes and people drop detail, only `festFire` people dance at the Hearth
   and visits thin out over `visitFull`, so nearly 2,000 people still draw and step quickly.
 - **Safe worlds.** `openSave` tries a world for a moment before trusting it. An older version's save is kept before it's changed, two good copies
@@ -493,6 +501,13 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **A god with a nature** (phase 20). `S.nature` runs −1 (mischievous) to 1 (kind). Gifts, blessings and strokes raise it; throws, slaps and scaring
   people lower it (`nudgeNature`, `BALANCE.nature*`). It changes the hand (gold and glowing, or dark with ember cracks), the colour
   of the light (`post.ts`) and how villagers greet the hand (cheering, or cowering). The pet's own habits colour its coat. A kind god impresses the Red tribe more; a mischievous one is built for faster. The two voices comment on it, one at a time.
+- **The Hearth shows what you are** (phase 32, `bloom` in `nature.ts`, `BALANCE.hearth`; drawn on `design/sheets/hearthside.webp`; design in the project's `plan/brief/hearth.md`). Nobody builds it: a kind god's fire gets a spring, lilies
+  and moss inside the ring of stones; a cruel god's gets scorched ground and spines of black glass that rise past the eaves.
+  - It is all in the Hearth's own model, so it costs no draw call. Each vertex has a `sprout`: the moment (0 to 1) it comes up, below nothing for the cruel side, and `AWAY` (0.99) for what is there from the start and sinks when the spring comes
+    (seats, drum). `m.growing(moment)` sets it in `scripts/buildings`; the shader (`SPROUT` in `surfaces.ts`) compares it with `uBloom`, which follows your nature over 40 s and is right at once in a world just opened.
+  - The fire stays the light of the place on both sides. The painted night light on the ground lies below pool and scorched floor, or it washes them grey-green.
+  - People sit nearer to the water and stay longer; they keep back from the glass and don't linger (`fireside`, `besideFire`). The Red Hearth is none of your doing.
+  - `npm run sparks -- spring spines` looks for broken pixels in both; smoke section `hearth`.
 - **Loved or feared** (phase 25). Every villager has `lean` (-1 dread to 1 love) beside `bel`; `feeling(v)` (`belief.ts`) is the two together, and what everything else reads.
   - Wonders, gifts and help lean people to love (`awe(..., lean)`); throwing people, boulders, wrecked homes and hurled miracles to dread (`harm`). Both believe, and both give prayer power;
     dread fades 1.5 times as fast. Robots check it's fair: `STYLE=kind|wicked|mixed|cruel|idle npm run balance`. Cruelty alone must never beat doing nothing.
@@ -622,7 +637,9 @@ legacy/       the 2D prototype (design reference; do not edit)
   low 145 / 1.1M (raised in phase 19: grass, leaf-card trees and a finer terrain mesh; the game is PC-only and the user's GPU is an RX 7900 XTX).
   - phase 29: a wide planet has more chunks in view, so it may use more calls (`WIDE`: +45 / +90 / +115) but no more triangles. At its furthest out: high 1.65M (301 calls), medium 1.08M (275), low 1.08M (265).
   - phase 31: the probe now calls the village to prayer first, the busiest it gets. High 0.94–1.75M (217–297 calls), medium 0.64–1.21M (182–269), low 0.63–1.09M (157–259).
-    With 965 people, 222 of them praying: high 353 calls at the most, just at its limit. Those at prayer lay their tools down, which is what keeps it there.
+    Those at prayer lay their tools down, which saves draws.
+  - phase 33 (`shadeWhere`): high 0.90–1.62M (211–289 calls), medium 0.64–1.15M (184–270), low 0.63–1.09M (159–260). With 966 people, 362 praying: high 3.1–4.3M (270–325 calls),
+    medium 2.3–3.2M (230–296), low 1.9–2.2M (193–284). A step of the game there: 4 ms at the most (99 in 100), it was 9.
   - live fixes (29 Dec, overlapping tree models): high 1.21–1.78M (172–221 calls); medium 0.76–1.04M (136–146); low 0.65–0.77M (95–129).
   - phase 22: high 1.05M–1.50M (174–201 calls) of 250 / 1.95M; medium 0.68–0.88M (131–139) of 180 / 1.2M; low 0.57–0.77M (84–129) of 145 / 1.1M. Trees take their light shape by true distance from the camera, height included.
     A village of 1,939 people (`--save`): high 3.2–4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.

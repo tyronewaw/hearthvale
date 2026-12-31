@@ -16,6 +16,7 @@ import { CHUNK, CHUNKS, N, SMALL, chunksRound, idx, season, tdist, tod, wd, wrap
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
 import { Buildings, homeYaw, scaleFor, type Plan } from './buildings';
+import { uBloom } from './surfaces';
 import type { CameraRig } from './camera-rig';
 import { Clouds } from './clouds';
 import { turnLeaves } from './particles';
@@ -35,6 +36,7 @@ import type { Pour } from '../sim/miracles';
 import { Nap } from './nap';
 import { Particles } from './particles';
 import { Post } from './post';
+import { shadowStub } from './creature';
 import { PetView } from './pets';
 import { Effects } from './effects';
 import { Border } from './border';
@@ -326,6 +328,11 @@ export class GameRenderer {
     return y;
   }
 
+  /** How far what comes up round our Hearth has come: -1 all glass, 0 nothing, 1 a full pool. */
+  get grown(): number {
+    return uBloom.value;
+  }
+
   /**
    * Where the pointer's ray first meets a building on its way to the land at `to`, wall or roof, and how high the building is there; or null.
    * The hand goes to the home it points at, not to the land behind it.
@@ -569,8 +576,26 @@ export class GameRenderer {
         back.push(() => (m.count = 0));
       }
     });
+    // (twice: the first time round three draws the shadows before it knows how many lights there are, and builds their shaders again for the next frame.
+    // The stand-ins for a creature still to come join the second, since those are the shaders it will ask for.)
+    const stand = shadowStub();
     this.paint();
+    this.scene.add(stand);
+    this.paint();
+    this.scene.remove(stand);
     for (const f of back) f();
+    this.scene.traverse((o) => void ((o as InstancedMesh).isInstancedMesh && !(o as InstancedMesh).instanceColor && this.plain.push(o as InstancedMesh)));
+    this.noteBuilt();
+  }
+  private built = new Set<string>();
+  private noteBuilt(): void {
+    for (const p of this.gl.info.programs!) this.built.add((p as unknown as { cacheKey: string }).cacheKey);
+  }
+  /** Those without colours of their own by then: given some later, they would need another shader. */
+  private plain: InstancedMesh[] = [];
+  /** How many shaders have been built since the loading screen went: each one is a frame that hangs. */
+  get late(): number {
+    return this.gl.info.programs!.filter((p) => !this.built.has((p as unknown as { cacheKey: string }).cacheKey)).length;
   }
 
   /** Build the shaders of something about to join the world. */
@@ -580,6 +605,8 @@ export class GameRenderer {
     const at = [o, this.rig.camera, this.scene] as const;
     const done = this.gl.extensions.has('KHR_parallel_shader_compile') ? this.gl.compileAsync(...at) : Promise.resolve(void this.gl.compile(...at));
     this.gl.setRenderTarget(was);
+    // (in the background, before it is shown: these hold nothing up)
+    this.noteBuilt();
     return done;
   };
 

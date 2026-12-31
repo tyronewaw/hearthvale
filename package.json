@@ -29,6 +29,7 @@
     "voices": "node scripts/voices.mjs",
     "voicepreview": "node scripts/voicepreview.mjs",
     "look": "node scripts/look.mjs",
+    "crowd": "node scripts/crowd.mjs",
     "hitches": "node scripts/hitches.mjs",
     "pops": "node scripts/pops.mjs",
     "sparks": "node scripts/sparks.mjs",

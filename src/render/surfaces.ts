@@ -5,13 +5,14 @@ import { bent } from './bend';
 import { markUniforms } from './border';
 import { groundUniforms } from './ground';
 import { extendShader } from './materials';
+import { skyUniforms } from './skycolour';
 
 /**
  * What a model's painted faces are made of. Buildings are plain coloured triangles; each vertex
  * also carries `surf` (u, v and one of these kinds, the K_ numbers in scripts/buildings/carpentry.py),
  * and `surfaced()` materials lay the painted textures over them (scripts/buildings/textures.py), with relief.
  */
-export const enum Surf { plain, straw, wood, stone, daub, flag, cloth, rings, wicker, pattern, glow, hide, rune }
+export const enum Surf { plain, straw, wood, stone, daub, flag, cloth, rings, wicker, pattern, glow, hide, rune, water, glass }
 /** Flags (Kit.addCloth): u runs out from the pole and v up the cloth, both 0 to 1. */
 export const CLOTH_SURF = Surf.flag;
 
@@ -135,9 +136,24 @@ export async function loadSurfaces(): Promise<void> {
 
 const CUT_VERTEX = 'varying float vCut;';
 
+/** What has come up round our Hearth by itself, -1 (all the glass a cruel god gets) to 1 (all the water of a kind one): `bloom` in sim/nature.ts, a little behind. */
+export const uBloom = { value: 0 };
+/** Parts made with `Model.growing` (scripts/buildings/carpentry.py) lie under the ground until their time, and only at a Hearth of ours. */
+const SPROUT_PARS = 'attribute float grow;\nuniform float uBloom;', SPROUT = /* glsl */ `
+if (grow != 0.0) {
+  bool away = grow > 0.97; // (what makes way for the spring)
+  float due = away ? 1.0 : 0.0;
+#ifdef USE_INSTANCING_COLOR
+  if (instanceColor.b > instanceColor.r - floor(instanceColor.r * 0.5) * 2.0) due = away ? 1.0 - clamp((uBloom - 0.05) / 0.10, 0.0, 1.0) : clamp((uBloom * sign(grow) - abs(grow) * 0.88) / 0.12, 0.0, 1.0);
+#endif
+  if (due <= 0.0) transformed = vec3(0.0, -1.0, 0.0);
+  else transformed.y -= (1.0 - due * due * (3.0 - 2.0 * due)) * (away ? 0.36 : grow > 0.0 ? 0.26 : 1.75);
+}`;
+
 /** The shadow of something still being built stops where the building does (see `builtTo` in buildings.ts). */
 export const builtDepth = extendShader(bent(new MeshDepthMaterial()), 'built', (sh) => {
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${CUT_VERTEX}`).replace('#include <begin_vertex>', `#include <begin_vertex>
+  sh.uniforms.uBloom = uBloom;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${CUT_VERTEX}\n${SPROUT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>${SPROUT}
 vCut = -9.0;
 #ifdef USE_INSTANCING_COLOR
   float built = floor(instanceColor.r * 0.5);
@@ -145,6 +161,141 @@ vCut = -9.0;
 #endif`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${CUT_VERTEX}`).replace('#include <map_fragment>', 'if (vCut > 0.0) discard;\n#include <map_fragment>');
 });
+
+/** GLSL: the lily pool of a kind god's Hearth and the black glass of a cruel one's (scripts/buildings/hearthside.py says what u and v are). */
+const GROWN_GLSL = /* glsl */ `
+uniform sampler2D uNoise;
+uniform vec3 uSkyTop, uSkyRim, uSun, uSunCol;
+uniform float uBloom;
+// the sky as still water or glass gives it back: rim, zenith and the sun's own blink
+vec3 grownSky(vec3 r, float tight) {
+  return mix(uSkyRim, uSkyTop, smoothstep(0.0, 0.65, r.y)) * smoothstep(-0.5, 0.05, r.y) + uSunCol * min(pow(max(dot(r, uSun), 0.0), tight), 1.0) * step(0.0, uSun.y) * 1.3;
+}
+// springs well up here, between the stones
+const vec3 WELLS[5] = vec3[5](vec3(-0.768, 0.164, 0.0), vec3(0.541, 0.569, 2.1), vec3(-0.481, 0.620, 4.0), vec3(0.778, 0.102, 1.2), vec3(-0.46, 0.02, 3.1));
+float grownRipple(vec2 p) {
+  float h = (texture2D(uNoise, p * 0.55 + uTimeC * vec2(0.021, 0.013)).r + texture2D(uNoise, p.yx * 0.95 - uTimeC * vec2(0.030, 0.017)).g - 1.0) * 0.016;
+  for (int i = 0; i < 5; i++) {
+    float d = distance(p, WELLS[i].xy);
+    h += sin(d * 58.0 - uTimeC * 4.6 + WELLS[i].z) * exp(-d * 6.5) * 0.0060;
+  }
+  return h;
+}
+// cushions of moss: dark in its hollows, bright at its tips, and it creeps over the stone with a ragged edge
+void grownMoss(vec2 p, inout vec3 col) {
+  float fine = texture2D(uNoise, p * 5.3).g, tuft = texture2D(uNoise, p * 1.7 + 0.2).r, thick = pow(clamp(col.b / max(col.g, 1e-4), 0.0, 1.0), 0.4545);
+  float up = thick - 0.5 + (tuft - 0.5) * 0.34 + (fine - 0.5) * 0.62;
+  if (up < 0.0) discard;
+  float shade = max(col.g, 0.0) / 0.52;
+  col = mix(vec3(0.050, 0.085, 0.014), vec3(0.235, 0.330, 0.058), smoothstep(0.30, 0.72, fine * 0.65 + tuft * 0.45)) * mix(vec3(0.74, 0.66, 0.60), vec3(1.0), smoothstep(0.0, 0.16, up)) * shade;
+}
+void grownWater(vec2 p, vec3 at, inout vec3 col, inout vec3 glow) {
+  vec3 toEye = normalize((vec4(-at, 0.0) * viewMatrix).xyz);
+  if (p.x > 12.0) { grownMoss(p, col); return; }
+  if (p.x > 3.0) {
+    // falling: a clear thread, streaked white as it goes
+    float x = p.x - 4.5, run = texture2D(uNoise, vec2(x * 0.35 + p.y * 0.03, p.y * 0.28 - uTimeC * 0.42)).g;
+    float white = smoothstep(0.42, 0.66, run + 0.16 * abs(x));
+    if (run + 0.30 * (0.5 - abs(x)) < 0.44) discard; // it parts into threads
+    col = mix(vec3(0.22, 0.52, 0.52), vec3(0.88, 0.96, 0.95), 0.25 + 0.7 * white);
+    glow = uSkyRim * 0.10;
+    return;
+  }
+  // it wells up at the springs first, and the puddles run together
+  float reach = 9.0;
+  for (int i = 0; i < 5; i++) reach = min(reach, distance(p, WELLS[i].xy));
+  reach += (texture2D(uNoise, p * 0.9 + 0.3).r - 0.5) * 0.30 - uBloom * 2.4;
+  if (reach > 0.0) discard;
+  const float e = 0.012;
+  float h = grownRipple(p), px = length(fwidth(p));
+  vec2 slope = vec2(grownRipple(p + vec2(e, 0.0)) - h, grownRipple(p + vec2(0.0, e)) - h) / e * smoothstep(0.05, 0.008, px);
+  // how far it is to the nearest dry thing: the stones outside, the fire's bed, the shelter's kerb
+  float shore = min(min(0.90 - length(p), length(p - vec2(0.0, 0.40)) - 0.385), abs(p.x) < 0.58 ? p.y + 0.12 : 9.0);
+  shore = min(shore, -reach);
+  float deep = smoothstep(0.0, 0.14, shore);
+  col = mix(vec3(0.180, 0.440, 0.350), vec3(0.070, 0.335, 0.300), deep);
+  // sunlight in a net on the bottom
+  float net = 1.0 - abs(texture2D(uNoise, p * 0.9 + slope * 0.10 + uTimeC * 0.020).r - texture2D(uNoise, p.yx * 0.9 - uTimeC * 0.017 + 0.3).r) * 5.5;
+  col += vec3(0.10, 0.17, 0.13) * pow(max(net, 0.0), 3.0) * (0.35 + 0.65 * (1.0 - deep));
+  // where a spring comes up the water stands a little, and is white with fine bubbles
+  for (int i = 0; i < 5; i++) {
+    float d = distance(p, WELLS[i].xy) + (texture2D(uNoise, p * 3.0 + uTimeC * 0.10).b - 0.5) * 0.05;
+    col = mix(col, vec3(0.86, 0.97, 0.94), smoothstep(0.055, 0.0, d) * (0.40 + 0.2 * sin(uTimeC * 3.0 + WELLS[i].z)));
+  }
+  float lace = smoothstep(0.018, 0.0, shore + (texture2D(uNoise, p * 1.6 + uTimeC * 0.012).g - 0.5) * 0.045);
+  col = mix(col, vec3(0.90, 0.97, 0.95), lace * 0.22) * mix(0.45, 1.0, smoothstep(0.0, 0.012, shore));
+  vec3 wn = normalize(vec3(-slope.x, 1.0, -slope.y));
+  float fres = 0.03 + 0.97 * pow(max(1.0 - max(dot(wn, toEye), 0.0), 0.0), 4.0);
+  glow = grownSky(reflect(-toEye, wn), 260.0) * fres;
+  // the fire lies broken on it: where the ray that leaves the water towards you came from, seen from the pool itself
+  vec3 wx = (vec4(dFdx(at), 0.0) * viewMatrix).xyz;
+  vec2 px2 = dFdx(p), turn = vec2(dot(px2, wx.xz), px2.x * wx.z - px2.y * wx.x);
+  turn /= max(length(turn), 1e-6);
+  vec2 eye = vec2(turn.x * toEye.x + turn.y * toEye.z, turn.x * toEye.z - turn.y * toEye.x);
+  vec3 back = reflect(-vec3(eye.x, toEye.y, eye.y), normalize(vec3(-slope.x * 1.6, 1.0, -slope.y * 1.6)));
+  vec2 q = vec2(0.0, 0.40) - p, way = back.xz / max(length(back.xz), 1e-4);
+  float along = dot(q, way), high = along * back.y / max(length(back.xz), 1e-4) - 0.12, aside = abs(q.x * way.y - q.y * way.x);
+  float blaze = step(0.0, along) * smoothstep(0.62, 0.05, high) * smoothstep(0.15 - 0.13 * clamp(high, 0.0, 1.0), 0.02, aside);
+  glow += mix(vec3(1.0, 0.36, 0.05), vec3(1.0, 0.70, 0.28), blaze) * blaze * (0.13 + 0.62 * uLit);
+  col *= 1.0 - blaze * 0.45;
+  col *= 1.0 - 0.72 * uLit * exp(-max(distance(p, vec2(0.0, 0.40)) - 0.36, 0.0) * 4.0); // (dark water takes little of the firelight itself)
+  // and it is never quite dark
+  glow += vec3(0.02, 0.40, 0.30) * uLit * (0.34 + 0.55 * (1.0 - deep) + 0.7 * pow(max(net, 0.0), 3.0));
+  glow += vec3(1.0, 0.44, 0.10) * uLit * exp(-max(distance(p, vec2(0.0, 0.40)) - 0.36, 0.0) * 9.0) * smoothstep(0.35, 0.75, net + slope.y * 6.0) * 0.8;
+  col *= 1.0 - fres * 0.8;
+}
+// cracks that branch: x in the heart of one, y the heat that spreads from it (the edges between scattered stones, drawn askew)
+vec2 grownVeins(vec2 p, float w) {
+  p += (vec2(texture2D(uNoise, p * 0.21).r, texture2D(uNoise, p.yx * 0.21 + 0.4).g) - 0.5) * 1.1;
+  vec2 cell = floor(p), f = p - cell;
+  float f1 = 9.0, f2 = 9.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 g = vec2(float(i), float(j)), c = cell + g;
+    vec2 o = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 437.585);
+    float d = distance(f, g + 0.1 + 0.8 * o);
+    if (d < f1) { f2 = f1; f1 = d; } else f2 = min(f2, d);
+  }
+  // each runs out somewhere: wide where the ground has parted, and nothing at its tips
+  float open = smoothstep(0.36, 0.64, texture2D(uNoise, p * 0.13 + 0.13).b), d = f2 - f1, wide = w * (0.25 + 1.6 * open), soft = min(fwidth(p.x) + fwidth(p.y), 0.5) + 1e-4;
+  // (from afar a crack is thinner than a pixel, and only the heat of it is left)
+  return vec2(smoothstep(wide + soft, wide - soft * 0.5, d) * smoothstep(0.0, 0.25, open) * smoothstep(5.0, 1.2, soft / max(wide, 1e-3)), exp(-d * 9.0) * open);
+}
+void grownGlass(vec2 p, vec3 at, inout vec3 col, inout vec3 glow) {
+  float beat = 0.82 + 0.18 * sin(uTimeC * 1.3 + p.x * 7.0 + p.y * 5.0);
+  vec3 ember = vec3(1.0, 0.30, 0.035), heart = vec3(1.35, 0.72, 0.20);
+  float woken = smoothstep(0.06, 0.45, -uBloom); // it is black and cold at first
+  if (p.x > 10.0) {
+    // charred stone, and the scorched ground between
+    bool ground = p.x > 18.0;
+    // the scorch creeps outwards from the fire
+    if (ground && length(p - vec2(21.5, 0.40)) + (texture2D(uNoise, p * 0.8).r - 0.5) * 0.5 > -uBloom * 3.2) discard;
+    vec2 v = grownVeins(p * (ground ? 3.1 : 3.6), ground ? 0.024 : 0.021);
+    float ash = texture2D(uNoise, p * 1.3).g;
+    col *= 0.45 + 1.1 * ash;
+    // grey ash has drifted over it in places
+    col = mix(col, vec3(0.115, 0.100, 0.092), smoothstep(0.52, 0.70, texture2D(uNoise, p * 0.55 + 0.7).r) * (ground ? 0.6 : 0.35));
+    col = mix(col, vec3(0.012, 0.009, 0.008), v.x);
+    glow = (mix(ember, heart, v.x * 0.22) * v.x * 0.95 + ember * v.y * 0.09) * beat * woken;
+    return;
+  }
+  vec3 n = normalize(cross(dFdx(at), dFdy(at))), wn = normalize((vec4(n, 0.0) * viewMatrix).xyz), toEye = normalize((vec4(-at, 0.0) * viewMatrix).xyz);
+  // the break in it is never quite flat: shallow shells, like the inside of a mussel
+  float shell = texture2D(uNoise, p * vec2(0.12, 0.9)).r;
+  wn = normalize(wn + (vec3(shell, texture2D(uNoise, p.yx * 0.8).g, texture2D(uNoise, p * 0.6 + 0.4).b) - 0.5) * 0.34);
+  float facing = max(dot(wn, toEye), 0.0), fres = 0.075 + 0.925 * pow(max(1.0 - facing, 0.0), 4.0);
+  vec3 sky = grownSky(reflect(-toEye, wn), 60.0);
+  glow = mix(vec3(dot(sky, vec3(0.3, 0.5, 0.2))), sky, 0.35) * fres * 0.75; // (smoky glass: it greys whatever it gives back)
+  // violet where the light gets a little way in, at the thin edges
+  col = mix(col, vec3(0.060, 0.052, 0.070), pow(max(1.0 - facing, 0.0), 2.0) * 0.8);
+  float low = smoothstep(0.85, 0.10, fract(p.y / 4.0) * 4.0 - 0.5 + (shell - 0.5) * 0.7); // hot at its root, cold at its tip
+  // its edges are where the light catches: hard, thin and pale
+  float across = fract(p.x), rim = min(across, 1.0 - across), edge = smoothstep(max(0.055, fwidth(p.x) * 0.9), 0.0, rim);
+  glow *= vec3(1.08, 1.0, 0.86);
+  col *= vec3(1.05, 1.0, 0.80);
+  glow += (vec3(0.045, 0.043, 0.040) + (dot(uSunCol, vec3(0.10)) * vec3(1.0, 0.95, 0.86) * smoothstep(0.0, 0.9, dot(wn, uSun)) + dot(uSkyTop, vec3(0.16))) * smoothstep(0.40, 0.66, shell)) * edge * smoothstep(0.6, 0.2, fwidth(p.x));
+  vec2 v = grownVeins(vec2(p.x * 0.72, p.y * 2.6), 0.034);
+  glow += (mix(ember, heart, v.x * 0.26) * v.x * 1.05 + ember * v.y * 0.13) * beat * low * woken;
+}`;
 
 /**
  * Give a vertex-coloured material the texture of what each face is made of (needs `surf`). With
@@ -156,11 +307,12 @@ export function surfaced<T extends Material>(m: T, tribe = false): T {
     sh.uniforms.uTimeC = groundUniforms.uTime;
     sh.uniforms.uSurf = uSurf;
     sh.uniforms.uLit = uLit;
+    if (tribe) Object.assign(sh.uniforms, { uBloom, uNoise: groundUniforms.uNoise, uSkyTop: skyUniforms.uTop, uSkyRim: skyUniforms.uHorizon, uSun: skyUniforms.uSun, uSunCol: skyUniforms.uSunCol });
     sh.uniforms.uLand = groundUniforms.uLand;
     sh.uniforms.uCursor = markUniforms.uCursor;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
 attribute vec3 surf;
-${tribe ? 'attribute float tint;' : ''}
+${tribe ? `attribute float tint;\n${SPROUT_PARS}` : ''}
 uniform float uTimeC;
 varying vec2 vSurfUv;
 varying float vFold;
@@ -198,7 +350,7 @@ ${tribe ? `  float built = floor(instanceColor.r * 0.5);
     }
   }` : '  vColor.rgb *= instanceColor.rgb;'}
 #endif`)
-      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>${tribe ? SPROUT : ''}
 vSurfUv = surf.xy;
 vSurfK = surf.z;
 vFold = 0.0;
@@ -222,7 +374,7 @@ varying float vFold;
 flat varying float vSurfK, vHouse;
 flat varying vec2 vSoul;
 varying vec3 vTribe;
-${tribe ? 'varying float vCut;' : ''}
+${tribe ? `varying float vCut;\n${GROWN_GLSL}` : ''}
 vec2 surfSlope = vec2(0.0);
 float surfRelief = 0.0;
 vec3 surfGlow = vec3(0.0);`)
@@ -276,7 +428,9 @@ ${tribe ? '  if (vCut > -1.0 && vCut > texture(uSurf, vec3(vSurfUv * 0.5, 0.0)).
       // by day, a little of the floor shows
       diffuseColor.rgb *= 1.0 + 1.6 * smoothstep(0.35, 0.0, vSurfUv.y);
     }
-${tribe ? `    // the working edge: straw and timber freshly cut, and pale all through
+${tribe ? `    if (k == 13) grownWater(vSurfUv, -vViewPosition, diffuseColor.rgb, surfGlow);
+    if (k == 14) grownGlass(vSurfUv, -vViewPosition, diffuseColor.rgb, surfGlow);
+    // the working edge: straw and timber freshly cut, and pale all through
     if (vCut > -1.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.45, 0.22), 0.75 * smoothstep(-0.11, -0.02, vCut));` : ''}
     // under a feared god everything is sooty and faded, worst down by the ground; what is about to fall is lit red
     float soot = clamp(-vSoul.x * 1.25 - 0.1, 0.0, 1.0);

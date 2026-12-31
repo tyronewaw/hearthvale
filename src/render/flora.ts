@@ -3,7 +3,7 @@ import { hash2 } from '../sim/rng';
 import { sizeOf } from '../sim/village';
 import { CHUNK, CHUNKS, N, SMALL, chunkOfTile, chunksRound, idx, wd, type State } from '../sim/world';
 import { barkDepth, boulderGeo, castsLeafShadow, flowerGeo, foliageMaterials, setBare, setTreeSwap, treeShapes } from './foliage';
-import { shadeBetween } from './casters';
+import { castUnseen, shadeWhere } from './casters';
 import { castsShadow } from './materials';
 import type { Quality } from './quality';
 import type { GroundMaps } from './ground';
@@ -165,7 +165,7 @@ export class Flora {
       m.count = 0;
       m.visible = false;
       scene.add(m);
-      shadeBetween(m, from, to);
+      shadeWhere(m, from, to);
       return m;
     };
     // Drawn as nothing in the picture, so only the shadow pass pays for it. (three gives the
@@ -185,6 +185,7 @@ export class Flora {
       const crown = add(new InstancedMesh(t.crown, mat, 1)), far = add(new InstancedMesh(t.far, mat, 1), q.trees - 7, q.trees * LEAST + 2), least = add(new InstancedMesh(t.least, mat, 1), q.trees * LEAST - 10), trunk = add(new InstancedMesh(t.trunk, M.bark, 1), 0, q.trees + 2);
       // casts the near crowns' shadows with the light shape; never seen itself
       const shade = add(new InstancedMesh(t.far, unseen[t.pine ? 1 : 0], 1), 0, q.trees + 2);
+      castUnseen(shade);
       castsLeafShadow(shade, t.pine, 'near');
       castsLeafShadow(far, t.pine, 'far');
       castsLeafShadow(least, t.pine, 'far');

@@ -38,6 +38,9 @@ const FOUNDERS = [19, 20, 23, 21, 55, 44];
 const B_IMPRESS = BALANCE.impressBless, B_AWE = BALANCE.awe;
 export { TOOLS, type ToolId } from './defs';
 
+/** Steps between one second's work and the next. (Eleven, not ten: so it has always come out, and the numbers in balance.ts are made for it.) */
+const SECOND = 11;
+
 /**
  * The whole game simulation. Pure TypeScript, no Three.js or DOM, so it runs in tests and
  * headless scripts. Advance it with `tick()` at a fixed 10 Hz; read `S` to render.
@@ -61,7 +64,9 @@ export class Sim implements Ctx, PetCtx {
   petting = 0;
   private lastSeason: number;
   /** Countdown timers (not saved, as in the prototype's `tm`). */
-  private tm = { spread: 0, re: 0, res: 0, q: 0, rival: 0, life: 0, elders: 0 };
+  private tm = { spread: 0, re: 0, q: 0, elders: 0 };
+  /** Steps taken since this world was opened. */
+  private beat = -1;
   private turns = 0;
   /** Until when the elders leave the prayer banner where you pulled it. */
   private yours = 0;
@@ -162,19 +167,21 @@ export class Sim implements Ctx, PetCtx {
       this.tm.re = 0.5;
       recheck(this);
     }
-    if ((this.tm.res -= dt) <= 0) {
-      this.tm.res = 1;
-      goOut(this, night);
-    }
-    if ((this.tm.life -= dt) <= 0) {
-      this.tm.life = 1;
-      stepPeople(this, 1);
+    // What is done once a second has a step of its own, or in a big village they would all fall on one and the picture would catch.
+    // (The first step does it all, so a world just opened is up to date.)
+    this.beat++;
+    const turn = (k: number) => this.beat === 0 || (this.beat >= SECOND && this.beat % SECOND === k);
+    if (turn(0)) goOut(this, night);
+    if (turn(1)) stepPeople(this, 1);
+    if (turn(2)) {
       stepSites(this, night);
       stepHomes(this, 1, night);
-      stepFields(this, 1);
-      stepBelief(this, 1);
-      stepPrayer(this, S.t < this.yours);
-      stepLand(this, 1);
+    }
+    if (turn(3)) stepFields(this, 1);
+    if (turn(4)) stepBelief(this, 1);
+    if (turn(5)) stepPrayer(this, S.t < this.yours);
+    if (turn(6)) stepLand(this, 1);
+    if (turn(7)) {
       stepNature(S, 1);
       this.gifts();
     }
@@ -196,10 +203,7 @@ export class Sim implements Ctx, PetCtx {
     }
 
     // The Red tribe (once a second)
-    if ((this.tm.rival -= dt) <= 0) {
-      this.tm.rival = 1;
-      stepRival(this, 1);
-    }
+    if (turn(8)) stepRival(this, 1);
 
     // The pet and its droppings
     stepPet(this, dt);
