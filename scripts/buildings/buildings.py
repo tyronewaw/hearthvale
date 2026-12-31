@@ -18,6 +18,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(__file__))
 from carpentry import *  # noqa: E402,F403
 from carpentry import A, TAU, K_WOOD, Model  # noqa: E402
+import banner  # noqa: E402
 import homes  # noqa: E402
 import thatching  # noqa: E402
 import workplaces  # noqa: E402
@@ -149,7 +150,7 @@ def scaffold(lod):
 WORK = {f.__name__: f for f in (workplaces.hearth, workplaces.farm, workplaces.lumber, workplaces.fish, workplaces.shrine, workplaces.nursery, workplaces.pen, totem, site, scaffold, log, pannier)}
 # the frames under the thatch, seen while a roof goes on or comes off: which way the ridge runs, if there is one
 RAFTERS = dict(home1=None, home2=None, home3=None, home4="z", home5="x", home6=None, hearth=None, farm=None, lumber=None, fish=None, shrine=None, nursery=None, pen="z")
-BUILD = {**homes.BUILD, **WORK, **CLAY_BUILD}
+BUILD = {**homes.BUILD, **WORK, **CLAY_BUILD, "prayerpole": banner.pole, "prayercloth": banner.cloth}
 BUILD.update({k: lambda lod, f=BUILD[k]: thatching.closed(f(lod)) for k in RAFTERS})
 BUILD.update({"raft" + k: lambda lod, k=k, way=way: thatching.rafters(BUILD[k](1), lod, way) for k, way in RAFTERS.items()})
 

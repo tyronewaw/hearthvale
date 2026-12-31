@@ -23,6 +23,7 @@ import { Flora, crownColour, rockColour } from './flora';
 import { Grass } from './grass';
 import { GroundMaps, groundUniforms } from './ground';
 import { setClearView, hazeAt, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
+import { Banner } from './banner';
 import { Goods } from './goods';
 import { Graves } from './graves';
 import { Leash } from './leash';
@@ -135,6 +136,8 @@ export class GameRenderer {
   /** A paving stone goes down here. */
   onStone: ((x: number, z: number) => void) | null = null;
   private goods: Goods;
+  /** The prayer banner by the Hearth. */
+  banner: Banner;
   private plan: RoadPlan;
   private graves: Graves;
   private leash: Leash;
@@ -235,6 +238,7 @@ export class GameRenderer {
     this.whirl = new Whirl(this.scene);
     this.whirl.seat = (i, n, out) => this.hand.seat(i, n, out);
     this.goods = new Goods(this.scene);
+    this.banner = new Banner(this.scene);
     this.plan = new RoadPlan(this.scene);
     this.maps.roads.onStone = (x, z) => {
       this.particles.emit('puff', x, surfaceY(this.S, x, z) + 0.03, z, 1);
@@ -610,6 +614,7 @@ export class GameRenderer {
       this.rocks.setColorAt(nr, rockColour(tint(at)));
       put(this.rocks, nr++, x, y, z, q, (0.7 + size * 0.25) * sc);
     };
+    this.banner.update(S, fx, fz, time, view.dt, (x, y, z) => this.rig.camera.position.distanceTo(v3.set(x, y - bendDrop(x, z), z)));
     this.goods.begin(S, fx, fz);
     this.goods.sites(S, fx, fz, this.rig.dist);
     this.goods.harvest(S, fx, fz, view.dt);
