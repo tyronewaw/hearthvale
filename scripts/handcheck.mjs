@@ -1,5 +1,5 @@
 // Plays the things that go wrong between the hand, the mouse and the view, with a real mouse and the clock stepped by hand, and says how each went.
-//   node scripts/handcheck.mjs [--only feed,guest,seam,horizon,follow,wall,ground,crowd,flick,rest,creature,small,house,banner] [--tag before]      pictures: shots/hc-*.jpg
+//   node scripts/handcheck.mjs [--kinds monkey,sheep --size 0.05 (for touch)] [--only feed,guest,seam,horizon,follow,wall,ground,crowd,flick,rest,creature,small,house,touch,banner] [--tag before]      pictures: shots/hc-*.jpg
 import { writeFileSync } from 'node:fs';
 import { openStage } from './stage.mjs';
 const o = {}; const av = process.argv.slice(2); for (let i = 0; i < av.length; i += 2) o[av[i].slice(2)] = av[i + 1];
@@ -172,6 +172,61 @@ await part('creature', async () => {
   say('Food for the creature, a quick move and then a click', out.slice(0, 3).every((x) => x === 'fed') && out[3] === 'thrown', `after 160, 330, 600 ms and still moving: ${out.join(', ')}`);
 });
 
+// Smacks and strokes as people really make them: short, long, curved, to and fro, begun beside it; on a creature small and large on the screen.
+await part('touch', async () => {
+  const G = { // [what it means, the way the hand goes in halves of the creature's width, how long it takes in ms]
+    'one swipe across and off': ['slap', [[-0.5, 0], [2.2, 0.1]], 260],
+    'the same, slower': ['slap', [[-0.5, 0], [2.2, 0.1]], 450],
+    'smacked to and fro': ['slap', [[-0.6, 0], [1.6, 0], [-1.6, 0.1], [1.6, 0], [-1.6, 0]], 900],
+    'two quick smacks on one press': ['slap', [[-0.4, 0], [1.2, 0], [-1.2, 0]], 420],
+    'swung from beside it, through it': ['slap', [[-2.4, 0], [2.2, 0]], 330],
+    'a curved swing': ['slap', [[-0.4, -0.2], [0.4, 0.35], [1.0, 0.25], [1.5, -0.5]], 300],
+    'smacked downwards': ['slap', [[0, -0.8], [0.1, 1.4]], 260],
+    'a short sharp one that stays on it': ['slap', [[-0.6, 0], [0.7, 0]], 110],
+    'a gentle rub': ['stroke', [[0, 0], [0.4, 0.1], [-0.4, 0], [0.4, 0.1], [-0.4, 0], [0.3, 0]], 1800],
+    'a lively rub': ['stroke', [[0, 0], [0.45, 0.1], [-0.45, 0], [0.45, 0.1], [-0.45, 0], [0.45, 0], [-0.4, 0]], 1300],
+    'a quick little rub': ['stroke', [[0, 0], [0.5, 0.05], [-0.5, 0], [0.5, 0.05], [-0.5, 0], [0.5, 0.05], [-0.5, 0], [0.4, 0]], 850],
+    'one long slow stroke': ['stroke', [[-0.8, -0.2], [0.8, 0.2]], 1100],
+    'a slow stroke that slips off the edge': ['stroke', [[-0.6, 0], [1.3, 0.1]], 1300],
+  };
+  const kinds = (o.kinds ?? '').split(',').filter(Boolean), sizes = [['monkey', 0, 0.02], ['sheep', 0, 0.15], ['chicken', 1, 0.1], ['monkey', 1, 0.3], ['sheep', 2, 0.05], ['chicken', 2, 0.45]];
+  for (const [kind, stage, zoom] of kinds.length ? kinds.flatMap((k) => sizes.filter((x) => !o.size || +o.size === x[2]).map(([, s, z]) => [k, s, z])) : sizes) {
+    await ev(([k, st]) => { const s = window.__hv.sim(), S = s.S; S.pet = null; s.choosePet(k, 'Pip', S.start[0] + 7, S.start[1] + 7); S.pet.xp = [0, 60, 200][st]; }, [kind, stage]);
+    for (let i = 0; i < 150 && !(await ev(() => !!window.__hv.renderer.pet.creature)); i++) { await step(1); await new Promise((r) => setTimeout(r, 60)); }
+    const wrong = []; let wide = 0;
+    for (const [name, [want, way, ms]] of Object.entries(G)) {
+      let P;
+      for (let turn = 0; turn < 24; turn++) { // (what is begun beside it must begin on open ground, not on a tree or somebody passing)
+        const c = await ev((zoom) => {
+          const hv = window.__hv, s = hv.sim(), S = s.S, p = S.pet, r = hv.rig;
+          Object.assign(p, { mode: 'stay', post: [p.x, p.y], need: { food: 100, energy: 100, fun: 100 }, act: { id: 'wander', ph: 'do', tx: p.x, ty: p.y, t: 999, go: 0, tile: [p.x | 0, p.y | 0] }, last: { id: 'mischief', t: S.t }, told: undefined });
+          S.held = null; window.__did = [];
+          if (!s.__felt) { s.__felt = true; const a = s.stroke, b = s.scold; s.stroke = function (h) { window.__did.push(h < 0.3 ? 'pat' : 'stroke'); return a.call(s, h); }; s.scold = function (h) { window.__did.push('slap'); return b.call(s, h); }; }
+          T.look(p.x, p.y, zoom); r.fx = p.x; r.fz = p.y; r.apply(); window.__settle(2);
+          const q = hv.renderer.pet.centre, v = r.camera.position.clone(), side = v.clone().setFromMatrixColumn(r.camera.matrixWorld, 0), at = (v) => (v.project(r.camera), [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]);
+          const a = at(v.set(q.x, q.y, q.z)), b = at(v.set(q.x, q.y, q.z).addScaledVector(side, q.r));
+          return { x: a[0], y: a[1], r: Math.hypot(b[0] - a[0], b[1] - a[1]) };
+        }, zoom);
+        wide = Math.round(c.r * 2);
+        const a = (Math.PI / 4) * [0, 4, 2, 6, 1, 5, 3, 7][turn % 8], cs = Math.cos(a), sn = Math.sin(a), near = 1 - 0.18 * (turn >> 3);
+        P = way.map(([x, y]) => [c.x + (x * cs - y * sn) * c.r * near, c.y + (x * sn + y * cs) * c.r * near]);
+        if (turn < 23 && (await ev(([x, y]) => document.elementFromPoint(x, y)?.id !== 'cv', P[0]))) continue; // (nor on a panel)
+        await page.mouse.move(...P[0]); await step(20); await page.mouse.down(); await step(1);
+        if (!(await ev(() => window.__hv.sim().S.held))) break;
+        await page.keyboard.press('Escape'); await page.mouse.up(); await step(30);
+      }
+      // (an arm starts slowly, is fastest halfway and slows down again)
+      const legs = P.slice(1).map((p, i) => dist(p, P[i])), all = legs.reduce((a, b) => a + b);
+      for (let i = 0; i < legs.length; i++) { const m = Math.max(2, Math.round((ms * legs[i]) / all / 16)); for (let k = 1; k <= m; k++) { const u = (1 - Math.cos((Math.PI * k) / m)) / 2; await page.mouse.move(P[i][0] + (P[i + 1][0] - P[i][0]) * u, P[i][1] + (P[i + 1][1] - P[i][1]) * u); await step(1); } }
+      await page.mouse.up(); await step(3);
+      const did = await ev(() => window.__did);
+      if (!did.length || did.some((d) => d !== want)) wrong.push(`${name}: ${did.join(' ') || 'nothing'}, not a ${want}`);
+      await step(70);
+    }
+    say(`Smacks and strokes on a ${['baby', 'young', 'grown'][stage]} ${kind} ${wide} px wide`, !wrong.length, wrong.length ? wrong.join('; ') : `${Object.keys(G).length} of ${Object.keys(G).length} felt as meant`);
+  }
+});
+
 await part('small', async () => {
   const menu = () => ev(() => !!document.querySelector('#menu.show, .menu.show, .menu:not([hidden])') && getComputedStyle(document.querySelector('.menu') ?? document.body).display !== 'none' && window.__hv.menuOpen?.());
   const said = () => ev(() => document.getElementById('toast').textContent);
@@ -237,7 +292,7 @@ await part('banner', async () => {
 await part('house', async () => {
   // down among the houses, all of them big, turning right round in six places: is the eye ever inside one?
   const g = await ev(() => {
-    const hv = window.__hv, r = hv.rig, S = hv.sim().S, p = r.camera.position, hs = S.homes.filter((h) => h.tribe === 0), near = (h) => hs.filter((q) => Math.hypot(T.wd(q.x, h.x), T.wd(q.y, h.y)) < 7).length, out = { inside: 0, n: 0, jump: 0, places: 0 }, lv = hs.map((h) => h.lv);
+    const hv = window.__hv, r = hv.rig, S = hv.sim().S, p = r.camera.position, hs = S.homes.filter((h) => h.tribe === 0), near = (h) => hs.filter((q) => Math.hypot(T.wd(q.x, h.x), T.wd(q.y, h.y)) < 7).length, out = { inside: 0, deep: 0, n: 0, jump: 0, places: 0 }, lv = hs.map((h) => h.lv);
     for (const h of hs) h.lv = 5;
     for (const h of [...hs].sort((a, b) => near(b) - near(a)).slice(0, 6)) {
       out.places++;
@@ -245,14 +300,14 @@ await part('house', async () => {
       let was = p.y;
       for (let i = 0; i < 126; i++) {
         r.yaw += 0.0524; r.apply(); window.__settle(1, 33);
-        if (S.homes.some((q) => Math.hypot(T.wd(q.x + 0.5, p.x), T.wd(q.y + 0.5, p.z)) < 0.3 + q.lv * 0.09 && p.y < r.roofs(p.x, p.z) + 0.1)) out.inside++; // (the top of the real roof, and a hand's breadth)
+        if (S.homes.some((q) => Math.hypot(T.wd(q.x + 0.5, p.x), T.wd(q.y + 0.5, p.z)) < 0.3 + q.lv * 0.09 && p.y < r.roofs(p.x, p.z) + 0.1)) { out.inside++; out.deep = Math.max(out.deep, r.roofs(p.x, p.z) - p.y); } // (the top of the real roof, and a hand's breadth)
         out.n++; out.jump = Math.max(out.jump, Math.abs(p.y - was)); was = p.y;
       }
     }
     hs.forEach((h, i) => (h.lv = lv[i]));
     return out;
   });
-  say('The view never goes inside a house', g.places > 3 && g.inside === 0 && g.jump < 0.45, `inside for ${g.inside} of ${g.n} frames in ${g.places} places, biggest step up or down ${g.jump.toFixed(2)}`);
+  say('The view never goes inside a house', g.places > 3 && g.inside === 0 && g.jump < 0.45, `inside for ${g.inside} of ${g.n} frames (${g.deep.toFixed(2)} under the roof at most) in ${g.places} places, biggest step up or down ${g.jump.toFixed(2)}`);
 });
 
 console.log(bad.length ? `\n${bad.length} faults` : '\nall well');

@@ -26,7 +26,7 @@ export type SimEvent =
   | { k: 'sfx'; id: string }
   | { k: 'spark'; x: number; y: number; kind: SparkKind; n: number }
   /** The pet took a lesson: it will do this more (good) or less. */
-  | { k: 'lesson'; habit: Habit; good: boolean }
+  | { k: 'lesson'; habit: Habit; good: boolean; was: number; now: number }
   /** You gave something: a feast to a family (ours or the Red tribe's), wood to a building site, a basket to the pet. */
   | { k: 'gift'; to: 'home' | 'red' | 'site' | 'pet' }
   /** Something in someone's life: a birth, a couple, the last walk of the old, a death, an old life begun again, a family arriving, or the village's thanks. */

@@ -444,6 +444,11 @@ function pickThing(cx: number, cy: number, more = false): Aim {
   // the banner hangs where everybody gathers: it comes first, unless somebody is truly in front of it, and last if the pointer is only near it
   const flag = pickBanner(cx, cy), before = !!flag && !!best.at && best.at.off <= 1 && best.at.t < flag.at.t - 0.25;
   if (flag && !before) offer(flag, flag.at.off <= 1 ? -0.1 : 0.4, 1.3, true);
+  // (close against the creature, it is the creature that is meant and not something merely near the pointer)
+  if (best.at && best.at.off > 1) {
+    const P = petSpan();
+    if (P && Math.hypot(P.x - cx, P.y - cy) < P.r * 1.3) return {};
+  }
   return best;
 }
 
@@ -622,11 +627,13 @@ const controls = new Controls(canvas, rig, {
   unload,
   drop: () => release(),
   overPet: (cx, cy) => overPet(cx, cy),
-  petSlap: (from, to) => {
+  petSpan,
+  petSlap: (from, to, again) => {
     if (!sim.S.pet) return;
-    if (wronged(sim.S)) conscience.note('unfair', true);
+    if (!again && wronged(sim.S)) conscience.note('unfair', true);
     sim.petting = 0.9;
-    sim.scold();
+    // (smacking it again and again hurts, but says nothing new)
+    sim.scold(again ? 0.3 : 1);
     rub.m = 0;
     R.pet.touch.hurt = 1;
     R.pet.touch.joy = 0;
@@ -642,7 +649,8 @@ const controls = new Controls(canvas, rig, {
   },
   petRub: (px) => {
     if (!sim.S.pet) return;
-    rub.m = Math.min(1, rub.m + px / 620);
+    // (a small creature on the screen needs no more rubbing than a big one)
+    rub.m = Math.min(1, rub.m + px / Math.min(620, Math.max(200, (petSpan()?.r ?? 90) * 6.5)));
     rub.at = performance.now();
   },
   petLet: (pat) => {
@@ -810,6 +818,14 @@ function petAt(cx: number, cy: number, pad = 0): ReturnType<typeof R.pet.hit> {
   if (!sim.S.pet) return null;
   const p = ndc(cx, cy);
   return R.pet.hit(rig.rayFrom(pn.set(p.x, p.y)).ray, pad);
+}
+/** Where the creature is on the screen, and half how wide (client pixels). */
+function petSpan(): { x: number; y: number; r: number } | null {
+  const c = R.pet.centre;
+  if (!c.visible || !sim.S.pet) return null;
+  const p = canvas.getBoundingClientRect(), on = (v: Vector3) => ({ x: p.left + ((v.x + 1) / 2) * p.width, y: p.top + ((1 - v.y) / 2) * p.height, z: v.z });
+  const a = on(pp.set(c.x, c.y, c.z).project(rig.camera)), b = on(pr.set(c.x, c.y, c.z).addScaledVector(pv.setFromMatrixColumn(rig.camera.matrixWorld, 0), c.r).project(rig.camera));
+  return a.z > 1 ? null : { x: a.x, y: a.y, r: Math.max(12, Math.hypot(b.x - a.x, b.y - a.y)) };
 }
 /** Is the pet drawn under this screen point? */
 function overPet(cx: number, cy: number): boolean {
@@ -1107,7 +1123,7 @@ function showLesson(rdt: number): void {
   const P = sim.S.pet;
   if (learned && (learned.t -= rdt) <= 0) learned = null;
   R.pet.quiet = controls.touching || !!learned; // (the words over its head say it all)
-  if (!P || !R.pet.centre.visible || (!controls.touching && !learned)) return ui.lesson(null);
+  if (!P || !R.pet.centre.visible || (!controls.stroking && !learned)) return ui.lesson(null);
   const h = R.pet.headAt, sc = PET_STAGE_SCALE[petStage(P)]!, r = canvas.getBoundingClientRect();
   pp.set(h.x, h.y + 0.3 * sc - bendDrop(h.x, h.z), h.z).project(rig.camera);
   if (pp.z > 1) return ui.lesson(null);
@@ -1116,7 +1132,7 @@ function showLesson(rdt: number): void {
   const k: Habit | null = lesson(sim.S), now = k ? keen(P.w[k]) : 0;
   ui.lesson({
     ...at, title: k ? HNAME[k] : 'Enjoying it', now, next: k ? keen(taught(P, k, true, 0.6 + rub.m * 0.9)) : 0,
-    text: k ? (rub.m > 0.95 ? 'Lesson learned. Let go' : `Rub to praise ${P.name} for this`) : 'It has done nothing to praise just now',
+    text: k ? (rub.m > 0.95 ? 'Lesson learned. Let go' : `Stroke to praise ${P.name} for this`) : 'It has done nothing to praise just now',
   });
 }
 
@@ -1958,6 +1974,7 @@ const hearthNews = (nature: number): string => (Math.abs(bloom(nature)) < 0.15 ?
 function tooltip(): string | null {
   const ptr = controls.pointer, hit = controls.hover, S = sim.S;
   if (!ptr || controls.dragging || controls.drawing) return null;
+  if (learned && !S.held) return null; // (what the creature has just been taught comes first)
   if (isLoad(S.held)) {
     const h = S.held, n = loadSize(h), most = armfulMax(S, h.k), name = h.k === 'v' ? 'villager' : h.k === 'tree' ? 'tree' : h.k === 'rock' ? 'rock' : h.k === 'grain' ? 'sheaf' : h.k;
     const what = h.k === 'food' || h.k === 'wood' || n === 1 ? name : name === 'sheaf' ? 'sheaves' : name + 's';
@@ -1980,7 +1997,7 @@ function tooltip(): string | null {
   if (S.pet && overPet(ptr.x, ptr.y)) {
     // the pet's face matters more than words: the note waits until the hand has rested a moment
     if (controls.touching || learned || performance.now() - restedAt < 900) return null;
-    return `<b>${esc(S.pet.name)}</b><br>${HNAME[S.pet.act ? S.pet.act.id : 'wander']}<br>Hold and rub to praise it, swipe hard across it to scold`;
+    return `<b>${esc(S.pet.name)}</b><br>${HNAME[S.pet.act ? S.pet.act.id : 'wander']}<br>Hold and stroke it gently to praise, or swing swiftly across it to slap`;
   }
   if (tool === 'hand') {
     const { v, store: s, flora: f, grain } = aimed;
@@ -2103,8 +2120,8 @@ function frame(now: number): void {
     }
     R.onEvent(e);
     if (e.k === 'lesson') {
-      const P = sim.S.pet!, now = keen(P.w[e.habit]), next = keen(taught(P, e.habit, e.good));
-      learned = { title: HNAME[e.habit], now, next, text: `${P.name} will do this ${e.good ? 'more' : 'less'}`, t: 2.4 };
+      const P = sim.S.pet!;
+      learned = { title: HNAME[e.habit], now: keen(e.was), next: keen(e.now), text: `${P.name} will do this ${e.good ? 'more' : 'less'}`, t: 2.4 };
     }
     if (e.k === 'gift' && e.to !== 'pet') conscience.note(e.to === 'red' ? 'redgift' : e.to === 'site' ? 'build' : 'gift');
     if (e.k === 'life' && e.ev === 'died') conscience.note('died');

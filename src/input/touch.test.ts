@@ -1,46 +1,76 @@
 import { describe, expect, it } from 'vitest';
 import { Touch } from './touch';
 
-/** The pointer goes through these points, this long in all. */
-function go(pts: [number, number][], ms: number): Touch {
-  const T = new Touch(pts[0]![0], pts[0]![1], 1000), n = 24;
-  let L = 0;
-  const seg = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i]![0], p[1] - pts[i]![1]));
-  for (const s of seg) L += s;
-  for (let k = 1; k <= n; k++) {
-    let at = (L * k) / n, i = 0;
-    while (i < seg.length - 1 && at > seg[i]!) at -= seg[i++]!;
-    const u = seg[i]! ? at / seg[i]! : 0, a = pts[i]!, b = pts[i + 1]!;
-    T.add(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, 1000 + (ms * k) / n);
-  }
-  return T;
+type P = [number, number];
+/** The pointer goes through these places (in half widths of the creature), each leg speeding up and slowing down as an arm does. */
+function go(pts: P[], ms: number, r = 100, every = 8): { T: Touch; slaps: number } {
+  const at = (p: P): P => [p[0] * r, p[1] * r], over = (x: number, y: number) => Math.hypot(x, y) < r * 0.75, legs = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i]![0], p[1] - pts[i]![1])), all = legs.reduce((a, b) => a + b);
+  const T = new Touch(...at(pts[0]!), 1000, r, over(...at(pts[0]!)));
+  let slaps = 0, t0 = 0, was = at(pts[0]!);
+  legs.forEach((l, i) => {
+    const long = (ms * l) / all, a = at(pts[i]!), b = at(pts[i + 1]!);
+    for (let t = Math.min(every, long); ; t = Math.min(long, t + every)) {
+      const u = (1 - Math.cos((Math.PI * t) / long)) / 2, p: P = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+      const met = [0.25, 0.5, 0.75, 1].some((k) => over(was[0] + (p[0] - was[0]) * k, was[1] + (p[1] - was[1]) * k));
+      if (T.add(...p, 1000 + t0 + t, met)) slaps++;
+      was = p;
+      if (t >= long) break;
+    }
+    t0 += long;
+  });
+  return { T, slaps };
 }
+/** It means the same small, middling and filling the screen, at 120 and at 30 frames a second. */
+const everywhere = (f: (r: number, every: number, say: string) => void) => { for (const r of [30, 45, 90, 190, 260]) for (const every of [8, 33]) f(r, every, `${r} px, every ${every} ms`); };
 
 describe('what a touch on the creature means', () => {
-  it('one straight swipe across and off it is a slap, at any ordinary speed', () => {
-    for (const ms of [120, 300, 700]) expect(go([[0, 0], [300, 20]], ms).means(true), `${ms} ms`).toBe('slap');
-    expect(go([[300, 0], [60, 60]], 400).means(true)).toBe('slap');
+  it('a swing across it is a slap, and lands while the button is still down', () => {
+    everywhere((r, every, say) => {
+      expect(go([[-0.5, 0], [2.2, 0.1]], 230, r, every).slaps, say).toBe(1);
+      expect(go([[0, -0.7], [0.1, 1.4]], 200, r, every).slaps, `down, ${say}`).toBe(1);
+    });
   });
-  it('rubbing to and fro is a stroke, however lively, and wherever it ends', () => {
-    for (const ms of [400, 900, 2500]) for (const off of [true, false])
-      expect(go([[0, 0], [120, 5], [-10, 10], [130, 0], [20, 8]], ms).means(off), `${ms} ms`).toBe('rub');
+  it('smacking it to and fro is slapping, never stroking', () => {
+    everywhere((r, every, say) => {
+      const { T, slaps } = go([[-0.6, 0], [1.6, 0], [-1.6, 0.1], [1.6, 0], [-1.6, 0]], 850, r, every);
+      expect(slaps, say).toBeGreaterThanOrEqual(3);
+      expect(T.means(false), say).toBe('slap');
+    });
   });
-  it('a slow stroke along its back is a stroke', () => {
-    expect(go([[0, 0], [260, 30]], 1600).means(false)).toBe('rub');
-    expect(go([[0, 0], [260, 30]], 700).means(false)).toBe('rub');
-    expect(go([[0, 0], [260, 30]], 1600).means(true)).toBe('rub');
+  it('so is a swing from beside it, or one that curves, or a short sharp one', () => {
+    everywhere((r, every, say) => {
+      expect(go([[-2.4, 0], [2.2, 0]], 330, r, every).slaps, say).toBe(1);
+      expect(go([[-0.4, -0.2], [0.4, 0.35], [1.4, 0.1]], 210, r, every).T.means(true), say).toBe('slap');
+    });
+    expect(go([[-0.6, 0], [0.7, 0]], 110).slaps).toBe(1);
+  });
+  it('a swing that never meets it is nothing', () => expect(go([[-2.4, 1.5], [2.2, 1.5]], 250).slaps).toBe(0));
+  it('one straight pass off it at an ordinary speed is a slap too', () => {
+    everywhere((r, every, say) => expect(go([[-0.5, 0], [2.2, 0.1]], 480, r, every).T.means(true), say).toBe('slap'));
+  });
+  it('rubbing it is a stroke, gentle or lively, round and round or to and fro', () => {
+    everywhere((r, every, say) => {
+      for (const ms of [1300, 2500]) expect(go([[0, 0], [0.45, 0.1], [-0.45, 0], [0.45, 0.1], [-0.45, 0], [0.45, 0], [-0.4, 0]], ms, r, every).T.means(false), `${ms} ms, ${say}`).toBe('rub');
+      const ring = Array.from({ length: 40 }, (_, i): P => [Math.cos(i * 0.6) * 0.4, Math.sin(i * 0.6) * 0.4]);
+      expect(go(ring, 3000, r, every).T.means(false), `round, ${say}`).toBe('rub');
+    });
+  });
+  it('a quick little rub is still a stroke, four times to and fro in a second', () => {
+    everywhere((r, every, say) => {
+      const legs = Array.from({ length: 10 }, (_, i): P => [i % 2 ? -0.6 : 0.6, 0.05]);
+      const { T, slaps } = go([[0, 0], ...legs], 1190, r, every);
+      expect(slaps, say).toBe(0);
+      expect(T.means(false), say).toBe('rub');
+    });
+  });
+  it('a slow stroke along its back is a stroke, even when it slips off the end', () => {
+    everywhere((r, every, say) => {
+      expect(go([[-0.8, -0.2], [0.8, 0.2]], 1100, r, every).T.means(false), say).toBe('rub');
+      expect(go([[-0.6, 0], [1.3, 0.1]], 1500, r, every).T.means(true), say).toBe('rub');
+    });
   });
   it('a click is only a pat', () => {
-    expect(go([[0, 0], [4, 3]], 90).means(false)).toBe('pat');
-    expect(new Touch(5, 5, 0).means(false)).toBe('pat');
-  });
-  it('a quick swipe is a slap even when the creature fills the screen', () => {
-    expect(go([[0, 0], [260, 30]], 200).means(false)).toBe('slap');
-    expect(go([[0, 0], [90, 10]], 70).means(false)).toBe('rub');
-  });
-  it('a hard swipe is known at once, before the button is up', () => {
-    expect(go([[0, 0], [300, 0]], 90).hard).toBe(true);
-    expect(go([[0, 0], [300, 0]], 500).hard).toBe(false);
-    expect(go([[0, 0], [90, 0], [0, 0], [90, 0]], 90).hard).toBe(false);
+    expect(go([[0, 0], [0.04, 0.03]], 90).T.means(false)).toBe('pat');
+    expect(new Touch(5, 5, 0, 90).means(false)).toBe('pat');
   });
 });

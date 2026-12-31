@@ -48,8 +48,10 @@ export interface ControlsHost {
   haul(dx: number, dy: number): void;
   /** Let go of it: only clicked, pulled (going `flick` view heights a second, down is more), or never mind. */
   letHaul(how: 'click' | 'pulled' | 'back', flick: number): void;
-  /** Slap the pet. */
-  petSlap(from: { x: number; y: number }, to: { x: number; y: number }): void;
+  /** Where the pet is on the screen, and half how wide (client pixels). */
+  petSpan(): { x: number; y: number; r: number } | null;
+  /** Slap the pet. `again`: another smack before the button was let go. */
+  petSlap(from: { x: number; y: number }, to: { x: number; y: number }, again: boolean): void;
   /** The hand is on the pet and has rubbed it this many pixels further. */
   petRub(px: number): void;
   /** The hand has left the pet after stroking it (or only patting it). */
@@ -113,7 +115,7 @@ interface Drag {
   crowd: boolean;
   /** Taken for a walk since the press, so it is one person being carried and not a hold. */
   strayed?: boolean;
-  /** The hand is on the creature: what it has done there. */
+  /** The hand is on the creature, or beside it: what it has done there. */
   touch?: Touch;
   /** Recent pointer speed (pixels a millisecond) and when it was measured. */
   v: number;
@@ -138,6 +140,12 @@ const HOLD_EVERY = 140;
 const CLICK = 260;
 /** The banner stays where it is until then, so a slow click is one too: less than this long, and no more than a few pixels off. */
 const HAUL_CLICK = 600, HAUL_STILL = 6;
+/** The hand is on the creature this long before it counts as stroking it: a slap never begins with a purr. */
+const STROKE_AFTER = 150;
+/** A swing that sets out from the ground beside the creature is meant for it: from within this many of its half widths, and this long (ms). */
+const BESIDE = 3.6, BESIDE_FOR = 900;
+/** From this near, going gently, the hand simply slips onto it and strokes. */
+const ONTO = 1.7;
 /** Two clicks of the right button this close together fly down to the place. */
 const TWICE = 380;
 /** Held this long, a press on something gathers (or, with a full hand, pours) instead of picking one up (or putting all down). */
@@ -245,6 +253,11 @@ export class Controls {
   /** A hand on the pet: rubbing or about to. */
   get touching(): boolean {
     return this.drag?.mode === 'pet' && !this.drag.rep;
+  }
+
+  /** Stroking it, for long enough that it isn't the start of a slap. */
+  get stroking(): boolean {
+    return this.touching && performance.now() - this.drag!.t0 > STROKE_AFTER;
   }
 
   /** Holding a blessing with the button down, ready to pour or throw. */
@@ -384,7 +397,7 @@ export class Controls {
         // the pet can be stroked, never picked up
         this.drag.mode = 'pet';
         this.drag.moved = true;
-        this.drag.touch = new Touch(e.clientX, e.clientY, this.drag.t0);
+        this.drag.touch = new Touch(e.clientX, e.clientY, this.drag.t0, this.host.petSpan()?.r ?? 60);
       } else if (this.host.seize(e.clientX, e.clientY)) {
         this.drag.mode = 'haul';
         this.drag.moved = true;
@@ -396,7 +409,11 @@ export class Controls {
           this.drag.mode = got === 'no' ? null : this.host.loaded() ? 'gather' : 'carry';
           this.drag.moved = true;
           this.handled = performance.now();
-        } else if (!this.touch && this.host.palmable()) this.drag.mode = 'palm'; // nothing to pick up: down on the land it goes
+        } else if (!this.touch && this.host.palmable()) {
+          this.drag.mode = 'palm'; // nothing to pick up: down on the land it goes
+          const P = this.host.petSpan();
+          if (P && Math.hypot(P.x - e.clientX, P.y - e.clientY) < P.r * BESIDE) this.drag.touch = new Touch(e.clientX, e.clientY, this.drag.t0, P.r, false);
+        }
       }
     }
   }
@@ -455,13 +472,19 @@ export class Controls {
         // (a click that slips a little is still a click; then it goes from where the pointer has got to)
         if (!d.strayed && Math.hypot(dx, dy) > HAUL_STILL) d.strayed = true;
         if (d.strayed && P0) this.host.haul(e.clientX - P0.x, e.clientY - P0.y);
-      } else if (d.mode === 'pet') {
-        // rubbing praises; a swipe across it is a slap (a hard one lands at once, any other when the button is up)
-        d.touch!.add(e.clientX, e.clientY, nowT);
-        if (d.touch!.hard && !d.rep) {
+      } else if (d.touch && (d.mode === 'pet' || (d.mode === 'palm' && nowT - d.t0 < BESIDE_FOR))) {
+        // moved gently it strokes; each swift swing across it is a slap, there and then
+        const T = d.touch, was = P0 ?? this.pointer, over = this.crosses(was, this.pointer), swing = T.add(e.clientX, e.clientY, nowT, over);
+        if (d.mode === 'palm' && (swing || (over && this.near(d) < ONTO))) {
+          d.mode = 'pet';
+          d.moved = true;
+        }
+        if (swing) {
           d.rep = true;
-          this.host.petSlap({ x: d.x, y: d.y }, { x: e.clientX, y: e.clientY });
-        } else if (!d.rep) this.host.petRub(px);
+          this.host.petSlap(swing[0], swing[1], T.slaps > 1);
+        } else if (d.mode === 'pet' && !d.rep && nowT - d.t0 > STROKE_AFTER) this.host.petRub(px);
+      } else if (d.mode === 'pet') {
+        /* (nothing more to it) */
       } else if (d.mode === 'carry' || d.mode === 'cast' || d.mode === 'gather' || d.mode === 'load' || d.mode === 'build') {
         /* the held thing follows the hover point */
       } else if (d.moved && d.mode === 'pan') d.grab = this.panTo(d.grab, e.clientX, e.clientY);
@@ -473,6 +496,19 @@ export class Controls {
     }
     this.updateHover();
     if ((!d || d.mode === 'build') && e.pointerType === 'mouse') this.swayed(e.movementX || 0);
+  }
+
+  /** Does the pointer pass over the creature on its way from `a` to `b`? (It can jump right across a small one between two frames.) */
+  private crosses(a: { x: number; y: number }, b: { x: number; y: number }): boolean {
+    const n = Math.min(8, Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 14)));
+    for (let i = n; i >= 1; i--) if (this.host.overPet(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n)) return true;
+    return false;
+  }
+
+  /** How far from the creature the button went down, in half its widths. */
+  private near(d: Drag): number {
+    const P = this.host.petSpan();
+    return P ? Math.hypot(P.x - d.x, P.y - d.y) / P.r : Infinity;
   }
 
   /** Shaking the hand lets go of what is in it. */
@@ -605,7 +641,7 @@ export class Controls {
     if (d?.mode === 'pet') {
       if (d.rep) return;
       const how = cancel ? 'pat' : d.touch!.means(!this.host.overPet(e.clientX, e.clientY));
-      if (how === 'slap') this.host.petSlap({ x: d.x, y: d.y }, { x: e.clientX, y: e.clientY });
+      if (how === 'slap') this.host.petSlap({ x: d.x, y: d.y }, { x: e.clientX, y: e.clientY }, false);
       else this.host.petLet(how === 'pat');
       return;
     }
