@@ -8,7 +8,7 @@ import { hash2 } from '../sim/rng';
 import { NEW_SIZE, sizeOf, wayOf } from '../sim/village';
 import { SMALL, tdist, wd, wrap, type Home, type State } from '../sim/world';
 import { bent } from './bend';
-import { ballOf, Casters, sent, sight } from './casters';
+import { ballOf, Casters, coloured, sent, sight } from './casters';
 import { Crops } from './crops';
 import { groundUniforms } from './ground';
 import { CLAY_HOMES, HOME_RAFTERS, RAFTERS, CLAY_STRUCTS, HOMES, SCAFFOLD, SITE, STRUCT_MODELS, TOTEM, loadHouses, type Model } from './housemodels';
@@ -94,8 +94,8 @@ class Kind {
 
   /** `poles`: a bare roof frame, too thin to tell from the scaffold round it when far off, so it is left out there. */
   constructor(scene: Scene, private model: Model, mat: MeshLambertMaterial, private cap: number, private poles = false) {
-    this.m = model.geo.map((g) => im(scene, g, mat, cap, false));
-    this.cast = new Casters(scene, model.geo[1], model.geo[2], cap, builtDepth);
+    this.m = model.geo.map((g) => coloured(im(scene, g, mat, cap, false)));
+    this.cast = new Casters(scene, model.geo[1], model.geo[2], cap, builtDepth, true);
   }
 
   draw(at: Matrix4, lod: number, c: Color): void {
@@ -252,11 +252,11 @@ export class Buildings {
     const pg = new PlaneGeometry(1, 1);
     pg.rotateX(-Math.PI / 2);
     this.poolMat = bent(new MeshBasicMaterial({ map: poolTexture(), transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending }));
-    this.pools = im(scene, pg, this.poolMat, SMALL * SMALL / 4, false);
+    this.pools = coloured(im(scene, pg, this.poolMat, SMALL * SMALL / 4, false));
     this.pools.renderOrder = 2;
-    this.flames = im(scene, flameGeo(), flameMaterial(), 64, false);
+    this.flames = coloured(im(scene, flameGeo(), flameMaterial(), 64, false));
     this.flames.renderOrder = 3;
-    this.crystals = im(scene, crystalGeo(), crystalMaterial(), 128, false);
+    this.crystals = coloured(im(scene, crystalGeo(), crystalMaterial(), 128, false));
     this.crops = new Crops(scene);
     this.totem = im(scene, TOTEM.geo[0], tmat, 1, true);
     this.totem.setColorAt(0, BLUE_C);

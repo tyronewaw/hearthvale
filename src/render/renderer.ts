@@ -36,6 +36,7 @@ import type { Pour } from '../sim/miracles';
 import { Nap } from './nap';
 import { Particles } from './particles';
 import { Post } from './post';
+import { shadowStub } from './creature';
 import { PetView } from './pets';
 import { Effects } from './effects';
 import { Border } from './border';
@@ -565,13 +566,23 @@ export class GameRenderer {
         back.push(() => (m.count = 0));
       }
     });
-    // (twice: the first time round three draws the shadows before it knows how many lights there are, and builds their shaders again for the next frame)
+    // (twice: the first time round three draws the shadows before it knows how many lights there are, and builds their shaders again for the next frame.
+    // The stand-ins for a creature still to come join the second, since those are the shaders it will ask for.)
+    const stand = shadowStub();
     this.paint();
+    this.scene.add(stand);
     this.paint();
+    this.scene.remove(stand);
     for (const f of back) f();
-    this.built = new Set(this.gl.info.programs!.map((p) => (p as unknown as { cacheKey: string }).cacheKey));
+    this.scene.traverse((o) => void ((o as InstancedMesh).isInstancedMesh && !(o as InstancedMesh).instanceColor && this.plain.push(o as InstancedMesh)));
+    this.noteBuilt();
   }
   private built = new Set<string>();
+  private noteBuilt(): void {
+    for (const p of this.gl.info.programs!) this.built.add((p as unknown as { cacheKey: string }).cacheKey);
+  }
+  /** Those without colours of their own by then: given some later, they would need another shader. */
+  private plain: InstancedMesh[] = [];
   /** How many shaders have been built since the loading screen went: each one is a frame that hangs. */
   get late(): number {
     return this.gl.info.programs!.filter((p) => !this.built.has((p as unknown as { cacheKey: string }).cacheKey)).length;
@@ -584,6 +595,8 @@ export class GameRenderer {
     const at = [o, this.rig.camera, this.scene] as const;
     const done = this.gl.extensions.has('KHR_parallel_shader_compile') ? this.gl.compileAsync(...at) : Promise.resolve(void this.gl.compile(...at));
     this.gl.setRenderTarget(was);
+    // (in the background, before it is shown: these hold nothing up)
+    this.noteBuilt();
     return done;
   };
 

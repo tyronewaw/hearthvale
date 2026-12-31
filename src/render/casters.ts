@@ -1,5 +1,5 @@
 import {
-  DoubleSide, Frustum, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type BufferGeometry, type Camera, type Color, type Material, type PerspectiveCamera, type Scene,
+  Color, DoubleSide, Frustum, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type BufferGeometry, type Camera, type Material, type PerspectiveCamera, type Scene,
 } from 'three';
 import { bendDrop } from './bend';
 
@@ -115,8 +115,8 @@ export function castUnseen(m: InstancedMesh): void {
 export class Casters {
   private meshes: { m: InstancedMesh; n: number; live: number }[] = [];
 
-  /** `near` casts close to the camera, `far` everywhere else. */
-  constructor(scene: Scene, near: BufferGeometry, far: BufferGeometry, private cap: number, depth: Material) {
+  /** `near` casts close to the camera, `far` everywhere else. `tinted`: they are added with colours. */
+  constructor(scene: Scene, near: BufferGeometry, far: BufferGeometry, private cap: number, depth: Material, tinted = false) {
     // the last of them is for those close by, in the first shadow map
     const maps = sight.slices.length;
     for (let j = 0; j < (maps && near !== far ? maps + 1 : maps); j++) {
@@ -125,6 +125,7 @@ export class Casters {
       m.castShadow = true;
       m.customDepthMaterial = depth;
       m.visible = false;
+      if (tinted) coloured(m);
       shadowOnly(m, (s) => (s === i ? rec.live : 0));
       scene.add(m);
       this.meshes.push(rec);
@@ -149,6 +150,13 @@ export class Casters {
       k.n = 0;
     }
   }
+}
+
+const PLAIN = new Color(1, 1, 1);
+/** A mesh whose copies will have colours of their own has them from the start: given them later, it would need another shader, in the middle of the game. */
+export function coloured<T extends InstancedMesh>(m: T): T {
+  m.setColorAt(0, PLAIN);
+  return m;
 }
 
 /** Send the first n copies of a mesh to the graphics card, and no more. */

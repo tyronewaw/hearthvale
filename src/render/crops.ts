@@ -4,7 +4,7 @@ import { BALANCE } from '../sim/balance';
 import { ripeness } from '../sim/fields';
 import { burntAt } from '../sim/miracles';
 import { N, SMALL, wd, type State } from '../sim/world';
-import { sent, sight } from './casters';
+import { coloured, sent, sight } from './casters';
 import { snowy } from './foliage';
 import { groundUniforms } from './ground';
 import { castsShadow, extendShader, glows, worldMat } from './materials';
@@ -216,7 +216,7 @@ export class Crops {
       im.receiveShadow = true;
       im.count = 0;
       scene.add(im);
-      return im;
+      return coloured(im);
     };
     const earth = glows(snowy(surfaced(worldMat(new MeshLambertMaterial({ vertexColors: true }))), 0.8), 'patch');
     this.soil = [mesh(soilGeo(26, 26), earth, 400), mesh(soilGeo(4, 16), earth, (SMALL * SMALL) / 2)];
