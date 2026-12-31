@@ -1063,12 +1063,12 @@ function called(level: number, was: number, elders: boolean): void {
   const b = R.banner.foot, S = sim.S;
   audio.banner(level, was, b ? nearness(b.x, b.z) : 0.5);
   if (elders) return; // (they know what they are doing)
-  const night = nightF(S.t) > 0.35;
+  const night = nightF(S.t) > 0.35, ours = S.vills.filter((v) => !v.tribe), dread = ours.reduce((n, v) => n + feeling(v), 0) < -0.25 * ours.length;
   if (level && (S.fest > 0 || night)) ui.answer(S.fest > 0 ? 'The banner is up. They will come when the festival is over' : 'The banner is up. They will come in the morning');
-  else if (level && !was) ui.answer('The banner is up. Tools down, knees down');
+  else if (level && !was) ui.answer(dread ? 'The banner is up. Nobody dares to be last' : 'The banner is up. Tools down, knees down');
   else if (level > was) ui.answer('Higher. As many as can be spared are coming to pray');
   else if (!level) ui.answer('The banner is down. Back to work, everyone');
-  if (!night) conscience.note(!level ? 'letgo' : level > 1 ? 'allcalled' : 'called');
+  if (!night) conscience.note(!level ? 'letgo' : dread ? 'dreaded' : level > 1 ? 'allcalled' : 'called');
 }
 
 /** Things the two voices notice by themselves: your nature showing on the hand, a hungry pet, nightfall. */

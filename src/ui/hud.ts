@@ -341,6 +341,7 @@ export class Ui {
     $('hfb').style.width = Math.min(100, (S.faith / cap) * 100) + '%';
     $('hfs').style.width = Math.min(100, ((S.faith + (daily + prayer) * SOON) / cap) * 100) + '%';
     $('hfr').textContent = full ? 'full' : `+${(daily + prayer).toFixed(1)}`;
+    $('hfn').textContent = S.praying ? `power, ${S.praying} praying` : 'prayer power';
     $('power').classList.toggle('full', full);
     $('power').classList.toggle('praying', S.praying > 0);
     $('power').title = `Prayer power pays for miracles. You can hold ${cap}: more belief makes room for more.\n` +

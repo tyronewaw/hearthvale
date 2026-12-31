@@ -12,7 +12,7 @@ from carpentry import A, TAU, K_CLOTH, K_PLAIN, K_STONE, K_WOOD, Model
 from parts import ASH, BARK, GREYS, INKY, OAK, PALE, ROPE, seg
 
 # the pole's height to the middle of the sun, its radius, and half the cloth
-TALL, THICK, HALF = 2.93, 0.066, (0.235, 0.42)
+TALL, THICK, HALF = 3.02, 0.066, (0.275, 0.42)
 FRONT = 0.092  # how far before the pole's middle the cloth hangs
 DYE, LIGHT, SUN = "#2b56b4", "#f1e4c2", "#dc9434"
 
@@ -39,25 +39,25 @@ def pole(lod):
     if lod < 2:
         for y in (0.30, 0.345):  # notched rings, burnt dark
             m.tube([(bend(y), y - 0.009, 0), (bend(y), y + 0.009, 0)], THICK * 1.20, INKY, seg(m, 18, 10, 6), caps="flat", seed=1)
-        around(m, TALL - 0.36, THICK * 1.04, 0.013, 4, seed=2)
+        around(m, TALL - 0.42, THICK * 1.04, 0.013, 4, seed=2)
     # the sun: a slice of a log with its rings showing, and eleven rays carved to a point
     with m.at((bend(TALL), TALL, 0.0)):
-        with m.at((0, 0, -0.04), rx=math.pi / 2):
-            m.lathe([(0.0, 0.0), (0.118, 0.0), (0.130, 0.012), (0.130, 0.066), (0.118, 0.08), (0.098, 0.08), (0.094, 0.070), (0.080, 0.070), (0.076, 0.082), (0.046, 0.082), (0.042, 0.072), (0.030, 0.072), (0.026, 0.090), (0, 0.094)]
-                    if lod == 0 else [(0, 0), (0.13, 0.0), (0.13, 0.076), (0.09, 0.08), (0, 0.086)], lambda P: _gilt(P), seg(m, 28, 14, 9), K_WOOD, crease=30)
+        with m.at((0, 0, -0.05), rx=math.pi / 2):
+            m.lathe([(0.0, 0.0), (0.142, 0.0), (0.157, 0.014), (0.157, 0.086), (0.142, 0.10), (0.118, 0.10), (0.113, 0.090), (0.096, 0.090), (0.091, 0.102), (0.055, 0.102), (0.050, 0.092), (0.036, 0.092), (0.031, 0.110), (0, 0.114)]
+                    if lod == 0 else [(0, 0), (0.157, 0.0), (0.157, 0.095), (0.11, 0.10), (0, 0.108)], lambda P: _gilt(P), seg(m, 28, 14, 9), K_WOOD, crease=30)
         for i in range(11):
             a = i / 11 * TAU
-            L = 0.125 if i % 2 else 0.105
+            L = 0.165 if i % 2 else 0.135
             d, s = A([math.sin(a), math.cos(a), 0]), A([math.cos(a), -math.sin(a), 0])
             t = A([0, 0.35, 1.0]) if lod < 2 else A([0, 1.0])
-            w = A([0.024, 0.033, 0.0]) if lod < 2 else A([0.03, 0.0])
-            c = d * 0.12 + d * (t * L)[:, None]
-            ridge = A([0, 0, 0.022])
+            w = A([0.029, 0.040, 0.0]) if lod < 2 else A([0.038, 0.0])
+            c = d * 0.145 + d * (t * L)[:, None]
+            ridge = A([0, 0, 0.028])
             for fl in (1, -1):
                 P = A([c - s * w[:, None], c + ridge * fl * (1 - t)[:, None], c + s * w[:, None]])
                 m.grid(P, np.stack(np.broadcast_arrays(t * 0.3, A([[0], [0.1], [0.2]])), -1), OAK if i % 2 else "#99693f", K_WOOD, 0, 20, flip=fl > 0)
     # the hauling line: over a peg under the sun, down the pole's side, and made fast on a cleat, with its end coiled on the stones
-    top, foot = TALL - 0.215, 0.50
+    top, foot = TALL - 0.33, 0.50
     m.tube([(-0.02, top, -0.05), (-0.155, top + 0.006, -0.05)], 0.017, PALE, seg(m, 8, 5, 3), caps="round", seed=2)
     if lod < 2:
         for k, x in enumerate((-0.105, -0.135)):
@@ -68,7 +68,7 @@ def pole(lod):
         for i in range(seg(m, 3, 2, 1)):
             a = np.linspace(0, TAU, seg(m, 14, 9, 6))
             m.tube(np.stack([-0.27 + np.sin(a) * (0.085 - i * 0.012), a * 0 + 0.018 + i * 0.017, 0.24 + np.cos(a) * (0.085 - i * 0.012)], -1), 0.0095, ROPE, seg(m, 5, 4, 3), caps=None, seed=i)
-    m.meta = dict(smoke=None, fire=None, r=0.28, h=TALL + 0.24)
+    m.meta = dict(smoke=None, fire=None, r=0.28, h=TALL + 0.31)
     return m
 
 
@@ -180,7 +180,7 @@ def cloth(lod):
 
     # the bar, lashed to a loop that runs on the pole
     by = H + 0.022
-    m.tube([(-W - 0.075, by + 0.004, FRONT), (-0.05, by, FRONT + 0.002), (0.1, by - 0.002, FRONT), (W + 0.075, by + 0.003, FRONT)], [0.021, 0.0225, 0.022, 0.020], OAK, seg(m, 10, 7, 4), caps=seg(m, "rings", "flat", "flat"), lump=0.14, seed=6)
+    m.tube([(-W - 0.10, by + 0.004, FRONT), (-0.05, by, FRONT + 0.002), (0.1, by - 0.002, FRONT), (W + 0.10, by + 0.003, FRONT)], [0.021, 0.0225, 0.022, 0.020], OAK, seg(m, 10, 7, 4), caps=seg(m, "rings", "flat", "flat"), lump=0.14, seed=6)
     around(m, by - 0.018, THICK * 1.02 + 0.017, 0.0125, seg(m, 3, 2, 1), seed=1)
     if lod < 2:
         for i in range(seg(m, 9, 5, 1)):  # stitched over the bar

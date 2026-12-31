@@ -617,7 +617,7 @@ export class GameRenderer {
       this.rocks.setColorAt(nr, rockColour(tint(at)));
       put(this.rocks, nr++, x, y, z, q, (0.7 + size * 0.25) * sc);
     };
-    this.banner.update(S, fx, fz, time, view.dt, (x, y, z) => this.rig.camera.position.distanceTo(v3.set(x, y - bendDrop(x, z), z)));
+    this.banner.update(S, fx, fz, time, view.dt, (x, y, z) => this.rig.camera.position.distanceTo(v3.set(x, y - bendDrop(x, z), z)), this.rig.camera.position, this.prayers);
     this.goods.begin(S, fx, fz);
     this.goods.sites(S, fx, fz, this.rig.dist);
     this.goods.harvest(S, fx, fz, view.dt);
@@ -789,7 +789,7 @@ export class GameRenderer {
       if (S.land[idx(Math.floor(x), Math.floor(z))]! < -62) this.particles.emit('ember', x, standY(S, x, z) + 0.04, z, 1);
     }
     this.particles.update(view.dt, fx, fz, 1 - this.sky.night);
-    this.prayers.update(S, fx, fz, time, view.dt, this.rig.dist, view.handTarget ? this.hand.grip : null);
+    this.prayers.update(S, fx, fz, time, view.dt, this.rig.dist, this.banner.foot ? this.banner.sun : null, view.handTarget ? this.hand.grip : null);
 
     const dist = this.rig.dist, fog = this.scene.fog as Fog;
     fog.near = dist * 0.95;

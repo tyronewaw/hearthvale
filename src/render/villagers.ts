@@ -17,7 +17,7 @@ import type { BakedId } from './folk-bake';
 import { clipLen, GAITS, strideAt, type ClipId } from './folk-clips';
 import { Living, type Stand } from './folk-live';
 import { WATER_Y, surfaceY } from './scale';
-import { beatOf, WAVE } from './prayers';
+import { beatOf, inDread, WAVE } from './prayers';
 import { lately } from '../sim/nature';
 import { better, meets, type Meet } from '../input/picking';
 import type { Quality } from './quality';
@@ -246,7 +246,7 @@ export class Villagers {
       return { clip: kid && b < 0.4 ? 'cheer' : b < 0.22 ? 'awe' : b < 0.4 ? 'clap' : b < 0.58 ? 'warm' : b < 0.72 ? 'talk' : b < 0.86 ? 'listen' : 'idle', yaw };
     }
     // called by the banner: they pray as one, and nothing the hand does short of a miracle takes them out of it
-    if (v.vigil && v.st === 'pray' && !god?.miracle) return { clip: feeling(v) < -0.3 ? 'bow' : 'vigil', beat: beatOf(v, time) / WAVE };
+    if (v.vigil && v.st === 'pray' && !god?.miracle) return { clip: inDread(v) ? (pick01(v.id, 23) > 0.25 ? 'bow' : 'bowB') : pick01(v.id, 23) > 0.17 ? 'vigil' : 'vigilB', beat: beatOf(v, time) / WAVE };
     if (v.wave > 0) return { clip: 'wave', look: sight };
     const soul = v.tribe === 0 ? feeling(v) : 0;
     if (bare && hand && soul > -0.3 && v.st !== 'work' && gd < (v.hail > 0 ? 9 : 4.5)) return { clip: 'beg', yaw: towards(x, z, god!.x, god!.z), look: hand };
@@ -450,7 +450,7 @@ export class Villagers {
           const at = now.look, eyes = !at ? null : at instanceof Vector3 ? v3.set(fx + wd(fx, at.x), at.y, fz + wd(fz, at.z)) : v3.set(fx + wd(fx, at.x), surfaceY(S, at.x, at.z) + SIZE * this.bodyOf(S, at.v).tall * (this.bodyOf(S, at.v).body === CHILD ? 0.6 : 0.87), fz + wd(fz, at.z));
           const beat = now.beat ?? (gait ? a.steps : (time - from) / clipLen(clip));
           const st: Stand = { x: wx, y, z: wz, yaw: a.yaw, size, ground: f.y !== undefined || wet ? null : (X, Z) => surfaceY(S, X, Z), look: eyes, loose: !f.q };
-          a.live.update(dt, clip, beat, { ...mover, v: a.pace }, st, this.folk.slot(slot));
+          a.live.update(dt, clip, beat, { ...mover, v: a.pace, own: pick01(v.id, 29) * 2 - 1 }, st, this.folk.slot(slot));
           look.rowA = look.rowB = -1 - slot++;
           a.row = this.folk.row(clip, beat);
         } else {
@@ -470,7 +470,7 @@ export class Villagers {
       // a soft shadow where they touch the ground, for as long as there is anything of it to see
       const shade = Math.min(1, (BLOB_FAR - f.d) / 25);
       if (wet || shade <= 0) continue;
-      L.compose(v3.set(wx, ground + 0.02, wz), qa.identity(), s3.setScalar(shade * (f.pose ? 0.7 * (f.s ?? 1) : clip === 'sit' || clip === 'warm' || clip === 'bow' || clip === 'vigil' || clip === 'kneel' || clip === 'spent' ? 1.25 : 1)));
+      L.compose(v3.set(wx, ground + 0.02, wz), qa.identity(), s3.setScalar(shade * (f.pose ? 0.7 * (f.s ?? 1) : clip === 'sit' || clip === 'warm' || clip.startsWith('bow') || clip.startsWith('vigil') || clip === 'kneel' || clip === 'spent' ? 1.25 : 1)));
       this.blobs.setMatrixAt(n++, L);
     }
     this.folk?.flush();

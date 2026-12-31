@@ -55,14 +55,14 @@ function rise(S: State, v: Vill): void {
 /** Places to kneel at a fire or an altar, best first. A few kneel together before it; the more there are, the further round they reach. */
 function places(c: Ctx, b: Struct, most: number): [number, number][] {
   const S = c.S, out: [number, number, number][] = [], bx = centreX(b), by = centreY(b), fire = b.k === 'hearth', front = Math.PI / 2 - wayOf(b), arc = fire ? Math.PI * 2 : 2.5;
-  const keep = fire ? [...storeSpots(S).map((s) => [s.x, s.y, 0.95] as const), ...[bannerSpot(S)!].map((s) => [s.x, s.y, 0.6] as const)] : [];
+  const keep = fire ? [...storeSpots(S).map((s) => [s.x, s.y, 0.75] as const), ...[bannerSpot(S)!].map((s) => [s.x, s.y, 0.6] as const)] : [];
   for (let row = 0; row < P.rows && out.length < most * 2; row++) {
     const r = sizeOf(b) / 2 + 0.85 + row * 0.62, n = Math.floor((arc * r) / 0.6);
     for (let i = 0; i < n; i++) {
       const off = ((i + (row % 2 ? 0.5 : 0)) / n - 0.5) * arc, a = front + off, x = wrap(bx + Math.cos(a) * r), y = wrap(by + Math.sin(a) * r), X = Math.floor(x), Y = Math.floor(y), t = idx(X, Y);
       if (isWater(S, X, Y) || c.bmap[t] || S.tree[t] || S.rock[t] || c.crops.has(t) || keep.some(([px, py, k]) => tdist(px, py, x, y) < k)) continue;
       // (a big house reaches past its own tile)
-      if ([[-0.35, 0], [0.35, 0], [0, -0.35], [0, 0.35]].some(([dx, dy]) => c.bmap[idx(Math.floor(x + dx!), Math.floor(y + dy!))])) continue;
+      if ([[-0.5, 0], [0.5, 0], [0, -0.5], [0, 0.5]].some(([dx, dy]) => c.bmap[idx(Math.floor(x + dx!), Math.floor(y + dy!))])) continue;
       out.push([x, y, r + Math.abs(off) * r * 0.4]);
     }
   }
