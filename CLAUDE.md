@@ -85,7 +85,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   `--save crowd.json` measures a big village instead, against budgets of its own (make one with `SAVE=/tmp/crowd.json DAYS=14 npm run balance`).
 - `npm run wonderlook -- fire bolt [--how pour,throw] [--tod 0.93] [--zoom 0.2] [--every 5] [--save village.json] [--at open|fields|village|wood]` films miracles used with a
   real mouse, a contact sheet each: `shots/wonder-<name>-<pour|throw>.jpg`. Look at day *and* night after any change.
-- `npm run handcheck -- [--only feed,guest,seam,horizon,follow,wall,ground,crowd,flick,rest,creature,small,house]` plays the places where the hand, the mouse and the view once disagreed, in 40 seconds, and says how each went (smoke section `slips`).
+- `npm run handcheck -- [--only feed,guest,seam,horizon,follow,wall,ground,crowd,flick,rest,creature,small,house,banner]` plays the places where the hand, the mouse and the view once disagreed, in 40 seconds, and says how each went (smoke section `slips`).
   Run it after any change to `controls.ts`, `camera-rig.ts`, `hand.ts`, `physics.ts` or `throw.ts`.
 - `npm run buildshots` renders every building (home levels, work buildings, a site at three stages, Red homes) into `shots/buildings.png`, for reviewing building art.
 - `npm run petshots` renders every pet species at every growth stage into `shots/pets-growth.jpg` (3×3), for reviewing pet art.
@@ -481,6 +481,9 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Reach:** `beyond` is how far past our land the hand is, `stepGrip` how fast the hold wears off; `uGrip` runs the painted sun down and turns the hand to glass. Off in the sandbox.
   - **A thrown miracle is paid for as it leaves the hand** (`sim.hurl`, then `sim.burst` where it lands), and at most three are in the air.
   - **Camera:** drags with momentum, zooms to the pointer, and comes right down to the pet's nose.
+  - **Taking hold of the prayer banner** (`input/pull.ts`, mode `haul` in `controls.ts`, `seize`/`haul`/`letHaul` in main). Press on the cloth or pole and pull: the hand holds the hem's corner (pose `tug`), the cloth goes with it
+    and settles at the nearest of its three heights; a flick runs it on to the next, a click goes up a step and from the top down again, Esc puts it back. Whether a building hides it is asked of the models themselves (`GameRenderer.screened`), so whatever cloth you see you can take.
+    `handcheck -- --only banner` pulls it from sixteen places.
 - **A god with a nature** (phase 20). `S.nature` runs −1 (mischievous) to 1 (kind). Gifts, blessings and strokes raise it; throws, slaps and scaring
   people lower it (`nudgeNature`, `BALANCE.nature*`). It changes the hand (gold and glowing, or dark with ember cracks), the colour
   of the light (`post.ts`) and how villagers greet the hand (cheering, or cowering). The pet's own habits colour its coat. A kind god impresses the Red tribe more; a mischievous one is built for faster. The two voices comment on it, one at a time.

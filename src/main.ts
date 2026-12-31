@@ -21,6 +21,7 @@ import { Sim } from './sim/sim';
 import { powerCap, feeling, reach } from './sim/belief';
 import { ADULT, ELDER, TODDLER, familyOf, nameOf, roomFor, years } from './sim/people';
 import { ripeness } from './sim/fields';
+import { bannerSays } from './sim/prayer';
 import { armfulMax, gatherEvery, gatherRadius, isLoad, loadSize, reapable } from './sim/gather';
 import { canGrow } from './sim/homes';
 import { beyond, palmRadius, shore, stepGrip, type Knocked } from './sim/palm';
@@ -40,12 +41,13 @@ import { HOMES, STRUCT_MODELS } from './render/housemodels';
 import { GameRenderer } from './render/renderer';
 import { handSize, standY, surfaceY } from './render/scale';
 import { Controls } from './input/controls';
+import { Pull } from './input/pull';
 import { CALLS, pathLength, recognise } from './input/gesture';
 import { ballisticLanding } from './physics/ballistic';
 import { Physics, VILL_CENTRE } from './physics/physics';
 import { THROW, throwVelocity, trimTrail, type TrailPoint } from './physics/throw';
 import type { HandPose } from './render/hand';
-import { better, meets, tilesUnder, type GroundHit, type Meet } from './input/picking';
+import { better, meets, NEARBY, tilesUnder, type GroundHit, type Meet } from './input/picking';
 import { Ui, type BuildPick } from './ui/hud';
 import { Conscience } from './ui/conscience';
 import { Menu, esc } from './ui/menu';
@@ -228,6 +230,8 @@ const pick = { t: 0, n: 0, wind: 0 };
 const palm = { vx: 0, vy: 0, x: 0, y: 0, down: false };
 /** The hand knocking: on what, where its knuckles land, and which beats have been struck. */
 let rap: { t: number; n: number; what: Knocked; b: Home | Struct | null; x: number; z: number } | null = null;
+/** The hand has hold of the prayer banner: how far it is pulled, and the last tick of the rope. */
+let haul: { pull: Pull; tick: number } | null = null;
 /** The one villager in the hand was clicked, not dragged: they stay in it until the next click. */
 let kept = false;
 /** Close in, where it would be no bigger than they are, the hand swells to hold a handful of people. */
@@ -405,6 +409,7 @@ interface Aim {
   store?: 'food' | 'wood';
   flora?: Flora;
   grain?: { x: number; y: number };
+  banner?: true;
   at?: Meet;
 }
 /** What the hand would take hold of at a screen point: whatever is under it, or else the nearest thing beside it. Of several, people come first and wheat last. With `more`, only trees and rocks count: a hand that is gathering them isn't after whoever stands among them. */
@@ -435,6 +440,9 @@ function pickThing(cx: number, cy: number, more = false): Aim {
   offer(flora && { flora, at: flora.at }, 0.15);
   // (somebody at work in the field, or a tree beside it, is easier to miss than wheat is; and the wheat right under the pointer isn't the barn's wall)
   offer(grain && { grain, at: grain.at }, 1.4, 1, inField);
+  // the banner hangs where everybody gathers: it comes first, unless somebody is truly in front of it, and last if the pointer is only near it
+  const flag = pickBanner(cx, cy), before = !!flag && !!best.at && best.at.off <= 1 && best.at.t < flag.at.t - 0.25;
+  if (flag && !before) offer(flag, flag.at.off <= 1 ? -0.1 : 0.4, 1.3, true);
   return best;
 }
 
@@ -477,7 +485,7 @@ function aim(): void {
   aimed = {};
   overGrab = false;
   if (reachTo && !reachTo.held) reachTo = null;
-  if (!p || menu.mode || tool !== 'hand' || sendMode || tow || fling || rap || controls.dragging || controls.drawing || controls.carrying || controls.gathering || controls.pouring || controls.palming) return;
+  if (!p || menu.mode || tool !== 'hand' || sendMode || tow || fling || rap || haul || controls.dragging || controls.drawing || controls.carrying || controls.gathering || controls.pouring || controls.palming) return;
   if (S.held) {
     const flora = moreAt(p.x, p.y);
     if (flora) aimed = { flora, at: flora.at };
@@ -493,7 +501,8 @@ function aim(): void {
 }
 /** The same, as the renderer wants it. */
 function lit(): number | { x: number; z: number; r: number } | null {
-  const { v, flora: f, store, grain } = aimed;
+  const { v, flora: f, store, grain, banner } = aimed, pole = R.banner.foot;
+  if ((haul || banner) && pole) return { x: pole.x, z: pole.z, r: 0 };
   if (v) return v.id;
   if (grain) return { x: grain.x + 0.5, z: grain.y + 0.5, r: 0.49 };
   if (store) {
@@ -538,6 +547,42 @@ const controls = new Controls(canvas, rig, {
     if (!f || !(f.k === 'tree' ? sim.grabTree(f.x, f.y, treeKind(sim.S, f.x, f.y)) : sim.grabRock(f.x, f.y))) return false;
     R.uproot(f.x + 0.5, f.y + 0.5, f.k === 'tree');
     return true;
+  },
+  seize: (cx, cy) => {
+    const at = controls.hover, B = R.banner;
+    kept = false;
+    if (tow || sendMode || !B.foot) return false;
+    if (!sim.sandbox && reaching.grip < BALANCE.reach.again && at && beyond(sim.S, wrap(at.x), wrap(at.z)) > 0) return false;
+    const { banner, at: met } = pickThing(cx, cy);
+    if (!banner || !met) return false;
+    haul = { pull: new Pull(sim.S.call, B.y, B.heights), tick: B.y };
+    B.held = B.y;
+    reachTo = null;
+    audio.sfx('grab');
+    return true;
+  },
+  haul: (dx, dy) => {
+    const B = R.banner, F = B.foot;
+    if (!haul || !F) return;
+    const P = haul.pull, [lo, , hi] = B.heights, x = rig.fx + wd(rig.fx, F.x), z = rig.fz + wd(rig.fz, F.z), r = canvas.getBoundingClientRect();
+    const on = (up: number) => {
+      pp.set(x, F.y + up * B.size - bendDrop(x, z), z).project(rig.camera);
+      return [((pp.x + 1) / 2) * r.width, ((1 - pp.y) / 2) * r.height] as const;
+    };
+    P.move(dx, dy, on(lo), on(hi));
+    B.held = P.y;
+    if (Math.abs(P.y - haul.tick) > (hi - lo) / 12) {
+      haul.tick = P.y;
+      audio.hoist((P.y - lo) / (hi - lo));
+    }
+  },
+  letHaul: (how, flick) => {
+    if (!haul) return;
+    const P = haul.pull, to = how === 'back' ? P.from : how === 'click' ? P.step() : P.settle(flick);
+    haul = null;
+    R.banner.held = null;
+    if (to === P.from) return;
+    sim.callToPrayer(to);
   },
   takeMore: (cx, cy) => {
     const f = moreAt(cx, cy), o = f && sim.gather(f.x + 0.5, f.y + 0.5, (x, y) => treeKind(sim.S, x, y));
@@ -729,6 +774,18 @@ function pickStore(cx: number, cy: number): Aim | null {
   return best;
 }
 
+/** The prayer banner at a screen point: its cloth, or the pole it hangs on. A stray click shouldn't call everyone away from the fields, so barely beside it is as far as it goes. */
+function pickBanner(cx: number, cy: number): { banner: true; at: Meet } | null {
+  const { foot: F, size: k } = R.banner, y = R.banner.y * k, half = { w: R.banner.half.w * k, h: R.banner.half.h * k };
+  if (!F || k < 0.5) return null;
+  const ray = rayAt(cx, cy), wx = rig.fx + wd(rig.fx, F.x), wz = rig.fz + wd(rig.fz, F.z), y0 = F.y - bendDrop(wx, wz), slack = NEARBY * 0.45;
+  const cloth = meets(ray, rig.camera, wx, y0 + y - half.h, y0 + y + half.h, wz, half.w, slack), pole = meets(ray, rig.camera, wx, y0, y0 + R.banner.heights[2] * k + half.h, wz, 0.05, slack), at = cloth && pole ? (better(pole, cloth) ? pole : cloth) : cloth ?? pole;
+  if (!at) return null;
+  // (behind a roof it is out of sight, and out of reach)
+  if (R.screened(ray, at.t - 0.1, F.x, F.z)) return null;
+  return { banner: true, at };
+}
+
 /** The home or building drawn under a screen point (picked by where it stands, not the ground behind it). */
 function pickBuilding(cx: number, cy: number): Home | Struct | null {
   const p = ndc(cx, cy), S = sim.S, { fx, fz } = rig, hit = controls.hover;
@@ -757,7 +814,11 @@ function petAt(cx: number, cy: number, pad = 0): ReturnType<typeof R.pet.hit> {
 function overPet(cx: number, cy: number): boolean {
   const c = R.pet.centre;
   if (!c.visible || !sim.S.pet) return false;
-  if (R.pet.creature) return !!petAt(cx, cy, 0.02 * rig.dist * 0.4);
+  if (R.pet.creature) {
+    const on = petAt(cx, cy, 0.02 * rig.dist * 0.4), flag = on && pickBanner(cx, cy);
+    // (the banner in front of it is not the creature)
+    return !!on && !(flag && flag.at.off <= 1 && flag.at.t < pr.copy(on.p).setY(on.p.y - bendDrop(on.p.x, on.p.z)).distanceTo(rig.camera.position));
+  }
   const p = ndc(cx, cy);
   pp.set(c.x, c.y, c.z).project(rig.camera);
   pr.set(c.x, c.y, c.z).addScaledVector(new Vector3().setFromMatrixColumn(rig.camera.matrixWorld, 0), c.r).project(rig.camera);
@@ -1136,6 +1197,11 @@ const petHand = (sc: number): number => {
 function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3; scale?: number; touch?: boolean } {
   if (menu.mode) return { target: null, pose: 'open' };
   if (rap) return knocking(rap);
+  if (haul && R.banner.foot) {
+    // it holds the hem by its corner, on the side you look from, so the cloth itself is never hidden behind it (from further off the cloth is small beside the hand, which hangs from its tassels then)
+    const { foot: F, half, size: k, across: A } = R.banner, right = rig.axes().right, away = Math.min(1, Math.max(0, (rig.dist - 11) / 9)), w = half.w * (0.6 + 0.5 * away) * k * (A.x * right[0] + A.z * right[1] < 0 ? -1 : 1), c = rig.camera.position, at = new Vector3(rig.fx + wd(rig.fx, F.x) + A.x * w, F.y + (haul.pull.y - half.h * (1 + 0.55 * away)) * k, rig.fz + wd(rig.fz, F.z) + A.z * w), scale = handSize(Math.min(Math.max(Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z), rig.dist), rig.dist * 1.6 + 6));
+    return { target: at.add(pv.set(c.x - at.x, 0, c.z - at.z).setLength(0.06)), pose: 'tug', scale };
+  }
   if (!controls.pointer && !tow) return { target: null, pose: 'open' };
   // where it goes: with the crowd it sets down, to what it would take hold of, or up against the sky
   const on = tow ? { x: rig.fx + wd(rig.fx, tow.x), z: rig.fz + wd(rig.fz, tow.z) } : under();
@@ -1791,7 +1857,7 @@ addEventListener('keydown', (e) => {
 
 /** Esc opens the menu, unless there is something in the hand to put down or something on the screen to close first. */
 addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || e.defaultPrevented || menu.mode || document.querySelector('.modal.show') || inHand() || sim.S.held || controls.drawing || controls.carrying) return;
+  if (e.key !== 'Escape' || e.defaultPrevented || menu.mode || document.querySelector('.modal.show') || inHand() || sim.S.held || controls.drawing || controls.carrying || haul) return;
   if (tool === 'build' && (site.road.length || site.at || site.copy)) return; // (a road or a plan half made is dropped first)
   if (tool !== 'hand' || sendMode) {
     sendMode = false;
@@ -1899,6 +1965,10 @@ function tooltip(): string | null {
     return `<b>${n} ${what}</b>${controls.gathering ? `<br>${n >= most ? 'Your hand is full' : `Room for ${most - n} more`}` : performance.now() - restedAt > 700 ? (h.k === 'v' ? '<br>Click to put them all down, hold to let them step off one by one, flick to throw' : '<br>Click to put down, hold to pour, flick to throw') : ''}`;
   }
   if (controls.carrying) return null;
+  if (haul || aimed.banner) {
+    if (haul) return `<b>The prayer banner</b><br>${['Nobody is called. Everyone works', 'Some leave their work to pray', 'As many as can be spared leave their work to pray'][haul.pull.near]}`;
+    return `<b>The prayer banner</b><br>${bannerSays(S)}`;
+  }
   if (inHand() && S.held?.k === 'v') return performance.now() - restedAt > 700 ? `<b>${S.held.v.tribe ? 'Red tribe villager' : nameOf(S.held.v)}</b><br>Click to put them down, or click as your hand swings to throw them` : null;
   if (controls.palming || rap) return !rap && performance.now() - restedAt > 900 ? '<b>Hand down</b><br>Sweep slowly to herd people along, fling to bowl them over<br>Click to knock on a home, or on the Hearth to call everyone' : null;
   if (sendMode) return `<b>Send ${esc(S.pet?.name ?? '')}</b><br>Click the land where it should go and stay`;
