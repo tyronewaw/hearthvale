@@ -442,6 +442,7 @@ export class PetView {
       this.anim.update({
         dt, time, speed: this.speed, scale: sc, act: doing ? playOf(P.kind, st, A!) : '', t: this.actT, carry: !!P.carry, swim: wet, joy: T.joy, hurt: T.hurt, look: sleep ? null : look,
         ground: wet ? () => 0 : (lx, lz) => (surfaceY(S, wrap(x + (lx * cs + lz * s) * sc), wrap(z + (-lx * s + lz * cs) * sc)) - y) / sc,
+        eye: Math.atan2((eye.x - wx) * cs - (eye.z - wz) * s, (eye.x - wx) * s + (eye.z - wz) * cs),
         walls: this.walls?.(x, z, 1.2 * sc).map((w) => ({ x: (w.x * cs - w.z * s) / sc, z: (w.x * s + w.z * cs) / sc, r: w.r / sc })),
         sleepy: Math.max(0, 1 - P.need.energy / 30), nature: creatureUniforms.uNature.value, turn: turn / Math.max(dt, 1e-3),
         at: { x: wx, z: wz, yaw: this.group.rotation.y }, way: this.way, ahead: turn - d,

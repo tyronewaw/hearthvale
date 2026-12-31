@@ -310,7 +310,7 @@ legacy/       the 2D prototype (design reference; do not edit)
         seam itself, so a mouth truly shuts; `settle()` smooths its corners; `nod()` scatters locks with the head back, so fur grows under the chin.
       - `hair.within` keeps a lock's colour to its own patch; `clump` and `root` (rig.json) set how locks gather and how dark they are at the root.
     - **The monkey's tail** (the user: "Add a tail to monkey otherwise its an ape"). Fourteen joints (`TAIL` in `ape.py`), drawn into the three sheets first. `tailOf` (`creature-tail.ts`) says how it wants to lie
-      for each act; springs take it there, so it trails and swings, lies on the ground, and turns aside from house walls (`walls`). Standing, it sweeps to one side, because straight behind nobody sees it from the front.
+      for each act; springs take it there, so it trails and swings, lies on the ground, and turns aside from house walls (`walls`). Standing or walking, it carries it on the side it is watched from (`Mood.eye`, `choose`), because straight behind nobody sees it from the front.
       The old `tail0..4` angles in the poses move only the birds' and lambs' tails.
       A tail (or anything else) is added to a drawn sheet by sketching a plain tube over each view and asking the picture maker to finish it: asked in words alone, it leaves it out of the front and back views.
     - **Movement** (phase 22): the user said some looked "like yoga poses". Nothing is held: a stretch creeps on and trembles, the two sides are never alike,

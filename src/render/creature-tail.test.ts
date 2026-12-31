@@ -87,6 +87,29 @@ describe('a tail', () => {
     tail.joints().forEach((p, i) => expect(p.distanceTo(a[i]!)).toBeLessThan(0.06));
   });
 
+  it('is carried on the side it is watched from, standing and walking, and changes over smoothly', () => {
+    for (const n of MONKEYS)
+      for (const act of ['idle', 'walk']) {
+        const c = body(n), tail = new Tail(c, +n.slice(-1));
+        let was: Vector3 | null = null, most = 0, time = 0;
+        // how far out to the side of its body the tail shows, to somebody looking from `eye` (more than half its hips' width is in plain sight)
+        const shows = (eye: number, secs: number): number => {
+          let j: Vector3[] = [];
+          for (let i = 0; i < secs * 60; i++) {
+            tail.update([{ act, t: time, w: 1 }], mood({ time, act, eye }), (time * 1.5) % 1);
+            time += 1 / 60;
+            j = tail.joints();
+            const tip = j[14]!;
+            if (was) most = Math.max(most, tip.distanceTo(was));
+            was = tip;
+          }
+          return Math.max(...j.map((p) => Math.sign(eye) * (p.x * Math.cos(eye) - p.z * Math.sin(eye))));
+        };
+        for (const eye of [0.5, -0.5, 0.9, -0.9]) expect(shows(eye, 6), `${n} ${act} from ${eye}`).toBeGreaterThan(0.25);
+        expect(most, `${n} ${act}`).toBeLessThan(0.06);
+      }
+  });
+
   it('swings aside to keep out of the wall behind it, without a jerk, and comes back when there is room', () => {
     const c = body('monkey1'), tail = new Tail(c, 1), wall = { x: 0, z: -1.15, r: 0.75 };
     let was: Vector3 | null = null, most = 0;

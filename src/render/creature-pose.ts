@@ -23,6 +23,8 @@ export interface Mood {
   ground(x: number, z: number): number;
   /** The buildings about it, as round things in its own space: a long tail keeps out of their walls. */
   walls?: { x: number; z: number; r: number }[];
+  /** Which way whoever is watching is, round from straight ahead of it (its left is above 0): it lays a long tail where they can see it. */
+  eye?: number;
   /** Tiredness, 0..1, for drooping lids and a slumped back. */
   sleepy: number;
   /** Its character, -1 wicked to 1 kind: it shows in the face. */

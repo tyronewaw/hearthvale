@@ -19,7 +19,7 @@ export function tailOf(act: string, m: Mood, stage: number): Lie {
   const t = m.t, old = stage === 2 ? 1 : 0, baby = stage === 0 ? 1 : 0;
   switch (act) {
     // held up out of the way of its heels, and the tip carried like a hook
-    case 'walk': return lie(old ? [1.2, 0.95, 1.4, 2.5, 4.2] : [1.35, 1.05, 1.6, 2.9, 4.8], [0.12, 0.3, 0.45, 0.5, 0.45], 0.35, 0, 0);
+    case 'walk': return lie(old ? [1.2, 0.95, 1.4, 2.5, 4.2] : [1.35, 1.05, 1.6, 2.9, 4.8], [0.15, 0.45, 0.7, 0.8, 0.65], 0.35, 0, 0);
     case 'swim': return lie([1.5, 1.55, 1.6, 1.65, 1.8], undefined, 0, 0.34, 3.2, 0.8);
     // laid along the ground and brought round its feet, the tip stirring now and then
     case 'sleep': return lie([1.5, 1.5, 1.53, 1.55, 1.6], [0.2, 0.75, 1.55, 2.3, 3.1 + twitchy(m.time, 0.16) * 0.5], 0, 0.015, 0.8, 0.45);
@@ -62,7 +62,7 @@ export function tailOf(act: string, m: Mood, stage: number): Lie {
  * drawing, because straight behind it is hidden from anyone who looks it in the face.
  */
 function moods(k: number, stage: number): { th: number[]; off: number[] } {
-  const h = hash(k * 1.3 + 11), g = hash(Math.floor(k / 2) * 2.1 + 5) > 0.5 ? 1 : -1, to = (...off: number[]): number[] => off.map((x) => x * g);
+  const h = hash(k * 1.3 + 11), to = (...off: number[]): number[] => off;
   if (stage === 0) return h < 0.7 ? { th: [1.3, 1.15, 1.8, 3.2, 5.1], off: to(0.45, 0.95, 1.2, 1.2, 0.95) } : { th: [1.5, 1.5, 2.0, 3.2, 5.0], off: to(0.5, 1.0, 1.25, 1.3, 1.2) };
   if (stage === 2) return h < 0.6 ? { th: [1.2, 1.05, 1.6, 2.8, 4.6], off: to(0.45, 0.9, 1.25, 1.35, 1.2) } : { th: [1.3, 1.2, 1.7, 3.0, 4.8], off: to(0.35, 0.75, 1.1, 1.3, 1.2) };
   return h < 0.5 ? { th: [1.1, 0.85, 1.55, 3.0, 4.9], off: to(0.45, 0.95, 1.25, 1.3, 1.1) } : h < 0.8 ? { th: [1.25, 1.05, 1.75, 3.2, 5.1], off: to(0.35, 0.8, 1.15, 1.2, 1.0) } : { th: [1.7, 1.8, 2.2, 3.3, 5.0], off: to(0.3, 0.6, 0.85, 0.95, 0.9) };
@@ -103,6 +103,10 @@ export class Tail {
   /** How far it is turned aside to keep out of a wall, and which way. */
   private aside = 0;
   private way = 1;
+  /** Which side it carries it on (1 its left, -1 its right), how far over it has come, and how long since it last changed its mind. */
+  private side = 1;
+  private over = 1;
+  private kept = 9;
 
   constructor(private c: Creature, private stage: number) {
     let n = 0;
@@ -125,13 +129,17 @@ export class Tail {
   /** Bends the tail for this frame. `acts` are the things it is doing and how much of each. The hips must be in place. */
   update(acts: { act: string; t: number; w: number }[], m: Mood, phase: number): void {
     const { bone, root } = this.c, n = this.n, G: Lie = { th: [0, 0, 0, 0, 0], off: [0, 0, 0, 0, 0], body: 0, sway: 0, pace: 0, firm: 0 };
-    let all = 0, stepping = 0;
-    for (const { w } of acts) all += w;
+    let all = 0, stepping = 0, about = 0;
+    for (const { act, w } of acts) {
+      all += w;
+      if (act === 'walk' || act === 'idle' || !act) about += w;
+    }
+    this.choose(m, about > all * 0.6);
     for (const { act, t, w: w0 } of acts) {
       const w = w0 / all, L = tailOf(act, { ...m, t }, this.stage);
       for (let i = 0; i < AT; i++) {
         G.th[i]! += L.th[i]! * w;
-        G.off[i]! += L.off[i]! * w;
+        G.off[i]! += L.off[i]! * w * this.over;
       }
       G.body += L.body * w;
       G.firm += L.firm * w;
@@ -212,6 +220,20 @@ export class Tail {
       at.addScaledVector(e, this.long[i]!);
       this.point(i, e, roll);
     }
+  }
+
+  /** It carries its tail on the side it is watched from, or behind its own back nobody would see it has one. Lying down or busy, it leaves it be. */
+  private choose(m: Mood, free: boolean): void {
+    this.kept += m.dt;
+    if (!this.set || (free && this.kept > 2.5)) {
+      const a = m.eye;
+      // (watched from behind either side will do; with nobody there it changes over now and then)
+      const to = a === undefined ? (hash(Math.floor(m.time / 18) * 2.1 + 5) > 0.5 ? 1 : -1) : Math.abs(a) > 0.2 && Math.abs(a) < 2 ? Math.sign(a) : this.side;
+      if (to !== this.side) this.kept = 0;
+      this.side = to;
+      if (!this.set) this.over = to;
+    }
+    this.over += max(-1.8 * m.dt, min(1.8 * m.dt, this.side - this.over));
   }
 
   /** Swings the whole of it aside while the way it would lie goes through a wall, and lets it back once there is room to spare. */
