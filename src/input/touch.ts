@@ -10,6 +10,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const PAT = 24;
 /** A swing goes at least this far one way (in `r`, and in pixels): a rub, however lively, turns back sooner. */
 const RUN = 1, RUN_PX = 44;
+/** Once it has turned back without a slap it is most likely rubbing (people rub fast, on a small creature as on a big one), so a swing must go further. */
+const RUN_ON = 1.5, RUN_ON_PX = 80;
 /** How fast it goes at its fastest: `r` a second, but never less or more than this many pixels a millisecond. */
 const SWIFT = 6, SWIFT_PX = [0.4, 1.25] as const;
 /** After stroking it for this long (ms), it takes that much more to be taken for a slap. */
@@ -35,6 +37,7 @@ export class Touch {
   private far: Pt;
   private met: boolean;
   private landed = false;
+  private turned = false;
   private readonly start: Pt;
 
   constructor(x: number, y: number, t: number, private r: number, over = true) {
@@ -55,9 +58,11 @@ export class Touch {
       this.from = this.far;
       this.far = p;
       this.met = this.landed = false;
+      this.turned = true;
     }
     this.met ||= over;
-    if (this.landed || !this.met || D(p, this.from) < Math.max(RUN * this.r, RUN_PX)) return null;
+    const rubbing = this.turned && !this.slaps;
+    if (this.landed || !this.met || D(p, this.from) < (rubbing ? Math.max(RUN_ON * this.r, RUN_ON_PX) : Math.max(RUN * this.r, RUN_PX))) return null;
     const a = this.path[0]!, fast = D(a, p) / Math.max(12, t - a.t), swift = clamp((SWIFT * this.r) / 1000, ...SWIFT_PX) * (!this.slaps && t - this.start.t > SETTLED && this.long > 2 * this.r ? SURER : 1);
     if (fast < swift) return null;
     this.landed = true;

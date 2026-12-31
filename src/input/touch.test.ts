@@ -55,6 +55,14 @@ describe('what a touch on the creature means', () => {
       expect(go(ring, 3000, r, every).T.means(false), `round, ${say}`).toBe('rub');
     });
   });
+  it('a quick little rub is still a stroke, four times to and fro in a second', () => {
+    everywhere((r, every, say) => {
+      const legs = Array.from({ length: 10 }, (_, i): P => [i % 2 ? -0.6 : 0.6, 0.05]);
+      const { T, slaps } = go([[0, 0], ...legs], 1190, r, every);
+      expect(slaps, say).toBe(0);
+      expect(T.means(false), say).toBe('rub');
+    });
+  });
   it('a slow stroke along its back is a stroke, even when it slips off the end', () => {
     everywhere((r, every, say) => {
       expect(go([[-0.8, -0.2], [0.8, 0.2]], 1100, r, every).T.means(false), say).toBe('rub');

@@ -185,6 +185,7 @@ await part('touch', async () => {
     'a short sharp one that stays on it': ['slap', [[-0.6, 0], [0.7, 0]], 110],
     'a gentle rub': ['stroke', [[0, 0], [0.4, 0.1], [-0.4, 0], [0.4, 0.1], [-0.4, 0], [0.3, 0]], 1800],
     'a lively rub': ['stroke', [[0, 0], [0.45, 0.1], [-0.45, 0], [0.45, 0.1], [-0.45, 0], [0.45, 0], [-0.4, 0]], 1300],
+    'a quick little rub': ['stroke', [[0, 0], [0.5, 0.05], [-0.5, 0], [0.5, 0.05], [-0.5, 0], [0.5, 0.05], [-0.5, 0], [0.4, 0]], 850],
     'one long slow stroke': ['stroke', [[-0.8, -0.2], [0.8, 0.2]], 1100],
     'a slow stroke that slips off the edge': ['stroke', [[-0.6, 0], [1.3, 0.1]], 1300],
   };

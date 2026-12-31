@@ -158,10 +158,10 @@ export class CameraRig {
       if (m > 1e-4) for (let k = 1; k <= 4; k++) roof = Math.max(roof, this.roofs(p.x + (mx / m) * far * (k / 4), p.z + (mz / m) * far * (k / 4)));
       W.x = p.x;
       W.z = p.z;
-      const flat = p.y - this.lift, want = Math.max(0, roof + 0.3 - flat);
+      const flat = p.y - this.lift, want = Math.max(0, roof + 0.3 - flat), was = this.lift;
       this.lift += (want - this.lift) * (1 - Math.exp(-dt * 6));
-      // (rising gently is for the eye's comfort, but it is never let into the straw, however late it saw it coming)
-      this.lift = Math.max(this.lift, here + 0.12 - flat);
+      // (rising gently is for the eye's comfort, but not when it is late and about to go into the straw: then it steps up quickly)
+      this.lift = Math.max(this.lift, Math.min(here + 0.12 - flat, was + dt * 12));
       if (this.lift < 0.002) this.lift = 0;
       this.apply();
     }
