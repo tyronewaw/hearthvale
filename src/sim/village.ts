@@ -10,6 +10,7 @@ import { BALANCE, RULES } from './balance';
 import { BMAX, BN, BTH, LODGE, STRUCTS, ROLE_NAME, UNIQUE, type StructKind } from './defs';
 import type { SimEvent, SparkKind } from './events';
 import { awe, feeling, gainPower, harm } from './belief';
+import { stepVigil } from './prayer';
 import { mark } from './land';
 import { canGrow, faceHome, homeAtWork, workOn, workside } from './homes';
 import { byStore, hungry } from './hunger';
@@ -203,7 +204,7 @@ function elbowRoom(c: Ctx, x: number, y: number): boolean {
 export const BLANK = {
   type: 'resident' as VillType, role: 'settler' as Vill['role'], job: null, home: null, think: 0, blocked: 0, tribe: 0 as Tribe, c: 0, sk: 0, face: 0, st: '' as Vill['st'], t: 0, dizzy: 0,
   wave: 0, mv: false, spot: null, spotT: 0, carry: 0, sheaf: 0, goal: null, chop: null, plant: null,
-  ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, end: 0, more: 0, lives: 0, grief: 0, kids: 0, bel: BALANCE.belStart as number, lean: 0, hail: 0, in: false, rush: 0, help: 0, load: 0, spur: 0,
+  ma: 0, pa: 0, mate: 0, baby: 0, arms: false, keen: 0, love: 0, end: 0, more: 0, lives: 0, grief: 0, kids: 0, bel: BALANCE.belStart as number, lean: 0, hail: 0, in: false, rush: 0, help: 0, load: 0, spur: 0, tired: 0,
 };
 
 /** Someone new: a grown-up unless told otherwise. */
@@ -396,7 +397,7 @@ export function moveTo(c: Ctx, w: Vill, dt: number, sp: number, wet: boolean): b
 }
 
 /** How far from the middle of a home of each level its walls reach (for a great lodge, its palisade). */
-const HOME_GIRTH = [0.36, 0.46, 0.54, 0.76, 0.88, 1.05, 1.92];
+export const HOME_GIRTH = [0.36, 0.46, 0.54, 0.76, 0.88, 1.05, 1.92];
 /** The round of ground a building takes up: its middle, and how far out its walls reach. */
 export const girthOf = (b: Home | Struct): [number, number, number] =>
   b.kind === 'home' ? [b.x + 0.5, b.y + 0.5, HOME_GIRTH[b.lv]!] : [centreX(b), centreY(b), sizeOf(b) / 2 + 0.12];
@@ -1004,6 +1005,7 @@ export function stepV(c: Ctx, v: Vill, dt: number, night: number): void {
   }
   if (v.herd) return stepHerd(c, v, dt);
   if (v.call) return stepCall(c, v, dt);
+  if (v.vigil) return stepVigil(c, v, dt);
   if (v.help) {
     const s = structById(c.S, v.help);
     if (s && s.prog < 1 && (night < 0.4 || v.load) && raise(c, v, s, dt, BALANCE.build.helper, (o) => finish(c, o), (sp) => moveTo(c, v, dt, sp, false))) return;
@@ -1120,6 +1122,7 @@ export function lift(S: State, v: Vill): void {
   v.dizzy = 0;
   delete v.herd;
   delete v.call;
+  delete v.vigil;
   // (a lift in the hand is a comfort to the very old, but it doesn't add to their days)
   if (!v.end) v.grief = 0;
 }

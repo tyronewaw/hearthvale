@@ -5,6 +5,7 @@ import { BMAX, TOOL, TOOLS, STRUCTS, isMiracle, type MiracleId, type StructKind,
 import type { SimEvent } from './events';
 import { awe, dailyPower, harm, gainPower, givePower, prayerPower, stepBelief } from './belief';
 import { burst, costOf, toPour, domeAt, endPour, hasMiracle, loosed, rested, startPour, stepMiracles, stepPour, wetAt, type Pour } from './miracles';
+import { stepPrayer, bannerSpot } from './prayer';
 import { nudgeNature, stepNature, stepTier } from './nature';
 import { spreadTrees } from './flora';
 import { plenty, stepFields } from './fields';
@@ -62,6 +63,8 @@ export class Sim implements Ctx, PetCtx {
   /** Countdown timers (not saved, as in the prototype's `tm`). */
   private tm = { spread: 0, re: 0, res: 0, q: 0, rival: 0, life: 0, elders: 0 };
   private turns = 0;
+  /** Until when the elders leave the prayer banner where you pulled it. */
+  private yours = 0;
 
   constructor(S: State) {
     fixTribes(S);
@@ -170,6 +173,7 @@ export class Sim implements Ctx, PetCtx {
       stepHomes(this, 1, night);
       stepFields(this, 1);
       stepBelief(this, 1);
+      stepPrayer(this, S.t < this.yours);
       stepLand(this, 1);
       stepNature(S, 1);
       this.gifts();
@@ -463,6 +467,15 @@ export class Sim implements Ctx, PetCtx {
     this.S.hands = h;
     for (const v of this.S.vills) if (v.type === 'settler') v.goal = null;
     this.emit({ k: 'ui' });
+  }
+
+  /** Pull the prayer banner to one of its three heights: nobody is called, some are, or as many as can be spared. */
+  callToPrayer(level: 0 | 1 | 2): boolean {
+    if (![0, 1, 2].includes(level) || !bannerSpot(this.S)) return false;
+    this.yours = this.S.t + BALANCE.prayer.yours;
+    if (level !== this.S.call) this.emit({ k: 'ui' });
+    this.S.call = level;
+    return true;
   }
 
   /** The hand picks up a villager (by id). */

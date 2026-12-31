@@ -228,6 +228,10 @@ export interface Vill {
   herd?: { x: number; y: number; t: number; w: number };
   /** Called by a knock (to the fire, or out of the door), or frozen with fright: where, and seconds left. */
   call?: { x: number; y: number; t: number; why: 'fire' | 'door' | 'fear' | 'show' };
+  /** Called to prayer by the banner (sim/prayer.ts): their place, what they face, seconds of it left, and seconds spent on the way. */
+  vigil?: { x: number; y: number; to: [number, number]; t: number; way: number };
+  /** Until when they are too tired to be called to prayer again (world seconds). */
+  tired: number;
 }
 
 /** Who builds: you alone; you the workplaces and roads and they their own homes; or they do all of it. */
@@ -384,6 +388,8 @@ export interface State {
   /** Everyone's belief in you added up, how many are at prayer, and how content they are (0..1). Worked out once a second. */
   belief: number;
   praying: number;
+  /** How high the prayer banner is pulled: 0 calls nobody, 1 some, 2 as many as can be spared (sim/prayer.ts). */
+  call: 0 | 1 | 2;
   mood: number;
   /** What they want (0..1 each), and which of those they are still waiting for. */
   wants: Partial<Record<WantId, number>>;

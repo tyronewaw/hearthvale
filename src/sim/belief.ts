@@ -29,8 +29,8 @@ export function believers(S: State): number {
 
 /** The most prayer power worship can gather (gifts and quests may go over it). */
 export const powerCap = (S: State): number => Math.min(999, Math.round(B.powerBase + S.belief * B.powerPerBelief));
-/** Prayer power a second from people going about their day, and from those at prayer. */
-export const dailyPower = (S: State): number => B.faithBase + S.belief * B.faithPerBelief;
+/** Prayer power a second from people going about their day (only the first so many count), and from those at prayer. */
+export const dailyPower = (S: State): number => B.faithBase + Math.min(S.belief, B.prayer.trickle) * B.faithPerBelief;
 export const prayerPower = (S: State): number => S.praying * B.prayFaith;
 
 /** Worship adds power up to the cap; what is over it already stays. */
@@ -162,7 +162,7 @@ export function stepBelief(c: Ctx, dt: number): void {
     const rest = 20 + S.mood * 30 + (near ? 10 : 0) + varied, pray = v.st === 'pray' && !v.mv;
     if (pray) {
       praying += v.role === 'priest' ? 0 : 1;
-      v.bel = Math.min(100, v.bel + dt * B.prayBelief * (1 - v.bel / 100));
+      v.bel = Math.min(100, v.bel + dt * (v.vigil ? B.prayer.belief : B.prayBelief) * (1 - v.bel / 100));
     } else if (years(S, v) >= TODDLER || v.bel > rest) v.bel += clamp(rest - v.bel, -B.belFade * dt * (1 + Math.max(0, -v.lean) * (B.dreadFade - 1)), B.belFade * dt);
   }
   S.praying = praying;

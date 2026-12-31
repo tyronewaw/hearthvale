@@ -157,7 +157,7 @@ function readMap(s: string): Uint8Array {
 function packV(v: Vill): Record<string, unknown> {
   const out: Record<string, unknown> = {}, blank = BLANK as Record<string, unknown>;
   for (const [k, x] of Object.entries(v)) {
-    if (k === 'px' || k === 'py' || k === 'herd' || k === 'call' || (k in blank && blank[k] === x) || ((k === 'tx' || k === 'ty') && v.in)) continue;
+    if (k === 'px' || k === 'py' || k === 'herd' || k === 'call' || k === 'vigil' || (k in blank && blank[k] === x) || ((k === 'tx' || k === 'ty') && v.in)) continue;
     out[k] = typeof x === 'number' ? Math.round(x * 100) / 100 : x;
   }
   return out;
