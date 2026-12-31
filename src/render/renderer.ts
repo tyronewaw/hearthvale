@@ -565,8 +565,16 @@ export class GameRenderer {
         back.push(() => (m.count = 0));
       }
     });
+    // (twice: the first time round three draws the shadows before it knows how many lights there are, and builds their shaders again for the next frame)
+    this.paint();
     this.paint();
     for (const f of back) f();
+    this.built = new Set(this.gl.info.programs!.map((p) => (p as unknown as { cacheKey: string }).cacheKey));
+  }
+  private built = new Set<string>();
+  /** How many shaders have been built since the loading screen went: each one is a frame that hangs. */
+  get late(): number {
+    return this.gl.info.programs!.filter((p) => !this.built.has((p as unknown as { cacheKey: string }).cacheKey)).length;
   }
 
   /** Build the shaders of something about to join the world. */

@@ -3,6 +3,7 @@ import { hash2 } from '../sim/rng';
 import { CHUNK, CHUNKS, N, idx, wd, wrap, type State, type Tribe } from '../sim/world';
 import { foliageMaterials, pebbleGeo } from './foliage';
 import type { GroundMaps } from './ground';
+import { shadeWhere } from './casters';
 import { castsShadow } from './materials';
 import { WATER_Y, surfaceY } from './scale';
 
@@ -30,6 +31,7 @@ export class BorderStones {
       m.receiveShadow = true;
       m.count = 0;
       castsShadow(m);
+      shadeWhere(m);
       scene.add(m);
       return m;
     });

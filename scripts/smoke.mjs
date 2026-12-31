@@ -1783,6 +1783,9 @@ const sections = {
       await open(pg, `&seed=42&nohelp&nopet&q=${tier}`);
       await pg.waitForTimeout(600);
       await shot(pg, `quality-${tier}`, () => { window.__hv.setTime(0.42 * 150); });
+      // every shader is built behind the loading screen: one built later is a frame that hangs
+      const late = await pg.evaluate(() => window.__hv.renderer.late);
+      if (late) errors.push(`q=${tier}: ${late} shaders were only built once play had begun`);
       console.log(`q=${tier} renderer.info`, await pg.evaluate(() => window.__hv.info()));
       await pg.close();
     }
