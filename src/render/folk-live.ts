@@ -9,13 +9,13 @@ import { clipEase, Pose, poseOf, type ClipId, type Mover } from './folk-clips';
 import { writeFace } from './folk-bake';
 
 /** Acts done standing in one place: the feet stay put. */
-const PLANTED: ReadonlySet<ClipId> = new Set<ClipId>(['stand', 'idle', 'idleB', 'hips', 'talk', 'listen', 'laugh', 'lean', 'rock', 'till', 'sow', 'chop', 'hammer', 'fish', 'pray', 'wave', 'clap', 'court', 'hug', 'mourn', 'awe', 'cower']);
+const PLANTED: ReadonlySet<ClipId> = new Set<ClipId>(['stand', 'idle', 'idleB', 'hips', 'talk', 'listen', 'laugh', 'lean', 'rock', 'till', 'sow', 'chop', 'hammer', 'fish', 'pray', 'wave', 'clap', 'court', 'hug', 'mourn', 'awe', 'cower', 'beg', 'hungry', 'reap']);
 /** How much of a glance each act allows (1 unless named). */
 const GLANCE: Partial<Record<ClipId, number>> = {
   till: 0.15, sow: 0.3, chop: 0, hammer: 0.1, fish: 0.4, pray: 0, kneel: 0, bow: 0, last: 0, mourn: 0, swim: 0, fly: 0, held: 0.4, dazed: 0, cower: 0.2, hug: 0, danceA: 0.4, danceB: 0, danceC: 0.5, cradle: 0.4, rock: 0.35, warm: 0.3,
 };
 /** Numbers that only mean something while a weight is up: [weight, first, how many]. */
-const HELD: [number, number, number][] = [[AT.rwL!, AT.rxL!, 3], [AT.rwR!, AT.rxR!, 3], [AT.tw!, AT.tx!, 3], [AT.lw!, AT.ld!, 1], [AT.tg!, AT.th!, 1]];
+const HELD: [number, number, number][] = [[AT.rwL!, AT.rxL!, 3], [AT.rwR!, AT.rxR!, 3], [AT.tw!, AT.tx!, 3], [AT.lw!, AT.ld!, 1], [AT.tg!, AT.th!, 1], [AT.lap!, AT.lp!, 1]];
 const FACE_FROM = AT.blink!;
 const TAU = Math.PI * 2;
 const turn = (a: number): number => a - TAU * Math.round(a / TAU);
@@ -153,7 +153,7 @@ export class Living {
     if (dt > 0) this.spin += (dy / dt - this.spin) * (1 - Math.exp(-dt * 12));
 
     this.glance(dt, clip, st, unit);
-    this.stand(dt, clip, st, unit);
+    this.stand(dt, clip, st, unit, fresh);
     if (st.loose) this.sway(dt, st, unit);
     // eyes shut for a moment every few seconds
     if (this.clock > this.blinkAt + 0.2) this.blinkAt = this.clock + 1.2 + hash(this.clock + this.who) * 4.5;
@@ -203,13 +203,15 @@ export class Living {
   }
 
   /** Keep planted feet where they are; step when the body has turned or moved away from them; follow the slope. */
-  private stand(dt: number, clip: ClipId, st: Stand, unit: number): void {
+  private stand(dt: number, clip: ClipId, st: Stand, unit: number, fresh: boolean): void {
     const s = Math.sin(st.yaw), c = Math.cos(st.yaw), lock = !!st.ground && PLANTED.has(clip), rest = this.rig.legs;
     for (let i = 0; i < 2; i++) {
       const F = this.feet[i as 0 | 1], O = this.feet[(1 - i) as 0 | 1], a = i ? AT.fxR! : AT.fxL!, m = i ? -1 : 1, lx = rest[i as 0 | 1].rest.x * st.size + P[a]! * m * unit, lz = rest[i as 0 | 1].rest.z * st.size + P[a + 2]! * unit;
       // where the act would have it, in the world
       const wx = st.x + lx * c + lz * s, wz = st.z - lx * s + lz * c;
       let lift = 0;
+      // just come into view, or set down somewhere else altogether: they stand here, and reach for nowhere
+      if (fresh || Math.hypot(F.x - wx, F.z - wz) > 1.2 * unit) [F.x, F.z, F.a, F.step, F.ex, F.ez, F.ea] = [wx, wz, st.yaw, -1, 0, 0, 0];
       if (lock) {
         if (F.step < 0) {
           // it stays: the error is whatever the body has done since

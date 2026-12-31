@@ -455,7 +455,7 @@ export interface Look {
 }
 
 /** Things worn on the head, held or carried (scripts/creatures/gear.py), and where each belongs. */
-export const GEAR = ['strawhat', 'cap', 'reedhat', 'headband', 'headdress', 'hoe', 'axe', 'rod', 'mallet', 'staff', 'planks', 'baby'] as const;
+export const GEAR = ['strawhat', 'cap', 'reedhat', 'headband', 'headdress', 'hoe', 'axe', 'rod', 'mallet', 'staff', 'planks', 'baby', 'basket', 'sheaf', 'sickle'] as const;
 export const gearId = (g: (typeof GEAR)[number]): number => GEAR.indexOf(g);
 /** Added to a tool's number while it is slung across the back. */
 export const SLUNG = 64;

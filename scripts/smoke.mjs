@@ -487,6 +487,83 @@ const sections = {
   },
 
   // ---------- gathering an armful ----------
+  // hunger and harvest: Water on green shoots, a sheaf taken by hand, farmers bringing it in, and empty baskets
+  food: async () => {
+    const pg = await newPage('food');
+    await open(pg, '&seed=42&nohelp&sandbox&nopet&nosave');
+    const ok = (what, good, r) => { if (!good) errors.push(`food: ${what}: ${JSON.stringify(r)}`); };
+    const farm = await pg.evaluate(() => {
+      const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start;
+      hv.setTime(150 * 0.3);
+      out: for (let r = 7; r < 16; r++) for (let a = 0; a < 16; a++) if (sim.build('farm', sx + Math.round(Math.cos(a * 0.3927) * r), sy + Math.round(Math.sin(a * 0.3927) * r))) break out;
+      const f = S.structs.find((s) => s.k === 'farm' && s.tribe === 0);
+      if (!f) return null;
+      f.got = 99; f.prog = 0.999;
+      for (let i = 0; i < 60 && f.prog < 1; i++) hv.ff(1);
+      for (const t of sim.crops) S.grown[t] = 0.12;
+      const r = hv.rig; r.still(); r.fx = f.x + 1; r.fz = f.y + 1; r.zoom = 0.1; r.yaw = 0.7; r.apply();
+      return [f.x, f.y, sim.crops.size];
+    });
+    if (!farm) return void errors.push('food: nowhere for a farm');
+    const px = (x, z, up = 0) => pg.evaluate(([x, z, up]) => {
+      const hv = window.__hv, r = hv.rig, V = r.camera.position.clone(), N = hv.N, near = (a, f) => f + ((((a - f + N / 2) % N) + N) % N) - N / 2, X = near(x, r.fx), Z = near(z, r.fz);
+      V.set(X, hv.groundAt(x, z) + up - hv.bendDrop(X, Z), Z).project(r.camera);
+      return [((V.x + 1) / 2) * innerWidth, ((1 - V.y) / 2) * innerHeight];
+    }, [x, z, up]);
+    const field = () => pg.evaluate(() => { const { S, crops } = window.__hv.sim(), g = [...crops].map((t) => S.grown[t]); return { tiles: g.length, ripe: g.filter((u) => u >= 1).length, food: Math.round(S.food), held: S.held?.t ?? S.held?.k ?? null }; });
+    // Water, poured on one corner of green shoots, makes that corner shoot up and leaves the rest
+    const corner = [farm[0] + 2.5, farm[1] + 2.5];
+    await pg.keyboard.press('4');
+    await pg.mouse.move(...(await px(...corner)));
+    await frames(pg, 6);
+    await pg.mouse.down();
+    await pg.waitForFunction(() => { const { S, crops } = window.__hv.sim(); return [...crops].some((t) => S.grown[t] >= 1); }, null, { timeout: 15000 }).catch(() => {});
+    await pg.mouse.up();
+    let r = await field();
+    ok('Water makes green shoots stand ripe', r.ripe > 0 && r.tiles === farm[2], r);
+    await pg.evaluate(() => window.__hv.ff(4));
+    await snap(pg, 'food-water');
+    // a click takes a sheaf of it
+    await pg.keyboard.press('Escape');
+    await pg.keyboard.press('1');
+    const at = await pg.evaluate(() => { const { S, crops } = window.__hv.sim(), N = window.__hv.N, t = [...crops].find((t) => S.grown[t] >= 1); return t === undefined ? null : [t % N + 0.5, Math.floor(t / N) + 0.5]; });
+    if (at) {
+      await pg.mouse.move(...(await px(...at, 0.15)));
+      await frames(pg, 6);
+      await pg.mouse.down();
+      await frames(pg, 1);
+      await pg.mouse.up();
+      await frames(pg, 3);
+      ok('a click takes a sheaf', !!(await pg.evaluate(() => window.__hv.sim().S.held)), await field());
+      await pg.keyboard.press('Escape');
+      await frames(pg, 6);
+    }
+    // farmers cut what is ripe, a tile at a time, and carry it to the store
+    r = await pg.evaluate(() => {
+      const hv = window.__hv, sim = hv.sim(), S = sim.S, f = S.structs.find((s) => s.k === 'farm' && s.tribe === 0);
+      for (const v of S.vills.filter((v) => v.tribe === 0).slice(0, 3)) { sim.grab(v.id); sim.drop(f.x + 1, f.y + 2.2); }
+      for (const t of sim.crops) S.grown[t] = 1;
+      S.food = 0;
+      let sheaves = 0, most = 0, cut = 0;
+      for (let i = 0; i < 70; i++) { hv.ff(1); sheaves = Math.max(sheaves, ...S.vills.map((v) => v.sheaf ?? 0)); most = Math.max(most, S.food); cut = Math.max(cut, [...sim.crops].filter((t) => S.grown[t] < 0.9).length); }
+      return { sheaves, most: Math.round(most), cut };
+    });
+    ok('farmers cut the field and carry it in', r.sheaves > 1 && r.sheaves <= 4 && r.most >= 12 && r.cut >= 6, r);
+    // with nothing in the store they come out with empty baskets, and put them away when there is food again
+    r = await pg.evaluate(() => {
+      const hv = window.__hv, S = hv.sim().S, out = {}, beg = () => S.vills.filter((v) => v.tribe === 0 && v.st === 'beg').length;
+      hv.setTime((Math.floor(S.t / 150) + 1.3) * 150);
+      for (const [k, food, s] of [['bare', 0, 50], ['full', 400, 40]]) { let n = 0; for (let i = 0; i < s; i++) { S.food = food; hv.ff(1); n = Math.max(n, beg()); } out[k] = k === 'bare' ? n : beg(); }
+      S.food = 0; for (let i = 0; i < 45; i++) { S.food = 0; hv.ff(1); }
+      const f = hv.stores().find((o) => o.k === 'food'), c = hv.rig;
+      c.still(); c.fx = f.x; c.fz = f.y; c.zoom = 0.03; c.apply();
+      return { ...out, ours: S.vills.filter((v) => v.tribe === 0).length };
+    });
+    ok('the hungry hold out empty baskets, and stop when they are fed', r.bare >= 2 && r.full === 0, r);
+    await frames(pg, 4);
+    await snap(pg, 'food-hungry');
+    await pg.close();
+  },
   gather: async () => {
     const pg = await newPage('gather');
     await open(pg, '&seed=42&nohelp&nopet&nosave&sandbox');
@@ -654,7 +731,7 @@ const sections = {
       if (farm) farm.prog = 1;
       hv.ff(3);
       const H = S.structs.find((s) => s.k === 'hearth' && !s.tribe), home = S.homes.find((h) => !h.tribe);
-      if (S.rival) S.rival.elder = 1e9; // (the Red elder levels land of his own accord, which would look like ours)
+      if (S.rival) S.rival.elder = 1e9; // (their elder smooths their own land now and then; here only the hand could)
       window.__was = S.h.slice();
       return { x, y, hearth: [H.x + (H.sz ?? 1) / 2, H.y + (H.sz ?? 1) / 2], home: home && [home.x + 0.5, home.y + 0.5], farm: farm && [farm.x, farm.y] };
     });
@@ -663,13 +740,12 @@ const sections = {
     /** Set the stage again: hand empty, camera at a place, one villager, one tree and one rock standing. */
     const stage = async (fx, fz, zoom = 0.14) => {
       await pg.keyboard.up('Shift');
-      // (what was let go of last time comes down first, or it lands on the ground just cleared)
-      await pg.waitForFunction(() => !window.__hv.sim().S.flying.length, null, { timeout: 12000 }).catch(() => {});
+      // (whatever the last try threw must be down first, or it lands on the stage later, just where the next one clicks)
+      await pg.waitForFunction(() => !window.__hv.sim().S.flying.length, null, { timeout: 15000 });
       await pg.evaluate(([fx, fz, zoom, x, y]) => {
         const hv = window.__hv, S = hv.sim().S, N = hv.N, k = (a, b) => ((b + N) % N) * N + ((a + N) % N);
         hv.setTool('hand');
         S.held = null;
-        S.flying.length = 0;
         S.wet = {}; S.rest = {}; S.zones.length = S.strikes.length = 0;
         for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) S.tree[k(x + i, y + j)] = S.rock[k(x + i, y + j)] = 0;
         for (const [i, j] of [[-2, 0], [-2, 1], [-3, 0], [-3, 1], [-3, -1]]) S.tree[k(x + i, y + j)] = 1;
@@ -827,7 +903,7 @@ const sections = {
     // wheat and the stores
     if (at.farm) {
       await stage(at.farm[0] + 1, at.farm[1] + 1);
-      const crop = await pg.evaluate(([x, y]) => { const N = window.__hv.N, S = window.__hv.sim(); for (let j = -2; j < 4; j++) for (let i = -2; i < 4; i++) { const k = ((y + j + N) % N) * N + ((x + i + N) % N); if (S.crops?.has?.(k)) return [x + i + 0.5, y + j + 0.5]; } return null; }, at.farm);
+      const crop = await pg.evaluate(([x, y]) => { const N = window.__hv.N, S = window.__hv.sim(); for (let j = -2; j < 4; j++) for (let i = -2; i < 4; i++) { const k = ((y + j + N) % N) * N + ((x + i + N) % N); if (S.crops?.has?.(k)) { S.S.grown[k] = 1; return [x + i + 0.5, y + j + 0.5]; } } return null; }, at.farm);
       if (!crop) errors.push('buttons: no wheat round the farm');
       else {
         await aim([...crop, 0.15]);

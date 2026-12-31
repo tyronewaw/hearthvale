@@ -12,6 +12,7 @@ import { feeling } from './belief';
 import { BALANCE, RULES } from './balance';
 import { BMAX } from './defs';
 import { canGrow } from './homes';
+import { hunger, joy } from './hunger';
 import { hash2 } from './rng';
 import { isWater } from './terrain';
 import { BLANK, findTile, foundNear, hearth, homeById, mkV, rivalHearth, spark, stepOut, voice, type Ctx } from './village';
@@ -178,7 +179,7 @@ export function wed(c: Ctx, a: Vill, b: Vill): void {
   a.love = b.love = B.courtSeconds;
   if (a.tribe !== 0) return;
   S.stat.weds++;
-  for (const v of [a, b]) if (!v.in) spark(c, v.x, v.y, 'heart', 3);
+  for (const v of [a, b]) if (!v.in) joy(c, v.x, v.y, 3);
   if (S.stat.weds <= 3) c.emit({ k: 'toast', msg: `${nameOf(a)} and ${nameOf(b)} have fallen in love` });
   c.emit({ k: 'life', ev: 'wed', id: a.id, x: a.x, y: a.y });
 }
@@ -231,7 +232,7 @@ function birth(c: Ctx, ma: Vill, b: Home): void {
   c.who.set(kid.id, kid);
   if (b.tribe !== 0) return;
   S.stat.born++;
-  spark(c, b.x + 0.5, b.y + 0.5, 'heart', 4);
+  joy(c, b.x + 0.5, b.y + 0.5, 4);
   if (S.stat.born <= 3) c.emit({ k: 'toast', msg: `A baby! ${nameOf(ma)} has a little ${kid.sex ? 'girl' : 'boy'} called ${nameOf(kid)}` });
   voice(c, 'grow', b.x + 0.5, b.y + 0.5, ma.id);
   c.emit({ k: 'life', ev: 'born', id: kid.id, x: b.x + 0.5, y: b.y + 0.5 });
@@ -499,7 +500,8 @@ export function stepPeople(c: Ctx, dt: number): void {
   if (dt > 0 && (S.newIn -= dt) <= 0) {
     const all = S.vills.filter((v) => v.tribe === 0), fame = all.reduce((n, v) => n + v.bel * (0.5 + v.lean / 2), 0) / Math.max(1, all.length) / 100; // (nobody sails across the sea to live in fear)
     S.newIn = B.newcomersEvery * clamp(1.5 - 1.6 * fame, 0.4, 1.5) * (0.8 + R.next() * 0.4);
-    newcomers(c);
+    if (hunger(S) < 0.5) newcomers(c);
+    else S.newIn = 20; // (nor to go hungry: they wait for better days)
   }
 }
 

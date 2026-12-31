@@ -1,7 +1,7 @@
 import { BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type Material, type Scene } from 'three';
 import { Rng, hash2 } from '../sim/rng';
 import { BALANCE } from '../sim/balance';
-import { ripeness } from '../sim/gather';
+import { ripeness } from '../sim/fields';
 import { burntAt } from '../sim/miracles';
 import { N, SMALL, wd, type State } from '../sim/world';
 import { sent, sight } from './casters';
@@ -11,17 +11,40 @@ import { castsShadow, extendShader, glows, worldMat } from './materials';
 import { surfaceY } from './scale';
 import { Surf, surfaced } from './surfaces';
 
-/** How a field stands in each season: its colour, how tall it is, and how much of an ear it carries. */
+/** What each season does to the wheat's colours, and how tall it stands when it is ripe. */
 const STAND = [
-  { col: '#7fae3c', h: 0.5, ear: 0.25 }, // spring: green shoots
-  { col: '#b5b346', h: 0.92, ear: 0.9 }, // summer: turning
-  { col: '#e3b84c', h: 1, ear: 1.1 }, // autumn: ripe
-  { col: '#a98d58', h: 0.24, ear: 0 }, // winter: stubble
+  { tint: '#eaf7d2', h: 0.95 }, // spring: fresh and green
+  { tint: '#ffffff', h: 1 },
+  { tint: '#fff0cf', h: 1 }, // autumn: the deepest gold
+  { tint: '#e3dfd6', h: 0.86 }, // winter: pale and thin
 ] as const;
+/** Wheat from the day it is cut: stubble, green shoots, tall and green, turning, and ripe gold with heavy ears. */
+const AGES = [
+  { at: 0, col: new Color('#b59a5c'), h: 0.15, ear: 0 },
+  { at: 0.1, col: new Color('#8fae4a'), h: 0.2, ear: 0 },
+  { at: 0.35, col: new Color('#71a338'), h: 0.46, ear: 0 },
+  { at: 0.65, col: new Color('#8fae3c'), h: 0.84, ear: 0.3 },
+  { at: 0.85, col: new Color('#bcb044'), h: 0.98, ear: 0.8 },
+  { at: 1, col: new Color('#dcb75a'), h: 1, ear: 1.15 },
+] as const;
+/** How wheat this grown looks (0 cut, 1 ripe): sets `c`, and gives its height and how full its ears are. */
+function look(grown: number, c: Color): [number, number] {
+  let i = 1;
+  while (i < AGES.length - 1 && AGES[i]!.at < grown) i++;
+  const a = AGES[i - 1]!, b = AGES[i]!, u = Math.min(1, Math.max(0, (grown - a.at) / (b.at - a.at)));
+  c.lerpColors(a.col, b.col, u);
+  return [a.h + (b.h - a.h) * u, a.ear + (b.ear - a.ear) * u];
+}
+/** Clumps to a tile, and how many lie cut at once before they are gathered up. */
+const CLUMPS = 24, LYING = 6;
+/** Where each clump of a tile stands, from its middle. */
+const placeX = (t: number, i: number): number => -0.4 + (i % 6) * 0.16 + (((hash2(t, i) >>> 4) % 20) - 10) / 300;
+const placeZ = (t: number, i: number): number => -0.375 + Math.floor(i / 6) * 0.25 + (((hash2(t, i) >>> 9) % 20) - 10) / 420;
+const order: number[] = [], dist: number[] = [], turn: number[] = [], fell = new Vector3(), spin = new Quaternion();
 const SOIL = ['#7a5a3c', '#7a5a3c', '#75553a', '#75604a'];
-const NEAR = 20, m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0), col = new Color(), YOUNG = new Color('#7fae3c'), CUT = new Color('#b59a5c'), RICH = new Color(), RISE = 1.4;
-/** The wheat's colour at each season. */
-export const wheatColour = (season: number): string => STAND[season]!.col;
+const NEAR = 20, m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), up = new Vector3(0, 1, 0), col = new Color(), tinge = new Color();
+/** Ripe wheat's colour in each season. */
+export const wheatColour = (season: number): string => `#${tinge.set(STAND[season]!.tint).multiply(AGES[5].col).getHexString()}`;
 
 /** A clump of wheat: stalks leaning apart, a few long leaves, and heavy bearded ears. `ear` marks the ears for the shader. */
 export function wheatGeo(stalks: number, fine: boolean): BufferGeometry {
@@ -85,7 +108,7 @@ export function sheafGeo(): BufferGeometry {
   // pinched at the tie, flaring above it into the ears
   const wide = (t: number) => 0.036 + 0.05 * Math.pow(Math.abs(t - 0.4) / 0.6, 1.5) * (t > 0.4 ? 1.9 : 0.75), H = 0.4, STEPS = [0, 0.4, 0.72, 1];
   for (let i = 0; i < 46; i++) {
-    const a = i * 2.39996, r = Math.sqrt((i + 0.5) / 46), h = H * (0.9 + R.next() * 0.16), w = 0.0065, cx = Math.cos(a), cz = Math.sin(a), n = [cx * 0.8, 0.55, cz * 0.8], tx = -cz, tz = cx, dark = 0.45 + 0.4 * r;
+    const a = i * 2.39996, r = Math.sqrt((i + 0.5) / 46), h = H * (0.9 + R.next() * 0.16), w = 0.0065, cx = Math.cos(a), cz = Math.sin(a), n = [cx * 0.45, 0.85, cz * 0.45], tx = -cz, tz = cx, dark = 0.6 + 0.4 * r; // (lit from above like the wheat it came from, or its shady side turns olive)
     const at = (t: number, s: number): number[] => [cx * r * wide(t) + tx * s, h * t, cz * r * wide(t) + tz * s];
     for (let k = 0; k < 3; k++) {
       const t0 = STEPS[k]!, t1 = STEPS[k + 1]!, c0 = tone(dark * (0.72 + t0 * 0.3)), c1 = tone(dark * (0.72 + t1 * 0.35));
@@ -95,7 +118,7 @@ export function sheafGeo(): BufferGeometry {
     // the ear, nodding outwards
     const [ex, ey, ez] = at(1, 0) as [number, number, number], L = 0.1, W = 0.016, mid = (k: number): number[] => [ex + cx * 0.02 + Math.cos(k) * W, ey + L * 0.4, ez + cz * 0.02 + Math.sin(k) * W], tip = [ex + cx * 0.06, ey + L * 0.95, ez + cz * 0.06];
     for (let k = 0; k < 4; k++) {
-      const k0 = k * 1.5708 + a, k1 = k0 + 1.5708, nn = [Math.cos(k0 + 0.8) * 0.7, 0.6, Math.sin(k0 + 0.8) * 0.7], s = 0.95 + (k % 2) * 0.2;
+      const k0 = k * 1.5708 + a, k1 = k0 + 1.5708, nn = [Math.cos(k0 + 0.8) * 0.5, 0.8, Math.sin(k0 + 0.8) * 0.5], s = 1 + (k % 2) * 0.2;
       tri([ex, ey, ez], mid(k1), mid(k0), tone(s * 0.8, 1), tone(s, 1), tone(s, 1), nn);
       tri(mid(k0), mid(k1), tip, tone(s, 1), tone(s, 1), tone(s * 1.15, 1), nn);
     }
@@ -206,13 +229,21 @@ export class Crops {
 
   update(S: State, tiles: Set<number>, fx: number, fz: number, season: number, camX: number, camZ: number): void {
     // the fields lie still: they are only laid out afresh when they change or the view moves on (and twice a second, for the land beneath)
-    let fresh = false;
-    for (const t in S.ripe) if (S.ripe[t]! - S.t > BALANCE.miracles.water.ripe - RISE - 1.2) { fresh = true; break; }
+    let fresh = false; // (while a miracle makes some of it shoot up, every frame counts)
+    for (const t in S.ripe) if (S.ripe[t]! <= S.t) { fresh = true; break; }
+    // before a farmer with a sickle it goes down clump by clump, nearest first; close to, it is seen to fall
+    const cutting = new Map<number, [number, number, number]>();
+    let watched = false;
+    for (const v of S.vills) if (v.chop && v.role === 'farmer' && v.st === 'work' && !v.in) {
+      const at = v.spot ?? [v.x, v.y];
+      cutting.set(v.chop[1] * N + v.chop[0], [at[0], at[1], Math.min(1, v.t / (BALANCE.farm.reap * 0.94)) * (CLUMPS + LYING)]);
+      watched ||= Math.hypot(wd(camX, v.x), wd(camZ, v.y)) < 12;
+    }
     const at = performance.now(), key = [tiles.size, season, Math.round(camX / 1.5), Math.round(camZ / 1.5), Math.round(sight.eye.y / 3), ...[sight.ahead.x, sight.ahead.y, sight.ahead.z].map((v) => Math.round(v * 16))].join();
-    if (key === this.laid.key && at - this.laid.at < (fresh ? 40 : 500)) return;
+    if (key === this.laid.key && at - this.laid.at < (fresh ? 40 : watched ? 33 : cutting.size ? 160 : 500)) return;
     this.laid = { key, at };
-    const now = STAND[season]!, n = [0, 0], ns = [0, 0];
-    const swell = this.wheat.map((m) => m.geometry.getAttribute('swell') as InstancedBufferAttribute), gold = STAND[2]!;
+    const now = STAND[season]!, tint = tinge.set(now.tint), n = [0, 0], ns = [0, 0];
+    const swell = this.wheat.map((m) => m.geometry.getAttribute('swell') as InstancedBufferAttribute), age = new Color();
     for (const t of tiles) {
       const x = t % N, y = (t / N) | 0, cx = x + 0.5, cz = y + 0.5, wx = fx + wd(fx, cx), wz = fz + wd(fz, cz), gy = surfaceY(S, cx, cz);
       if (!sight.sees(wx, gy, wz, 4.5)) continue;
@@ -221,20 +252,28 @@ export class Crops {
       this.soil[e]!.setColorAt(ns[e]!++, col.set(SOIL[season]!).multiplyScalar(burntAt(S, t) ? 0.3 : 1));
       const lod = d < NEAR && n[0]! < this.wheat[0]!.instanceMatrix.count - 24 ? 0 : 1, M = this.wheat[lod]!;
       if (d > 60 || (lod === 1 && n[1]! > M.instanceMatrix.count - 24)) continue;
-      // where the hand has reaped there is stubble, then green shoots, then ripe wheat again
-      const grown = ripeness(S, t), tall = grown >= 1 ? 1 : 0.16 + 0.84 * grown * grown, ash = burntAt(S, t);
-      // where Water has been it shoots up while you watch, whatever the season
-      const since = (S.ripe[t] ?? 0) > S.t ? BALANCE.miracles.water.ripe - (S.ripe[t]! - S.t) - (hash2(t, 5) % 90) / 100 : -1, lift = Math.min(1, Math.max(0, since / RISE)), shoot = lift * lift * (3 - 2 * lift);
+      const grown = ripeness(S, t), ash = burntAt(S, t), sickle = cutting.get(t);
+      if (sickle) {
+        const far = (i: number): number => Math.hypot(wd(sickle[0], cx + placeX(t, i)), wd(sickle[1], cz + placeZ(t, i)));
+        for (let i = 0; i < CLUMPS; i++) order[i] = i, dist[i] = far(i);
+        order.sort((a, b) => dist[a]! - dist[b]!).forEach((i, j) => (turn[i] = j));
+      }
       for (let r = 0; r < 4; r++)
         for (let k = 0; k < 6; k++) {
-          const h = hash2(t, r * 6 + k), sz = 0.86 + (h % 9) / 30;
-          m4.compose(v3.set(wx - 0.4 + k * 0.16 + (((h >>> 4) % 20) - 10) / 300, gy + 0.03, wz - 0.375 + r * 0.25 + (((h >>> 9) % 20) - 10) / 420), q4.setFromAxisAngle(up, h % 7), s3.set(sz, sz * (now.h * tall + (1.12 - now.h * tall) * shoot) * (ash ? 0.7 : 1), sz));
+          // (no two clumps are quite as far on as each other)
+          const h = hash2(t, r * 6 + k), sz = 0.86 + (h % 9) / 30, X = placeX(t, r * 6 + k), Z = placeZ(t, r * 6 + k);
+          // cut, a clump topples away from the blade, lies a moment and is gathered up
+          const cut = sickle ? sickle[2] - turn[r * 6 + k]! : 0;
+          const [tall, ear] = look(cut > LYING ? 0 : grown >= 1 || grown <= 0 ? grown : Math.min(1, Math.max(0, grown + ((h >>> 18) % 17 - 8) / 90)), age);
+          m4.compose(v3.set(wx + X, gy + 0.03, wz + Z), q4.setFromAxisAngle(up, h % 7), s3.set(sz, sz * now.h * tall * (ash ? 0.7 : 1), sz));
+          if (cut > 0 && cut <= LYING) {
+            const u = Math.min(1, cut / 1.6), a = Math.atan2(wd(sickle![0], cx + X), wd(sickle![1], cz + Z)) + ((h >>> 6) % 10 - 5) * 0.12;
+            m4.compose(v3.set(wx + X, gy + 0.03 + 0.03 * u, wz + Z), q4.setFromAxisAngle(fell.set(Math.cos(a), 0, -Math.sin(a)), 1.46 * u * u).multiply(spin.setFromAxisAngle(up, h % 7)), s3.set(sz, sz * now.h * tall * 0.92, sz));
+          }
           M.setMatrixAt(n[lod]!, m4);
-          col.set(now.col);
-          if (grown < 1) col.lerp(YOUNG, Math.min(1, (1 - grown) * 2)).lerp(CUT, Math.max(0, 1 - grown * 5));
-          if (shoot) col.lerp(RICH.set(gold.col), shoot);
+          col.copy(age).multiply(tint);
           if (ash) col.multiplyScalar(0.16);
-          swell[lod]!.setX(n[lod]!, now.ear + (gold.ear - now.ear) * shoot);
+          swell[lod]!.setX(n[lod]!, ear);
           M.setColorAt(n[lod]!++, col.multiplyScalar(0.92 + ((h >>> 14) % 9) / 50));
         }
     }

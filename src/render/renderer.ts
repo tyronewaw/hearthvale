@@ -612,6 +612,7 @@ export class GameRenderer {
     };
     this.goods.begin(S, fx, fz);
     this.goods.sites(S, fx, fz, this.rig.dist);
+    this.goods.harvest(S, fx, fz, view.dt);
     this.graves.update(S, fx, fz, this.rig.dist);
     const h = S.held, load = isLoad(h) ? h : null, heap = load && (load.k === 'v' || loadSize(load) > (load.k === 'food' || load.k === 'wood' ? 20 : load.k === 'grain' ? 0 : 1) || !!view.whirl) ? load : null;
     if (h && view.handTarget) {

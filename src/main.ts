@@ -20,7 +20,8 @@ import { lately } from './sim/nature';
 import { Sim } from './sim/sim';
 import { feeling, reach } from './sim/belief';
 import { ADULT, ELDER, TODDLER, familyOf, nameOf, roomFor, years } from './sim/people';
-import { armfulMax, gatherEvery, gatherRadius, harvest, isLoad, loadSize, reapable } from './sim/gather';
+import { ripeness } from './sim/fields';
+import { armfulMax, gatherEvery, gatherRadius, isLoad, loadSize, reapable } from './sim/gather';
 import { canGrow } from './sim/homes';
 import { beyond, palmRadius, shore, stepGrip, type Knocked } from './sim/palm';
 import { beliefRate, rivalMood } from './sim/rival';
@@ -384,6 +385,8 @@ function pickFlora(cx: number, cy: number): Flora | null {
   }
   return best;
 }
+/** What wheat that is not yet ripe looks like it needs. */
+const wheatNow = (g: number): string => (g < 0.12 ? 'Cut a little while ago, and coming up again' : g < 0.6 ? 'Young and green. It grows by itself, and faster where farmers hoe it' : 'Nearly ripe') + '<br>Water makes it shoot up at once';
 /** The tile of ripe wheat at a screen point, or the nearest one beside it. */
 function pickGrain(cx: number, cy: number): { x: number; y: number; at: Meet } | null {
   const hit = controls.hover, ray = rayAt(cx, cy);
@@ -1904,7 +1907,7 @@ function tooltip(): string | null {
     if (f?.k === 'tree') return '<b>Tree</b><br>Click to pull it up, or hold to gather all those around it';
     if (f?.k === 'rock') return '<b>Rock</b><br>Click to pick it up, or hold to gather all those around it';
     if (hit && sim.crops.has(idx(hit.tx, hit.tz)) && !reapable(sim, idx(hit.tx, hit.tz)))
-      return `<b>Wheat</b><br>${harvest(S) ? 'Cut a little while ago, and growing back' : season(S.t) === 0 ? 'Still green. It will be ripe in summer' : 'Only stubble now. It will be ripe again in summer'}`;
+      return `<b>Wheat</b><br>${wheatNow(ripeness(S, idx(hit.tx, hit.tz)))}`;
     if (grain) return '<b>Ripe wheat</b><br>Hold to gather it in, then give it to a family, your creature or the store';
   }
   if (tool === 'build') return buildTip();
@@ -1949,7 +1952,7 @@ function tooltip(): string | null {
     return `<b>${D.name}</b>${building}<br>${n} of ${D.cap} ${D.role}s` +
       (b.k === 'shrine' && b.prog >= 1 ? `<br>${S.praying ? `${S.praying} of your people are praying now` : 'People off work come here to pray by day'}` : '') +
       (b.k === 'hearth' ? `<br>Store: ${Math.floor(S.food)} food, ${Math.floor(S.wood)} wood` : '') +
-      (b.fert > 0 ? '<br>Fertilised: double harvest' : '');
+      (b.fert > 0 ? '<br>Fertilised: the wheat grows twice as fast' : '');
   }
   return null;
 }

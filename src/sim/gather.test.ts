@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
-import { allFrom, armfulMax, gatherNext, gatherRadius, loadSize, reapable, ripeness, type Load } from './gather';
+import { allFrom, armfulMax, gatherNext, gatherRadius, loadSize, reapable, type Load } from './gather';
+import { ripeness, stepFields } from './fields';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
 import { newHome, placeStruct } from './village';
 import { emptyState } from './worldgen';
-import { DAY, idx } from './world';
+import { idx } from './world';
 
 const G = BALANCE.gather;
 /** Flat land, our Hearth, a farm with ripe fields, and a block of trees and rocks far from both. */
@@ -18,6 +19,7 @@ function land(belief = 0): Sim {
   S.food = S.wood = 100;
   for (let y = 90; y < 100; y++) for (let x = 90; x < 100; x++) (x < 95 ? S.tree : S.rock)[idx(x, y)] = 1 + ((x + y) % 2);
   sim.tick(); // lays the fields out
+  for (const t of sim.crops) S.grown[t] = 1;
   S.belief = belief;
   sim.drain();
   return sim;
@@ -83,9 +85,9 @@ describe('gathering with the hand', () => {
 
   it('wheat is reaped, feeds people, and grows back', () => {
     const sim = land(1000), S = sim.S, field = [...sim.crops][0]!, x = field % 128, y = (field / 128) | 0;
-    S.t = DAY + 1; // spring: green shoots
+    S.grown[field] = 0.9; // still green
     expect(sim.grabGrain(x, y)).toBe(false);
-    S.t = DAY * 4; // summer
+    S.grown[field] = 1;
     expect(sim.grabGrain(x, y)).toBe(true);
     expect(ripeness(S, field)).toBe(0);
     expect(sim.grabGrain(x, y)).toBe(false);
@@ -95,10 +97,9 @@ describe('gathering with the hand', () => {
     const food = S.food;
     sim.drop(110.5, 20.5);
     expect(S.food).toBeCloseTo(food + n * G.grainFood);
-    S.t += G.regrow + 1;
-    expect(reapable(sim, field)).toBe(true);
-    S.t = DAY * 9 + 1; // winter
     expect(reapable(sim, field)).toBe(false);
+    for (let i = 0; i < 600; i++) stepFields(sim, 1);
+    expect(reapable(sim, field)).toBe(true);
   });
 
   it('grain given to a family is a feast, and brings a child nearer', () => {

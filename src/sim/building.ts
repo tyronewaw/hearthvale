@@ -342,10 +342,11 @@ export function stepSites(c: Ctx, night: number): void {
   }
 }
 
-/** Someone goes home, or is picked up: what they were carrying goes back to the store. */
+/** Someone goes home, or is picked up: what they were carrying goes to the store. */
 export function letGo(S: State, v: Vill): void {
   if (v.load) S.wood += v.load;
-  v.load = v.help = v.carry = 0;
+  if (v.sheaf) S.food += v.sheaf * BALANCE.gather.grainFood;
+  v.load = v.help = v.carry = v.sheaf = 0;
 }
 
 /**
