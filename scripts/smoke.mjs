@@ -489,6 +489,57 @@ const sections = {
 
   // ---------- prayer as a choice ----------
   // the banner calls people from their work to their knees, power gathers faster, night and a festival come first, and it is kept in the save
+  // what comes up round the Hearth: a kind god's pool, a cruel god's glass
+  hearth: async () => {
+    const pg = await newPage('hearth');
+    await open(pg, '&seed=42&nohelp&nopet&nosave');
+    const ok = (what, good, r) => { if (!good) errors.push(`hearth: ${what}: ${JSON.stringify(r)}`); };
+    /** Be this god, let the Hearth catch up at once or not, then look at the people and point at the fire. */
+    const be = async (nature, atOnce) => {
+      await pg.evaluate(([nature, atOnce]) => {
+        const hv = window.__hv, S = hv.sim().S;
+        S.nature = nature;
+        if (atOnce) hv.renderer.buildings.of = null;
+      }, [nature, atOnce]);
+      await frames(pg, 6);
+    };
+    const look = async (nature) => {
+      const at = await pg.evaluate((nature) => {
+        const hv = window.__hv, S = hv.sim().S, r = hv.rig, h = S.structs.find((s) => s.k === 'hearth' && !s.tribe), x = h.x + 1, y = h.y + 1, far = [];
+        // a morning, a minute of it: where those with nothing to do sit down
+        hv.setTime((Math.floor(S.t / 150) + 1.3) * 150);
+        for (let i = 0; i < 60; i++) {
+          S.nature = nature; S.food = 900; hv.ff(1);
+          for (const v of S.vills) if (!v.tribe && v.spot && Math.hypot(v.spot[0] - x, v.spot[1] - y) < 4.5) far.push(Math.hypot(v.spot[0] - x, v.spot[1] - y));
+        }
+        hv.timeOfDay(0.42);
+        r.still(); r.fx = x; r.fz = y; r.zoom = 0.05; r.yaw = 0.5; r.apply();
+        const V = r.camera.position.clone().set(x, hv.groundAt(x, y) - hv.bendDrop(x, y) + 0.5, y).project(r.camera);
+        far.sort((a, b) => a - b);
+        return { nearest: far[Math.floor(far.length * 0.25)], seen: far.length, x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
+      }, nature);
+      await pg.mouse.move(at.x - 30, at.y); await pg.mouse.move(at.x, at.y, { steps: 3 });
+      await pg.waitForTimeout(400); await frames(pg, 6);
+      return { ...at, ...(await pg.evaluate(() => ({ grown: window.__hv.grown(), tip: document.getElementById('tip').textContent, talk: document.querySelector('.cloth.show p')?.textContent ?? '' }))) };
+    };
+    await be(0, true);
+    const plain = await look(0);
+    ok('a plain Hearth for a god who is nobody yet', plain.grown === 0 && /Store/.test(plain.tip) && !/spring|teeth/.test(plain.tip), plain);
+    await be(1, false);
+    const soon = await pg.evaluate(() => window.__hv.grown());
+    ok('it comes up slowly, never at once', soon > 0 && soon < 0.3, soon);
+    await be(1, true);
+    const kind = await look(1);
+    ok('a pool for a kind god, and the Hearth says so', kind.grown === 1 && /no spring here/.test(kind.tip), kind);
+    await snap(pg, 'hearth-kind');
+    await be(-1, true);
+    const cruel = await look(-1);
+    ok('black glass for a cruel one', cruel.grown === -1 && /grew teeth/.test(cruel.tip), cruel);
+    await snap(pg, 'hearth-cruel');
+    ok('people come nearer to the water than to the glass', kind.seen > 20 && cruel.seen > 20 && cruel.nearest > kind.nearest + 0.1, { kind: kind.nearest, cruel: cruel.nearest, plain: plain.nearest });
+    console.log('hearth:', { soon: +soon.toFixed(2), plain: plain.nearest, kind: kind.nearest, cruel: cruel.nearest });
+    await pg.close();
+  },
   prayer: async () => {
     const pg = await newPage('prayer');
     await open(pg, '&seed=42&nohelp&nopet&nosave');

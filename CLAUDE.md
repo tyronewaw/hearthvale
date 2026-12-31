@@ -63,6 +63,8 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 
   - phase 31: prayer as a choice (road map 19): a banner by the Hearth calls people from their work to pray. See *Prayer as a choice*.
 
+  - phase 32: quests in any order (road map 15), and a Hearth that shows what you are (road map 6): a lily pool for a kind god, black glass for a cruel one. See *The Hearth shows what you are*.
+
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
 ## Commands
@@ -70,7 +72,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, rival, tiers, pwa, update, slips, prayer, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, rival, tiers, pwa, update, slips, prayer, hearth, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow. Each section has a browser of its own: in one, they share one software graphics card and a page can wait two minutes for another's pictures.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -97,7 +99,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   - `npm run foodlook -- [store door hand far field ages reap carry shoot over] --save village.json|new [--food 0] [--at x,y] [--yaw 1.8]` → `shots/food-*.jpg`: hunger and harvest, from the sunny side and from in front.
   - `npm run handlook -- [pose …] --view game,top,palm,thumb,close,front,nails [--god -1|1] [--power 1]` → `shots/hand.jpg`
   - `npm run playlook -- [hand stroke slap leash grab tree store gather gatherfilm palm knock crowd reach miracles draw folk nature]` (`gather --what tree,rock,grain,wood --belief 200 --yaw 3.6 --zoom 0.12`) plays with a real mouse → `shots/play-*.jpg`
-  - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night] [--same] [--grow 0..5 [--red]] [--site farm [--red]] [--lod 1|2]` (`--same` compares sizes; `--grow` shows a home turning into the next, `--site` a work building going up, `--lod` the lighter models)
+  - `npm run buildshots -- [--only home5,shrine] [--cols 3] [--yaw 0.6] [--near 1] [--up 0.5] [--night] [--same] [--grow 0..5 [--red]] [--site farm [--red]] [--lod 1|2] [--nature [--gods 1,-1,0.3]]` (`--nature` shows the Hearth of gods of each kind, `--same` compares sizes; `--grow` shows a home turning into the next, `--site` a work building going up, `--lod` the lighter models)
 - The test rack is `rack.html` (`src/rack/`): any creature, any movement, slow motion, close-ups. `node scripts/racksite.mjs [folder]` builds it as a site of its own.
 - `npm run voicesheet` rewrites the villager voice sheet (`voices/`) from `src/audio/voice-lines.json`; `npm run voices -- <zip or folder>` turns recordings (the user's, or `scripts/voicegen/` output) into game clips.
 - `npm run voicepreview` strings the clips together as the game plays them, for listening: `shots/voices-preview.mp3` (villagers) and `shots/pet-<kind>.mp3` (each pet's sounds at young pitch, then some at baby and grand pitch).
@@ -148,7 +150,7 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
               habit-weighted action choice, species help/mischief, tricks, stages, leash, droppings,
               petCatch (trees dropped on it are snacks, gently dropped villagers are playmates)
   miracles.ts the eight miracles: cost, rest, pouring (`startPour`/`stepPour`/`endPour`), thrown (`burst`), and what is left standing or on its way (`stepMiracles`)
-  nature.ts   how good or evil you are: a slow scale with inertia, and the gifts it opens (`stepTier`)
+  nature.ts   how good or evil you are: a slow scale with inertia, the gifts it opens (`stepTier`), and how far the Hearth has changed (`bloom`)
   blessings.ts the older effects some miracles and the creature's tricks still use
   quests.ts   the quest chain (prototype's 13 + pen + tricks), stable ids, remapQuest() for older saves
   migrate.ts  migrateV2(): the prototype's 64² save set into a cleared basin at the planet's centre
@@ -237,7 +239,7 @@ scripts/smoke.mjs  Playwright smoke test
 scripts/creatures/ sculpt.py (the clay kit), creatures.py (ape.py, ram.py, hen.py, chick.py, cock.py, muzzle.py, body.py, hair.py), hand.py, and the villagers: folk.py
               (human.py the base body, people.py ours, wardrobe.py + cloth.py clothes, tresses.py hair, gear.py + grip.py tools and hands, bake.py)
 design/sheets/ the 2D character sheets the models are held to
-scripts/buildings/ carpentry.py (the building kit), thatching.py (straw, daub, timber), homes.py, workplaces.py, clay.py (the Red tribe's), parts.py (what they share), buildings.py, textures.py
+scripts/buildings/ carpentry.py (the building kit), thatching.py (straw, daub, timber), homes.py, workplaces.py, hearthside.py (what comes up round the Hearth), clay.py (the Red tribe's), parts.py (what they share), buildings.py, textures.py
 legacy/       the 2D prototype (design reference; do not edit)
 ```
 
@@ -487,6 +489,13 @@ legacy/       the 2D prototype (design reference; do not edit)
 - **A god with a nature** (phase 20). `S.nature` runs −1 (mischievous) to 1 (kind). Gifts, blessings and strokes raise it; throws, slaps and scaring
   people lower it (`nudgeNature`, `BALANCE.nature*`). It changes the hand (gold and glowing, or dark with ember cracks), the colour
   of the light (`post.ts`) and how villagers greet the hand (cheering, or cowering). The pet's own habits colour its coat. A kind god impresses the Red tribe more; a mischievous one is built for faster. The two voices comment on it, one at a time.
+- **The Hearth shows what you are** (phase 32, `bloom` in `nature.ts`, `BALANCE.hearth`; drawn on `design/sheets/hearthside.webp`; design in the project's `plan/brief/hearth.md`). Nobody builds it: a kind god's fire gets a spring, lilies
+  and moss inside the ring of stones; a cruel god's gets scorched ground and spines of black glass that rise past the eaves.
+  - It is all in the Hearth's own model, so it costs no draw call. Each vertex has a `sprout`: the moment (0 to 1) it comes up, below nothing for the cruel side, and `AWAY` (0.99) for what is there from the start and sinks when the spring comes
+    (seats, drum). `m.growing(moment)` sets it in `scripts/buildings`; the shader (`SPROUT` in `surfaces.ts`) compares it with `uBloom`, which follows your nature over 40 s and is right at once in a world just opened.
+  - The fire stays the light of the place on both sides. The painted night light on the ground lies below pool and scorched floor, or it washes them grey-green.
+  - People sit nearer to the water and stay longer; they keep back from the glass and don't linger (`fireside`, `besideFire`). The Red Hearth is none of your doing.
+  - `npm run sparks -- spring spines` looks for broken pixels in both; smoke section `hearth`.
 - **Loved or feared** (phase 25). Every villager has `lean` (-1 dread to 1 love) beside `bel`; `feeling(v)` (`belief.ts`) is the two together, and what everything else reads.
   - Wonders, gifts and help lean people to love (`awe(..., lean)`); throwing people, boulders, wrecked homes and hurled miracles to dread (`harm`). Both believe, and both give prayer power;
     dread fades 1.5 times as fast. Robots check it's fair: `STYLE=kind|wicked|mixed|cruel|idle npm run balance`. Cruelty alone must never beat doing nothing.

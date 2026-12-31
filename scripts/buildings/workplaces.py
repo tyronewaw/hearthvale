@@ -216,11 +216,19 @@ def hearth(lod):
         pot(m, 0.70, -0.10, 1.0, "#c98b5a", 5, pattern=3)
         sack(m, 0.72, -0.36, 1.0, 2, 1.0)
         # a pot on a hook over the back of the fire, seats, and a drum for when there is dancing
-        drum(m, 0.66, 0.38, 0.95)
+        with m.growing(hearthside.AWAY):
+            drum(m, 0.66, 0.38, 0.95)
         lantern(m, (-0.34, 0.76, -0.22), 1.5, 0.04)
         lantern(m, (0.34, 0.76, -0.22), 1.5, 0.04)
-    for i, a in enumerate((1.05, -1.05)):
-        bench(m, math.sin(a) * 0.74, 0.12 + math.cos(a) * 0.62, a, 0.42, 20 + i)
+    with m.growing(hearthside.AWAY):
+        for i, a in enumerate((1.05, -1.05)):
+            bench(m, math.sin(a) * 0.74, 0.12 + math.cos(a) * 0.62, a, 0.42, 20 + i)
+    # (once there is a pool, the seats and the drum stand on its bank)
+    with m.growing(0.12):
+        for i, a in enumerate((0.92, -0.98)):
+            bench(m, math.sin(a) * 1.30, math.cos(a) * 1.30, a, 0.44, 20 + i)
+        if lod < 2:
+            drum(m, 1.24, 0.42, 0.95)
     hearthside.spring(m, stones)
     hearthside.glass(m, stones)
     m.meta = dict(smoke=None, fire=[0, 0.12, z], fireSize=0.95, r=1.15, h=1.85)

@@ -78,6 +78,7 @@ export interface HvDebug {
   drawing(): boolean;
   letGo(): void;
   menuOpen(): boolean;
+  grown(): number;
   /** For scripts that point at things: ground height, how far the planet's curve drops a point, and the store's piles. */
   groundAt(x: number, z: number): number;
   bendDrop(x: number, z: number): number;
@@ -2007,7 +2008,8 @@ function tooltip(): string | null {
   }
   const g = graveAt(S, hit.x, hit.z);
   if (g) return `<b>${nameOf(g)}, ${g.age}</b><br>${[g.job && g.job !== 'settler' ? cap(ROLE_NAME[g.job]) : '', g.kids ? `${g.kids > 1 ? cap(count(g.kids)) : 'One'} ${g.kids > 1 ? 'children' : 'child'}` : 'No children'].filter(Boolean).join('. ')}.<br><i>${epitaph(g)}</i>`;
-  const b = sim.bmap[idx(hit.tx, hit.tz)];
+  // what is drawn there, roof and all, before whatever stands on the land behind it
+  const b = (tool === 'hand' && pickBuilding(ptr.x, ptr.y)) || sim.bmap[idx(hit.tx, hit.tz)];
   if (b?.kind === 'home' && b.tribe === 1) {
     const r = beliefRate(S, b);
     return `<b>Red tribe ${BN[b.lv]!.toLowerCase()}</b><br>${Math.floor(b.pop)} villagers<br>Won over: ${Math.floor(b.bel)}%` +
@@ -2282,6 +2284,8 @@ window.__hv = {
   drawing: () => controls.drawing,
   letGo: () => release(),
   menuOpen: () => !!menu.mode,
+  /** How far what comes up round the Hearth has come: -1 all glass, 0 nothing, 1 a full pool. */
+  grown: () => R.grown,
   /** What is in the air, and how many walls it could hit. */
   flying: () => [physics?.flyers.length ?? 0, physics?.wallCount ?? 0],
   N,

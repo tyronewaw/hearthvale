@@ -114,7 +114,8 @@ class Model:
 
     def growing(self, when):
         """`with m.growing(0.3):` — what is made in here is not always there. It comes up out of the ground once the village's god
-        has gone this far (0 to 1) towards kindness, or below nothing towards cruelty (`bloom` in src/sim/nature.ts)."""
+        has gone this far (0 to 1) towards kindness, or below nothing towards cruelty (`bloom` in src/sim/nature.ts).
+        0.99 is the other way about: there from the start, and gone once a kind god's spring wells up."""
         m = self
 
         class Growing:

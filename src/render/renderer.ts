@@ -16,6 +16,7 @@ import { CHUNK, CHUNKS, N, SMALL, chunksRound, idx, season, tdist, tod, wd, wrap
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
 import { Buildings, homeYaw, scaleFor, type Plan } from './buildings';
+import { uBloom } from './surfaces';
 import type { CameraRig } from './camera-rig';
 import { Clouds } from './clouds';
 import { turnLeaves } from './particles';
@@ -314,6 +315,11 @@ export class GameRenderer {
     for (const h of S.homes) over(h.x + 0.5, h.y + 0.5, HOMES[h.lv]!.r, HOMES[h.lv]!.h);
     for (const s of S.structs) if (s.k !== 'hearth' && s.k !== 'pen') { const m = STRUCT_MODELS[s.k], k = scaleFor(sizeOf(s)); over(centreX(s), centreY(s), m.r * k, m.h * k * Math.min(1, s.prog)); }
     return y;
+  }
+
+  /** How far what comes up round our Hearth has come: -1 all glass, 0 nothing, 1 a full pool. */
+  get grown(): number {
+    return uBloom.value;
   }
 
   /**
