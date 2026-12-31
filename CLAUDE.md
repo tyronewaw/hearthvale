@@ -61,6 +61,8 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 
   - phase 30: food that matters (road map 18): wheat that grows by itself, sheaves carried home, and hungry people you can tell from a picture. See *Fields and hunger*.
 
+  - phase 31: prayer as a choice (road map 19): a banner by the Hearth calls people from their work to pray. See *Prayer as a choice*.
+
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
 ## Commands
@@ -68,7 +70,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, rival, tiers, pwa, update, slips, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, rival, tiers, pwa, update, slips, prayer, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow. Each section has a browser of its own: in one, they share one software graphics card and a page can wait two minutes for another's pictures.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -137,6 +139,7 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   people.ts   who people are: age (`years`, `bornAgo`), names, love, children, mourning, graves, moving house (`fixPeople` for older saves)
   land.ts     how each tile feels about its god, and how that spreads and fades
   belief.ts   what people believe (`awe`, `harm`, `feeling`), prayer power (`powerCap`, `might`), and what the village asks for (`WANTS`)
+  prayer.ts   the prayer banner: who comes when it is raised, where they kneel, how long, and their rest (`stepPrayer`, `stepVigil`, `bannerSays`)
   homes.ts    homes worked up from one size to the next by the people in them
   roads.ts    roads as lines: `smoothLine`, the net people walk by (`buildNet`, `byRoad`, `wayTo`)
   building.ts laying and lifting roads, placing homes, why not (`whyNot`), what a place would mean (`outlook`), carrying timber (`raise`), and the village building for itself (`stepElders`)
@@ -186,6 +189,7 @@ src/render/   three.js only, and it reads sim state
               folk-live.ts works out those close by each frame: planted feet, one act flowing into the next, eyes before head, swinging cloth
   graves.ts   the burial ground
   casters.ts  draws into each shadow map only what can throw a shadow into its part of the view
+  banner.ts, prayers.ts the prayer banner on its pole, and the prayers that rise into it
   villagers.ts who does what and where: picks each villager's clip, look and level of detail, blob shadows, pick()
   particles.ts pooled particles: lit (smoke, puffs, leaves, splashes) and glowing (sparks, hearts…)
   effects.ts  rain clouds and streaks, festival bunting and lanterns (ours, and the Red tribe's in their colours), fireflies, blessing radius cursor
@@ -355,6 +359,14 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **You see it with every panel hidden.** The hungry take up empty baskets, always the same people first; a few wait round the empty pile, the rest at their own doors, and they hold them out to your hand. Three poses: `beg`, `hungry`, `spent` (kneeling).
     Every villager's face has a smile built in, so a sad one needs `face(-1, …, 1, …)`. A gift to one house feeds that house for a while (`Home.fed`).
   - Hunger that slows people down, and feasts from a full store, wait for the user's tick (idea `food`).
+- **Prayer as a choice** (phase 31, `prayer.ts`, `BALANCE.prayer`; design in the project's `plan/brief/prayer.md`). Miracles used to be paid for by a bar that filled itself.
+  - By day only the first `trickle` (55) believers give power by themselves; priests as before. The rest has to be prayed for: the banner by the Hearth has three heights (`S.call` 0 to 2, `sim.callToPrayer`), and calls
+    none, a quarter or half (`shares`) of those who can come. Whoever prays (`Vill.vigil`) does no work. They tire after `tire` seconds and rest up to `rest` (`Vill.tired`), so half way lasts all day and the top is a push.
+  - Never called: children, mothers with babies, priests, soldiers, the grieving, the dying. The hungry come last. A festival and the night both come first. Where the village decides for itself (`hands` = them), the elders pull it.
+  - **Seen** (`render/banner.ts`, `render/prayers.ts`): each prayer rises as a light into the carved sun at the top of the banner, which glows; red embers and a singed hem where they pray in dread; a tall column of light from high up.
+    The cloth swings round so it is never seen edge on. Clips `vigil`, `vigilB`, `bow`, `bowB`. The model is `scripts/buildings/banner.py`, after sheet 36.
+  - Anything that moves people about must leave those with `vigil` alone: `syncResidents` used to take whoever knelt near a door indoors.
+  - Robots (13 days, three worlds): the bar stood full 45 to 49% of the time before, now under 5%; about one villager in seven fewer by day 13 when the banner is used well (`PRAY=use npm run balance`).
 - **The goal is 1000 villagers** (the prototype's 500 ×2 for four times the land). The balance probe reaches about 650 to 1,300 by day 17 with fields to work, and stays between 70 and 125 with none.
 - **People** (phase 22, after Black & White 2; `people.ts`). Everyone is a real person (`Vill`) all the time, indoors (`in`) or out; `Home.pop` is only a count.
   - Childhood is short (`BALANCE.year`, 15 s a year to 16), grown life long (`grownYear`, 30 s): about thirty minutes in all. The first six have fixed ages (`FOUNDERS`).
@@ -598,6 +610,8 @@ legacy/       the 2D prototype (design reference; do not edit)
   of 24 trees 16 / 80k more. (Until phase 23 the probe never drew the hand, because the loading screen caught the mouse: older figures leave it out.) High 250 calls / 1.95M triangles, medium 180 / 1.2M,
   low 145 / 1.1M (raised in phase 19: grass, leaf-card trees and a finer terrain mesh; the game is PC-only and the user's GPU is an RX 7900 XTX).
   - phase 29: a wide planet has more chunks in view, so it may use more calls (`WIDE`: +45 / +90 / +115) but no more triangles. At its furthest out: high 1.65M (301 calls), medium 1.08M (275), low 1.08M (265).
+  - phase 31: the probe now calls the village to prayer first, the busiest it gets. High 0.94–1.75M (217–297 calls), medium 0.64–1.21M (182–269), low 0.63–1.09M (157–259).
+    With 965 people, 222 of them praying: high 353 calls at the most, just at its limit. Those at prayer lay their tools down, which is what keeps it there.
   - live fixes (29 Dec, overlapping tree models): high 1.21–1.78M (172–221 calls); medium 0.76–1.04M (136–146); low 0.65–0.77M (95–129).
   - phase 22: high 1.05M–1.50M (174–201 calls) of 250 / 1.95M; medium 0.68–0.88M (131–139) of 180 / 1.2M; low 0.57–0.77M (84–129) of 145 / 1.1M. Trees take their light shape by true distance from the camera, height included.
     A village of 1,939 people (`--save`): high 3.2–4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.
