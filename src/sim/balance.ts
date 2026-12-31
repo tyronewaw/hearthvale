@@ -70,6 +70,18 @@ export const BALANCE = {
   petAge: 1 / 90,
   petCare: 1 / 90,
   petCareMost: 6,
+  /**
+   * What its bringing up makes of its body (raise.ts). `size`: how big it is at the start and end of each age, the last ending
+   * when it is `full` times as grown as a grand one. A meal of 50 adds up to `meal` fat, by how much more than `enough` it had
+   * already; under `hungry` it wastes away in `starve` seconds, and fills out again in `fill`. Fat burns off in `burn` seconds,
+   * `busy` times as fast on its feet. Work makes it strong and rest soft, over about `train` and `rest` seconds.
+   */
+  raise: {
+    size: [[1, 1.6], [1.45, 2.5], [2.4, 3.2]],
+    full: 2,
+    enough: 45, meal: 0.16, hungry: 20, starve: 900, fill: 420, burn: 2000, busy: 3,
+    train: 600, rest: 2100,
+  },
   /** A pat (a click, not a rub) counts for this much of a stroke. Under half a stroke is friendly, but teaches nothing. */
   petPat: 0.25,
   /** It takes no more food when it is this full. */

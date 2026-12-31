@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
-import { HABITS, PET_STAGE_SCALE, ROOM, SNATCH, alignment, mkPet, petHolds, petPulls, petStage, startAct, teach, watchLearn, type Habit } from './pet';
+import { HABITS, SNATCH, alignment, mkPet, petHolds, petPulls, petStage, roomOf, startAct, teach, watchLearn, type Habit } from './pet';
+import { petSize } from './raise';
 import { Sim } from './sim';
 import { centreX, centreY, girthOf, mkV, newHome } from './village';
 import { emptyState } from './worldgen';
@@ -178,7 +179,7 @@ describe('taking its time', () => {
         startAct(sim, id);
         for (const b of sim.S.homes) {
           const [bx, by, g] = girthOf(b);
-          expect(tdist(P.act!.tx, P.act!.ty, bx, by)).toBeGreaterThanOrEqual(g + ROOM[stage]);
+          expect(tdist(P.act!.tx, P.act!.ty, bx, by)).toBeGreaterThanOrEqual(g + roomOf(P));
         }
       }
     }
@@ -289,7 +290,7 @@ describe('what it does, step by step', () => {
       startAct(sim, 'mischief');
       expect(P.act).toMatchObject({ id: 'mischief', b: b.id });
       until(sim, () => P.act?.ph === 'do');
-      const k = PET_STAGE_SCALE[stage]!;
+      const k = petSize(P);
       expect(tdist(P.x, P.y, cx, cy) - girth).toBeLessThan(0.62 * k);
       expect(Math.cos(P.face - Math.atan2(wd(P.y, cy), wd(P.x, cx)))).toBeGreaterThan(0.97);
     }

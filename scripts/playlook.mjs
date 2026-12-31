@@ -41,7 +41,7 @@ const [sx, sy] = await page.evaluate(({ grow, kind, stage, tod }) => {
   S.wood = 160; S.food = 200;
   hv.ff(grow);
   sim.choosePet(kind, 'Pip', S.start[0] + 4, S.start[1] - 3);
-  S.pet.xp = [0, 60, 200][stage];
+  S.pet.xp = [0, 91, 280][stage];
   window.__hv.setTime(Math.floor(S.t / 150) * 150 + tod * 150);
   sim.drain();
   return S.start;

@@ -2,7 +2,8 @@ import {
   BufferAttribute, CanvasTexture, CatmullRomCurve3, Group, IcosahedronGeometry, Mesh, Quaternion, SRGBColorSpace, Sphere, Sprite, SpriteMaterial,
   TubeGeometry, Vector3, type Bone, type Object3D, type Ray, type Scene,
 } from 'three';
-import { PET_STAGE_SCALE, alignment, lesson, lessonLeft, petHolds, petStage, type Pet, type PetKind } from '../sim/pet';
+import { alignment, lesson, lessonLeft, petHolds, petStage, type Pet, type PetKind } from '../sim/pet';
+import { petSize } from '../sim/raise';
 import { isWater } from '../sim/terrain';
 import { wd, wrap, type State } from '../sim/world';
 import { bendDrop } from './bend';
@@ -399,7 +400,7 @@ export class PetView {
       this.holds = null;
       return;
     }
-    const st = petStage(P), sc = PET_STAGE_SCALE[st]!, A = P.act;
+    const st = petStage(P), sc = petSize(P), A = P.act;
     this.build(P.kind, st);
     const x = P.px + wd(P.px, P.x) * alpha, z = P.py + wd(P.py, P.y) * alpha;
     const wx = fx + wd(fx, x), wz = fz + wd(fz, z), wet = isWater(S, Math.floor(x), Math.floor(z));

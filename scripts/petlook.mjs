@@ -47,7 +47,7 @@ try {
         S.t = 150 * 3 + tod * 150;
         sim.choosePet(kind, kind, sx + 0.5, sy + 5.5);
         const P = S.pet;
-        P.x = P.px = sx + 0.5; P.y = P.py = sy + 5.5; P.xp = [0, 60, 200][stage]; P.stage = stage; P.face = Math.PI / 2;
+        P.x = P.px = sx + 0.5; P.y = P.py = sy + 5.5; P.xp = [0, 91, 280][stage]; P.stage = stage; P.face = Math.PI / 2;
         P.need = { food: 100, energy: 100, fun: 100 };
         if (al > 0) P.w.help = P.w.dance = 4; if (al < 0) P.w.mischief = 5;
         R.pet.calm = calm; r.fx = P.x; r.fz = P.y; r.yaw = 0; r.zoom = 0; r.apply();

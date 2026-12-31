@@ -1699,7 +1699,7 @@ const sections = {
     console.log(`pet sounds: ${ps.spoken.filter((e) => e.startsWith('monkey_')).join(', ') || 'none'} (audio ${ps.running ? 'running' : 'not running'})`);
     if (ps.count && ps.running && !ps.spoken.some((e) => e.startsWith('monkey_'))) errors.push('pet: no sound when stroked or scolded');
     // each species at a different size
-    for (const [kind, xp] of [['sheep', 0], ['monkey', 60], ['chicken', 200]]) {
+    for (const [kind, xp] of [['sheep', 0], ['monkey', 91], ['chicken', 280]]) {
       await pg.evaluate(([kind, xp]) => { const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start, old = { x: sx + 2.6, y: sy + 2.4 };
         sim.choosePet(kind, kind, old.x, old.y); S.pet.face = Math.PI / 2 - 0.7; S.pet.xp = xp; S.pet.stage = xp >= 160 ? 2 : xp >= 40 ? 1 : 0; S.pet.mode = 'stay'; S.pet.post = [old.x, old.y];
         if (kind === 'monkey') { S.pet.w = { help: 4, plant: 4, dance: 4, play: 1, mischief: 0.2 }; }

@@ -1,0 +1,202 @@
+import { BufferAttribute, type BufferGeometry } from 'three';
+
+/** A bone as the rig file has it: name, parent, and where it lies in the resting body. */
+export type BoneRow = [name: string, parent: number, x: number, y: number, z: number];
+
+const smooth = (a: number, b: number, x: number): number => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+const bump = (x: number, mid: number, wide: number): number => Math.exp(-(((x - mid) / wide) ** 2));
+
+/** The four ways a body can go, and how much of each there is for a given fatness and brawn (-1..1). */
+const WAYS = ['plump', 'thin', 'strong', 'soft'] as const;
+type Way = (typeof WAYS)[number];
+const shares = (fat: number, brawn: number): number[] => [Math.max(0, fat), Math.max(0, -fat), Math.max(0, brawn), Math.max(0, -brawn)];
+
+/** How much thicker each length of limb gets, and where along it the swell is. */
+const LIMBS: { from: string; to: string; mid: number; by: Record<Way, number> }[] = [
+  { from: 'arm', to: 'fore', mid: 0.42, by: { plump: 0.3, thin: -0.3, strong: 0.42, soft: -0.12 } },
+  { from: 'fore', to: 'hand', mid: 0.3, by: { plump: 0.18, thin: -0.24, strong: 0.32, soft: -0.08 } },
+  { from: 'thigh', to: 'shin', mid: 0.4, by: { plump: 0.34, thin: -0.28, strong: 0.26, soft: 0.04 } },
+  { from: 'shin', to: 'foot', mid: 0.35, by: { plump: 0.16, thin: -0.22, strong: 0.24, soft: -0.04 } },
+];
+
+/** One mesh that follows the body: where its points are, and how far each way takes them. */
+interface Part {
+  points: BufferAttribute[];
+  rest: Float32Array[];
+  ways: Float32Array[][];
+  normal: { attr: BufferAttribute; rest: Float32Array; ways: Float32Array[] } | null;
+}
+
+/**
+ * The clay under a creature's coat: a rounder belly, a tucked waist, a broader chest, thicker or thinner limbs. It moves the
+ * points of the resting body themselves, now and then and a little at a time, so the shaders, shadows and coat need know nothing of it.
+ */
+export class Build {
+  private parts: Part[] = [];
+  private at = new Map<string, [number, number, number]>();
+  private now = [0, 0, 0, 0];
+  /** For each bone: 1 if it is of the trunk, and which limb it is part of. */
+  private trunk: number[];
+  private limb: (number | null)[];
+  private side: number[];
+
+  constructor(private bones: readonly BoneRow[]) {
+    for (const [n, , x, y, z] of bones) this.at.set(n, [x, y, z]);
+    this.trunk = bones.map(([n]) => (/^(hips|spine|chest)$/.test(n) ? 1 : n === 'neck' ? 0.45 : /^clav/.test(n) ? 1 : 0));
+    this.limb = bones.map(([n]) => {
+      const i = LIMBS.findIndex((l) => n === l.from + 'L' || n === l.from + 'R');
+      return i < 0 ? null : i;
+    });
+    this.side = bones.map(([n]) => (n.endsWith('R') ? -1 : 1));
+  }
+
+  private p(name: string): [number, number, number] {
+    return this.at.get(name)!;
+  }
+
+  /** How far a point of the trunk goes. */
+  private torso(way: Way, x: number, y: number, z: number, out: number[]): void {
+    const H = this.p('hips'), S = this.p('spine'), C = this.p('chest'), N = this.p('neck'), long = C[1] - H[1];
+    // the line up the middle of it
+    const u = Math.max(0, Math.min(1, (y - H[1]) / long)), zc = H[2] + (C[2] - H[2]) * u, r = z - zc, front = smooth(-0.02, 0.09, r);
+    const belly = bump(y, S[1] + long * 0.02, long * 0.72), breast = bump(y, C[1] + (N[1] - C[1]) * 0.35, long * 0.62), waist = bump(y, S[1], long * 0.5), throat = smooth(C[1] + (N[1] - C[1]) * 0.55, N[1], y);
+    let sx = 0, sz = 0, dy = 0, dz = 0;
+    if (way === 'plump') {
+      sx = 0.36 * belly + 0.08 * breast + 0.2 * throat;
+      sz = 0.3 * belly + 0.06 * breast + 0.16 * throat;
+      dz = 0.045 * belly * front;
+      dy = -0.03 * belly * front;
+    } else if (way === 'thin') {
+      sx = -0.24 * waist - 0.1 * belly - 0.1 * breast - 0.14 * throat;
+      sz = -0.26 * waist * (0.4 + 0.6 * front) - 0.08 * belly - 0.12 * throat;
+    } else if (way === 'strong') {
+      sx = 0.26 * breast - 0.05 * waist + 0.3 * throat;
+      sz = 0.2 * breast + 0.2 * throat;
+      dy = 0.012 * breast;
+    } else {
+      sx = -0.09 * breast + 0.07 * belly;
+      sz = -0.1 * breast + 0.1 * belly * front;
+      dy = -0.012 * breast;
+    }
+    out[0] = x * sx;
+    out[1] = dy;
+    out[2] = r * sz + dz;
+  }
+
+  /** How far a point goes one way, for the bones it follows. */
+  private move(way: Way, x: number, y: number, z: number, idx: ArrayLike<number>, wts: ArrayLike<number>, i: number, out: number[]): void {
+    let ox = 0, oy = 0, oz = 0, body = 0;
+    const o = [0, 0, 0];
+    for (let k = 0; k < 4; k++) {
+      const w = wts[i * 4 + k]!, b = idx[i * 4 + k]!;
+      if (!w) continue;
+      body += w * this.trunk[b]!;
+      const li = this.limb[b];
+      if (li === null || li === undefined) continue;
+      const L = LIMBS[li]!, s = this.side[b]! > 0 ? 'L' : 'R', a = this.p(L.from + s), e = this.p(L.to + s);
+      const dx = e[0] - a[0], dy = e[1] - a[1], dz = e[2] - a[2], t = ((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / (dx * dx + dy * dy + dz * dz), c = Math.max(0, Math.min(1, t));
+      // full in the muscle, nothing at the wrist or ankle
+      const last = L.to === 'hand' || L.to === 'foot', k2 = L.by[way] * w * (0.55 + 0.45 * bump(t, L.mid, 0.34)) * (last ? 1 - smooth(0.6, 1, t) : 1);
+      ox += (x - a[0] - dx * c) * k2;
+      oy += (y - a[1] - dy * c) * k2;
+      oz += (z - a[2] - dz * c) * k2;
+    }
+    if (body) {
+      this.torso(way, x, y, z, o);
+      ox += o[0]! * body;
+      oy += o[1]! * body;
+      oz += o[2]! * body;
+    }
+    out[0] = ox;
+    out[1] = oy;
+    out[2] = oz;
+  }
+
+  /** Shape this geometry from now on. `points` are the attributes that hold places on the body (a lock of hair has four). */
+  take(g: BufferGeometry, points: readonly string[] = ['position']): void {
+    const I = g.getAttribute('skinIndex').array, W = g.getAttribute('skinWeight').array, attrs = points.map((k) => g.getAttribute(k) as BufferAttribute), rest = attrs.map((a) => (a.array as Float32Array).slice()), out = [0, 0, 0];
+    const ways = WAYS.map((way) => rest.map((P) => {
+      const D = new Float32Array(P.length);
+      for (let i = 0; i < P.length / 3; i++) {
+        this.move(way, P[i * 3]!, P[i * 3 + 1]!, P[i * 3 + 2]!, I, W, i, out);
+        D.set(out, i * 3);
+      }
+      return D;
+    }));
+    let normal: Part['normal'] = null;
+    const index = g.getIndex()?.array;
+    if (index && points[0] === 'position') {
+      const attr = g.getAttribute('normal') as BufferAttribute, flat = facing(rest[0]!, index);
+      normal = {
+        attr, rest: (attr.array as Float32Array).slice(),
+        ways: ways.map(([D]) => {
+          const to = rest[0]!.map((v, k) => v + D![k]!), n = facing(to, index);
+          return n.map((v, k) => v - flat[k]!);
+        }),
+      };
+    }
+    this.parts.push({ points: attrs, rest, ways, normal });
+  }
+
+  /** How far it is now from the body asked for. */
+  off(fat: number, brawn: number): number {
+    return Math.max(...shares(fat, brawn).map((s, i) => Math.abs(s - this.now[i]!)));
+  }
+
+  /** Give it this body. */
+  set(fat: number, brawn: number): void {
+    const s = (this.now = shares(fat, brawn)), used = s.map((k, i) => [k, i] as const).filter(([k]) => k);
+    for (const { points, rest, ways, normal } of this.parts) {
+      points.forEach((a, j) => {
+        const P = a.array as Float32Array;
+        P.set(rest[j]!);
+        for (const [k, i] of used) {
+          const D = ways[i]![j]!;
+          for (let q = 0; q < P.length; q++) P[q]! += D[q]! * k;
+        }
+        a.needsUpdate = true;
+      });
+      if (!normal) continue;
+      const N = normal.attr.array as Float32Array;
+      N.set(normal.rest);
+      if (used.length) {
+        for (const [k, i] of used) {
+          const D = normal.ways[i]!;
+          for (let q = 0; q < N.length; q++) N[q]! += D[q]! * k;
+        }
+        for (let q = 0; q < N.length; q += 3) {
+          const l = Math.hypot(N[q]!, N[q + 1]!, N[q + 2]!) || 1;
+          N[q]! /= l;
+          N[q + 1]! /= l;
+          N[q + 2]! /= l;
+        }
+      }
+      normal.attr.needsUpdate = true;
+    }
+  }
+}
+
+/** Which way the surface faces at each point. */
+function facing(P: Float32Array, index: ArrayLike<number>): Float32Array {
+  const N = new Float32Array(P.length);
+  for (let t = 0; t < index.length; t += 3) {
+    const a = index[t]! * 3, b = index[t + 1]! * 3, c = index[t + 2]! * 3;
+    const ux = P[b]! - P[a]!, uy = P[b + 1]! - P[a + 1]!, uz = P[b + 2]! - P[a + 2]!, vx = P[c]! - P[a]!, vy = P[c + 1]! - P[a + 1]!, vz = P[c + 2]! - P[a + 2]!;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    for (const q of [a, b, c]) {
+      N[q]! += nx;
+      N[q + 1]! += ny;
+      N[q + 2]! += nz;
+    }
+  }
+  for (let q = 0; q < N.length; q += 3) {
+    const l = Math.hypot(N[q]!, N[q + 1]!, N[q + 2]!) || 1;
+    N[q]! /= l;
+    N[q + 1]! /= l;
+    N[q + 2]! /= l;
+  }
+  return N;
+}

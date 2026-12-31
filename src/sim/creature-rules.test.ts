@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
-import { BULK, feedPet, lesson, lessonLeft, petStage, startAct, teach, wronged, type PetKind } from './pet';
+import { bulkOf, feedPet, lesson, lessonLeft, petStage, startAct, teach, wronged, type PetKind } from './pet';
 import { Sim } from './sim';
 import { girthOf, newHome } from './village';
 import { emptyState } from './worldgen';
@@ -101,8 +101,8 @@ describe('what it takes for itself', () => {
       const sim = sims(), P = sim.S.pet!;
       P.xp = xp;
       P.need.food = 30;
-      expect(tree(sim, BULK[petStage(P)]! + 1.2)).toBe(false);
-      expect(tree(sim, BULK[petStage(P)]! * 0.8)).toBe(true);
+      expect(tree(sim, bulkOf(P) + 1.2)).toBe(false);
+      expect(tree(sim, bulkOf(P) * 0.8)).toBe(true);
     }
   });
   it('nothing when it is full', () => {
@@ -140,7 +140,7 @@ describe('its body keeps out of the walls', () => {
         P.xp = xp;
         if (P.act || P.mv) return;
         still++;
-        if (S.homes.some((b) => { const [bx, by, g] = girthOf(b); return tdist(P.x, P.y, bx, by) < g + BULK[petStage(P)]! - 0.02; })) inside++;
+        if (S.homes.some((b) => { const [bx, by, g] = girthOf(b); return tdist(P.x, P.y, bx, by) < g + bulkOf(P) - 0.02; })) inside++;
       });
       expect(still).toBeGreaterThan(200);
       expect(inside / still, `stage ${petStage(P)}`).toBeLessThan(0.05);
