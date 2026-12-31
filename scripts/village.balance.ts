@@ -2,7 +2,7 @@
  * Balance probe: a scripted, reasonably diligent player on a fresh planet. Every few
  * seconds it flattens land around homes (when reshaping is in play), feeds trees to the Hearth, builds farms and
  * lumber camps, and staffs them. Prints one row per in-game day.
- *   npm run balance            (DAYS=40 SEED=42 to change; STYLE=kind|wicked|mixed|cruel also acts like that sort of god every 15 s, and STYLE=idle never does; HANDS=you|both|them says who builds: with `them` the robot leaves the village alone, with `you` it puts the homes down too; FLAT=0 never levels land; SAVE=file writes the village as a save, for `npm run perf -- --save file`; LOAD=file carries on from one; SIZE=128 is a planet as they were before they grew)
+ *   npm run balance            (DAYS=40 SEED=42 to change; STYLE=kind|wicked|mixed|cruel also acts like that sort of god every 15 s, and STYLE=idle never does; HANDS=you|both|them says who builds: with `them` the robot leaves the village alone, with `you` it puts the homes down too; FLAT=0 never levels land; SAVE=file writes the village as a save, for `npm run perf -- --save file`; LOAD=file carries on from one; PRAY=1|2 leaves the prayer banner at that height, PRAY=use pulls it up when power is low and down when it is full; SIZE=128 is a planet as they were before they grew)
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';
@@ -28,6 +28,7 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
   const sim = kept ? new Sim(deserialize(kept)!) : Sim.newWorld(SEED), S = sim.S, R = sim.rng;
   sim.setHands(WHO);
   const rows: string[] = ['day   pop homes  sett maxLv   food   wood  power    cap belief  bel%  pray  farms  work   red joined  kid% old%  couples nurs shrn love% dread% nature  mood  want   homes by size   road hearth lumber sites'];
+  const PRAY = process.env.PRAY ?? '0', bar = { day: 0, full: 0, low: 0, knelt: 0, off: 0, wait: 0, longest: 0 };
   let next = 0, prayed = 0, act = 5, turn = 0;
   /** One deed of the sort this god does, near one of their homes. */
   const deed = (style: string) => {
@@ -78,6 +79,17 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
     sim.tick();
     if (sim.pour && sim.pour.t > 5) sim.pourStop();
     prayed = Math.max(prayed, S.praying);
+    if (i % 10 === 0 && S.popNow >= 100) {
+      // how the bar lives, in a village big enough to choose: full, or too low for the dearest miracle, and for how long at a stretch
+      const full = S.faith / powerCap(S), dear = S.faith < costOf(S, 'meteor');
+      bar.day++;
+      if (full > 0.98) bar.full++;
+      if (dear) bar.low++;
+      bar.longest = Math.max(bar.longest, (bar.wait = dear ? bar.wait + 1 : 0));
+      bar.knelt += S.vills.filter((v) => v.vigil && v.st === 'pray').length / S.popNow;
+      if (PRAY === '1' || PRAY === '2') sim.callToPrayer(Number(PRAY) as 1 | 2);
+      else if (PRAY === 'use') sim.callToPrayer(full > 0.9 ? 0 : full < 0.4 ? 2 : S.call);
+    }
     const t = i * TICK;
     if (t >= act) {
       act = t + 15;
@@ -144,6 +156,8 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
     }
   }
   const cap = S.homes.filter((b) => b.tribe === 0).reduce((n, b) => n + BMAX[b.lv]!, 0);
+  const pct = (n: number) => `${Math.round((n / Math.max(1, bar.day)) * 100)}%`;
+  rows.push(`past 100 people the bar was full ${pct(bar.full)} of the time and too low for the dearest miracle ${pct(bar.low)}, ${bar.longest} s at the longest; ${pct(bar.knelt)} of them were on their knees`);
   rows.push(`home capacity ${cap}, best pop ${S.best}`);
   mkdirSync('shots', { recursive: true });
   writeFileSync(process.env.OUT ?? process.env.OUT ?? 'shots/balance.txt', rows.join('\n') + '\n');
