@@ -38,28 +38,28 @@ function colour(g: BufferGeometry, hex: string, kind: number, shade = (_y: numbe
   g.deleteAttribute('uv');
   return g.index ? g.toNonIndexed() : g;
 }
-const rod = (pts: [number, number, number][], r: number, hex: string, n = 10): BufferGeometry =>
-  colour(new TubeGeometry(new CatmullRomCurve3(pts.map((p) => new Vector3(...p))), n, r, 5), hex, 0, (_y, i) => 0.78 + 0.3 * ((hash2(i, 9) % 100) / 100));
+const rod = (pts: [number, number, number][], r: number, hex: string, n: number, sides = 3): BufferGeometry =>
+  colour(new TubeGeometry(new CatmullRomCurve3(pts.map((p) => new Vector3(...p))), n, r, sides), hex, 0, (_y, i) => 0.78 + 0.3 * ((hash2(i, 9) % 100) / 100));
 
 /** Rice paper over bent twigs, tied with twine: a ring above and below, four ribs, a knot, and a tail with a blue bead. */
 function lanternGeo(): BufferGeometry {
-  const out: BufferGeometry[] = [], ys = Array.from({ length: 13 }, (_, i) => i / 12 - 0.5);
-  out.push(colour(new LatheGeometry(ys.map((y) => new Vector2(belly(y), y)), 30), '#f6e7c6', 1));
+  const out: BufferGeometry[] = [], ys = Array.from({ length: 11 }, (_, i) => i / 10 - 0.5);
+  out.push(colour(new LatheGeometry(ys.map((y) => new Vector2(belly(y), y)), 26), '#f6e7c6', 1));
   for (const y of [-0.5, 0.5]) {
-    out.push(colour(new TorusGeometry(belly(y) + 0.012, 0.03, 5, 22).rotateX(Math.PI / 2).translate(0, y, 0), '#a8713c', 0, (_y, i) => 0.75 + 0.35 * ((hash2(i >> 3, 4) % 100) / 100)));
+    out.push(colour(new TorusGeometry(belly(y) + 0.012, 0.03, 4, 18).rotateX(Math.PI / 2).translate(0, y, 0), '#a8713c', 0, (_y, i) => 0.75 + 0.35 * ((hash2(i >> 3, 4) % 100) / 100)));
     for (let i = 0; i < 4; i++) {
       const a = (i + 0.5) * (Math.PI / 2), r = belly(y) + 0.01;
-      out.push(colour(new SphereGeometry(0.052, 6, 4).translate(Math.sin(a) * r, y, Math.cos(a) * r), '#8d6a40', 0, (_y, j) => (j % 3 ? 1 : 0.7)));
-      out.push(rod([[Math.sin(a) * r, y, Math.cos(a) * r], [Math.sin(a) * r * 0.5, y * 1.42, Math.cos(a) * r * 0.5], [0, y * 1.72, 0]], 0.016, '#b58a55', 3));
+      out.push(colour(new SphereGeometry(0.056, 5, 3).translate(Math.sin(a) * r, y, Math.cos(a) * r), '#8d6a40', 0, (_y, j) => (j % 3 ? 1 : 0.7)));
+      out.push(rod([[Math.sin(a) * r, y, Math.cos(a) * r], [Math.sin(a) * r * 0.5, y * 1.42, Math.cos(a) * r * 0.5], [0, y * 1.72, 0]], 0.016, '#b58a55', 2));
     }
-    out.push(colour(new SphereGeometry(0.05, 8, 6).scale(1, 0.85, 1).translate(0, y * 1.74, 0), '#9b7547', 0, (_y, j) => (j % 4 > 1 ? 1 : 0.72)));
+    out.push(colour(new SphereGeometry(0.05, 6, 4).scale(1, 0.85, 1).translate(0, y * 1.74, 0), '#9b7547', 0, (_y, j) => (j % 4 > 1 ? 1 : 0.72)));
   }
   for (let i = 0; i < 4; i++) {
     const a = (i + 0.5) * (Math.PI / 2);
-    out.push(rod(ys.filter((_, j) => j % 2 === 0).map((y) => [Math.sin(a) * (belly(y) + 0.012), y, Math.cos(a) * (belly(y) + 0.012)]), 0.02, '#a8713c', 9));
+    out.push(rod(ys.filter((_, j) => j % 2 === 0).map((y) => [Math.sin(a) * (belly(y) + 0.012), y, Math.cos(a) * (belly(y) + 0.012)]), 0.02, '#a8713c', 8));
   }
-  out.push(rod([[0, -0.9, 0], [0.012, -1, 0], [0, -1.06, 0]], 0.013, '#9b7547', 4), colour(new SphereGeometry(0.052, 10, 8).translate(0, -1.1, 0), '#2f66c2', 0, (y) => 0.8 + (y + 1.1) * 6));
-  for (let i = 0; i < 5; i++) out.push(rod([[0, -1.14, 0], [Math.sin(i * 1.3) * 0.03, -1.22, Math.cos(i * 1.3) * 0.03], [Math.sin(i * 1.3) * 0.055, -1.31, Math.cos(i * 1.3) * 0.055]], 0.009, '#b58a55', 3));
+  out.push(rod([[0, -0.9, 0], [0.012, -1, 0], [0, -1.06, 0]], 0.013, '#9b7547', 2), colour(new SphereGeometry(0.052, 8, 6).translate(0, -1.1, 0), '#2f66c2', 0, (y) => 0.8 + (y + 1.1) * 6));
+  for (let i = 0; i < 5; i++) out.push(rod([[0, -1.14, 0], [Math.sin(i * 1.3) * 0.03, -1.22, Math.cos(i * 1.3) * 0.03], [Math.sin(i * 1.3) * 0.055, -1.31, Math.cos(i * 1.3) * 0.055]], 0.009, '#b58a55', 2));
   const g = mergeGeometries(out.map((o) => (o.getAttribute('normal') ? o : (o.computeVertexNormals(), o))))!;
   return g;
 }
@@ -67,22 +67,23 @@ function lanternGeo(): BufferGeometry {
 /** A staff of driftwood with its top bent over, for a lantern to hang from. */
 const WHOLE: [number, number, number][] = [[0, -0.05, 0], [0.012, 0.16, 0.004], [-0.01, 0.34, -0.003], [0.008, 0.47, 0], [0.05, 0.555, 0], [0.118, 0.57, 0], [0.165, 0.528, 0], [0.166, 0.49, 0]];
 function crookGeo(pts = WHOLE, end = 0): BufferGeometry {
-  const t = new TubeGeometry(new CatmullRomCurve3(pts.map((p) => new Vector3(...p))), 44, 0.0135, 8);
+  const RINGS = 32, ROUND = 7, W = ROUND + 1;
+  const t = new TubeGeometry(new CatmullRomCurve3(pts.map((p) => new Vector3(...p))), RINGS, 0.0135, ROUND);
   const P = t.getAttribute('position') as BufferAttribute, Nn = t.getAttribute('normal') as BufferAttribute, C = new Float32Array(P.count * 3), c = new Color('#8f6a45');
   // (driftwood: thick at the foot, with knots where the twigs came off)
   for (let i = 0; i < P.count; i++) {
-    const ring = Math.floor(i / 9), knot = [7, 15, 22, 31].reduce((m, r, j) => Math.max(m, Math.exp(-((ring - r) ** 2) / 1.3) * Math.max(0, Math.cos(((i % 9) / 8) * Math.PI * 2 - j * 2.1))), 0);
-    const d = 0.006 * (1 - ring / 44) + 0.011 * knot + 0.0025 * Math.sin(((i % 9) % 8) * 2.4 + ring * 0.35);
+    const ring = Math.floor(i / W), knot = [5, 11, 16, 23].reduce((m, r, j) => Math.max(m, Math.exp(-((ring - r) ** 2) / 0.8) * Math.max(0, Math.cos(((i % W) / ROUND) * Math.PI * 2 - j * 2.1))), 0);
+    const d = 0.006 * (1 - ring / RINGS) + 0.011 * knot + 0.0025 * Math.sin(((i % W) % ROUND) * 2.4 + ring * 0.48);
     P.setXYZ(i, P.getX(i) + Nn.getX(i) * d, P.getY(i) + Nn.getY(i) * d, P.getZ(i) + Nn.getZ(i) * d);
   }
   t.computeVertexNormals();
   for (let i = 0; i < P.count; i++) {
-    const k = 0.72 + 0.42 * ((hash2(i % 8, 3) % 100) / 100) * (0.8 + 0.2 * Math.sin(P.getY(i) * 60 + (i % 8)));
+    const k = 0.72 + 0.42 * ((hash2((i % W) % ROUND, 3) % 100) / 100) * (0.8 + 0.2 * Math.sin(P.getY(i) * 60 + ((i % W) % ROUND)));
     C.set([c.r * k, c.g * k, c.b * k], i * 3);
     // (where it broke, the wood is pale, and drawn out into splinters)
-    const ring = Math.floor(i / 9), from = end > 0 ? 44 - ring : ring;
+    const ring = Math.floor(i / W), from = end > 0 ? RINGS - ring : ring;
     if (!end || from > 3) continue;
-    const long = (hash2(i % 9 === 8 ? 0 : i % 9, 12) % 100) / 100, w = from === 0 ? 1 : 0;
+    const long = (hash2(i % W === ROUND ? 0 : i % W, 12) % 100) / 100, w = from === 0 ? 1 : 0;
     C.set([0.62, 0.44, 0.25], i * 3);
     along.set(pts.at(end > 0 ? -1 : 0)![0] - pts.at(end > 0 ? -2 : 1)![0], pts.at(end > 0 ? -1 : 0)![1] - pts.at(end > 0 ? -2 : 1)![1], pts.at(end > 0 ? -1 : 0)![2] - pts.at(end > 0 ? -2 : 1)![2]).normalize().multiplyScalar(w * (long * 0.075 - 0.012));
     P.setXYZ(i, P.getX(i) + along.x, P.getY(i) + along.y, P.getZ(i) + along.z);
