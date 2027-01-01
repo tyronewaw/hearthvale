@@ -72,6 +72,12 @@ export function awe(c: Ctx, what: string, x: number, y: number, r: number, amoun
   return n;
 }
 
+/** One person's own heart, changed by something you did (`much` is in points of belief). */
+export function move(v: Vill, way: 1 | -1, much: number): void {
+  if (way > 0) v.bel = Math.min(100, v.bel + much * (1 - v.bel / 100));
+  sway(v, way, much);
+}
+
 /** You have done somebody harm: they and those who saw it believe in you less, and fear you more. */
 export function harm(c: Ctx, who: Vill[], loss: number, x: number, y: number, r: number, seen: number, scare: number = B.scareThrow): void {
   const S = c.S;

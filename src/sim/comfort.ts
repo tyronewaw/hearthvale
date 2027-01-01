@@ -7,6 +7,7 @@ import { BALANCE } from './balance';
 import { gainPower, harm, powerCap } from './belief';
 import { STRUCTS, type StructKind } from './defs';
 import { note } from './known';
+import { spoil } from './wishes';
 import { mark } from './land';
 import { nudgeNature } from './nature';
 import { familyOf, isChild, nameOf } from './people';
@@ -84,6 +85,7 @@ export function intoPit(c: Ctx, v: Vill, s: Struct, say: (msg: string) => void):
   const f = familyOf(S, v), x = centreX(s), y = centreY(s), was = S.faith;
   s.fed = S.t;
   note(S, v, 'pit');
+  spoil(c, v, 'pit');
   v.pit = { at: s.id, t: K.pit.down };
   v.goal = v.spot = v.chop = null;
   v.in = v.mv = false;

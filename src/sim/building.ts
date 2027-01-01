@@ -3,6 +3,7 @@ import { BMAX, BN, STRUCTS, UNIQUE, type StructKind } from './defs';
 import { harm } from './belief';
 import { earned } from './comfort';
 import { ADULT, ELDER, nameOf, years } from './people';
+import { spoil } from './wishes';
 import { FAR, FRONT, ROAD, buildNet, roadAt, smoothLine, type Road } from './roads';
 import { isWater } from './terrain';
 import {
@@ -211,6 +212,7 @@ export function takeDown(c: Ctx, b: Home | Struct): boolean {
     destroyHome(c, b);
     if (who) {
       harm(c, folk, BALANCE.build.evict, x, y, 0, 0);
+      for (const v of folk) spoil(c, v, 'wreck');
       toast(c, `${nameOf(who)}${folk.length > 1 ? ` and ${folk.length - 1} more have` : ' has'} to find another home`);
     }
   } else {

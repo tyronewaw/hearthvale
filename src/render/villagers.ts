@@ -278,6 +278,12 @@ export class Villagers {
     // called by the banner: they pray as one, and nothing the hand does short of a miracle takes them out of it
     if (v.vigil && v.st === 'pray' && !god?.miracle) return { clip: inDread(v) ? (pick01(v.id, 23) > 0.25 ? 'bow' : 'bowB') : pick01(v.id, 23) > 0.17 ? 'vigil' : 'vigilB', beat: beatOf(v, time) / WAVE };
     if (v.wave > 0) return { clip: 'wave', look: sight };
+    // one last wish: they sit by the door under their lantern, and look up when the hand comes by
+    if (v.wish && v.st === 'sit') {
+      if (v.wish.got === 'cruel') return { clip: 'spent' };
+      if (v.wish.got && hand && gd < 4) return { clip: r(51, 5) < 0.5 ? 'wave' : 'awe', yaw: towards(x, z, god!.x, god!.z), look: hand };
+      return { clip: 'sit', look: hand && gd < 7 ? hand : !v.wish.got && r(52, 6) < 0.4 ? eye.copy(this.cam) : undefined };
+    }
     if (bare && hand && soul > -0.3 && v.st !== 'work' && gd < (v.hail > 0 ? 9 : 4.5)) return { clip: 'beg', yaw: towards(x, z, god!.x, god!.z), look: hand };
     // their god's hand passes: the loving wave and cheer or go down on their knees, the fearful bow to the ground or shrink from it
     // you came to see the newborn

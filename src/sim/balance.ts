@@ -312,6 +312,12 @@ export const BALANCE = {
   hail: { near: 2.6, seconds: 2.2, bow: 4.2, every: 20 },
   /** People you know: the first family, and how many you have met last. They greet you from further off, and again sooner. */
   known: { first: 6, met: 6, near: 4, every: 7, greet: 7.5 },
+  /**
+   * One last wish: how long before the end it is asked (seconds), and the least that must be left. How near is near enough (tiles) to the sea, for
+   * a tree by the door, a child and the creature, and how far off a thing must be to be worth asking for. What keeping it, or the opposite, does
+   * to the person and to their family.
+   */
+  wish: { before: 200, room: 60, sea: 3.2, tree: 2.7, kin: 2, creature: 2.4, far: 6, seek: 46, love: 40, family: 14, dread: 14, late: 4 },
   /** Belief everyone gains when something they wanted is put right. */
   thanks: 14,
   /** Prayer power a second from each person at prayer (a priest gives priestFaith). */

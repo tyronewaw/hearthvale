@@ -38,6 +38,12 @@ function cairn(far = false): BufferGeometry {
   return g;
 }
 
+/** Where a grave is drawn: which way it is turned, and how far it has sunk back into the grass. */
+export function graveAt(S: State, g: Grave, fx: number, fz: number): { x: number; z: number; turn: number; sink: number } {
+  const age = Math.max(0, S.t - g.t);
+  return { x: fx + wd(fx, g.x), z: fz + wd(fz, g.y), turn: (((hash2(g.id, 41) % 100) / 100) - 0.5) * 0.35, sink: Math.max(0, (age - BALANCE.graveSeconds + 60) / 60) * 0.34 };
+}
+
 /** Where the old lie: a cairn for each, with flowers while the family still come. */
 export class Graves {
   /** Close by, and further off. */
@@ -66,12 +72,12 @@ export class Graves {
     for (const g of S.graves) {
       const dx = wd(fx, g.x), dz = wd(fz, g.y);
       if (dx * dx + dz * dz > near * near) continue;
-      const h = hash2(g.id, 41), age = Math.max(0, S.t - g.t), turn = ((h % 100) / 100 - 0.5) * 0.35, y = surfaceY(S, g.x, g.y);
+      const h = hash2(g.id, 41), age = Math.max(0, S.t - g.t), P = graveAt(S, g, fx, fz), y = surfaceY(S, g.x, g.y);
       const x = fx + dx, z = fz + dz, slices = sight.shades(x, y + ball.y, z, ball.r), seen = sight.sees(x, y + ball.y, z, ball.r);
       if (!seen && !slices) continue;
       // laid stone by stone as the family leave, and at the very end it sinks back into the grass
-      const up = Math.min(1, 0.25 + age / 4), sink = Math.max(0, (age - BALANCE.graveSeconds + 60) / 60);
-      m4.compose(v3.set(fx + dx, y - sink * 0.34 - (1 - up) * 0.2, fz + dz), q4.setFromAxisAngle(Y, turn), s3.setScalar(0.92 + ((h >>> 8) % 20) / 100));
+      const up = Math.min(1, 0.25 + age / 4);
+      m4.compose(v3.set(fx + dx, y - P.sink - (1 - up) * 0.2, fz + dz), q4.setFromAxisAngle(Y, P.turn), s3.setScalar(0.92 + ((h >>> 8) % 20) / 100));
       this.cast.add(m4, slices);
       if (!seen) continue;
       const l = Math.hypot(x - sight.eye.x, y - sight.eye.y, z - sight.eye.z) < NEAR ? 0 : 1;

@@ -6,9 +6,10 @@ import { Ray, Vector2, Vector3 } from 'three';
 import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, isMiracle, type MiracleId, type ToolId } from './sim/defs';
 import { graveUnder } from './render/graves';
 import { doorstep } from './ui/doorstep';
-import { epitaph } from './ui/epitaph';
+import { Reading } from './ui/reading';
 import { greeting, KnownView } from './ui/known';
-import { deedLine, foremost, recall as recallDeed } from './sim/known';
+import { deedLine, recall as recallDeed } from './sim/known';
+import { wishHow, wishOf } from './sim/wishes';
 import { BALANCE, RULES } from './sim/balance';
 import type { State } from './sim/world';
 import { GO } from './planet-size';
@@ -61,7 +62,7 @@ import { Worlds, browserStore, cardOf, nameFor, nameOf as worldName, newId, type
 import { PetCard } from './ui/petcard';
 import { HNAME, keen, lesson, openGround, petFull, stakeOf, taught, wronged, type Habit } from './sim/pet';
 import { petSize } from './sim/raise';
-import type { Held, Home, Struct, Vill } from './sim/world';
+import type { Grave, Held, Home, Struct, Vill } from './sim/world';
 
 /** Debug and test hook used by scripts/smoke.mjs. */
 export interface HvDebug {
@@ -1177,7 +1178,7 @@ function observe(): void {
 }
 
 /** What's near the camera, a few times a second, for the sound of the place. */
-const place: Place = { dist: 20, sea: 0, trees: 0, fire: 0, rain: 0, prayer: 0, night: 0, season: 0 };
+const place: Place = { dist: 20, sea: 0, trees: 0, fire: 0, rain: 0, prayer: 0, hush: 0, night: 0, season: 0 };
 let placeT = 0;
 function soundscape(rdt: number): void {
   if ((placeT -= rdt) <= 0) {
@@ -1195,6 +1196,7 @@ function soundscape(rdt: number): void {
       fire: H ? Math.max(0, 1 - tdist(H.x + 0.5, H.y + 0.5, rig.fx, rig.fz) / 9) : 0, prayer: S.vills.reduce((n, v) => n + (v.vigil && v.st === 'pray' ? Math.max(0, 1 - tdist(v.x, v.y, rig.fx, rig.fz) / 18) : 0), 0) / 14, rain: S.rains.reduce((m, r) => Math.max(m, 1 - tdist(r.x, r.y, rig.fx, rig.fz) / 14), 0),
     });
   }
+  place.hush += ((graveside.read > 0 ? 1 : 0) - place.hush) * Math.min(1, rdt * 3);
   ambient.update(rdt, place, paused);
 }
 
@@ -2105,6 +2107,8 @@ function aboutVill(v: Vill): string {
   const deed = recallDeed(S, v), once = deed && deedLine(S, v, deed);
   // some believe because they love you, and some because they are afraid of you
   const soul = feeling(v);
+  const w = v.wish && !v.wish.got ? `<b class="wish">One last wish</b><br>${cap(wishOf(S, v, v.wish))}<br>${wishHow(S, v, v.wish)}` : '';
+  if (w) return `<b>${nameOf(v)}</b>, ${age}${what ? `, ${what}` : ''}<br>${w}`;
   const faith = soul > 0.5 ? 'Loves you, and tells everybody so' : soul > 0.12 ? 'Believes in you, and is glad of you' : soul < -0.5 ? 'Believes in you. Has trouble sleeping' : soul < -0.12 ? 'Believes in you, and wishes otherwise' : v.bel < 25 ? 'Hardly believes in you' : v.bel < 45 ? 'Half believes in you' : v.bel < 65 ? 'Believes in you' : v.bel < 85 ? 'Believes in you deeply' : 'Would follow you anywhere';
   return `<b>${nameOf(v)}</b>, ${age}${what ? `, ${what}` : ''}${kin.length ? `<br>${kin.join('<br>')}` : ''}${once ? `<br>${once}` : ''}<br><i>${v.end ? (RULES.death ? 'A long life is nearly over' : 'Going to the Hearth to begin again') : faith}</i>`;
 }
@@ -2121,9 +2125,27 @@ function homeNews(b: Home): string {
 /** What the village says of what has come up round its Hearth. */
 const hearthNews = (nature: number): string => (Math.abs(bloom(nature)) < 0.15 ? '' : `<br><i>${nature > 0 ? 'There was no spring here when we came' : 'The stones grew teeth. We sit further back now'}</i>`);
 
+/** The stone the hand rests on, and what is read there. */
+const graveside = new Reading();
+let restsOn: Grave | null = null;
+/** Stones that Glim or Pocket have had something to say at, this visit. */
+const spokenAt = new Set<number>();
+function readGrave(rdt: number): void {
+  const g = restsOn && !stash && !menu.mode ? restsOn : null;
+  if (!g) return graveside.show(sim.S, null, rdt);
+  const x = rig.fx + wd(rig.fx, g.x), z = rig.fz + wd(rig.fz, g.y);
+  headAt.set(x, standY(sim.S, g.x, g.y) + (g.wish && g.wish.got !== 'cruel' ? 0.66 : 0.36) - bendDrop(x, z), z).project(rig.camera);
+  graveside.show(sim.S, g, rdt, ((headAt.x + 1) / 2) * innerWidth, ((1 - headAt.y) / 2) * innerHeight);
+  if (graveside.read > 2.6 && !spokenAt.has(g.id)) {
+    spokenAt.add(g.id);
+    conscience.note(g.wish ? (`stone${g.wish.got}` as const) : 'stone', true);
+  }
+}
+
 /** Tooltip for whatever is under the pointer (the prototype's hover()). */
 function tooltip(): string | null {
   const ptr = controls.pointer, hit = controls.hover, S = sim.S;
+  restsOn = null;
   if (!ptr || controls.dragging || controls.drawing) return null;
   if (learned && !S.held) return null; // (what the creature has just been taught comes first)
   if (isLoad(S.held)) {
@@ -2175,7 +2197,10 @@ function tooltip(): string | null {
     return `<b class="warn">${BROKEN}${whose}</b>${n ? `<br>${n === 1 ? 'One person lives' : `${n} people live`} here` : ''}${doom.n > 1 ? `<br>And ${doom.n - 1} more beside it` : ''}<br><i>It will not stand if you do this</i>`;
   }
   const g = graveUnder(S, rayAt(ptr.x, ptr.y), rig.camera, rig.fx, rig.fz, rig.camera.position.distanceTo(hit));
-  if (g) return `<b>${nameOf(g)}, ${g.age}</b><br>${[g.job && g.job !== 'settler' ? cap(ROLE_NAME[g.job]) : '', g.kids ? `${g.kids > 1 ? cap(count(g.kids)) : 'One'} ${g.kids > 1 ? 'children' : 'child'}` : 'No children'].filter(Boolean).join('. ')}.${g.did ? `<br>${deedLine(S, g, foremost(g.did)!)}` : ''}<br><i>${epitaph(g)}</i>`;
+  if (g) {
+    restsOn = g;
+    return null;
+  }
   // what is drawn there, roof and all, before whatever stands on the land behind it
   const b = (tool === 'hand' && pickBuilding(ptr.x, ptr.y)) || sim.bmap[idx(hit.tx, hit.tz)];
   if (b?.kind === 'home' && b.tribe === 1) {
@@ -2293,6 +2318,7 @@ function frame(now: number): void {
       learned = { title: HNAME[e.habit], now: keen(e.was), next: keen(e.now), text: `${P.name} will do this ${e.good ? 'more' : 'less'}`, t: 2.4 };
     }
     if (e.k === 'gift' && e.to !== 'pet') conscience.note(e.to === 'red' ? 'redgift' : e.to === 'site' ? 'build' : 'gift');
+    if (e.k === 'wish') conscience.note(e.ev === 'asked' ? 'wish' : `wish${e.ev}`, true);
     if (e.k === 'life' && e.ev === 'died') conscience.note('died');
     if (e.k === 'built' && (e.what === 'well' || e.what === 'spike' || e.what === 'baths')) conscience.note(e.what, true);
     if (e.k === 'pit') {
@@ -2434,6 +2460,7 @@ function frame(now: number): void {
     const plan = buildGhost(); // (clear of the plan and the hand beside it)
     ui.tip(tooltip(), (ptr?.x ?? 0) + (loaded ? 26 : plan ? Math.min(230, (plan.kind === 'home' ? 1500 : 2300) / rig.dist) : 0), (ptr?.y ?? 0) + (loaded ? 120 : plan ? 30 : 0));
   }
+  readGrave(rdt);
   if ((saveT -= rdt) <= 0) {
     saveT = 20;
     save();

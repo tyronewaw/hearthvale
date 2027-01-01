@@ -55,6 +55,7 @@ b{font-weight:700}
 #wantl{display:flex;gap:7px;margin-top:5px}
 .want{flex:0 1 66px;padding:6px 3px 15px;display:grid;justify-items:center;gap:2px;font-size:13px;line-height:1.05;text-align:center;clip-path:polygon(0 0,100% 0,100% 100%,50% calc(100% - 10px),0 100%);border-radius:3px 3px 0 0;background:linear-gradient(0deg,#c8553c calc(var(--want,0)*100%),rgba(243,232,208,.13) calc(var(--want,0)*100%));transition:filter .2s}
 .want .g{font-size:21px;--g2:#ffd58a;--g3:#5d2a1c}
+#w-wish{background:linear-gradient(#fbeecb,#e6bd6c);color:#3a2410}#w-wish em{display:block;width:34px;height:34px;background-size:400% 200%;background-position:calc(var(--c)*33.333%) calc(var(--r)*100%);mix-blend-mode:multiply}#known .asks{background:rgba(255,214,118,.13)}#known .asks i{color:#ffe2a6}#tip .wish{color:#ffe2a6}
 .want:hover{filter:brightness(1.15)}
 .want.much .g{animation:asking 1.6s ease-in-out infinite}
 @keyframes asking{50%{transform:translateY(-2px) scale(1.08)}}
@@ -87,6 +88,11 @@ b{font-weight:700}
 #known span{margin-left:7px;font-size:14px;color:var(--mist)}#known i{display:block;font-size:14px;color:var(--mist)}
 #names{position:fixed;inset:0;overflow:hidden;pointer-events:none}
 #names span{position:absolute;transition:opacity .25s;left:0;top:0;font:600 17px/1 var(--head);color:#fff3d8;white-space:nowrap;text-shadow:0 0 2px #080c1c,0 1px 2px #080c1c,0 0 3px #080c1c,0 0 9px rgba(8,12,28,.85);text-align:center}
+#reading{position:fixed;left:0;top:0;width:min(500px,calc(100vw - 24px));padding:26px 44px 30px;pointer-events:none;text-align:center;opacity:0;transition:opacity .5s;color:#fff3d8;text-shadow:0 0 2px #080c1c,0 1px 2px #080c1c,0 0 5px #080c1c,0 0 14px rgba(8,12,28,.9);background:radial-gradient(closest-side,rgba(9,14,32,.62),rgba(9,14,32,.42) 55%,transparent)}
+#reading.show{opacity:1;transition-duration:.9s}
+#reading b{display:block;font:600 27px/1.1 var(--head);color:#ffe2a6}
+#reading span{display:block;margin-top:4px;font-size:16px;line-height:1.2;color:#dfe2ec}
+#reading i{display:block;margin-top:11px;font-size:20px;line-height:1.28}
 #names .sought{color:#ffd76a;font-size:23px;padding:5px 16px 7px;border-radius:16px;background:radial-gradient(closest-side,rgba(10,16,36,.62),rgba(10,16,36,.38) 62%,transparent)}#names i{display:block;margin-top:5px;font:500 17px/1.1 'Alegreya Sans',system-ui,sans-serif;color:#fff3d8}
 #toast.go{cursor:pointer}
 #toast.go::after{display:block;content:'Go and see \203A';position:static;border:0;margin-top:4px;font:600 18px/1 var(--head);color:var(--ochre)}
@@ -401,7 +407,7 @@ body.m .pc{display:grid;grid-template-columns:74px 1fr;column-gap:12px;padding:9
 .set .seg{margin:0}.set .seg .btn{flex:none}
 #menuPage .set .btn{min-height:34px;padding:4px 14px;font-size:15px;white-space:nowrap}
 .set input{width:210px;accent-color:var(--ochre)}
-body.menued :is(#names,#left,#right,#dock,#toast,#voice,#tip,#lesson,#stats){visibility:hidden!important}
+body.menued :is(#reading,#names,#left,#right,#dock,#toast,#voice,#tip,#lesson,#stats){visibility:hidden!important}
 #veil{position:fixed;inset:0;z-index:12;pointer-events:none;opacity:0;background:linear-gradient(#4f8fce,#a9d4ee 72%,#e9dcc0);transition:opacity .3s}
 #veil.on{opacity:1}
 /* it unrolls once as the game opens */

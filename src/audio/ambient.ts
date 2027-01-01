@@ -10,6 +10,8 @@ export interface Place {
   rain: number;
   /** How many are praying together near here: they hum. */
   prayer: number;
+  /** Somebody is reading at a grave: the wind drops, and the birds with it (0 to 1). */
+  hush: number;
   night: number;
   /** 0 spring, 1 summer, 2 autumn, 3 winter. */
   season: number;
@@ -81,12 +83,12 @@ export class Ambient {
     this.t += rdt;
     const gust = 0.5 + 0.3 * Math.sin(this.t * 0.37) + 0.2 * Math.sin(this.t * 0.91 + 1), wash = Math.pow(0.5 + 0.5 * Math.sin(this.t * 0.62), 1.6) * 0.7 + Math.pow(0.5 + 0.5 * Math.sin(this.t * 0.41 + 2), 2) * 0.5;
     const set = (a: AudioParam, v: number, tc = 0.35) => a.setTargetAtTime(v, now, tc);
-    const on = quiet ? 0 : 1;
-    set(B.wind.g.gain, on * (0.05 + high * 0.3) * (0.55 + gust * 0.7));
+    const on = quiet ? 0 : 1, calm = 1 - 0.85 * p.hush;
+    set(B.wind.g.gain, on * calm * (0.05 + high * 0.3) * (0.55 + gust * 0.7));
     set(B.wind.f.frequency, 240 + gust * 260 + high * 160);
     set(B.surf.g.gain, on * p.sea * (0.12 + near * 0.3) * (0.25 + wash));
     set(B.surf.f.frequency, 380 + wash * 1300);
-    set(B.leaves.g.gain, on * p.trees * near * (p.season === 3 ? 0.06 : 0.2) * (0.25 + gust * 0.9));
+    set(B.leaves.g.gain, on * calm * p.trees * near * (p.season === 3 ? 0.06 : 0.2) * (0.25 + gust * 0.9));
     set(B.rain.g.gain, on * p.rain * (0.15 + near * 0.35));
     // the hum swells and sinks with the wave of the prayer
     set(this.hum!.g.gain, on * Math.min(1, p.prayer) * (0.25 + near * 0.75) * 0.16, 1.4);
@@ -94,7 +96,7 @@ export class Ambient {
     if (quiet) return;
     if ((this.birdT -= rdt) <= 0) {
       this.birdT = 1.2 + Math.random() * 5;
-      const day = 1 - p.night, v = day * p.trees * Math.max(0.15, near) * (p.season === 3 ? 0.25 : 1);
+      const day = 1 - p.night, v = (1 - p.hush) * day * p.trees * Math.max(0.15, near) * (p.season === 3 ? 0.25 : 1);
       if (v > 0.08 && p.rain < 0.3) this.bird(o.ac, now, v);
     }
     if ((this.cricketT -= rdt) <= 0) {

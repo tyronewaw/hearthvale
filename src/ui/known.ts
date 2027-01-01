@@ -3,9 +3,10 @@ import { feeling } from '../sim/belief';
 import { ROLE_NAME } from '../sim/defs';
 import { deedLine, recall } from '../sim/known';
 import { ADULT, ELDER, nameOf, TODDLER, years } from '../sim/people';
+import { wishOf } from '../sim/wishes';
 import { aloft, type State, type Vill } from '../sim/world';
 
-export interface KnownRow { id: number; name: string; first: boolean; who: string; line: string; soul: number }
+export interface KnownRow { id: number; name: string; first: boolean; who: string; line: string; soul: number; /** Has a last wish, and is waiting. */ asks: boolean }
 const youngest = (all: Vill[], v: Vill): Vill | undefined => all.filter((o) => o.ma === v.id || o.pa === v.id).sort((a, b) => b.born - a.born)[0];
 /** Who they are to somebody else, for those you have done nothing for yet. */
 function kinLine(S: State, all: Vill[], v: Vill): string {
@@ -16,11 +17,13 @@ function kinLine(S: State, all: Vill[], v: Vill): string {
 }
 /** What is said of them in a line: what you did, or whose they are. */
 function lineOf(S: State, all: Vill[], v: Vill): string {
+  if (v.wish && !v.wish.got) return `One last wish: ${wishOf(S, v, v.wish)}.`;
   const d = recall(S, v);
   return d && (d.k !== 'carried' || !all.some((o) => o.id === v.mate)) ? deedLine(S, v, d) : kinLine(S, all, v);
 }
 /** Under their name when you come to see them: what is between you, and whose baby that is. */
 export function greeting(S: State, v: Vill): string {
+  if (v.wish && !v.wish.got) return `Wishes ${/^(a|one) /.test(wishOf(S, v, v.wish)) ? 'for ' : ''}${wishOf(S, v, v.wish)}`;
   const kid = youngest(S.vills, v), d = recall(S, v), baby = kid && years(S, kid) < TODDLER ? `With little ${nameOf(kid)}. ` : '';
   return baby && !(d && d.k !== 'carried') ? baby.trim() : baby + lineOf(S, S.vills, v);
 }
@@ -31,7 +34,7 @@ export function knownList(S: State): KnownRow[] {
     const v = all.find((o) => o.id === k.id);
     if (!v) return [];
     const age = Math.floor(years(S, v));
-    return [{ id: v.id, name: nameOf(v), first: !!k.first, who: `${age}${v.role !== 'settler' ? `, ${ROLE_NAME[v.role]}` : age < ADULT ? ', child' : age >= ELDER ? ', elder' : ''}`, line: lineOf(S, all, v), soul: feeling(v) }];
+    return [{ id: v.id, name: nameOf(v), first: !!k.first, who: `${age}${v.role !== 'settler' ? `, ${ROLE_NAME[v.role]}` : age < ADULT ? ', child' : age >= ELDER ? ', elder' : ''}`, line: lineOf(S, all, v), soul: feeling(v), asks: !!v.wish && !v.wish.got }];
   });
 }
 
@@ -88,7 +91,7 @@ export class KnownView {
     if (!S.known.length) this.open(false);
     if (!this.shown) return;
     const rows = knownList(S), split = rows.some((o) => o.first) && rows.some((o) => !o.first);
-    const html = '<h3>People you know</h3>' + rows.map((o, i) => `${split && (i === 0 || o.first !== rows[i - 1]!.first) ? `<h4>${o.first ? 'From the first day' : 'Met since'}</h4>` : ''}<button data-id="${o.id}" class="${o.soul > 0.12 ? 'glad' : o.soul < -0.12 ? 'dread' : ''}"><b>${esc(o.name)}</b><span>${o.who}</span><i>${esc(o.line)}</i></button>`).join('');
+    const html = '<h3>People you know</h3>' + rows.map((o, i) => `${split && (i === 0 || o.first !== rows[i - 1]!.first) ? `<h4>${o.first ? 'From the first day' : 'Met since'}</h4>` : ''}<button data-id="${o.id}" class="${o.asks ? 'asks ' : ''}${o.soul > 0.12 ? 'glad' : o.soul < -0.12 ? 'dread' : ''}"><b>${esc(o.name)}</b><span>${o.who}</span><i>${esc(o.line)}</i></button>`).join('');
     if (html !== this.key) this.list.innerHTML = this.key = html;
   }
   float(heads: Head[]): void {

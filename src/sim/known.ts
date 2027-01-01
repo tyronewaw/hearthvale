@@ -8,7 +8,8 @@ import { feeling } from './belief';
 import { familyOf, nameOf, TODDLER, years } from './people';
 import { hash2 } from './rng';
 import { doorOf, stepOut, type Ctx } from './village';
-import { aloft, tdist, wd, wrap, type Deed, type Known, type State, type Vill } from './world';
+import { epitaphOfWish } from './wishes';
+import { aloft, tdist, wd, wrap, type Deed, type Known, type LastWish, type State, type Vill } from './world';
 
 const K = BALANCE.known;
 /** As near as two people can stand without being in each other, in tiles. */
@@ -34,8 +35,9 @@ export function meet(c: Ctx, v: Vill, k: Deed['k'], who?: number): void {
   if (o) o.t = S.t;
   else {
     S.known.push({ id: v.id, t: S.t, did: [] });
-    const met = S.known.filter((m) => !m.first);
-    if (met.length > K.met) S.known.splice(S.known.indexOf(met.reduce((a, b) => (b.t < a.t ? b : a))), 1);
+    // (nobody is forgotten while they are waiting for you)
+    const met = S.known.filter((m) => !m.first && !S.vills.some((o) => o.id === m.id && o.wish));
+    if (S.known.filter((m) => !m.first).length > K.met && met.length) S.known.splice(S.known.indexOf(met.reduce((a, b) => (b.t < a.t ? b : a))), 1);
   }
   note(S, v, k, who ? { who } : {});
 }
@@ -109,14 +111,17 @@ export function toldBirth(c: Ctx, kid: Vill, ma: Vill, pa: Vill | undefined): bo
 }
 
 export function toldFading(c: Ctx, v: Vill): void {
-  if (knownOf(c.S, v.id)) c.emit({ k: 'toast', msg: `Old ${nameOf(v)} is setting out for the burial ground. There is still time to see ${v.sex ? 'her' : 'him'}`, big: true, who: v.id });
+  if (v.wish?.k === 'sea' && v.wish.got === 'kept') c.emit({ k: 'toast', msg: `Old ${nameOf(v)} is growing tired, and would like to stay by the sea`, big: true, who: v.id });
+  else if (knownOf(c.S, v.id)) c.emit({ k: 'toast', msg: `Old ${nameOf(v)} is setting out for the burial ground. There is still time to see ${v.sex ? 'her' : 'him'}`, big: true, who: v.id });
 }
 
 /** A death: theirs, or that of somebody in the family of someone you know. */
-export function toldDeath(c: Ctx, v: Vill): boolean {
+export function toldDeath(c: Ctx, v: Vill, wish?: LastWish): boolean {
   const S = c.S, f = familyOf(S, v), age = Math.floor(years(S, v)), n = f.kids.length;
   if (knownOf(S, v.id)) {
-    tell(c, v, `Old ${nameOf(v)} has died, aged ${age}${n ? `, leaving ${n} ${n > 1 ? 'children' : 'child'}` : ''}`);
+    const what = `Old ${nameOf(v)} has died, aged ${age}${n ? `, leaving ${n} ${n > 1 ? 'children' : 'child'}` : ''}`;
+    if (wish) c.emit({ k: 'toast', msg: `${what}. ${epitaphOfWish(S, v, wish)}`, big: true, who: v.id });
+    else tell(c, v, what);
     return true;
   }
   const o = knows(S, f.mate, ...f.kids, f.ma, f.pa);

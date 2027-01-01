@@ -14,7 +14,8 @@ import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
 import { hash2 } from '../sim/rng';
 import { isWater } from '../sim/terrain';
 import { running } from '../sim/comfort';
-import { centreX, centreY, hearth, wayOf } from '../sim/village';
+import { centreX, centreY, hearth, homeById, wayOf } from '../sim/village';
+import { asker } from '../sim/wishes';
 import { CHUNK, CHUNKS, N, SMALL, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
@@ -34,6 +35,7 @@ import { Banner } from './banner';
 import { Goods } from './goods';
 import { Prayers } from './prayers';
 import { Graves } from './graves';
+import { Lanterns } from './lanterns';
 import { Scar } from './scars';
 import { leaves, Treads } from './treads';
 import { Leash } from './leash';
@@ -158,6 +160,7 @@ export class GameRenderer {
   private screen = new Mesh(undefined, new MeshBasicMaterial({ side: DoubleSide }));
   private plan: RoadPlan;
   private graves: Graves;
+  readonly lanterns: Lanterns;
   private treads = new Treads();
   private leash: Leash;
   private stake: Mesh;
@@ -267,6 +270,7 @@ export class GameRenderer {
       this.onStone?.(x, z);
     };
     this.graves = new Graves(this.scene);
+    this.lanterns = new Lanterns(this.scene);
     this.treads.show(this.scene);
     this.leash = new Leash(this.scene);
     rig.shifted = (dx, dz) => this.shift(dx, dz);
@@ -530,6 +534,7 @@ export class GameRenderer {
       if (e.from) this.wonders.scars.sprout(this.flora.sprung(e.tiles), ...e.from, groundUniforms.uTime.value);
       this.flora.markDirty(e.tiles);
     } else if (e.k === 'strike') this.wonders.event(e, this.S);
+    else if (e.k === 'wish') this.lanterns.event(e, this.S);
     else if (e.k === 'road') {
       this.maps.roadsChanged(e.still);
       this.flora.markDirty(e.tiles);
@@ -666,6 +671,15 @@ export class GameRenderer {
       const beat = 0.92 + 0.08 * Math.sin(time * 1.9 + s.id) * Math.sin(time * 0.7), pit = s.k === 'pit';
       this.wonders.scars.dab(Scar.glow, centreX(s), centreY(s), pit ? 2.7 : 2.0, k * beat * (pit ? 0.85 + 0.5 * uGulp.value : 0.72), 0.05);
     }
+  }
+
+  /** The lantern of whoever has one last wish, over their head wherever they are, and those by the graves. */
+  private wishing(time: number, dt: number, fx: number, fz: number): void {
+    const S = this.S, v = asker(S), cam = this.rig.camera, p = v && this.villagers.drawn.find((o) => o.v === v)?.p;
+    const x = p?.x ?? (v && fx + wd(fx, v.x)) ?? 0, z = p?.z ?? (v && fz + wd(fz, v.y)) ?? 0, y = p ? p.y + bendDrop(x, z) : v ? surfaceY(S, x, z) + 0.3 : 0;
+    // (from further off it stands over their roof, or the house would hide it from half the village)
+    const b = v && homeById(S, v.home), by = !!b && tdist(b.x + 0.5, b.y + 0.5, x, z) < 3, high = Math.min(1, Math.max(0, (this.rig.dist - 9) / 9)), roof = by ? high * Math.max(0, HOMES[b!.lv]!.h - 0.35) : 0;
+    this.lanterns.update(S, fx, fz, time, dt, this.sky.night, cam, v ? { id: v.id, k: v.wish!.k, x, y, z, roof } : null, (X, Z, r, k) => this.wonders.scars.dab(Scar.holy, X, Z, r, k, 0.05));
   }
 
   /** Off: everything moves but nothing is drawn. The smoke test draws only the frames it looks at. */
@@ -879,6 +893,7 @@ export class GameRenderer {
       if (s && t < 0.5) extra.push({ v, x: centreX(s), z: centreY(s), y: surfaceY(S, centreX(s), centreY(s)) + 0.3 - 5 * t * t, pose: 'fly', q: new Quaternion().setFromAxisAngle(ACROSS, 0.7 + t * 5) });
     }
     this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god, view.speed);
+    this.wishing(time, view.dt, fx, fz);
     this.light(view, time);
     const lead = view.leash, P = S.pet, tied = !!lead && !!P && this.pet.centre.visible;
     this.stake.visible = tied && Array.isArray(lead) && tdist(lead[0], lead[1], P!.x, P!.y) < 14;

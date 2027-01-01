@@ -213,6 +213,8 @@ export interface Vill {
   lives: number;
   /** Seconds left of mourning somebody. */
   grief: number;
+  /** The last thing they ask of you (sim/wishes.ts). */
+  wish?: Wish;
   /** Children she has had (in this life). */
   kids: number;
   /** How much they believe in you (0..100). */
@@ -317,6 +319,31 @@ export interface Grave {
   soul?: number;
   /** What you once did for them, if you knew them. */
   did?: Deed[];
+  /** What they asked of you at the end, and how it went. */
+  wish?: LastWish;
+}
+
+export type WishId = 'sea' | 'tree' | 'kin' | 'creature' | 'dance' | 'supper' | 'peace';
+export type WishEnd = 'kept' | 'late' | 'cruel';
+/** What you did instead. */
+export type WishHarm = 'thrown' | 'struck' | 'pit' | 'wreck' | 'held';
+/** One last wish: what, asked when, where they sit and wait, and how it ended. `who`: the child they would like to see. */
+export interface Wish {
+  k: WishId;
+  t: number;
+  at: [number, number];
+  who?: number;
+  got?: WishEnd;
+  by?: WishHarm;
+}
+/** What is remembered of it. `name`: of the child, or of your creature. */
+export interface LastWish {
+  k: WishId;
+  got: WishEnd;
+  by?: WishHarm;
+  name?: string;
+  /** Whether that child was still little. */
+  small?: boolean;
 }
 
 export interface Zone {

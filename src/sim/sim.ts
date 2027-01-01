@@ -6,6 +6,7 @@ import type { SimEvent } from './events';
 import { awe, dailyPower, harm, gainPower, givePower, prayerPower, stepBelief } from './belief';
 import { burst, costOf, toPour, domeAt, endPour, hasMiracle, loosed, rested, startPour, stepMiracles, stepPour, wetAt, type Pour } from './miracles';
 import { shadowed, stepBelow, stepComfort } from './comfort';
+import { stepWishes } from './wishes';
 import { stepPrayer, bannerSpot } from './prayer';
 import { nudgeNature, stepNature, stepTier } from './nature';
 import { spreadTrees } from './flora';
@@ -176,7 +177,7 @@ export class Sim implements Ctx, PetCtx {
     this.beat++;
     const turn = (k: number) => this.beat === 0 || (this.beat >= SECOND && this.beat % SECOND === k);
     if (turn(0)) goOut(this, night);
-    if (turn(1)) stepPeople(this, 1);
+    if (turn(1)) stepPeople(this, 1), stepWishes(this);
     if (turn(2)) {
       stepSites(this, night);
       stepHomes(this, 1, night);

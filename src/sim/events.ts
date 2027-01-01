@@ -21,6 +21,8 @@ export type SimEvent =
   | { k: 'road'; tiles: number[]; still?: boolean }
   /** You broke somebody's home. */
   | { k: 'wreck'; x: number; y: number }
+  /** Somebody very old has one last wish, or it has come to an end. */
+  | { k: 'wish'; ev: 'asked' | 'kept' | 'late' | 'cruel'; id: number; x: number; y: number }
   | { k: 'season'; season: number }
   /** `big`: news that must be seen, however much else is waiting to be said. */
   /** `who`: it is about somebody you know, and a click on it goes to them. */

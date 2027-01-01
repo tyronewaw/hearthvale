@@ -14,6 +14,7 @@ import { BMAX } from './defs';
 import { canGrow } from './homes';
 import { hunger, joy } from './hunger';
 import { meet, note, toldAgain, toldBirth, toldDeath, toldFading, toldWed } from './known';
+import { closeWish } from './wishes';
 import { hash2 } from './rng';
 import { isWater } from './terrain';
 import { BLANK, findTile, foundNear, hearth, homeById, mkV, rivalHearth, spark, stepOut, voice, type Ctx } from './village';
@@ -269,6 +270,17 @@ function passOn(c: Ctx, v: Vill): void {
 
 // ---------------------------------------------------------------- the end of a life
 
+/** Whoever you carried to the sea would like to stay there: a clear place close to where they sit. */
+export function byTheSea(c: Ctx, v: Vill): [number, number] | null {
+  const S = c.S, w = v.wish;
+  if (w?.k !== 'sea' || w.got !== 'kept') return null;
+  for (let i = 0; i < 90; i++) {
+    const a = i * 2.39996, r = 0.45 + 0.24 * Math.sqrt(i), x = wrap(w.at[0] + Math.cos(a) * r), y = wrap(w.at[1] + Math.sin(a) * r), t = idx(Math.floor(x), Math.floor(y));
+    if (!isWater(S, Math.floor(x), Math.floor(y)) && !c.bmap[t] && !S.tree[t] && !S.rock[t] && !c.crops.has(t) && !S.graves.some((g) => tdist(g.x, g.y, x, y) < 0.7)) return [x, y];
+  }
+  return null;
+}
+
 /** A place in their people's burial ground: the next clear one in a slow spiral out from its middle. */
 export function restingPlace(c: Ctx, v: Vill): [number, number] | null {
   const S = c.S, H = v.tribe === 1 ? rivalHearth(S) : hearth(S), clear = (x: number, y: number) => !isWater(S, x, y) && !c.bmap[idx(x, y)] && !S.tree[idx(x, y)] && !S.rock[idx(x, y)] && !c.crops.has(idx(x, y));
@@ -309,15 +321,15 @@ function mourn(c: Ctx, v: Vill): void {
 
 /** A long life ends. The trade goes to someone younger, and a grave stays in the burial ground. */
 export function passAway(c: Ctx, v: Vill): void {
-  const S = c.S, name = nameOf(v), age = Math.floor(years(S, v)), at = v.st === 'pray' && v.spot ? v.spot : (restingPlace(c, v) ?? [v.x, v.y]);
+  const S = c.S, name = nameOf(v), age = Math.floor(years(S, v)), at = v.st === 'pray' && v.spot ? v.spot : (byTheSea(c, v) ?? restingPlace(c, v) ?? [v.x, v.y]);
   const was = v.role;
   passOn(c, v);
-  const mate = c.who.get(v.mate), kids = familyOf(S, v).kids.length, told = v.tribe === 0 && toldDeath(c, v), did = S.known.find((k) => k.id === v.id)?.did;
+  const wish = closeWish(c, v), mate = c.who.get(v.mate), kids = familyOf(S, v).kids.length, told = v.tribe === 0 && toldDeath(c, v, wish), did = S.known.find((k) => k.id === v.id)?.did;
   S.known = S.known.filter((k) => k.id !== v.id);
   if (mate) mate.mate = 0;
   moveOut(c, v);
   c.gone.push(v);
-  S.graves.push({ id: v.id, ...(v.alias && { alias: v.alias }), x: at[0], y: at[1], t: S.t, sex: v.sex, age, kids, tribe: v.tribe, ...(was !== 'settler' && { job: was }), soul: Math.round(feeling(v) * 100) / 100, ...(did?.length && { did }) });
+  S.graves.push({ id: v.id, ...(v.alias && { alias: v.alias }), x: at[0], y: at[1], t: S.t, sex: v.sex, age, kids, tribe: v.tribe, ...(was !== 'settler' && { job: was }), soul: Math.round(feeling(v) * 100) / 100, ...(did?.length && { did }), ...(wish && { wish }) });
   while (S.graves.length > B.mostGraves) S.graves.shift();
   if (v.tribe !== 0) return;
   S.stat.died++;
@@ -342,6 +354,7 @@ export function reborn(c: Ctx, v: Vill): void {
       ma = o;
     }
   }
+  delete v.wish;
   Object.assign(v, { type: v.home === null ? 'settler' : 'resident', role: 'settler', job: null, mate: 0, ma: ma?.id ?? 0, pa: ma?.mate ?? 0, born: S.t, baby: 0, end: 0, more: 0, love: 0, carry: 0, spot: null, goal: null, st: '', lives: v.lives + 1, kids: 0 });
   const b = homeById(S, ma?.home ?? null) ?? old;
   if (b) {

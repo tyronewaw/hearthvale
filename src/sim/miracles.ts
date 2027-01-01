@@ -13,6 +13,7 @@ import { MIRACLES, TOOL, TOOLS, type MiracleId, type ToolId } from './defs';
 import type { Strike as StrikeKind } from './events';
 import { grow, reap } from './fields';
 import { note } from './known';
+import { spoil } from './wishes';
 import { mark } from './land';
 import { lately, nudgeNature } from './nature';
 import { TRICKS, watchLearn, type PetCtx, type Trick } from './pet';
@@ -214,7 +215,7 @@ function freeze(c: Ctx, x: number, y: number, r: number): void {
   for (const v of about(c.S, x, y, r)) if (loose(c.S, v) && !v.herd) v.call = { x: v.x, y: v.y, t: 1.1 + (v.id % 5) * 0.2, why: 'fear' };
 }
 /** Blown or thrown clear of (x, y), and down again safely (physics flies them, or an arc). */
-function fling(c: Ctx, x: number, y: number, r: number, push: number, most: number): number {
+function fling(c: Ctx, x: number, y: number, r: number, push: number, most: number, struck = false): number {
   const S = c.S, near = about(S, x, y, r).sort((a, b) => tdist(a.x, a.y, x, y) - tdist(b.x, b.y, x, y)).slice(0, most);
   let ours = 0;
   for (const v of near) {
@@ -228,6 +229,7 @@ function fling(c: Ctx, x: number, y: number, r: number, push: number, most: numb
     const obj = { k: 'v' as const, v, roll: true as const };
     S.flying.push(obj);
     c.emit({ k: 'launch', obj, x: v.x, z: v.y, vx: Math.cos(a) * go, vz: Math.sin(a) * go, vy: 2.6 + c.rng.next() * 1.2, by: 'palm' });
+    if (struck) spoil(c, v, 'struck');
     if (v.tribe === 0) ours++;
   }
   for (const v of near.slice(0, 2)) voice(c, 'pickup', v.x, v.y, v.id);
@@ -335,7 +337,7 @@ function crash(c: Ctx, s: Strike): void {
   if (thrown.length) c.emit({ k: 'flora', tiles: thrown });
   scorch(c, x, y, 2);
   mark(c, x, y, 2.6, -1, 70);
-  fling(c, x, y, 2.4, 6.5, 8);
+  fling(c, x, y, 2.4, 6.5, 8, true);
   scatter(c, x, y, 6);
   for (let i = 0; i < 4; i++) light(c, x + Math.cos(i * 1.57 + 0.4) * 0.75, y + Math.sin(i * 1.57 + 0.4) * 0.75, 8);
 }

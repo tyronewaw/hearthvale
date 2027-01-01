@@ -11,6 +11,9 @@ import { panelScale } from './scale';
 import { recall } from '../prefs';
 import { blueHomes, tribePop } from '../sim/village';
 import { QUESTS, questsDone } from '../sim/quests';
+import wishes from '../assets/ui/wishes.webp?url';
+import { nameOf } from '../sim/people';
+import { asker, PICTURES, wishHow, wishOf } from '../sim/wishes';
 import { WANTS, askFor, dailyPower, might, powerCap, prayerPower, wants } from '../sim/belief';
 import { ADULT, ELDER, years } from '../sim/people';
 
@@ -392,16 +395,19 @@ export class Ui {
 
   /** What the village is asking for, as flags that fill up the more they want it. Click one to hear what would help. */
   private asks(S: State): void {
-    const top = wants(S).filter((w) => w.v > 0.3).slice(0, 3), key = top.map((w) => w.id).join();
-    $('wants').hidden = !top.length;
+    // (an old person's last wish comes before what everybody wants)
+    const old = asker(S), W = old?.wish, top = wants(S).filter((w) => w.v > 0.3).slice(0, old ? 2 : 3), key = top.map((w) => w.id).join() + (old ? `|${old.id}${W!.k}` : '');
+    $('wants').hidden = !top.length && !old;
     if (key !== this.wantKey) {
       this.wantKey = key;
-      $('wantl').innerHTML = top.map((w) => `<button class="want" id="w-${w.id}">${glyph(w.id === 'play' ? 'games' : w.id)}<span>${WANTS[w.id].name}</span></button>`).join('');
+      $('wantl').innerHTML = (old ? `<button class="want" id="w-wish"><em style="background-image:url(${wishes});--c:${PICTURES.indexOf(W!.k) % 4};--r:${Math.floor(PICTURES.indexOf(W!.k) / 4)}"></em><span>${nameOf(old)}</span></button>` : '') + top.map((w) => `<button class="want" id="w-${w.id}">${glyph(w.id === 'play' ? 'games' : w.id)}<span>${WANTS[w.id].name}</span></button>`).join('');
+      if (old) $('w-wish').onclick = () => this.h.visit(old.id);
       for (const w of top) {
         const el = $('w-' + w.id);
         el.onclick = () => this.toast(el.title);
       }
     }
+    if (old) $('w-wish').title = `${nameOf(old)}'s last wish: ${wishOf(S, old, W!)}. ${wishHow(S, old, W!)}`;
     for (const w of top) {
       const el = $('w-' + w.id);
       const ask = askFor(S, w.id);

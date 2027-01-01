@@ -16,7 +16,8 @@ import { mark } from './land';
 import { canGrow, faceHome, homeAtWork, workOn, workside } from './homes';
 import { byStore, hungry } from './hunger';
 import { knownOf, meet, note } from './known';
-import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, passAway, reborn, restingPlace, reunion, settleIn, years } from './people';
+import { fedHouse, keep, setDown, spoil, stepAsker, wantsTree } from './wishes';
+import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, passAway, reborn, byTheSea, restingPlace, reunion, settleIn, years } from './people';
 import { freeTile } from './gather';
 import { bringIn, stepFarmer } from './fields';
 import { stepCall, stepHerd, underPalm, type HandOnLand } from './palm';
@@ -637,7 +638,7 @@ function stepEnd(c: Ctx, w: Vill, dt: number): void {
   const b = homeById(c.S, w.home);
   if (w.in && b) stepOut(w, b);
   if (!w.spot) {
-    w.spot = (RULES.death ? restingPlace(c, w) : fireside(c, w, false)) ?? [w.x, w.y];
+    w.spot = (RULES.death ? (byTheSea(c, w) ?? restingPlace(c, w)) : fireside(c, w, false)) ?? [w.x, w.y];
     w.st = '';
   }
   [w.tx, w.ty] = w.spot;
@@ -1021,6 +1022,7 @@ export function stepV(c: Ctx, v: Vill, dt: number, night: number): void {
     return;
   }
   if (v.herd) return stepHerd(c, v, dt);
+  if (v.wish && stepAsker(c, v, dt)) return;
   if (v.call) return stepCall(c, v, dt);
   if (v.vigil) return stepVigil(c, v, dt);
   if (v.help) {
@@ -1058,7 +1060,7 @@ export function goOut(c: Ctx, night: number): void {
       v.t = c.rng.next() * 2;
     } else if (night <= 0.35 && !party && home.length && (have > want || c.rng.next() < 0.06)) {
       // someone by the door goes in, and before long somebody else comes out
-      const v = folk.find((o) => !o.in && !o.spot && !o.vigil && o.hail <= 0 && o.dizzy <= 0 && tdist(o.x, o.y, b.x + 0.5, b.y + 0.5) < HOME_GIRTH[b.lv]! + 0.4);
+      const v = folk.find((o) => !o.in && !o.spot && !o.vigil && !o.wish && o.hail <= 0 && o.dizzy <= 0 && tdist(o.x, o.y, b.x + 0.5, b.y + 0.5) < HOME_GIRTH[b.lv]! + 0.4);
       if (v) v.in = true;
     }
   }
@@ -1155,6 +1157,7 @@ export function grabVillager(c: Ctx, v: Vill): boolean {
   }
   lift(S, v);
   S.held = { k: 'v', v };
+  spoil(c, v, 'held');
   sfx(c, 'grab');
   voice(c, v.tribe === 1 ? 'red_pickup' : 'pickup', v.x, v.y, v.id);
   return true;
@@ -1299,6 +1302,7 @@ function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number):
         home.grow = Math.min(3, home.grow + n * BALANCE.foodGrow);
         home.fed = Math.max(home.fed ?? 0, S.t) + BALANCE.hunger.fed * share;
         for (const v of S.vills) if (v.home === home.id) note(S, v, 'fed');
+        fedHouse(c, home.id);
       }
       awe(c, 'gift', x, y, 7, BALANCE.awe.gift, 1, share);
       if (!red) mark(c, x, y, 2, 1, BALANCE.land.mark * share);
@@ -1331,7 +1335,8 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
   // trees and rocks stand where they fall, or on the nearest free ground if something is there already
   const spot = obj.k === 'v' || isWater(S, tx, ty) ? null : freeTile(x, y, (o, X, Y) => !isWater(S, X, Y) && !c.bmap[o] && !S.tree[o] && !S.rock[o] && !c.crops.has(o) && c.net.dist[o]! > ROAD.verge);
   if (obj.k === 'tree') {
-    if (feedSite(c, x, y, 8)) return;
+    const hoped = !thrown && !quiet && spot !== null ? wantsTree(S, x, y) : undefined;
+    if (!hoped && feedSite(c, x, y, 8)) return;
     const s = nearStruct(S, x, y, 1.6, 0);
     if (s && (s.k === 'hearth' || s.k === 'lumber')) {
       S.wood += 4;
@@ -1341,6 +1346,7 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
     } else if (spot !== null) {
       S.tree[spot] = obj.tree;
       c.emit({ k: 'flora', tiles: [spot] });
+      if (hoped) keep(c, hoped);
     } else {
       S.wood += 1;
       spark(c, x, y, isWater(S, tx, ty) ? 'splash' : 'puff', 3);
@@ -1396,6 +1402,7 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
     }
   }
   if (!quiet && !some) meet(c, v, thrown ? 'thrown' : 'carried');
+  if (!quiet && thrown) spoil(c, v, 'thrown');
   const pit = v.tribe === 0 && !quiet ? nearStruct(S, x, y, 1.3, 0) : null;
   if (pit?.k === 'pit' && pit.prog >= 1 && intoPit(c, v, pit, say)) return;
   if (!quiet && v.tribe === 0) {
@@ -1406,6 +1413,12 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
       v.bel = Math.min(100, v.bel + (some ? BALANCE.awe.hand / (1 + (S.stale.hand ?? 0) * BALANCE.staleness) : BALANCE.awe.hand) * (1 - v.bel / 100));
       awe(c, 'hand', x, y, 5, BALANCE.awe.hand * 0.5, 0, share);
     }
+  }
+  // (an old person with a wish, or the child they asked for: nobody sends them to work)
+  if (!quiet && !thrown && v.tribe === 0) {
+    S.vills.push(v);
+    if (setDown(c, v)) return;
+    S.vills.pop();
   }
   const s = v.tribe === 0 ? nearStruct(S, x, y, 1.3, 0) : null;
   if (s && STRUCTS[s.k].cap > 0 && isChild(S, v)) say(`${nameOf(v)} is too young for a trade, and would rather play`);
