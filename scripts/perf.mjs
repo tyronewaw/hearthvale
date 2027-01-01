@@ -8,7 +8,7 @@ import { openStage } from './stage.mjs';
 
 const argv = process.argv.slice(2), only = argv.includes('--tier') ? [argv[argv.indexOf('--tier') + 1]] : ['high', 'medium', 'low'], parts = argv.includes('--parts'), seed = argv.includes('--seed') ? argv[argv.indexOf('--seed') + 1] : 42, small = argv.includes('--small') ? '&n=128' : '', save = argv.includes('--save') ? argv[argv.indexOf('--save') + 1] : null;
 /** The most a tier may use at any zoom: [draw calls, thousand triangles]. */
-const BUDGET = save ? { high: [280, 4550], medium: [215, 3200], low: [185, 2470] } : { high: [250, 1950], medium: [188, 1300], low: [153, 1100] }; // (medium rose by 8 calls and 100k, low by 8 calls, when a Well, a Spike and the Baths joined the village measured here)
+const BUDGET = save ? { high: [288, 4550], medium: [215, 3200], low: [185, 2470] } : { high: [250, 1950], medium: [188, 1300], low: [153, 1100] }; // (medium rose by 8 calls and 100k, low by 8 calls, a big village on high by 8, when a Well, a Spike and the Baths joined the village measured here)
 /** What the god hand may add to that, and what a full armful of trees may add on top. */
 const HAND = [8, 50], ARMFUL = [16, 80];
 // a wide planet has more of itself in view, so more draw calls; hardly more triangles
