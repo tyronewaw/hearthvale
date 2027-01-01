@@ -1,3 +1,4 @@
+import { grace, GRACE_GLSL } from './faces';
 import {
   Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, RGFormat, RedFormat,
   RepeatWrapping, SRGBColorSpace, UnsignedByteType, Vector3, Vector4, type Texture,
@@ -108,6 +109,8 @@ export const groundUniforms = {
   uTime: { value: 0 },
   uPal: { value: KEYS.map(() => new Vector3()) },
   uCover: { value: 0 },
+  /** 1 at night: the flowers of a well loved land keep a little light of their own. */
+  uNight: { value: 0 },
   ...roadUniforms,
   ...wonderUniforms,
 };
@@ -151,15 +154,25 @@ export const GROUND_GLSL = /* glsl */ `
 #ifndef PETAL
 #define PETAL 0.0
 #define PETAL_FAR 0.0
+#define PETAL_WIDE 0.0
 #endif
 uniform sampler2D uNoise, uHeight, uShoreD, uWear, uNap, uLand;
 uniform vec3 uPal[9];
-uniform float uCover, uTime;
+uniform float uCover, uTime, uNight;
+#define GLIMMER vec3(0.15, 0.17, 0.24)
+// the light the flowers here give of themselves (set by groundColour)
+vec3 gGlim = vec3(0.0);
 const float GN = ${N}.0;
 vec2 gHeight(vec2 p) { return textureLod(uHeight, (p + ${(0.5 / SUB).toFixed(4)}) / GN, 0.0).rg; }
 float gShore(vec2 p) { return textureLod(uShoreD, (p + 0.25) / GN, 0.0).r; }
 // how the land feels about its god: -1 dread to 1 love (sim/land.ts)
 float gLand(vec2 p) { return textureLod(uLand, p / GN, 0.0).r * 2.55 - 1.28; }
+// ... as it is painted: it runs out in tongues, wide ones you see from high up and small ones within them
+float gSoul(vec2 p, vec4 nBig, vec4 nMid) { return gLand(p + (nBig.gr - 0.5) * 9.0 + (nMid.rb - 0.5) * 3.0); }
+// ... and how near heaven it has come, where the wild flowers stand thick, and the colour each drift keeps to
+${GRACE_GLSL}
+float gDrift(vec4 nBig, vec4 nMid, float love, float grace) { float lo = 0.52 - 0.13 * grace; return smoothstep(lo, lo + 0.14, nBig.b * 0.3 + nMid.r * 0.7 + love * 0.05); }
+vec3 gPetal(vec4 nBig, vec2 rnd) { return nBig.r + (rnd.x - 0.5) * 0.1 > 0.52 ? vec3(0.95, 0.92, 0.84) : nBig.g + (rnd.y - 0.5) * 0.1 > 0.5 ? vec3(0.93, 0.55, 0.62) : vec3(0.97, 0.70, 0.17); }
 vec2 gWear(vec2 p) { return textureLod(uWear, (p + ${(0.5 / SUB).toFixed(4)}) / GN, 0.0).rg; }
 ${ROAD_GLSL}
 ${WONDER_GLSL}
@@ -174,7 +187,7 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   grass = mix(grass, uPal[2], flatness * (0.35 + 0.35 * nBig.g));
   grass = mix(grass, uPal[3], smoothstep(1.6, 3.6, y + (nMid.r - 0.5)));
   // where you are loved the turf is lush and bright; where you are feared it dries, then blackens in patches
-  float soul = gLand(p + (nMid.rb - 0.5) * 1.5);
+  float soul = gSoul(p, nBig, nMid);
   soul *= smoothstep(0.02, 0.1, abs(soul));
   float love = clamp(soul * 1.25, 0.0, 1.0), dread = clamp(-soul * 1.25, 0.0, 1.0);
   grass = mix(grass, mix(vec3(0.125, 0.240, 0.040), vec3(0.265, 0.390, 0.085), clamp(flatness * 0.35 + (nMid.g - 0.5) * 1.3 + nBig.g * 0.5, 0.0, 1.0)), love * 0.75);
@@ -224,20 +237,32 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   c = mix(c, sand, beach);
   snow *= 1.0 - beach * smoothstep(0.62, 0.3, y);
   c = mix(c, uPal[7] * mix(vec3(0.62, 0.7, 0.84), vec3(0.94), smoothstep(0.2, 0.75, nMid.g * 0.6 + nBig.g * 0.4)) * mix(vec3(1.0), vec3(0.66, 0.63, 0.63), dread * (0.55 + 0.6 * (nFine.r - 0.5))), snow);
+  float grace = gGrace(soul);
   // loved ground flowers: drifts of white, pink and gold, thick here and thin there
   if (love > 0.12) {
     vec2 cell = p * 4.0 + (nMid.gb - 0.5) * 1.2, id = floor(cell);
     vec3 q = fract(vec3(mod(id, GN * 4.0).xyx) * vec3(0.1031, 0.1030, 0.0973));
     q += dot(q, q.yzx + 33.33);
     vec3 rnd = fract((q.xxy + q.yzz) * q.zyx);
-    float drift = smoothstep(0.52, 0.66, nBig.b * 0.3 + nMid.r * 0.7 + love * 0.05);
+    float drift = gDrift(nBig, nMid, love, grace);
     float open = smoothstep(0.12, 0.45, love) * (1.0 - rocky) * (1.0 - beach) * (1.0 - snow) * (1.0 - smoothstep(0.2, 0.42, tread)) * (1.0 - wear.g) * verge;
     float d = length(fract(cell) - 0.24 - 0.52 * rnd.xy);
     // each drift keeps to a colour or two; from far off it melts into a soft wash of them
-    vec3 petal = nBig.r + (rnd.x - 0.5) * 0.1 > 0.52 ? vec3(0.95, 0.92, 0.84) : nBig.g + (rnd.y - 0.5) * 0.1 > 0.5 ? vec3(0.93, 0.55, 0.62) : vec3(0.95, 0.74, 0.24);
+    vec3 petal = gPetal(nBig, rnd.xy);
     float bloom = step(rnd.z, drift * 0.85 + 0.004) * open * (1.0 - PETAL_FAR);
-    c = mix(c, petal, drift * drift * open * 0.3 * PETAL_FAR);
+    // (in clumps with green between them: an even wash looks like a stain)
+    vec2 tuft = p * 2.5 + (nMid.rg - 0.5) * 0.8, tid = floor(tuft);
+    vec3 t = fract(vec3(mod(tid, GN * 2.5).xyx) * vec3(0.1031, 0.1030, 0.0973));
+    t += dot(t, t.yzx + 33.33);
+    t = fract((t.xxy + t.yzz) * t.zyx);
+    // (gathered: thick in some places and hardly any in others, or they stand in rows like a printed pattern)
+    float thick = smoothstep(0.40, 0.62, nMid.b * 0.6 + nFine.g * 0.4);
+    float clump = step(t.z, drift * (0.1 + 0.9 * thick) * (0.5 + 0.4 * grace)) * smoothstep(0.16 + 0.14 * t.y, 0.06 + 0.1 * t.y, length(fract(tuft) - 0.27 - 0.46 * t.xy));
+    // (higher still a clump is a pixel or two and would twinkle as you move: there they melt into the drifts they stand in)
+    float wide = PETAL_WIDE, far = open * drift * (0.06 + 0.05 * grace + mix(0.55 * clump, 0.2 * thick, wide)) * PETAL_FAR;
+    c = mix(c, gPetal(nBig, t.yx), far);
     c = mix(c, mix(petal, vec3(0.85, 0.52, 0.06), smoothstep(0.09, 0.05, d)), bloom * smoothstep(0.1 + 0.12 * rnd.y, 0.06 + 0.1 * rnd.y, d) * PETAL);
+    gGlim = petal * GLIMMER * uNight * grace * (bloom * smoothstep(0.16, 0.04, d) * PETAL * 1.6 + far * 0.9);
   }
   // the sea floor, and a dark wet line where the waves reach
   c = mix(c, uPal[8] * (0.8 + 0.4 * nMid.g), smoothstep(-0.25, -0.62, y));
@@ -375,6 +400,12 @@ export class GroundMaps {
     if (k === 1) for (let i = 0; i < now.length; i++) this.soul[i] = 128 + now[i]!;
     this.lTex.needsUpdate = true;
     this.soulStill = still;
+  }
+  /** How near heaven the best loved place round here has come, 0 to 1: looked up here and there, as often as it is asked. */
+  graced(x: number, z: number, r = 14): number {
+    let most = 0;
+    for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) most = Math.max(most, this.soulNow[idx(Math.floor(x + (i * r) / 3), Math.floor(z + (j * r) / 3))]!);
+    return grace(most);
   }
   private soulStill = false;
   /** The land feels differently somewhere. */

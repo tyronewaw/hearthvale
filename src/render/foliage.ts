@@ -580,7 +580,7 @@ ${wither(sheds)}`);
     // where you are loved the leaves are bright, and here and there a tree is in blossom; where you are feared they wither and drop
     float love = clamp(vSoul.x * 1.3, 0.0, 1.0), dread = clamp(-vSoul.x * 1.4, 0.0, 1.0);
     diffuseColor.rgb *= mix(vec3(1.0), vec3(1.22, 1.2, 0.86), love);
-    ${sheds ? 'diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.86, 0.34, 0.38), vec3(1.0, 0.74, 0.74), clamp(diffuseColor.g * 4.0, 0.0, 1.0)), step(0.62, vSoul.y) * smoothstep(0.2, 0.6, love) * (1.0 - uBare) * 0.9);' : ''}
+    ${sheds ? 'diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.86, 0.34, 0.38), vec3(1.0, 0.74, 0.74), clamp(diffuseColor.g * 4.0, 0.0, 1.0)), step(0.66 - 0.5 * smoothstep(0.26, 0.58, vSoul.x), vSoul.y) * smoothstep(0.2, 0.6, love) * (1.0 - uBare) * 0.9);' : ''}
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.185, 0.112, 0.062) * (0.55 + 1.9 * dot(diffuseColor.rgb, vec3(0.5))), dread * 0.9);
     diffuseColor.a *= 1.0 - 0.25 * dread;
     float thin = diffuseColor.a;

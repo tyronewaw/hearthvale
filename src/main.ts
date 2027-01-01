@@ -5,6 +5,7 @@ import './ui/styles.css';
 import { Vector2, Vector3, type Ray } from 'three';
 import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, isMiracle, type MiracleId, type ToolId } from './sim/defs';
 import { graveAt } from './render/graves';
+import { doorstep } from './ui/doorstep';
 import { epitaph } from './ui/epitaph';
 import { BALANCE, RULES } from './sim/balance';
 import type { State } from './sim/world';
@@ -2044,11 +2045,12 @@ function tooltip(): string | null {
     const f = fields(sim, b.x, b.y);
     const folk = S.vills.filter((v) => v.home === b.id).sort((p, q) => p.born - q.born), kids = folk.filter((v) => years(S, v) < ADULT).length, due = folk.filter((v) => v.baby > 0);
     const heads = folk.filter((v) => v.mate && years(S, v) < ELDER).slice(0, 2);
+    const talk = folk.length ? doorstep(b.id, folk.reduce((n, v) => n + feeling(v), 0) / folk.length) : '';
     return `<b>${heads.length ? `${heads.map(nameOf).join(' and ')}'s ${BN[b.lv]!.toLowerCase()}` : BN[b.lv]}</b><br>${b.pop} of ${BMAX[b.lv]} live here${kids ? `, ${kids} of them ${kids === 1 ? 'a child' : 'children'}` : ''}` +
       (due.length ? `<br>${due.map(nameOf).join(' and ')} ${due.length > 1 ? 'are' : 'is'} expecting` : b.pop >= BMAX[b.lv]! ? '<br>Full: the young ones will leave to find homes' : '') +
       `<br>Open fields ${f} of 25` +
       homeNews(b) +
-      (b.tb > 1 ? `<br>Trees nearby: growth +${Math.round((b.tb - 1) * 100)}%` : '');
+      (b.tb > 1 ? `<br>Trees nearby: growth +${Math.round((b.tb - 1) * 100)}%` : '') + (talk ? `<br><i>${talk}</i>` : '');
   }
   if (b?.kind === 'struct' && b.tribe === 1)
     return b.k === 'shrine'

@@ -66,6 +66,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   - phase 32: quests in any order (road map 15), and a Hearth that shows what you are (road map 6): a lily pool for a kind god, black glass for a cruel one. See *The Hearth shows what you are*.
   - phase 33: smooth at a thousand people (road map 5). See *Big villages*; `npm run crowd` fails when a big village gets slow.
   - phase 34: a creature you raise (road map 23): it grows a little all the time, its body shows how it is fed and worked, and flowers or scorched grass show what it has become. See *A creature you raise*.
+  - phase 35: faces of belief (road map 20): what people feel about you shows on them, and a village that loves you comes close to heaven. See *Faces of belief*.
 
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
@@ -74,13 +75,13 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, raise, rival, tiers, pwa, update, slips, prayer, hearth, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, raise, rival, tiers, pwa, update, slips, prayer, hearth, faces, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow. Each section has a browser of its own: in one, they share one software graphics card and a page can wait two minutes for another's pictures.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
-- `npm run sparks` looks for broken pixels: all nine creatures and six views (about 3 minutes; name some to be quicker, `--q medium`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
+- `npm run sparks` looks for broken pixels: all nine creatures and twelve views (about 3 minutes; name some to be quicker, `--q medium`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
 - `npm run hitches -- [--save village.json]` flies round a village and names the frames that ran long and what they were busy with (stutter);
-  `npm run pops -- [--zoom 0.25] [--yaw 0.7] [--turn 0.004] [--film x]` glides over a wood and flags any frame that changes far more than its neighbours (popping).
+  `npm run pops -- [--zoom 0.25] [--yaw 0.7] [--turn 0.004] [--film x]` glides over a wood and flags any frame that changes far more than its neighbours (popping; `--land 95` over land that loves you).
 - `npm run menulook -- [title worlds new settings how game] [--save village.json] [--w 1920 --h 1080]` photographs the main menu and the Esc menu → `shots/menu-*.jpg`.
 - `npm run uiart` renders the menus' pictures (buildings, every pet stage) from the game's own models into `src/assets/ui/*.webp`, then the app icons.
   Run it after changing a building or pet. `npm run uishots` photographs every panel and dialog.
@@ -199,6 +200,8 @@ src/render/   three.js only, and it reads sim state
   graves.ts   the burial ground
   casters.ts  draws into each shadow map only what can throw a shadow into its part of the view
   banner.ts, prayers.ts the prayer banner on its pole, and the prayers that rise into it
+  faces.ts    what somebody's feelings look like (`dress`, `crowned`, `gait`), and a place's (`grace`, `flock`)
+  grace.ts, doves.ts sunbeams and motes of light over land that loves you; white doves, or crows, over the Hearth
   villagers.ts who does what and where: picks each villager's clip, look and level of detail, blob shadows, pick()
   particles.ts pooled particles: lit (smoke, puffs, leaves, splashes) and glowing (sparks, hearts…)
   effects.ts  rain clouds and streaks, festival bunting and lanterns (ours, and the Red tribe's in their colours), fireflies, blessing radius cursor
@@ -242,6 +245,7 @@ src/boot.ts     runs first: settles the planet's size (planet-size.ts), then loa
 src/worlds.ts   the shelf of worlds not being played (IndexedDB), what the menu shows of one (`cardOf`), names; prefs.ts: small settings in localStorage
 src/ui/       menu.ts (the main menu and the menu in the game), settings.ts (what a setting is; the list itself is in main.ts), hud.ts (HUD, quest panel, toolbar, toasts, modals, win), icons.ts (drawn icons and pictures), styles.css,
               conscience.ts (Glim and Pocket, the two small voices), news.ts (lines waiting to be said; big news is never dropped), scale.ts (panels grow on big screens),
+              doorstep.ts (the line a home's tooltip ends on, by how its people feel),
               petcard.ts (pet card + choose screen; portraits per species and stage from src/assets/ui)
 src/rack/     the test rack: moves.ts (the list of movements), stand.ts, main.ts
 src/main.ts   bootstrap, fixed-tick loop with speed ×1/2/4, event routing, window.__hv debug hook
@@ -513,6 +517,14 @@ legacy/       the 2D prototype (design reference; do not edit)
   - The fire stays the light of the place on both sides. The painted night light on the ground lies below pool and scorched floor, or it washes them grey-green.
   - People sit nearer to the water and stay longer; they keep back from the glass and don't linger (`fireside`, `besideFire`). The Red Hearth is none of your doing.
   - `npm run sparks -- spring spines` looks for broken pixels in both; smoke section `hearth`.
+- **Faces of belief** (phase 35, `faces.ts`; design in the project's `plan/brief/faces.md`; drawn on `design/sheets/{crown,faith-clothes,dove}.webp`). The user: "more belief causes the environment to look "better" … if its good karma, almost angelic whereas bad would show how bad it is".
+  Nothing here is a rule of the game or saved: it all reads `feeling(v)` and `S.land`. Eight days of kindness bring land to about 45 of 100, so most of the change has to be there by then (`GRACE`).
+  - **People.** Doubt is sun-bleached cloth; love is bright cloth, a crown of flowers for whoever wears no trade's hat, and a tall, loose walk (`glad`); dread is sooty cloth, a bowed head and a stoop with both hands held tight (`creep`). `Stand.love` and `dread` carry it into whatever else they are doing.
+    The crown far off is a model of its own (`crownFar`): in with the other tools it made every far head draw all of them.
+  - **Land.** `gSoul()` is how the ground is *painted*: it runs out in tongues, so neither side ends in a neat disc. Anything drawn on the ground by how it feels must use it, not `gLand()`, or flowers and cracks stand off their own patch.
+    Flowers are three things at three distances: real ones in the grass (`posy`), painted ones, clumps (`PETAL_FAR`), and from the top a soft drift (`PETAL_WIDE`), because a clump of a pixel or two twinkles as you move. An even wash of petals looks like a stain.
+  - **Birds** (`doves.ts`): one flock, one draw call, flown in the vertex shader by day. One kind leaves before the other comes.
+  - Judge it blind: shuffle pictures of four villages and ask somebody which loves its god. Smoke section `faces`; `npm run sparks -- loved glimmer feared`; `npm run pops -- --zoom 1 --land 95`.
 - **Loved or feared** (phase 25). Every villager has `lean` (-1 dread to 1 love) beside `bel`; `feeling(v)` (`belief.ts`) is the two together, and what everything else reads.
   - Wonders, gifts and help lean people to love (`awe(..., lean)`); throwing people, boulders, wrecked homes and hurled miracles to dread (`harm`). Both believe, and both give prayer power;
     dread fades 1.5 times as fast. Robots check it's fair: `STYLE=kind|wicked|mixed|cruel|idle npm run balance`. Cruelty alone must never beat doing nothing.
@@ -653,6 +665,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     Those at prayer lay their tools down, which saves draws.
   - phase 33 (`shadeWhere`): high 0.90–1.62M (211–289 calls), medium 0.64–1.15M (184–270), low 0.63–1.09M (159–260). With 966 people, 362 praying: high 3.1–4.3M (270–325 calls),
     medium 2.3–3.2M (230–296), low 1.9–2.2M (193–284). A step of the game there: 4 ms at the most (99 in 100), it was 9.
+  - phase 35: the probe's village now loves you dearly, which is the most there is to draw. High 0.92–1.90M (212–290 calls), medium 0.66–1.22M with the hand (185–271), low 0.64–1.09M (165–261).
   - live fixes (29 Dec, overlapping tree models): high 1.21–1.78M (172–221 calls); medium 0.76–1.04M (136–146); low 0.65–0.77M (95–129).
   - phase 22: high 1.05M–1.50M (174–201 calls) of 250 / 1.95M; medium 0.68–0.88M (131–139) of 180 / 1.2M; low 0.57–0.77M (84–129) of 145 / 1.1M. Trees take their light shape by true distance from the camera, height included.
     A village of 1,939 people (`--save`): high 3.2–4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.

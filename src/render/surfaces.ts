@@ -1,3 +1,4 @@
+import { GRACE_GLSL } from './faces';
 import { Color, DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, MeshDepthMaterial, RGBAFormat, RepeatWrapping, UnsignedByteType, Vector3, type BufferAttribute, type Material } from 'three';
 import sheetUrl from '../assets/surfaces.webp?url';
 import { N as WORLD } from '../sim/world';
@@ -346,6 +347,7 @@ ${tribe ? `  float built = floor(instanceColor.r * 0.5);
     else {
       // some have dyed their straw and cloth lately, on others the sun has faded it
       float faded = fract(vHouse * 13.0);
+      vTribe = vec3(-1.0); // (no moss on dyed straw)
       vColor.rgb *= mix(dye, vec3(dot(dye, vec3(0.3, 0.5, 0.2))) * vec3(1.15, 1.10, 1.0) + dye * 0.35, faded * faded * 0.55);
     }
   }` : '  vColor.rgb *= instanceColor.rgb;'}
@@ -375,6 +377,7 @@ flat varying float vSurfK, vHouse;
 flat varying vec2 vSoul;
 varying vec3 vTribe;
 ${tribe ? `varying float vCut;\n${GROWN_GLSL}` : ''}
+${GRACE_GLSL}
 vec2 surfSlope = vec2(0.0);
 float surfRelief = 0.0;
 vec3 surfGlow = vec3(0.0);`)
@@ -432,6 +435,21 @@ ${tribe ? `    if (k == 13) grownWater(vSurfUv, -vViewPosition, diffuseColor.rgb
     if (k == 14) grownGlass(vSurfUv, -vViewPosition, diffuseColor.rgb, surfGlow);
     // the working edge: straw and timber freshly cut, and pale all through
     if (vCut > -1.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.45, 0.22), 0.75 * smoothstep(-0.11, -0.02, vCut));` : ''}
+${tribe ? `    // under a well loved one the walls are freshly limewashed, the paint is bright, and moss and small flowers take root in the thatch
+    float grace = gGrace(vSoul.x);
+    if (grace > 0.0) {
+      if (k == 4) diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.32, 0.5, 0.18)) * vec3(1.26, 1.22, 1.13), 0.75 * grace);
+      if (k == 1 && vTribe.x >= 0.0) {
+        float green = texture(uSurf, vec3(vSurfUv * 0.13 + vHouse * 3.0, 3.0)).r * 0.65 + texture(uSurf, vec3(vSurfUv * 0.5 + 0.2, 3.0)).r * 0.35, patch_ = smoothstep(0.60 - 0.06 * grace, 0.68 - 0.06 * grace, green) * grace;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.33, 0.07) * (0.5 + 0.9 * dot(diffuseColor.rgb, vec3(0.5))), patch_ * 0.72);
+        vec2 cell = vSurfUv * 5.6, id = floor(cell);
+        vec3 q = fract(vec3(id.xyx + floor(vHouse * 90.0)) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); q = fract((q.xxy + q.yzz) * q.zyx);
+        vec2 off = fract(cell) - 0.25 - 0.5 * q.xy;
+        float r = length(off), wide = 0.20 + 0.06 * sin(atan(off.y, off.x + 1e-5) * 5.0 + q.z * 6.0), soft = max(0.03, fwidth(cell.x) + fwidth(cell.y)), here = step(q.z, 0.75 * grace * smoothstep(0.50, 0.66, green));
+        vec3 petal = q.x > 0.45 ? vec3(0.95, 0.93, 0.86) : q.x > 0.2 ? vec3(0.95, 0.55, 0.62) : vec3(0.97, 0.72, 0.18);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(petal, vec3(0.88, 0.55, 0.06), smoothstep(0.09 + soft, 0.07, r)), here * smoothstep(wide + soft, wide - soft, r) * min(1.0, 0.35 / soft));
+      }
+    }` : ''}
     // under a feared god everything is sooty and faded, worst down by the ground; what is about to fall is lit red
     float soot = clamp(-vSoul.x * 1.25 - 0.1, 0.0, 1.0);
     diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.32, 0.5, 0.18)) * vec3(0.66, 0.60, 0.57), soot * (k == 5 || k == 6 ? 0.62 : 0.42));

@@ -31,13 +31,19 @@ class Gear:
     def add(self, v, f, col, tint=0.0, kind=PLAIN, tris=None, far=0.3):
         """`col`, `tint`: a colour and how far the wearer's own colour applies, or functions of the points."""
         v, f = np.asarray(v, float), np.asarray(f, int)
-        self.bits.append(dict(v=v, f=f, col=col, tint=tint, kind=kind, tris=tris or len(f), far=far, afar=False))
+        self.bits.append(dict(v=v, f=f, col=col, tint=tint, kind=kind, tris=tris or len(f), far=far, afar=False, middle=False))
         return self
 
     def afar(self, v, f, col):
         """The shape seen from far off, made by hand in place of a simplified one. All gear shares one model there, so every thing carried costs what all of them cost: keep it to 40 triangles."""
         self.add(v, f, col)
         self.bits[-1]["afar"] = True
+        return self
+
+    def middle(self, v, f, col, tris=None):
+        """A piece drawn only across the square: what stands in for small loose things, which simplifying would tear to shreds."""
+        self.add(v, f, col, tris=tris, far=1.0)
+        self.bits[-1]["middle"] = True
         return self
 
 
@@ -289,6 +295,67 @@ def headdress():
     v, f = F.merge(*sun)
     v = np.stack([v[:, 0], v[:, 2] + 0.36, v[:, 1] + 0.52], 1)
     return g.add(v, out(v, f), flat("#ffc94a", 0.12), far=0.25)
+
+
+def crown():
+    """A crown of daisies woven on a willow ring, with broad leaves and gold berries (design/sheets/crown.webp): only those who love their god wear one."""
+    g = Gear(HEAD)
+    R = np.random.default_rng(5)
+    a = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+    at = lambda w, out=1.0, up=0.0: np.stack([0.445 * out * np.sin(w), 0.33 + 0.05 * np.cos(w) + up, 0.505 * out * np.cos(w) - 0.03], -1)
+    for n, ph in enumerate((0.0, 2.1, 4.2)):  # three withies wound round each other
+        b, bf, _ = F.band(at(a, 1.02 + 0.045 * np.sin(a * 7 + ph), 0.036 * np.cos(a * 7 + ph)), np.stack([np.sin(a), 0 * a + 0.2, np.cos(a)], 1), 0.05, 0.044, around=6)
+        g.add(b, bf, flat(("#7f9440", "#6f8238", "#8a7a48")[n], 0.3), tris=150, far=0.3)
+    fan = lambda m: np.array([[0, k, k % m + 1] for k in range(1, m + 1)])
+    for i in range(13):  # leaves: broad, standing up between the flowers or hanging below
+        w = (i + 0.5 + R.uniform(-0.2, 0.2)) / 13 * 2 * np.pi
+        o, t = np.array([np.sin(w), 0, np.cos(w)]), np.array([np.cos(w), 0, -np.sin(w)])
+        down = i % 4 == 3
+        d = T.unit(o * (0.55 if down else 0.3) + t * R.uniform(-0.55, 0.55) + [0, -0.7 if down else 1.0, 0])
+        size, c, tone = (0.17 if down else 0.23) * R.uniform(0.9, 1.1), at(w, 1.05, -0.02 if down else 0.02), rgb("#63a83f") * (0.88 + 0.24 * R.random())
+        v, f, u, x = feather(c, d, o, size, size * 0.27, 3, 0.2)
+        g.add(v, f, tone * (1 - 0.22 * (x == 0))[:, None], far=0.0)
+        s = T.unit(np.cross(d, o))
+        v = np.array([c, c + d * size * 0.45 + s * size * 0.26, c + d * size, c + d * size * 0.45 - s * size * 0.26])
+        g.middle(np.concatenate([v, v]), np.array([[0, 1, 2], [0, 2, 3], [4, 6, 5], [4, 7, 6]]), np.tile(tone, (8, 1)))
+    for i in range(12):  # daisies facing out and up, and berries between them
+        w = (i + R.uniform(-0.12, 0.12)) / 12 * 2 * np.pi
+        o = T.unit(np.array([np.sin(w), 0.28 + R.uniform(-0.15, 0.2), np.cos(w)]))
+        s = T.unit(np.cross(o, [0, 1, 0])); h = np.cross(s, o)
+        if i % 3 == 2:
+            for q in range(6):
+                c = at(w, 1.1, 0.0) + s * 0.05 * np.cos(q * 1.26) * (q > 0) + h * 0.05 * np.sin(q * 1.26) * (q > 0) + o * 0.025 * (q == 0)
+                e, ef = F.ball(c, 0.032, 6, (1, 1, 1))
+                g.add(e, ef, flat("#e8ac30", 0.15), tris=14, far=0.0)
+            e, ef = F.ball(at(w, 1.1, 0.0), 0.068, 6, (1, 1, 1))
+            g.middle(e, ef, np.tile(rgb("#e8ac30"), (len(e), 1)), 10)
+            continue
+        c, r, n = at(w, 1.13, R.uniform(-0.015, 0.03)), (0.145 if i % 3 == 0 else 0.118) * R.uniform(0.95, 1.05), 10
+        white = rgb("#fffaf0")
+        for j in range(n):
+            q = j / n * 2 * np.pi + R.uniform(-0.08, 0.08)
+            d = s * np.cos(q) + h * np.sin(q)
+            v, f, u, x = feather(c + o * 0.012, d + o * (0.16 + 0.1 * (j % 2)), o, r, r * 0.235, 3, 0.25)
+            g.add(v[: len(v) // 2], f[: len(f) // 2], white * (0.88 + 0.12 * u)[: len(v) // 2, None], far=0.0)  # (their backs are never seen)
+        e, ef = F.ball(c + o * 0.022, r * 0.33, 7, (1, 1, 1))
+        g.add(e, ef, flat("#f2b322", 0.2), tris=22, far=0.0)
+        for rad, lift, col, m in ((r * 0.92, 0.02, white, 8), (r * 0.38, 0.045, rgb("#f2b322"), 5)):
+            q = np.linspace(0, 2 * np.pi, m, endpoint=False)
+            g.middle(np.concatenate([[c + o * (lift + 0.01)], c + o * lift + rad * (s * np.cos(q)[:, None] + h * np.sin(q)[:, None])]), out_to(fan(m), o, s, h), np.tile(col, (m + 1, 1)))
+    # from afar: a ring of petals, white with gold here and there
+    v, f, c = [], [], []
+    for i in range(12):
+        w, w2 = i / 12 * 2 * np.pi, (i + 1) / 12 * 2 * np.pi
+        k = len(v)
+        v += [at(w, 1.16, -0.05), at(w2, 1.16, -0.05), at(w2, 1.0, 0.11), at(w, 1.0, 0.11)]
+        f += [[k, k + 1, k + 2], [k, k + 2, k + 3]]
+        c += [(rgb("#e8ac30"), rgb("#fffaf0"), rgb("#fffaf0"), rgb("#8fb04a"))[i % 4]] * 4
+    return g.afar(np.array(v), np.array(f), np.array(c))
+
+
+def out_to(f, o, s, h):
+    """A fan laid out along `s` and `h`, its faces towards `o`."""
+    return f if np.cross(s, h) @ o > 0 else f[:, ::-1]
 
 
 # ---------------------------------------------------------------- tools
@@ -583,7 +650,7 @@ def sickle():
     return g.add(v, f, np.where(inner[:, None], rgb("#dfe7ec"), rgb("#4d5760")), far=0.5)
 
 
-ALL = dict(strawhat=strawhat, cap=cap, reedhat=reedhat, headband=headband, headdress=headdress, hoe=hoe, axe=axe, rod=rod, mallet=mallet, staff=staff, planks=planks, baby=baby, basket=basket, sheaf=sheaf, sickle=sickle)
+ALL = dict(strawhat=strawhat, cap=cap, reedhat=reedhat, headband=headband, headdress=headdress, hoe=hoe, axe=axe, rod=rod, mallet=mallet, staff=staff, planks=planks, baby=baby, basket=basket, sheaf=sheaf, sickle=sickle, crown=crown)
 
 
 def write(name):
@@ -606,17 +673,18 @@ def write(name):
         n = C.normals(b["v"], b["f"])
         col = b["col"](b["v"]) if callable(b["col"]) else np.broadcast_to(np.asarray(b["col"], float), (len(b["v"]), 3))
         tint = np.broadcast_to(np.asarray(b["tint"], float), (len(b["v"]),))
-        ao = K.shadow([solids[i], *occ, *[s for j, s in enumerate(solids) if j != i and not g.bits[j]["afar"] and not b["afar"]]], reach, 48)
+        # (a stand-in has its own shade only: it lies among the very things it stands for)
+        ao = K.shadow([solids[i], *([] if b["middle"] else occ), *[s for j, s in enumerate(solids) if j != i and not g.bits[j]["afar"] and not g.bits[j]["middle"] and not b["afar"] and not b["middle"]]], reach, 48)
         m = dict(v=b["v"], f=b["f"], n=n, a=dict(c=np.clip(col * F.shaded(ao)[:, None] * 0.8, 0, 1), t=tint[:, None]))
         for l in (0, 1, 2):
             tris = int(b["tris"] * (1, b["far"], b["far"] * 0.22)[l])
             if b["afar"]:
                 tris = len(b["f"]) if l == 2 else 0
-            elif own and l == 2:
+            elif (own and l == 2) or (b["middle"] and l != 1):
                 tris = 0
             if tris < 4:
                 continue
-            q = m if b["afar"] else K.simplify(m, tris)
+            q = m if b["afar"] or tris >= len(b["f"]) else K.simplify(m, tris)
             levels[l].append((b["kind"], q))
     packed = []
     for ms in levels:

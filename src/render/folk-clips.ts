@@ -7,7 +7,7 @@ import { AT, KEYS, PARAMS } from './folk-rig';
 
 export type ClipId =
   | 'stand' | 'idle' | 'idleB' | 'hips' | 'talk' | 'listen' | 'laugh' | 'lean' | 'walk' | 'haul' | 'tote' | 'staff' | 'cradle' | 'rock' | 'sit' | 'warm' | 'till' | 'sow' | 'chop' | 'hammer' | 'fish'
-  | 'pray' | 'kneel' | 'bow' | 'wave' | 'cheer' | 'clap' | 'danceA' | 'danceB' | 'danceC' | 'court' | 'hug' | 'mourn' | 'last' | 'held' | 'fly' | 'swim' | 'dazed' | 'awe' | 'cower' | 'skip' | 'lug' | 'beg' | 'hungry' | 'spent' | 'reap' | 'vigil' | 'vigilB' | 'bowB';
+  | 'pray' | 'kneel' | 'bow' | 'wave' | 'cheer' | 'clap' | 'danceA' | 'danceB' | 'danceC' | 'court' | 'hug' | 'mourn' | 'last' | 'held' | 'fly' | 'swim' | 'dazed' | 'awe' | 'cower' | 'skip' | 'lug' | 'beg' | 'hungry' | 'spent' | 'reap' | 'vigil' | 'vigilB' | 'bowB' | 'glad' | 'creep';
 
 /** The one moving: how fast (body heights a second), and what kind of body. */
 export interface Mover { v: number; kid: number; old: number; fem: number;
@@ -299,6 +299,24 @@ const CLIPS: Record<ClipId, Clip> = {
     },
   },
   walk: { len: 1, ease: 0.28, pose: (p, u, m) => void walk(p, u, m) },
+  // the walk of somebody who is glad of their god: tall, loose in the arms, a little spring in it, the face turned up to the sun
+  glad: {
+    len: 1, ease: 0.4, pose: (p, u, m) => {
+      walk(p, u, m, { arms: 1.3, sway: 1.3, lift: 1.1, lean: -0.04 });
+      p.add('y', 0.006 * cos(2 * u + 0.3)).add('cheP', -0.05).add('necP', -0.05).add('heaP', -0.1).add('heaR', 0.05 * sin(u - 0.1)).add('aoL', 0.07).add('aoR', 0.07);
+      p.face(0.85, 0.08, 0.35);
+    },
+  },
+  // and of somebody in dread: bent over, shoulders up, hands held tight to the chest, a look over one side and then the other
+  creep: {
+    len: 1, ease: 0.45, pose: (p, u, m) => {
+      walk(p, u, m, { arms: 0.3, sway: 0.6, turn: 0.5, lift: 0.8, drop: 0.02, lean: 0.12 });
+      const b = 0.012 * cos(2 * u + 0.1);
+      p.add('spiP', 0.10).add('cheP', 0.2 * (1 - 0.5 * m.old)).add('necP', 0.1).add('heaP', -0.02).add('heaY', 0.12 * sin(u)).shoulder('L', 0.2, 0.2).shoulder('R', 0.2, 0.2);
+      p.arm('L', 0.35, 0.02, 2.1, 0.15, 0.4).reach('L', 0.06, -0.23 + b, 0.34).arm('R', 0.35, 0.02, 2.0, 0.15, 0.4).reach('R', 0.07, -0.33 + b, 0.33).fingers('L', 1.1, 0.5).fingers('R', 1.1, 0.5);
+      p.face(-0.9, 0, 0.5, 0.6);
+    },
+  },
   skip: {
     len: 1, ease: 0.25, pose: (p, u, m) => {
       walk(p, u, { ...m, v: Math.max(m.v, 1.7) }, { arms: 1.25, lift: 1.25, sway: 1.4 });
@@ -812,6 +830,6 @@ export const CLIP_IDS = Object.keys(CLIPS) as ClipId[];
 export const clipLen = (c: ClipId): number => CLIPS[c].len;
 export const clipEase = (c: ClipId): number => CLIPS[c].ease;
 /** Acts that go by the ground covered rather than by the clock. */
-export const GAITS: ReadonlySet<ClipId> = new Set<ClipId>(['walk', 'haul', 'tote', 'staff', 'cradle', 'skip', 'lug']);
+export const GAITS: ReadonlySet<ClipId> = new Set<ClipId>(['walk', 'haul', 'tote', 'staff', 'cradle', 'skip', 'lug', 'glad', 'creep']);
 export const poseOf = (c: ClipId, p: Pose, u: number, m: Mover): void => CLIPS[c].pose(p, u, m);
 void KEYS;

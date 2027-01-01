@@ -3,6 +3,7 @@
 // drawn, because software GL says nothing useful about real frame times.
 // Usage: node scripts/perf.mjs [--tier high|medium|low] [--parts] [--seed 42] [--small] [--save crowd.json]
 //   With --save, a big village (SAVE=/tmp/crowd.json DAYS=14 npm run balance), against a budget of its own.
+// The village is at prayer and dearly loved, the most there is to draw.
 import { openStage } from './stage.mjs';
 
 const argv = process.argv.slice(2), only = argv.includes('--tier') ? [argv[argv.indexOf('--tier') + 1]] : ['high', 'medium', 'low'], parts = argv.includes('--parts'), seed = argv.includes('--seed') ? argv[argv.indexOf('--seed') + 1] : 42, small = argv.includes('--small') ? '&n=128' : '', save = argv.includes('--save') ? argv[argv.indexOf('--save') + 1] : null;
@@ -28,6 +29,10 @@ await Promise.all(only.map(async (q) => {
       S.fest = 0;
       hv.sim().callToPrayer(2);
       hv.ff(25);
+      // and dearly loved: crowns on their heads, flowers in the grass, sunbeams and motes
+      for (const v of S.vills) if (!v.tribe) { v.bel = 95; v.lean = 1; }
+      for (let y = -16; y <= 16; y++) for (let x = -16; x <= 16; x++) S.land[((S.start[1] + y + hv.N) % hv.N) * hv.N + ((S.start[0] + x + hv.N) % hv.N)] = 90;
+      hv.sim().emit({ k: 'land' });
       window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.45 * 150);
       // (once unmeasured, so that far buildings have already changed to their light models)
       r.fx = S.start[0]; r.fz = S.start[1]; r.zoom = 0.2; r.apply();
