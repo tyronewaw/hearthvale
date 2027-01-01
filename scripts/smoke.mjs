@@ -563,6 +563,41 @@ const sections = {
     console.log('hearth:', { soon: +soon.toFixed(2), plain: plain.nearest, kind: kind.nearest, cruel: cruel.nearest });
     await pg.close();
   },
+  faces: async () => {
+    const pg = await newPage('faces');
+    await open(pg, '&seed=42&nohelp&nopet&nosave&q=high');
+    const ok = (what, good, r) => { if (!good) errors.push(`faces: ${what}: ${JSON.stringify(r)}`); };
+    await pg.evaluate(() => { const hv = window.__hv, S = hv.sim().S; for (let i = 0; i < 40; i++) { S.food = 900; S.wood = 300; hv.ff(10); } });
+    /** A day of everybody feeling this about you, then the same street, and the pointer on the door of a home. */
+    const live = async (bel, lean) => {
+      const at = await pg.evaluate(([bel, lean]) => {
+        const hv = window.__hv, S = hv.sim().S, r = hv.rig, ours = S.vills.filter((v) => !v.tribe);
+        hv.setTime((Math.floor(S.t / 150) + 1.25) * 150);
+        for (let i = 0; i < 150; i++) { for (const v of S.vills) if (!v.tribe) { v.bel = bel; v.lean = lean; } S.nature = 0; S.food = 900; S.fest = 0; hv.ff(1); }
+        hv.timeOfDay(0.42);
+        const h = S.homes.filter((h) => !h.tribe && S.vills.some((v) => v.home === h.id)).sort((a, b) => b.pop - a.pop)[0];
+        r.still(); r.fx = h.x + 0.5; r.fz = h.y + 0.5; r.zoom = 0.08; r.yaw = 0.7; r.apply();
+        const V = r.camera.position.clone().set(h.x + 0.5, hv.groundAt(h.x + 0.5, h.y + 0.5) - hv.bendDrop(h.x + 0.5, h.y + 0.5) + 0.35, h.y + 0.5).project(r.camera);
+        return { people: ours.length, x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
+      }, [bel, lean]);
+      await pg.mouse.move(at.x - 30, at.y); await pg.mouse.move(at.x, at.y, { steps: 3 });
+      await pg.waitForTimeout(400); await frames(pg, 8);
+      return { ...at, ...(await pg.evaluate(() => {
+        const R = window.__hv.renderer, S = window.__hv.sim().S, now = Math.max(...[...R.villagers.acts.values()].map((a) => a.seen)), acts = [...R.villagers.acts].filter(([id, a]) => a.seen === now && S.vills.some((v) => v.id === id && !v.tribe)); // (those on show this very frame)
+        return { seen: acts.length, crowns: acts.filter(([, a]) => a.crown).length, posies: R.grass.posies.visible, beams: R.grace.motes.visible, tip: document.getElementById('tip').textContent };
+      })) };
+    };
+    const doubt = await live(10, 0.05);
+    ok('nobody is crowned, and nothing flowers, where they doubt', !doubt.crowns && !doubt.posies && !doubt.beams && /mend the roof themselves|open mind/.test(doubt.tip), doubt);
+    const love = await live(96, 1);
+    ok('crowns of flowers, flowers in the grass and sunbeams where they love you', love.crowns > 0 && love.posies && love.beams && /flowers grow in the thatch|saw your hand first|shutters open/.test(love.tip), love);
+    await snap(pg, 'faces-love');
+    const dread = await live(96, -1);
+    ok('all of it gone again where they fear you', !dread.crowns && !dread.posies && !dread.beams && /lamp low|cloud goes over|sleep lightly/.test(dread.tip), dread);
+    await snap(pg, 'faces-dread');
+    console.log('faces:', { crowns: love.crowns, of: love.seen });
+    await pg.close();
+  },
   prayer: async () => {
     const pg = await newPage('prayer');
     await open(pg, '&seed=42&nohelp&nopet&nosave');
