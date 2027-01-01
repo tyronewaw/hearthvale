@@ -305,7 +305,7 @@ def crown():
     at = lambda w, out=1.0, up=0.0: np.stack([0.445 * out * np.sin(w), 0.33 + 0.05 * np.cos(w) + up, 0.505 * out * np.cos(w) - 0.03], -1)
     for n, ph in enumerate((0.0, 2.1, 4.2)):  # three withies wound round each other
         b, bf, _ = F.band(at(a, 1.02 + 0.045 * np.sin(a * 7 + ph), 0.036 * np.cos(a * 7 + ph)), np.stack([np.sin(a), 0 * a + 0.2, np.cos(a)], 1), 0.05, 0.044, around=6)
-        g.add(b, bf, flat(("#7f9440", "#6f8238", "#8a7a48")[n], 0.3), tris=380, far=0.22)
+        g.add(b, bf, flat(("#7f9440", "#6f8238", "#8a7a48")[n], 0.3), tris=150, far=0.3)
     fan = lambda m: np.array([[0, k, k % m + 1] for k in range(1, m + 1)])
     for i in range(13):  # leaves: broad, standing up between the flowers or hanging below
         w = (i + 0.5 + R.uniform(-0.2, 0.2)) / 13 * 2 * np.pi
@@ -313,7 +313,7 @@ def crown():
         down = i % 4 == 3
         d = T.unit(o * (0.55 if down else 0.3) + t * R.uniform(-0.55, 0.55) + [0, -0.7 if down else 1.0, 0])
         size, c, tone = (0.17 if down else 0.23) * R.uniform(0.9, 1.1), at(w, 1.05, -0.02 if down else 0.02), rgb("#63a83f") * (0.88 + 0.24 * R.random())
-        v, f, u, x = feather(c, d, o, size, size * 0.27, 5, 0.2)
+        v, f, u, x = feather(c, d, o, size, size * 0.27, 3, 0.2)
         g.add(v, f, tone * (1 - 0.22 * (x == 0))[:, None], far=0.0)
         s = T.unit(np.cross(d, o))
         v = np.array([c, c + d * size * 0.45 + s * size * 0.26, c + d * size, c + d * size * 0.45 - s * size * 0.26])
@@ -326,22 +326,22 @@ def crown():
             for q in range(6):
                 c = at(w, 1.1, 0.0) + s * 0.05 * np.cos(q * 1.26) * (q > 0) + h * 0.05 * np.sin(q * 1.26) * (q > 0) + o * 0.025 * (q == 0)
                 e, ef = F.ball(c, 0.032, 6, (1, 1, 1))
-                g.add(e, ef, flat("#e8ac30", 0.15), tris=40, far=0.0)
+                g.add(e, ef, flat("#e8ac30", 0.15), tris=14, far=0.0)
             e, ef = F.ball(at(w, 1.1, 0.0), 0.068, 6, (1, 1, 1))
-            g.middle(e, ef, np.tile(rgb("#e8ac30"), (len(e), 1)), 20)
+            g.middle(e, ef, np.tile(rgb("#e8ac30"), (len(e), 1)), 10)
             continue
-        c, r, n = at(w, 1.13, R.uniform(-0.015, 0.03)), (0.145 if i % 3 == 0 else 0.118) * R.uniform(0.95, 1.05), 11
+        c, r, n = at(w, 1.13, R.uniform(-0.015, 0.03)), (0.145 if i % 3 == 0 else 0.118) * R.uniform(0.95, 1.05), 10
         white = rgb("#fffaf0")
         for j in range(n):
             q = j / n * 2 * np.pi + R.uniform(-0.08, 0.08)
             d = s * np.cos(q) + h * np.sin(q)
             v, f, u, x = feather(c + o * 0.012, d + o * (0.16 + 0.1 * (j % 2)), o, r, r * 0.235, 3, 0.25)
-            g.add(v, f, white * (0.88 + 0.12 * u)[:, None], far=0.0)
+            g.add(v[: len(v) // 2], f[: len(f) // 2], white * (0.88 + 0.12 * u)[: len(v) // 2, None], far=0.0)  # (their backs are never seen)
         e, ef = F.ball(c + o * 0.022, r * 0.33, 7, (1, 1, 1))
-        g.add(e, ef, flat("#f2b322", 0.2), far=0.0)
-        q = np.linspace(0, 2 * np.pi, 8, endpoint=False)
-        for rad, lift, col in ((r * 0.92, 0.02, white), (r * 0.36, 0.045, rgb("#f2b322"))):
-            g.middle(np.concatenate([[c + o * (lift + 0.01)], c + o * lift + rad * (s * np.cos(q)[:, None] + h * np.sin(q)[:, None])]), out_to(fan(8), o, s, h), np.tile(col, (9, 1)))
+        g.add(e, ef, flat("#f2b322", 0.2), tris=22, far=0.0)
+        for rad, lift, col, m in ((r * 0.92, 0.02, white, 8), (r * 0.38, 0.045, rgb("#f2b322"), 5)):
+            q = np.linspace(0, 2 * np.pi, m, endpoint=False)
+            g.middle(np.concatenate([[c + o * (lift + 0.01)], c + o * lift + rad * (s * np.cos(q)[:, None] + h * np.sin(q)[:, None])]), out_to(fan(m), o, s, h), np.tile(col, (m + 1, 1)))
     # from afar: a ring of petals, white with gold here and there
     v, f, c = [], [], []
     for i in range(12):

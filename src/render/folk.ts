@@ -492,6 +492,8 @@ export class Folk {
   private gearNear: Crowd[][] = [];
   private gearFar: Crowd | null = null;
   private gearCast: Crowd | null = null;
+  /** Crowns of flowers from afar: half a tribe may wear one, and in the shared model each would cost as much as all the tools together. They throw no shadow of their own. */
+  private crownFar: Crowd | null = null;
   readonly rigs: Rig[];
   readonly heads: Vector4[];
   readonly baked: Baked;
@@ -531,10 +533,11 @@ export class Folk {
     const near = caps[0]! + caps[1]!;
     this.cast = shadows ? BODIES.map((_, i) => new Crowd(scene, bodies[i]!.levels[2]!, folkMaterial(S, i, 'far'), near, folkDepth(S, i))) : [];
     if (!gear.length) return;
-    const mat = folkMaterial(S, 0, 'near', true), far = mergeGeometries(gear.map((g) => g.levels[2]!));
+    const mat = folkMaterial(S, 0, 'near', true), crown = gearId('crown'), far = mergeGeometries(gear.filter((_, i) => i !== crown).map((g) => g.levels[2]!));
     const own = (l: number, cap: number) => gear.map((g) => new Crowd(scene, g.levels[l]!, mat, cap + 24));
     this.gearNear = caps[0] ? [own(0, caps[0]!), own(1, caps[1]!)] : [[], [], own(1, caps[2]!)]; // the low tier starts at the third body
     this.gearFar = new Crowd(scene, far, mat, 600);
+    this.crownFar = new Crowd(scene, gear[crown]!.levels[2]!, mat, caps[2]! + caps[3]!);
     this.gearCast = shadows ? new Crowd(scene, far, mat, near * 2, folkDepth(S, 0, true)) : null;
   }
 
@@ -556,8 +559,9 @@ export class Folk {
     if (casts) this.cast[f.body]?.add(at, f, f.parts, f.skin, slices);
     const who = f.body + 8 * f.skin;
     for (const g of f.gear) {
-      if (seen) (this.gearNear[level]?.[g % SLUNG] ?? this.gearFar)?.add(at, f, g, who);
-      if (casts) this.gearCast?.add(at, f, g, who, slices);
+      const crown = g === gearId('crown');
+      if (seen) (this.gearNear[level]?.[g % SLUNG] ?? (crown ? this.crownFar : this.gearFar))?.add(at, f, g, who);
+      if (casts && !crown) this.gearCast?.add(at, f, g, who, slices);
     }
   }
 
@@ -565,6 +569,7 @@ export class Folk {
     this.live.needsUpdate = true;
     for (const c of [...this.body.flat(), ...this.cast, ...this.gearNear.flat()]) c.flush();
     this.gearFar?.flush();
+    this.crownFar?.flush();
     this.gearCast?.flush();
   }
 }
