@@ -213,7 +213,8 @@ export class PetView {
 
   /** `layers`: how many shells of fur (0 = none, for weak graphics cards). */
   constructor(scene: Scene, private layers = 14) {
-    this.bubble = new Sprite(new SpriteMaterial({ transparent: true, fog: false, depthTest: false }));
+    // (with a picture from the start, or its shader is built the first time it thinks of something)
+    this.bubble = new Sprite(new SpriteMaterial({ map: (this.bubbleTex.eat0 = bubbleTexture('eat')), transparent: true, fog: false, depthTest: false }));
     this.bubble.renderOrder = 5;
     this.group.visible = false;
     this.props = new PetProps(this.group);
