@@ -654,7 +654,9 @@ const sections = {
         hv.setTime((Math.floor(S.t / 150) + 1.25) * 150);
         for (let i = 0; i < 150; i++) { for (const v of S.vills) if (!v.tribe) { v.bel = bel; v.lean = lean; } S.nature = 0; S.food = 900; S.fest = 0; hv.ff(1); }
         hv.timeOfDay(0.42);
-        const h = S.homes.filter((h) => !h.tribe && S.vills.some((v) => v.home === h.id)).sort((a, b) => b.pop - a.pop)[0];
+        // (the door with the most grown people of no trade out of doors round it: a hat leaves no room for a crown)
+        const near = (h) => S.vills.filter((v) => !v.tribe && !v.in && v.type !== 'worker' && Math.hypot(v.x - h.x - 0.5, v.y - h.y - 0.5) < 5).length;
+        const h = S.homes.filter((h) => !h.tribe && S.vills.some((v) => v.home === h.id)).sort((a, b) => near(b) - near(a) || b.pop - a.pop)[0];
         hv.renderer.doves.fresh = true;
         r.still(); r.fx = h.x + 0.5; r.fz = h.y + 0.5; r.zoom = 0.08; r.yaw = 0.7; r.apply();
         const V = r.camera.position.clone().set(h.x + 0.5, hv.groundAt(h.x + 0.5, h.y + 0.5) - hv.bendDrop(h.x + 0.5, h.y + 0.5) + 0.35, h.y + 0.5).project(r.camera);
