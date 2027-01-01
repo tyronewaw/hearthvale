@@ -1622,17 +1622,18 @@ const CHEST = 0.34;
 function goRound(at: { x: number; y: number }, up: number, zoom = rig.zoom, beside?: { x: number; y: number }): void {
   const was = rig.zoom;
   rig.zoom = zoom;
-  const d = rig.dist, p = rig.pitch, x = rig.fx + wd(rig.fx, at.x), z = rig.fz + wd(rig.fz, at.y), y = standY(sim.S, at.x, at.y) + up - bendDrop(x, z);
+  const d = rig.dist, p = rig.pitch, mid = [rig.fx + wd(rig.fx, at.x), rig.fz + wd(rig.fz, at.y)] as const, low = standY(sim.S, at.x, at.y) + up - bendDrop(...mid);
   rig.zoom = was;
-  const clear = (by: number): boolean => {
-    const yaw = rig.yaw + by;
-    headAt.set(x, y, z);
-    sightline.origin.set(x + Math.sin(yaw) * Math.cos(p) * d, y + Math.sin(p) * d, z + Math.cos(yaw) * Math.cos(p) * d);
-    return !hidden(d);
+  /** Is the chest of whoever stands at `o` in plain view from there? */
+  const sees = (o: { x: number; y: number }, by: number): boolean => {
+    const yaw = rig.yaw + by, x = mid[0] + wd(at.x, o.x), z = mid[1] + wd(at.y, o.y);
+    headAt.set(x, standY(sim.S, o.x, o.y) + up - bendDrop(x, z), z);
+    sightline.origin.set(mid[0] + Math.sin(yaw) * Math.cos(p) * d, low + Math.sin(p) * d, mid[1] + Math.cos(yaw) * Math.cos(p) * d);
+    return !hidden(headAt.distanceTo(sightline.origin));
   };
-  const ways = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.4, -2.4, Math.PI].filter(clear);
+  const ways = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.4, -2.4, Math.PI].filter((w) => sees(at, w));
   const apart = (by: number): number => beside ? Math.abs(wd(at.x, beside.x) * Math.cos(rig.yaw + by) - wd(at.y, beside.y) * Math.sin(rig.yaw + by)) : 1;
-  const by = ways.find((w) => apart(w) > 0.24) ?? ways.sort((p, q) => apart(q) - apart(p))[0] ?? 0;
+  const by = ways.find((w) => apart(w) > 0.24 && (!beside || sees(beside, w))) ?? ways.sort((m, n) => apart(n) - apart(m))[0] ?? 0;
   turning = by ? { by, done: 0 } : null;
 }
 /** The one you came to see: their name shows, and they are lit, for a moment after you arrive. */
