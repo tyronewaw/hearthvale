@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crowned, dress, grace, gait } from './faces';
+import { crowned, dress, grace, gait, flock } from './faces';
 
 describe('what people feel shows on them', () => {
   it('doubt, love and dread share a person out between them', () => {
@@ -41,5 +41,16 @@ describe('how somebody walks', () => {
     expect(share(0.95, 'glad')).toBeGreaterThan(75);
     expect(share(-0.4, 'creep')).toBeGreaterThan(60);
     expect(share(0.95, 'creep') + share(-0.95, 'glad')).toBe(0);
+  });
+});
+
+describe('the birds over a village', () => {
+  it('are doves where it loves you, crows where it dreads you, and none where it makes up its mind', () => {
+    expect(flock(0)).toBe(0);
+    expect(flock(20)).toBe(0);
+    expect(flock(-20)).toBe(0);
+    expect(flock(45)).toBeGreaterThan(0.3);
+    expect(flock(90)).toBe(1);
+    expect(flock(-90)).toBe(-1);
   });
 });

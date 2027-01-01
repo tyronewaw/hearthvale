@@ -31,3 +31,6 @@ export function gait(soul: number, share: number): 'walk' | 'glad' | 'creep' {
 export const grace = (land: number): number => ease(land, GRACE[0] * 100, GRACE[1] * 100);
 const GRACE = [0.28, 0.62] as const;
 export const GRACE_GLSL = `float gGrace(float soul) { return smoothstep(${GRACE[0].toFixed(2)}, ${GRACE[1].toFixed(2)}, soul); }`;
+
+/** The birds that circle over a village: how big a flock, of white doves (up to 1) or of crows (down to −1). */
+export const flock = (land: number): number => (land > 0 ? grace(land) : -ease(-land, 30, 70) || 0);

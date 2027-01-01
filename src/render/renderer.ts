@@ -12,7 +12,7 @@ import { petSize } from '../sim/raise';
 import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
 import { hash2 } from '../sim/rng';
 import { isWater } from '../sim/terrain';
-import { centreX, centreY, sizeOf, wayOf } from '../sim/village';
+import { centreX, centreY, hearth, sizeOf, wayOf } from '../sim/village';
 import { CHUNK, CHUNKS, N, SMALL, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
@@ -22,6 +22,8 @@ import type { CameraRig } from './camera-rig';
 import { Clouds } from './clouds';
 import { turnLeaves } from './particles';
 import { Flora, crownColour, rockColour } from './flora';
+import { Doves } from './doves';
+import { flock } from './faces';
 import { Grace } from './grace';
 import { Grass } from './grass';
 import { GroundMaps, groundUniforms } from './ground';
@@ -119,6 +121,7 @@ export class GameRenderer {
   private nap: Nap;
   private grass: Grass;
   private grace: Grace;
+  readonly doves: Doves;
   private water: Water;
   private flora: Flora;
   /** Just which tree stands on a tile, and how it's drawn. */
@@ -205,6 +208,7 @@ export class GameRenderer {
     this.scene.add(this.water.mesh);
     this.grass = new Grass(this.scene, q);
     this.grace = new Grace(this.scene);
+    this.doves = new Doves(this.scene);
     this.flora = new Flora(S, this.scene, q, this.maps);
     this.border = new Border(this.scene, this.maps);
     this.clouds = new Clouds(this.scene, q.clouds);
@@ -663,6 +667,11 @@ export class GameRenderer {
     const loved = this.maps.graced(fx, fz);
     this.grass.update(fx, fz, this.rig.dist, this.rig.yaw, loved > 0);
     this.grace.update(fx, fz, loved, this.sky.night, this.rig.dist);
+    const H = hearth(S);
+    if (H) {
+      const x = centreX(H), z = centreY(H);
+      this.doves.update(view.dt, fx + wd(fx, x), surfaceY(S, x, z), fz + wd(fz, z), flock(S.land[idx(Math.floor(x), Math.floor(z))]!), this.sky.night, this.rig.dist);
+    }
     this.sweep(view.palm, view.dt);
     this.buildings.leap *= Math.exp(-view.dt * 1.7);
     this.water.update(fx, fz);

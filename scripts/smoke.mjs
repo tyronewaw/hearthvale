@@ -576,6 +576,7 @@ const sections = {
         for (let i = 0; i < 150; i++) { for (const v of S.vills) if (!v.tribe) { v.bel = bel; v.lean = lean; } S.nature = 0; S.food = 900; S.fest = 0; hv.ff(1); }
         hv.timeOfDay(0.42);
         const h = S.homes.filter((h) => !h.tribe && S.vills.some((v) => v.home === h.id)).sort((a, b) => b.pop - a.pop)[0];
+        hv.renderer.doves.fresh = true;
         r.still(); r.fx = h.x + 0.5; r.fz = h.y + 0.5; r.zoom = 0.08; r.yaw = 0.7; r.apply();
         const V = r.camera.position.clone().set(h.x + 0.5, hv.groundAt(h.x + 0.5, h.y + 0.5) - hv.bendDrop(h.x + 0.5, h.y + 0.5) + 0.35, h.y + 0.5).project(r.camera);
         return { people: ours.length, x: ((V.x + 1) / 2) * innerWidth, y: ((1 - V.y) / 2) * innerHeight };
@@ -584,16 +585,16 @@ const sections = {
       await pg.waitForTimeout(400); await frames(pg, 8);
       return { ...at, ...(await pg.evaluate(() => {
         const R = window.__hv.renderer, S = window.__hv.sim().S, now = Math.max(...[...R.villagers.acts.values()].map((a) => a.seen)), acts = [...R.villagers.acts].filter(([id, a]) => a.seen === now && S.vills.some((v) => v.id === id && !v.tribe)); // (those on show this very frame)
-        return { seen: acts.length, crowns: acts.filter(([, a]) => a.crown).length, posies: R.grass.posies.visible, beams: R.grace.motes.visible, tip: document.getElementById('tip').textContent };
+        return { seen: acts.length, crowns: acts.filter(([, a]) => a.crown).length, posies: R.grass.posies.visible, beams: R.grace.motes.visible, birds: R.doves.mesh.visible ? (R.doves.u.uCrow.value ? 'crows' : 'doves') : 'none', tip: document.getElementById('tip').textContent };
       })) };
     };
     const doubt = await live(10, 0.05);
-    ok('nobody is crowned, and nothing flowers, where they doubt', !doubt.crowns && !doubt.posies && !doubt.beams && /mend the roof themselves|open mind/.test(doubt.tip), doubt);
+    ok('nobody is crowned, and nothing flowers, where they doubt', !doubt.crowns && !doubt.posies && !doubt.beams && doubt.birds === 'none' && /mend the roof themselves|open mind/.test(doubt.tip), doubt);
     const love = await live(96, 1);
-    ok('crowns of flowers, flowers in the grass and sunbeams where they love you', love.crowns > 0 && love.posies && love.beams && /flowers grow in the thatch|saw your hand first|shutters open/.test(love.tip), love);
+    ok('crowns of flowers, flowers in the grass, sunbeams and doves where they love you', love.crowns > 0 && love.posies && love.beams && love.birds === 'doves' && /flowers grow in the thatch|saw your hand first|shutters open/.test(love.tip), love);
     await snap(pg, 'faces-love');
     const dread = await live(96, -1);
-    ok('all of it gone again where they fear you', !dread.crowns && !dread.posies && !dread.beams && /lamp low|cloud goes over|sleep lightly/.test(dread.tip), dread);
+    ok('all of it gone again where they fear you, and crows come', !dread.crowns && !dread.posies && !dread.beams && dread.birds === 'crows' && /lamp low|cloud goes over|sleep lightly/.test(dread.tip), dread);
     await snap(pg, 'faces-dread');
     console.log('faces:', { crowns: love.crowns, of: love.seen });
     await pg.close();
