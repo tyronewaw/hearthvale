@@ -4,6 +4,7 @@ import { DAY, HANDS, SEASONS, season, tod, type Hands, type State } from '../sim
 import { CALLS, SHAPES, shapeOf, shapeSvg, type Shape } from '../input/gesture';
 import { costOf, toPour, rested } from '../sim/miracles';
 import { lately } from '../sim/nature';
+import { earned } from '../sim/comfort';
 import { glyph, picture } from './icons';
 import { News, same } from './news';
 import { panelScale } from './scale';
@@ -273,7 +274,8 @@ export class Ui {
     this.freshen(S);
     sub.classList.toggle('show', tool === 'build');
     // (there is only ever one Hearth, so it needs no card once it stands)
-    const picks = PICKS.filter((k) => k !== 'hearth' || !have.includes(k));
+    const may = (k: BuildPick) => k === 'home' || k === 'road' || k === 'clear' || all || earned(S, k); // (the Baths and the Pit come with a god's nature)
+    const picks = PICKS.filter((k) => may(k) && (k !== 'hearth' || !have.includes(k)));
     const card = (k: BuildPick) => {
       const plain = k === 'home' || k === 'road' || k === 'clear', name = plain ? PLAIN[k].name : STRUCTS[k].name, wood = plain ? 0 : STRUCTS[k].wood;
       return `<button class="bcard${k === bsel ? ' on' : ''}" id="s-${k}" aria-pressed="${k === bsel}">${k === 'clear' ? `<i class="pic">${glyph('clear')}</i>` : `<img alt="" src="${picture(k)}">`}<span class="nm">${name}</span>` +

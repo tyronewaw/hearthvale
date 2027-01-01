@@ -5,6 +5,7 @@ import {
 import type { FlyerPose } from '../physics/physics';
 import { Hand, type HandPose, type Under } from './hand';
 import { CLAY_HOMES, CLAY_STRUCTS, HOMES, STRUCT_MODELS, type Model } from './housemodels';
+import { BALANCE } from '../sim/balance';
 import type { ToolId } from '../sim/defs';
 import type { SimEvent } from '../sim/events';
 import { alignment, petPulls } from '../sim/pet';
@@ -17,7 +18,7 @@ import { CHUNK, CHUNKS, N, SMALL, chunksRound, idx, season, tdist, tod, wd, wrap
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
 import { Buildings, homeYaw, scaleFor, type Plan } from './buildings';
-import { uBloom } from './surfaces';
+import { uBloom, uGulp } from './surfaces';
 import type { CameraRig } from './camera-rig';
 import { Clouds } from './clouds';
 import { turnLeaves } from './particles';
@@ -102,7 +103,7 @@ export interface ViewState {
   warn: { x: number; z: number; r: number } | null;
 }
 
-const UPWARD = new Vector3(0, 1, 0);
+const UPWARD = new Vector3(0, 1, 0), ACROSS = new Vector3(1, 0, 0);
 const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(1, 1, 1);
 
 const heldFrom = new Vector3(), heldTurn = new Quaternion(), q4a = new Vector3(), rope = new Vector3(), LAMP = new Color('#ffd9a0');
@@ -541,6 +542,17 @@ export class GameRenderer {
       const y = standY(this.S, e.x, e.y);
       for (let i = 0; i < 5; i++) this.particles.emit('puff', e.x + Math.cos(i * 1.26) * 0.4, y + 0.15 + (i % 2) * 0.3, e.y + Math.sin(i * 1.26) * 0.4, 7);
       this.particles.emit('chaff', e.x, y + 0.7, e.y, 22);
+    } else if (e.k === 'pit') {
+      // it takes them with a gout of fire and ash, and gives them back in a puff of soot
+      const y = standY(this.S, e.x, e.y);
+      const n = e.out ? 3 : 11;
+      for (let i = 0; i < n; i++) {
+        const a = i * 2.4, r = 0.42 * Math.sqrt((i + 0.5) / n), x = e.x + Math.cos(a) * r, z = e.y + Math.sin(a) * r;
+        this.particles.emit('soot', x, y + 0.1, z, 2);
+        if (!e.out) this.particles.emit('gout', x, y, z, 5);
+        if (!e.out) this.particles.emit('ember', x, y + 0.1, z, 3);
+      }
+      if (!e.out) uGulp.value = 1;
     } else if (e.k === 'spark') this.particles.emit(e.kind, e.x, standY(this.S, e.x, e.y) + (e.kind === 'splash' ? 0.05 : 0.55), e.y, e.n);
   }
 
@@ -847,6 +859,11 @@ export class GameRenderer {
     if (caught) {
       const p = v3.set(0, -this.pet.grasp, 0).applyQuaternion(this.pet.held).add(this.pet.handAt);
       extra.push({ v: caught, x: wrap(p.x), z: wrap(p.z), y: p.y, pose: 'held', q: this.pet.held });
+    }
+    // whoever has just been given to the Pit goes down into the dark before your eyes
+    for (const v of S.below) {
+      const s = S.structs.find((o) => o.id === v.pit?.at), t = BALANCE.comfort.pit.down - (v.pit?.t ?? 0);
+      if (s && t < 0.5) extra.push({ v, x: centreX(s), z: centreY(s), y: surfaceY(S, centreX(s), centreY(s)) + 0.3 - 5 * t * t, pose: 'fly', q: new Quaternion().setFromAxisAngle(ACROSS, 0.7 + t * 5) });
     }
     this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god, view.speed);
     this.light(view, time);

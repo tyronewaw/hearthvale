@@ -7,6 +7,7 @@ import { alignment } from '../sim/pet';
 import { BALANCE } from '../sim/balance';
 import { hungry } from '../sim/hunger';
 import { feeling } from '../sim/belief';
+import { nearest } from '../sim/comfort';
 import { ADULT, ELDER as OLD, related, years } from '../sim/people';
 import { centreX, centreY, hearth, rivalHearth } from '../sim/village';
 import { season, wd, type Home, type State, type Struct, type Vill } from '../sim/world';
@@ -70,6 +71,8 @@ export interface Presence {
 
 /** One villager's movements from frame to frame. */
 interface Act {
+  /** How far up from the ground they sit (the stones round the Baths). */
+  up: number;
   clip: ClipId;
   since: number;
   /** The pose being left behind (its frozen place in the movement texture). */
@@ -107,6 +110,8 @@ const TRADES: Partial<Record<RoleId, [(typeof GEAR)[number], (typeof GEAR)[numbe
 const FLY_CENTRE = 0.25;
 /** The models are about one unit tall. */
 const SIZE = 0.6;
+/** How far up those who bathe sit: with this much under them the clip `soak` rests on the stones round the water. */
+const SEAT = 0.05;
 /** Seconds for those further off to ease from one movement into the next. */
 const BLEND = 0.3;
 /** Elbow room: how close two villagers may be drawn, and two in each other's arms. */
@@ -242,8 +247,9 @@ export class Villagers {
     const sight = hand && gd < 5 ? hand : P && pd < 5 ? eye.set(P.x, 1.1 + P.stage * 0.5 + surfaceY(S, x, z), P.y) : undefined;
     // nothing in the store: those off work have an empty basket with them, and hold it up to the hand
     const bare = !v.arms && !v.carry && v.type !== 'worker' && v.grief <= 0 && !v.rush && S.fest <= 0 && hungry(S, v, v.home ? this.homes.get(v.home) : undefined);
-    if (v.mv) return { clip: v.arms ? 'cradle' : v.carry ? 'haul' : bare && !v.vigil ? 'lug' : tool && v.type === 'worker' && !v.vigil ? (v.role === 'priest' || v.role === 'fisher' ? 'staff' : 'tote') : kid && v.rush === 0 && r(20) < (soul > 0.3 ? 0.6 : 0.3) ? 'skip' : v.rush > 0 || v.grief > 0 ? 'walk' : gait(soul, r(21)), look: sight ?? this.passing(f, near) };
+    if (v.mv) return { clip: v.arms ? 'cradle' : v.carry ? 'haul' : bare && !v.vigil ? 'lug' : tool && v.type === 'worker' && !v.vigil ? (v.role === 'priest' || v.role === 'fisher' ? 'staff' : 'tote') : kid && v.rush === 0 && v.by !== 'spike' && r(20) < (soul > 0.3 ? 0.6 : 0.3) ? 'skip' : v.rush > 0 || v.grief > 0 ? 'walk' : gait(soul, r(21), v.by === 'spike'), look: sight ?? this.passing(f, near) };
     if (v.dizzy > 0.4) return { clip: 'dazed' };
+    if (v.st === 'bathe') return { clip: 'soak' };
     if (v.call?.why === 'fear') return { clip: 'cower', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined };
     // moved along by the great hand: they turn round to see what it was
     if (v.herd && !v.arms) return { clip: lately(S) < -0.35 ? 'cower' : r(34, 3) < 0.45 ? 'laugh' : r(34, 3) < 0.7 ? 'hips' : 'awe', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined, look: hand ?? undefined };
@@ -319,6 +325,11 @@ export class Villagers {
     if (v.st === 'rest') return { clip: 'warm', yaw: fire };
     if (v.arms) return { clip: 'rock' };
     if (S.fest > 0 || (v.tribe === 1 && (S.rival?.fest ?? 0) > 0)) return { clip: (['danceA', 'danceB', 'danceC', 'cheer', 'clap', 'danceA'] as const)[Math.floor(r(23, 17) * 6)]!, yaw: fire };
+    // beside a Spike nobody can forget it: they keep their heads down, or cannot look away
+    if (v.by === 'spike' && v.type !== 'worker') {
+      const s = nearest(S, v.x, v.y, 4.5, 'spike'), b = r(49, 8);
+      if (s) return b < 0.4 ? { clip: 'cower' } : { clip: b < 0.75 ? 'awe' : 'listen', yaw: towards(x, z, centreX(s), centreY(s)), look: new Vector3(centreX(s), 1.1 + surfaceY(S, x, z), centreY(s)) };
+    }
     if (v.st === 'sit') return { clip: v.id % 3 && fire !== undefined ? 'warm' : 'sit', yaw: fire };
     // people standing together pass the time of day, turn about
     for (const o of near) {
@@ -328,6 +339,11 @@ export class Villagers {
       const yaw = towards(x, z, o.x, o.z), turnOf = (Math.floor(time / 4.7) + (v.id > o.v.id ? 1 : 0)) % 2, joke = pick01(Math.min(v.id, o.v.id), 50 + Math.floor(time / 4.7)) < 0.22;
       if (kid) return { clip: (['laugh', 'cheer', 'clap', 'danceB', 'talk', 'hips'] as const)[Math.floor(r(24, 5) * 6)]!, yaw, look: o };
       return { clip: turnOf ? 'talk' : joke ? 'laugh' : r(25, 19) < 0.5 ? 'listen' : 'hips', yaw, look: o };
+    }
+    if (v.by === 'well') {
+      // nobody else here yet: they look into the water
+      const s = nearest(S, v.x, v.y, 1.5, 'well');
+      if (s) return { clip: r(49, 9) < 0.5 ? 'lean' : 'idle', yaw: towards(x, z, centreX(s), centreY(s)) };
     }
     if (tool && v.type === 'worker') return { clip: 'lean', look: sight };
     const b = r(3, 11);
@@ -408,7 +424,7 @@ export class Villagers {
       if (f.d < CROWDED) for (const i of BESIDE) for (const j of BESIDE) for (const o of tiles.get(tile(f.wx + i, f.wz + j)) ?? NOBODY) near.push(o);
       const set = this.force?.(v), now: Doing = set ? { clip: set } : this.doing(S, f, time, wet, god, near, body), clip = now.clip;
       let a = this.acts.get(v.id);
-      if (!a) this.acts.set(v.id, (a = { clip, since: time - 9, from: 0, row: 0, steps: pick01(v.id, 7), pace: 0, x: f.x, z: f.z, yaw: Math.PI / 2 - v.face, px: 0, pz: 0, seen: time, live: null, lively: -9, crown: false }));
+      if (!a) this.acts.set(v.id, (a = { clip, since: time - 9, from: 0, row: 0, steps: pick01(v.id, 7), pace: 0, x: f.x, z: f.z, yaw: Math.PI / 2 - v.face, px: 0, pz: 0, seen: time, live: null, lively: -9, crown: false, up: clip === 'soak' ? SEAT : 0 }));
       // nobody stands inside anybody else, and nobody hugs at arm's length
       let px = 0, pz = 0;
       if (!f.pose) for (const o of near) {
@@ -436,7 +452,9 @@ export class Villagers {
       a.x = f.x;
       a.z = f.z;
       a.seen = time;
-      let y = f.y ?? (wet ? WATER_Y - 0.3 + Math.sin(time * 3 + v.id) * 0.02 : ground);
+      // (the edge of the Baths is a step up from the ground)
+      a.up += ((clip === 'soak' ? SEAT : 0) - a.up) * (back ? 1 : 1 - Math.exp(-dt * 6));
+      let y = f.y ?? (wet ? WATER_Y - 0.3 + Math.sin(time * 3 + v.id) * 0.02 : ground + a.up);
       if (!f.pose) {
         const want = now.yaw !== undefined && !v.mv ? now.yaw : Math.PI / 2 - v.face;
         a.yaw += turn(want - a.yaw) * (back ? 1 : 1 - Math.exp(-dt * (v.mv ? 9 : 5)));
@@ -472,7 +490,7 @@ export class Villagers {
           if (gait) a.steps += moved / (unit * strideAt(Math.max(0.35, clip === 'skip' ? Math.max(a.pace, 1.7) : clip === 'haul' ? Math.min(a.pace, 1.6) : clip === 'cradle' ? Math.min(a.pace, 1.15) : a.pace), mover));
           const at = now.look, eyes = !at ? null : at instanceof Vector3 ? v3.set(fx + wd(fx, at.x), at.y, fz + wd(fz, at.z)) : v3.set(fx + wd(fx, at.x), surfaceY(S, at.x, at.z) + SIZE * this.bodyOf(S, at.v).tall * (this.bodyOf(S, at.v).body === CHILD ? 0.6 : 0.87), fz + wd(fz, at.z));
           const beat = now.beat ?? (gait ? a.steps : (time - from) / clipLen(clip));
-          const st: Stand = { x: wx, y, z: wz, yaw: a.yaw, size, ground: f.y !== undefined || wet ? null : (X, Z) => surfaceY(S, X, Z), look: eyes, loose: !f.q, dread: mood.dread, love: mood.love };
+          const st: Stand = { x: wx, y, z: wz, yaw: a.yaw, size, ground: f.y !== undefined || wet || a.up > 0.005 ? null : (X, Z) => surfaceY(S, X, Z), look: eyes, loose: !f.q, dread: mood.dread, love: mood.love };
           a.live.update(dt, clip, beat, { ...mover, v: a.pace, own: pick01(v.id, 29) * 2 - 1 }, st, this.folk.slot(slot));
           look.rowA = look.rowB = -1 - slot++;
           a.row = this.folk.row(clip, beat);

@@ -8,6 +8,8 @@ const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? proces
 const size = Number(arg('--size', 256)), only = arg('--only', '').split(',').filter(Boolean);
 const ITEMS = [
   ...['hearth', 'farm', 'lumber', 'fish', 'shrine', 'nursery', 'pen'].map((k) => ({ name: k, struct: k })),
+  // (small ones stand on one tile; `tier` is the god who can have them)
+  ...[['well', 0, 1], ['spike', 0, 1], ['baths', 1, 2], ['pit', -1, 2]].map(([k, tier, sz]) => ({ name: k, struct: k, tier, sz, turn: 0 })),
   // (each growth stage has its own look: 0 baby, 1 young, 2 grand; the menus use 1)
   ...['sheep', 'monkey', 'chicken'].flatMap((k) => [0, 1, 2].map((stage) => ({ name: stage === 1 ? k : k + stage, pet: k, stage }))),
   { name: 'home', home: 2 },
@@ -60,9 +62,11 @@ try {
       }
       S.t = 3 * 150 + 0.4 * 150;
       S.homes = it.home ? [{ kind: 'home', id: 900001, x: sx, y: sy, pop: 2, tb: 1, lv: it.home, tribe: 0, bel: 0 }] : [];
-      S.structs = it.struct ? [{ kind: 'struct', id: 900000, x: sx, y: sy, fert: 0, k: it.struct, prog: 1, tribe: 0, sz: 2 }] : [];
+      S.structs = it.struct ? [{ kind: 'struct', id: 900000, x: sx, y: sy, fert: 0, k: it.struct, prog: 1, tribe: 0, sz: it.sz ?? 2, ...(it.turn === undefined ? {} : { turn: it.turn }) }] : [];
+      S.tier = it.tier ?? 0;
+      R.buildings.of = null; // (its god's gifts are there at once)
       let x = sx + 1, y = sy + 1;
-      if (!it.struct) { x = sx + 0.5; y = sy + 0.5; }
+      if (!it.struct || it.sz === 1) { x = sx + 0.5; y = sy + 0.5; }
       if (it.pet) {
         sim.choosePet(it.pet, it.pet, x, y);
         const P = S.pet;

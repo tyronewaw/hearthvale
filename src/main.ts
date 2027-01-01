@@ -20,6 +20,7 @@ import { barTools, hasMiracle } from './sim/miracles';
 import { bloom, lately } from './sim/nature';
 import { Sim } from './sim/sim';
 import { powerCap, feeling, reach } from './sim/belief';
+import { bathing, nearest, pitReady, running } from './sim/comfort';
 import { ADULT, ELDER, TODDLER, familyOf, nameOf, roomFor, years } from './sim/people';
 import { ripeness } from './sim/fields';
 import { bannerSays } from './sim/prayer';
@@ -2064,12 +2065,29 @@ function tooltip(): string | null {
     if (b.k === 'nursery')
       return `<b>${D.name}</b>${building}<br>Homes within ${BALANCE.nurseryR} tiles have more children, and children come to play` +
         '<br>Put a couple down here and they will hope for a baby';
+    if (D.cap === 0 && b.k !== 'hearth') return `<b>${D.name}</b>${building}<br>${b.prog < 1 ? D.desc : comfortNews(b)}`;
     return `<b>${D.name}</b>${building}<br>${n} of ${D.cap} ${D.role}s` +
       (b.k === 'shrine' && b.prog >= 1 ? `<br>${S.praying ? `${S.praying} of your people are praying now` : 'People off work come here to pray by day'}` : '') +
       (b.k === 'hearth' ? `<br>Store: ${Math.floor(S.food)} food, ${Math.floor(S.wood)} wood${hearthNews(S.nature)}` : '') +
       (b.fert > 0 ? '<br>Fertilised: the wheat grows twice as fast' : '');
   }
   return null;
+}
+
+/** What a Well, a Spike, the Baths or the Pit is doing to people just now. */
+function comfortNews(s: Struct): string {
+  const S = sim.S, near = S.vills.filter((v) => v.tribe === 0 && tdist(v.x, v.y, centreX(s), centreY(s)) < BALANCE.comfort.near).length, folk = `${near === 1 ? 'The one person' : near ? `The ${near} people` : 'Whoever comes'} near it`;
+  if (s.k === 'well') return `${folk} ${near > 1 ? 'grow' : 'grows'} a little fonder of you<br>Winter hardly slows the wheat within ${BALANCE.comfort.well.farm} tiles`;
+  if (s.k === 'spike') return `${folk} ${near > 1 ? 'dread' : 'dreads'} you a little more<br>Work within ${BALANCE.comfort.spike.work} tiles goes a quarter faster, and families there have fewer children`;
+  if (s.k === 'baths') {
+    if (!running(S, s)) return 'Dry. The water will not come back until your people know you are kind';
+    const n = S.vills.filter((v) => bathing(v) && nearest(S, v.x, v.y, 1.5, 'baths') === s).length;
+    return `${n ? `${n} of ${BALANCE.comfort.baths.seats} seats taken` : 'Warm, and waiting for the end of the day'}<br>Fear, grief and tired knees wash off here`;
+  }
+  const down = S.below.filter((v) => v.pit?.at === s.id);
+  if (down.length) return `It has ${down.map(nameOf).join(' and ')}, for ${Math.ceil(Math.max(...down.map((v) => v.pit!.t)))} seconds more`;
+  if (!running(S, s)) return 'Boarded over. It opens only for a god its people know to be cruel';
+  return pitReady(S, s) ? `Hungry. Drop a grown-up in for ${Math.round(powerCap(S) * BALANCE.comfort.pit.power)} prayer power<br>They climb out again, and their family will not forget it` : `Full. It will be hungry again in ${Math.ceil(BALANCE.comfort.pit.rest - (S.t - (s.fed ?? 0)))} seconds`;
 }
 
 let last = performance.now(), fps = 60, statsT = 0, tipT = 0, saveT = 20;
@@ -2133,6 +2151,11 @@ function frame(now: number): void {
     }
     if (e.k === 'gift' && e.to !== 'pet') conscience.note(e.to === 'red' ? 'redgift' : e.to === 'site' ? 'build' : 'gift');
     if (e.k === 'life' && e.ev === 'died') conscience.note('died');
+    if (e.k === 'built' && (e.what === 'well' || e.what === 'spike' || e.what === 'baths')) conscience.note(e.what, true);
+    if (e.k === 'pit') {
+      if (!e.out) rig.shake(0.35);
+      conscience.note(e.out ? 'pitout' : 'pit', true);
+    }
     if (e.k === 'wreck') {
       audio.thud('rock', 9, nearness(e.x, e.y));
       audio.thud('tree', 8, nearness(e.x, e.y));

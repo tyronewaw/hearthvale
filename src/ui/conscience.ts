@@ -3,7 +3,7 @@
  * and Pocket, a magpie who hopes you won't. They speak now and then, one at a time, and never nag.
  */
 export type Voice = 'glim' | 'pocket';
-export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm' | 'kindwork' | 'cruelwork' | 'kindgift' | 'cruelgift' | 'called' | 'dreaded' | 'allcalled' | 'letgo' | 'brimful' | 'spring' | 'spines' | 'fat' | 'thin' | 'strong';
+export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm' | 'kindwork' | 'cruelwork' | 'kindgift' | 'cruelgift' | 'called' | 'dreaded' | 'allcalled' | 'letgo' | 'brimful' | 'spring' | 'spines' | 'fat' | 'thin' | 'strong' | 'well' | 'spike' | 'baths' | 'pit' | 'pitout';
 
 const LINES: Record<Moment, [Voice, string][]> = {
   throw: [['pocket', 'Ha! Look at them go. Further next time.'], ['glim', 'Oh! They landed softly… but do ask first.'], ['pocket', 'Mine would have cleared the roof.'], ['glim', 'I shut my eyes for that one.']],
@@ -45,6 +45,11 @@ const LINES: Record<Moment, [Voice, string][]> = {
   fat: [['glim', 'It has had enough, I think. Look at that tummy.'], ['pocket', 'One more basket. I want to see it roll.']],
   thin: [['glim', 'It is wasting away. Please, bring it something to eat.'], ['pocket', 'You can count its ribs. I did. Twice.']],
   strong: [['glim', 'All that work has made it strong. It carries so much more now.'], ['pocket', 'Look at those arms. Imagine what it could throw.']],
+  well: [['glim', 'They come for the water. They stay for the talking.'], ['pocket', 'A hole with water in it. Be still, my heart.']],
+  spike: [['pocket', 'It doesn\'t do anything. That is the part they can\'t stand.'], ['glim', 'They have started going the long way round to the fields.']],
+  baths: [['glim', 'Warm water, and nobody in a hurry. I think I made a noise.'], ['pocket', 'They went in sad and came out pink. Disgusting.']],
+  pit: [['pocket', 'Nobody asks what is down there. They only ask who is next.'], ['glim', 'Somebody was waiting at home for them.'], ['pocket', 'It says thank you. I speak a little Pit.']],
+  pitout: [['glim', 'They are out. They won\'t say what they saw.'], ['pocket', 'Back already? It must not have liked the taste.']],
   died: [['glim', 'A long life, well lived. Listen, they are telling stories about it.'], ['pocket', 'I… was fond of that one. Do not tell anybody.']],
   night: [['glim', 'They leave the fires lit for you.'], ['pocket', 'Everyone asleep. So… what shall we move?']],
 };

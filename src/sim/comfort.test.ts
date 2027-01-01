@@ -209,3 +209,23 @@ describe('the Baths and the Pit', () => {
     expect([S.faith, S.below.length, S.vills.includes(v)]).toEqual([0, 0, true]);
   });
 });
+
+describe('being told', () => {
+  it('when a building of ours is finished', () => {
+    const sim = village(), s = placeStruct(sim, 'well', 64, 64, 0.999);
+    s.got = 99;
+    const built: string[] = [];
+    run(sim, 60, () => sim.drain().forEach((e) => e.k === 'built' && built.push(e.what)));
+    expect(built).toEqual(['well']);
+  });
+  it('a god who has earned the Baths or the Pit hears it by name, with the miracle', () => {
+    for (const [nature, name] of [[0.6, 'Baths'], [-0.6, 'Pit']] as const) {
+      const sim = village();
+      sim.S.nature = nature;
+      sim.S.tier = 0;
+      const said: string[] = [];
+      run(sim, 2, () => sim.drain().forEach((e) => e.k === 'toast' && said.push(e.msg)));
+      expect(said.filter((m) => m.startsWith('A gift for')).join()).toContain(name);
+    }
+  });
+});

@@ -405,7 +405,7 @@ export const HOME_GIRTH = [0.36, 0.46, 0.54, 0.76, 0.88, 1.05, 1.92];
 export const girthOf = (b: Home | Struct): [number, number, number] =>
   b.kind === 'home' ? [b.x + 0.5, b.y + 0.5, HOME_GIRTH[b.lv]!] : [centreX(b), centreY(b), sizeOf(b) / 2 + 0.12];
 /** Which way a building's front faces, turned round from south. Until somebody turns it, a Hearth or a Shrine looks towards where a player first looks from. */
-export const wayOf = (s: Struct): number => s.turn ?? (s.k === 'hearth' || s.k === 'shrine' ? 0.7 : ((hash2(s.id, 3) % 4) * Math.PI) / 2);
+export const wayOf = (s: Struct): number => s.turn ?? (s.k === 'hearth' || s.k === 'shrine' || STRUCTS[s.k].cap === 0 ? 0.7 : ((hash2(s.id, 3) % 4) * Math.PI) / 2);
 /** Which way a home's door faces, as a step on the map (the renderer turns the model to match). */
 export const doorOf = (b: Home): [number, number] => b.turn !== undefined ? [Math.sin(b.turn), Math.cos(b.turn)] : ([[0, 1], [1, 0], [0, -1], [-1, 0]] as const)[hash2(b.id, 3) % 4]!.slice() as [number, number];
 /** Where people step out of a home. */
@@ -941,6 +941,7 @@ function stepWorker(c: Ctx, w: Vill, dt: number, night: number): void {
 export function finish(c: Ctx, s: Struct): void {
   if (s.tribe !== 0) return; // the Red tribe's buildings finish quietly
   toast(c, STRUCTS[s.k].name + ' is built');
+  c.emit({ k: 'built', what: s.k });
   sfx(c, 'build');
   if (s.k === 'farm') calcCrops(c);
   if (s.k === 'well' || s.k === 'baths') nudgeNature(c.S, s.k, 1);

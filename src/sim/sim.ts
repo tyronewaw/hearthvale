@@ -1,7 +1,7 @@
 import { facing, layRoad, liftRoad, placeHome, reroad, stepElders, stepSites, takeDown, whyNot } from './building';
 import { ROAD, emptyNet, type RoadNet } from './roads';
 import { BALANCE } from './balance';
-import { BMAX, TOOL, TOOLS, STRUCTS, isMiracle, type MiracleId, type StructKind, type ToolId } from './defs';
+import { BMAX, TOOL, TOOLS, STRUCTS, STRUCT_KINDS, isMiracle, type MiracleId, type StructKind, type ToolId } from './defs';
 import type { SimEvent } from './events';
 import { awe, dailyPower, harm, gainPower, givePower, prayerPower, stepBelief } from './belief';
 import { burst, costOf, toPour, domeAt, endPour, hasMiracle, loosed, rested, startPour, stepMiracles, stepPour, wetAt, type Pour } from './miracles';
@@ -272,6 +272,8 @@ export class Sim implements Ctx, PetCtx {
     if (now === was) return;
     const more = Math.abs(now) > Math.abs(was) || now * was < 0;
     const names = TOOLS.filter((t) => t.side && t.side * now > 0 && (more ? t.tier! <= Math.abs(now) && (now * was < 0 || t.tier! > Math.abs(was)) : false)).map((t) => t.name);
+    // (and somewhere new to build comes with the first of them)
+    if (more && (!was || now * was < 0)) names.push(...STRUCT_KINDS.filter((k) => STRUCTS[k].side && STRUCTS[k].side! * now > 0).map((k) => `the ${STRUCTS[k].name.replace(/^The /, '')} to build`));
     const gone = Math.abs(was) - Math.abs(now);
     this.emit({ k: 'toast', big: true, msg: more ? `${now > 0 ? 'A gift for a kind god' : 'A gift for a cruel god'}: ${names.join(' and ')}` : 'Your people are no longer sure what kind of god you are. ' + (gone > 1 ? 'Two gifts have left you' : 'A gift has left you') });
     this.emit({ k: 'sfx', id: more ? 'gift' : 'fizzle' });

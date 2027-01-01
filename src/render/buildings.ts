@@ -18,7 +18,7 @@ import { flameGeo, flameMaterial } from './fire';
 import { snowy } from './foliage';
 import type { Particles } from './particles';
 import { surfaceY } from './scale';
-import { builtDepth, loadSurfaces, surfaced, uBloom, uGift, uLit } from './surfaces';
+import { builtDepth, loadSurfaces, surfaced, uBloom, uGift, uGulp, uLit } from './surfaces';
 
 const m4 = new Matrix4(), l4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), v3b = new Vector3(), up = new Vector3(0, 1, 0);
 const BLUE_CRYSTAL = new Color('#86dcff'), RED_CRYSTAL = new Color(1.5, 0.42, 0.2);
@@ -335,6 +335,7 @@ export class Buildings {
     const due = bloom(S.nature);
     uBloom.value = this.of === S ? uBloom.value + Math.max(-dt / BLOOM, Math.min(dt / BLOOM, due - uBloom.value)) : due;
     const side = Math.sign(S.tier);
+    uGulp.value *= Math.exp(-dt * 2.2);
     uGift.value = this.of === S ? uGift.value + Math.max(-dt / 6, Math.min(dt / 6, side - uGift.value)) : side;
     this.of = S;
     const view = 70; // only emit smoke near the camera
@@ -451,7 +452,18 @@ export class Buildings {
       const poles = building && !s.clay ? polesTo(up01, model.h, RAFTERS[s.k]) : 0;
       if (poles) this.rafters[s.k]!.draw(base, lodAt(base.elements), builtTo(tmpC.copy(BLUE_C), poles));
       if (building) continue;
-      const lamp = LAMPLIT[s.k];
+      // steam lies over the Baths, and the Pit smokes, and now and then it spits
+      const gift = s.k === 'baths' ? uGift.value : s.k === 'pit' ? -uGift.value : 0;
+      if (gift > 0.6 && tdist(s.x, s.y, fx, fz) < 40) {
+        const t = (this.smokeT.get(s.id) ?? 0) - dt;
+        if (t <= 0) {
+          const h = hash2(s.id, Math.floor(time * 7)), a = (h % 628) / 100, r = Math.sqrt(((h >>> 10) % 100) / 100) * (s.k === 'baths' ? 0.62 : 0.34);
+          v3.set(Math.sin(a) * r, s.k === 'baths' ? 0.17 : 0.05, Math.cos(a) * r).applyMatrix4(base);
+          this.particles.emit(s.k === 'baths' ? 'steam' : (h >>> 20) % 3 ? 'soot' : 'ember', v3.x, v3.y, v3.z, s.k === 'baths' ? 1 : 2);
+        }
+        this.smokeT.set(s.id, t <= 0 ? (s.k === 'baths' ? 0.2 : 0.28) : t);
+      }
+      const lamp = gift < 0.1 && STRUCTS[s.k].side ? undefined : LAMPLIT[s.k];
       if (night > 0.05 && lamp && np < this.pools.instanceMatrix.count) {
         const [x, z, wide, tint] = lamp;
         v3.set(x, 0, z).applyMatrix4(base).setY(base.elements[13]! + 0.03);

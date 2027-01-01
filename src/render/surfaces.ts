@@ -141,6 +141,8 @@ const CUT_VERTEX = 'varying float vCut;';
 export const uBloom = { value: 0 };
 /** Which side our god's gifts are on, eased: above nothing the Baths are full, and below it the Pit is open. */
 export const uGift = { value: 0 };
+/** A Pit that has just been fed flares up: 1 at once, and back to 0 in a second or two. */
+export const uGulp = { value: 0 };
 /** Parts made with `Model.growing` (scripts/buildings/carpentry.py) lie under the ground until their time, and only at a Hearth of ours. */
 const SPROUT_PARS = 'attribute float grow;\nuniform float uBloom, uGift;', SPROUT = /* glsl */ `
 if (grow < -0.9 || (grow > 0.96 && grow < 0.98)) {
@@ -175,7 +177,7 @@ vCut = -9.0;
 const GROWN_GLSL = /* glsl */ `
 uniform sampler2D uNoise;
 uniform vec3 uSkyTop, uSkyRim, uSun, uSunCol;
-uniform float uBloom, uGift;
+uniform float uBloom, uGift, uGulp;
 // the sky as still water or glass gives it back: rim, zenith and the sun's own blink
 vec3 grownSky(vec3 r, float tight) {
   return mix(uSkyRim, uSkyTop, smoothstep(0.0, 0.65, r.y)) * smoothstep(-0.5, 0.05, r.y) + uSunCol * min(pow(max(dot(r, uSun), 0.0), tight), 1.0) * step(0.0, uSun.y) * 1.3;
@@ -310,7 +312,7 @@ void hole(vec2 p, vec3 at, inout vec3 col, inout vec3 glow) {
   vec2 run = -e.xz / y; // how far across it goes for each step down
   float a = dot(run, run) + 1e-6, b = dot(p, run), c = min(dot(p, p) - R * R, 0.0), down = (-b + sqrt(max(b * b - a * c, 0.0))) / a;
   vec2 q = p + run * min(down, D);
-  float deep = clamp(down / D, 0.0, 1.0), open = smoothstep(0.1, 0.8, -uGift), beat = 0.85 + 0.15 * sin(uTimeC * 1.1) * sin(uTimeC * 0.37 + 1.0);
+  float deep = clamp(down / D, 0.0, 1.0), open = smoothstep(0.1, 0.8, -uGift), beat = 0.85 + 0.15 * sin(uTimeC * 1.1) * sin(uTimeC * 0.37 + 1.0) + 1.5 * uGulp;
   vec3 ember = vec3(1.0, 0.27, 0.03), heart = vec3(1.25, 0.66, 0.18);
   if (down < D) {
     // its wall: ragged rock that catches the glow from below, with veins in it
@@ -388,7 +390,7 @@ export function surfaced<T extends Material>(m: T, tribe = false): T {
     sh.uniforms.uTimeC = groundUniforms.uTime;
     sh.uniforms.uSurf = uSurf;
     sh.uniforms.uLit = uLit;
-    if (tribe) Object.assign(sh.uniforms, { uBloom, uGift, uNoise: groundUniforms.uNoise, uSkyTop: skyUniforms.uTop, uSkyRim: skyUniforms.uHorizon, uSun: skyUniforms.uSun, uSunCol: skyUniforms.uSunCol });
+    if (tribe) Object.assign(sh.uniforms, { uBloom, uGift, uGulp, uNoise: groundUniforms.uNoise, uSkyTop: skyUniforms.uTop, uSkyRim: skyUniforms.uHorizon, uSun: skyUniforms.uSun, uSunCol: skyUniforms.uSunCol });
     sh.uniforms.uLand = groundUniforms.uLand;
     sh.uniforms.uCursor = markUniforms.uCursor;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>

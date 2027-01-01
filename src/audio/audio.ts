@@ -445,6 +445,12 @@ export class Audio {
       // something new comes to the hand
       [196, 294, 392, 587, 784, 1175].forEach((f, i) => this.note(f, t + i * 0.11, 2.4, 'sine', 0.07));
       this.slide(98, 196, t, 1.6, 'triangle', 0.07);
+    } else if (k === 'pit') {
+      // it opens its throat, and shuts it
+      this.noise(t, 1.3, 260, 0.32);
+      this.slide(150, 38, t, 1.5, 'sawtooth', 0.07);
+      this.slide(76, 29, t + 0.15, 1.9, 'sine', 0.22);
+      this.noise(t + 0.75, 0.9, 1500, 0.05);
     } else if (k === 'uproot') this.uproot(t);
     else if (k === 'charm') [392, 523, 784].forEach((f, i) => this.slide(f, f * 1.5, t + i * 0.05, 0.5, 'sine', 0.035));
     else if (k === 'grab') this.note(880, t, 0.08, 'triangle', 0.08);
