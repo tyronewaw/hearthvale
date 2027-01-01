@@ -1759,8 +1759,10 @@ const sections = {
     await pg.waitForFunction(() => window.__hv.renderer.pet.creature, null, { timeout: 60000 });
     const still = () => pg.evaluate(() => { const hv = window.__hv, P = hv.sim().S.pet, r = hv.rig; P.need = { food: 80, energy: 90, fun: 90 }; P.post = [P.x, P.y];
       P.act = { id: 'wander', ph: 'do', tx: P.x, ty: P.y, t: 99, go: 0, tile: [Math.floor(P.x), Math.floor(P.y)] }; r.still(); r.fx = P.x; r.fz = P.y; r.zoom = 0.1; r.apply(); });
-    const state = () => pg.evaluate(() => { const hv = window.__hv, P = hv.sim().S.pet, C = hv.renderer.pet.creature; let w = 0; const A = C.skin.geometry.getAttribute('position'); for (let i = 0; i < A.count; i++) w = Math.max(w, A.getZ(i));
-      return { fat: P.fat ?? 0, deep: w, body: C.clay.now.map((v) => +v.toFixed(2)), card: document.getElementById('petAlign').textContent, grown: document.getElementById('petXp').textContent, flowers: hv.renderer.treads.flowers.length, said: document.getElementById('voice').textContent }; });
+    const state = () => pg.evaluate(() => { const hv = window.__hv, P = hv.sim().S.pet, C = hv.renderer.pet.creature; const g = C.skin.geometry, A = g.getAttribute('position'), I = g.getAttribute('skinIndex'), W = g.getAttribute('skinWeight'), B = C.rig.bones, at = (n) => B.find((b) => b[0] === n)[3], H = at('hips'), long = at('chest') - H;
+      let w = 0; // (how wide its trunk is at the belly)
+      for (let i = 0; i < A.count; i++) { const h = (A.getY(i) - H) / long; if (h < 0.3 || h > 0.6) continue; let t = 0; for (let k = 0; k < 4; k++) if (/^(hips|spine|chest)$/.test(B[I.getComponent(i, k)][0])) t += W.getComponent(i, k); if (t > 0.8) w = Math.max(w, A.getX(i)); }
+      return { fat: P.fat ?? 0, wide: w, body: C.clay.now.map((v) => +v.toFixed(2)), card: document.getElementById('petAlign').textContent, grown: document.getElementById('petXp').textContent, flowers: hv.renderer.treads.flowers.length, said: document.getElementById('voice').textContent }; });
     await still();
     await frames(pg, 6);
     const before = await state();
@@ -1776,7 +1778,7 @@ const sections = {
     }
     await frames(pg, 10);
     const fed = await state();
-    ok('nine baskets it did not need made it fat, and it looks it', fed.fat > 0.4 && fed.body[0] > 0.4 && fed.deep > before.deep * 1.08, { before, fed });
+    ok('nine baskets it did not need made it fat, and it looks it', fed.fat > 0.4 && fed.body[0] > 0.4 && fed.wide > before.wide * 1.15, { before, fed });
     ok('its card says so', /^(Plump|Very fat)/.test(fed.card), fed.card);
     await snap(pg, 'raise-fat');
     // for a walk, kind and then cruel
@@ -1790,7 +1792,7 @@ const sections = {
       ok(what === 'kind' ? 'flowers spring up where a kind one treads' : 'the grass is burnt where a cruel one treads', what === 'kind' ? r.flowers > 12 && !r.soot : r.soot > 3 && !r.flowers, r);
       await snap(pg, `raise-${what}`);
     }
-    console.log('raise:', { fat: +fed.fat.toFixed(2), card: fed.card, grown: fed.grown, deeper: +(fed.deep / before.deep).toFixed(2), said: fed.said });
+    console.log('raise:', { fat: +fed.fat.toFixed(2), card: fed.card, grown: fed.grown, wider: +(fed.wide / before.wide).toFixed(2), said: fed.said });
     await pg.close();
   },
   rival: async () => {

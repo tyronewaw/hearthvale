@@ -130,9 +130,12 @@ export class Build {
       sz = -0.24 * waist * (0.3 + 0.7 * front) - 0.16 * belly - 0.14 * breast - 0.2 * throat;
     } else if (way === 'strong') {
       // a wedge: broad and deep above, drawn in below
-      sx = 0.34 * breast - 0.15 * waist + 0.24 * throat;
-      sz = (0.1 + 0.16 * front) * breast - 0.08 * belly * front + (0.1 + 0.16 * front) * throat;
-      dz = 0.19 * long * breast * front;
+      // (a little one has to be drawn broader for it to show under all that fluff)
+      const broad = H[1] < 0.25 ? 1.5 : 1;
+      sx = 0.34 * broad * breast - 0.15 * waist + 0.24 * throat;
+      sz = (0.1 + 0.1 * front) * breast - 0.08 * belly * front + (0.1 + 0.06 * front) * throat;
+      // (the chest swells lower down than the shoulders, and runs into belly and neck, or it stands out like a breastplate)
+      dz = 0.19 * broad * long * bump(y, C[1] - 0.12 * long, long * 0.62) * front;
       // (the shoulders slope, or they look like armour)
       dy = 0.07 * long * breast * (1 - 1.9 * Math.min(1, Math.abs(x) / this.p('armL')[0]));
     } else {
