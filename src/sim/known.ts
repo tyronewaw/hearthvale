@@ -106,7 +106,7 @@ export function toldBirth(c: Ctx, kid: Vill, ma: Vill, pa: Vill | undefined): bo
 }
 
 export function toldFading(c: Ctx, v: Vill): void {
-  if (knownOf(c.S, v.id)) tell(c, v, `Old ${nameOf(v)} is setting out for the burial ground`);
+  if (knownOf(c.S, v.id)) c.emit({ k: 'toast', msg: `Old ${nameOf(v)} is setting out for the burial ground. There is still time to see ${v.sex ? 'her' : 'him'}`, big: true, who: v.id });
 }
 
 /** A death: theirs, or that of somebody in the family of someone you know. */

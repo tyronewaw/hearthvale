@@ -4,7 +4,7 @@ import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
 import { Ray, Vector2, Vector3 } from 'three';
 import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, isMiracle, type MiracleId, type ToolId } from './sim/defs';
-import { graveAt } from './render/graves';
+import { graveUnder } from './render/graves';
 import { doorstep } from './ui/doorstep';
 import { epitaph } from './ui/epitaph';
 import { KnownView } from './ui/known';
@@ -2138,7 +2138,7 @@ function tooltip(): string | null {
     const b = doom.b, folk = b.kind === 'home' ? S.vills.filter((v) => v.home === b.id).sort((p, q) => p.born - q.born) : [], n = folk.length, whose = folk[0] ? `${nameOf(folk[0])}'s home` : b.kind === 'home' ? 'A home' : `The ${STRUCTS[b.k].name.toLowerCase()}`;
     return `<b class="warn">${BROKEN}${whose}</b>${n ? `<br>${n === 1 ? 'One person lives' : `${n} people live`} here` : ''}${doom.n > 1 ? `<br>And ${doom.n - 1} more beside it` : ''}<br><i>It will not stand if you do this</i>`;
   }
-  const g = graveAt(S, hit.x, hit.z);
+  const g = graveUnder(S, rayAt(ptr.x, ptr.y), rig.camera, rig.fx, rig.fz, rig.camera.position.distanceTo(hit));
   if (g) return `<b>${nameOf(g)}, ${g.age}</b><br>${[g.job && g.job !== 'settler' ? cap(ROLE_NAME[g.job]) : '', g.kids ? `${g.kids > 1 ? cap(count(g.kids)) : 'One'} ${g.kids > 1 ? 'children' : 'child'}` : 'No children'].filter(Boolean).join('. ')}.${g.did ? `<br>${deedLine(S, g, foremost(g.did)!)}` : ''}<br><i>${epitaph(g)}</i>`;
   // what is drawn there, roof and all, before whatever stands on the land behind it
   const b = (tool === 'hand' && pickBuilding(ptr.x, ptr.y)) || sim.bmap[idx(hit.tx, hit.tz)];

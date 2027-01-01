@@ -496,6 +496,8 @@ export class GroundMaps {
     };
     // the ground round the food pile is trodden bare
     for (const s of storeSpots(S)) if (s.k === 'food') (stamp(s.x, s.y, 0.62, 0.5, 0, 1), stamp(s.x, s.y, 0.66, 0.12, 1, 1));
+    // and no long grass stands over a grave: it is small, and the family kept it
+    for (const g of S.graves) (stamp(g.x, g.y + 0.06, 0.1, 0.42, 0, 0.8), stamp(g.x, g.y + 0.08, 0.34, 0.14, 1, 1));
     const net = buildNet(S.roads);
     const dry = (x: number, z: number) => surfaceY(S, wrap(x), wrap(z)) > WATER_Y + 0.12;
     for (const tribe of [0, 1]) {
@@ -619,7 +621,7 @@ export class GroundMaps {
     this.shoreJob.run(1.5);
     if (time > this.wearAt && !this.wearJob.busy) {
       this.wearAt = time + 0.7;
-      const sig = this.S.homes.map((b) => `${b.id},${b.lv + (b.up > 0 ? 0.5 : 0)},${b.tribe}`).join(';') + '|' + this.S.structs.map((s) => `${s.id},${s.tribe}`).join(';') + '|' + crops.size;
+      const sig = this.S.homes.map((b) => `${b.id},${b.lv + (b.up > 0 ? 0.5 : 0)},${b.tribe}`).join(';') + '|' + this.S.structs.map((s) => `${s.id},${s.tribe}`).join(';') + '|' + crops.size + '|' + this.S.graves.map((g) => g.id).join();
       if (sig !== this.wearSig) {
         // (the first time all at once, so a world never opens without its paths)
         this.wearJob.start(this.bakeWear(crops));

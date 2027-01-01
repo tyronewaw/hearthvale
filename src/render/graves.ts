@@ -1,8 +1,10 @@
-import { BufferAttribute, Color, InstancedMesh, Matrix4, Quaternion, Vector3, type BufferGeometry, type Scene } from 'three';
+import { BufferAttribute, Color, InstancedMesh, Matrix4, Quaternion, Vector3, type BufferGeometry, type PerspectiveCamera, type Ray, type Scene } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { better, meets, type Meet } from '../input/picking';
 import { BALANCE } from '../sim/balance';
 import { hash2, Rng } from '../sim/rng';
-import { tdist, wd, type Grave, type State } from '../sim/world';
+import { wd, type Grave, type State } from '../sim/world';
+import { bendDrop } from './bend';
 import { ballOf, Casters, sent, sight } from './casters';
 import { flowerGeo, foliageMaterials } from './foliage';
 import { bentDepth } from './materials';
@@ -91,5 +93,13 @@ export class Graves {
   }
 }
 
-/** The grave lying at a spot on the ground, if any. */
-export const graveAt = (S: State, x: number, y: number): Grave | null => S.graves.find((g) => tdist(g.x, g.y, x, y) < 0.36) ?? null;
+/** The grave under the pointer: its stone as it is drawn, not only the ground it stands on (the view rests on `fx`, `fz`; the ray meets the land after `end`). */
+export function graveUnder(S: State, ray: Ray, cam: PerspectiveCamera, fx: number, fz: number, end = Infinity): Grave | null {
+  let best: Grave | null = null, at: Meet | null = null;
+  for (const g of S.graves) {
+    const x = fx + wd(fx, g.x), z = fz + wd(fz, g.y), y = surfaceY(S, g.x, g.y) - bendDrop(x, z);
+    const m = meets(ray, cam, x, y, y + 0.16, z, 0.24, 0.008);
+    if (m && m.t < end + 0.5 && (!at || better(m, at))) [best, at] = [g, m];
+  }
+  return best;
+}

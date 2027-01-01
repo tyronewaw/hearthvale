@@ -165,7 +165,10 @@ describe('their news', () => {
     expect(all[0]!.msg).toMatch(/You threw/);
     a.born = bornAgo(sim.S, lastYear(a) + 0.1);
     stepPeople(sim, 1);
-    expect(told(sim).map((e) => e.who)).toEqual([a.id]);
+    const last = told(sim);
+    expect(last.map((e) => e.who)).toEqual([a.id]);
+    expect(last[0]!.msg).toMatch(/still time/);
+    expect(last[0]!.msg).not.toMatch(/You/); // (what you did is kept for when he has gone)
     sim.S.vills.splice(sim.S.vills.indexOf(a), 1);
     passAway(sim, a);
     all = sim.drain().filter((e) => e.k === 'toast');
