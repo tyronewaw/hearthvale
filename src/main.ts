@@ -1711,11 +1711,13 @@ function underPanel(x: number, y: number): boolean {
 /** The names of the people you know stand over their heads, where they were just drawn (which is not quite where the game has them: nobody is drawn inside a wall). */
 function nameThem(rdt: number): void {
   if (!naming || stash || menu.mode) return people.float([]);
-  const r = canvas.getBoundingClientRect(), S = sim.S;
+  const W = innerWidth, H = innerHeight, S = sim.S; // (the canvas fills the window; asking it where it is would lay the page out every frame)
   asking++;
   sought.t -= rdt;
   goAlong(rdt);
   leanIn(rdt);
+  // (from up here nobody's name can be read, and a big village is a lot of people to look through)
+  if (sought.t <= 0 && rig.dist > 16) return people.float([]);
   people.float(S.known.flatMap((k, i) => {
     const v = S.vills.find((o) => o.id === k.id), at = R.villagers.drawn.find((o) => o.v.id === k.id)?.p, seek = sought.t > 0 && sought.id === k.id;
     if (!v || (!at && !seek)) return [];
@@ -1729,7 +1731,7 @@ function nameThem(rdt: number): void {
     }
     if (!roof) headAt.y = foot + (age < ADULT ? 0.4 : age < ELDER ? 0.54 : 0.5) + ((v.lift ?? 0) > S.t ? 0.13 : v.type === 'worker' ? 0.09 : 0);
     headAt.project(rig.camera);
-    const sx = r.left + ((headAt.x + 1) / 2) * r.width, sy = r.top + ((1 - headAt.y) / 2) * r.height;
+    const sx = ((headAt.x + 1) / 2) * W, sy = ((1 - headAt.y) / 2) * H;
     return headAt.z > 1 || Math.abs(headAt.x) > 1.05 || Math.abs(headAt.y) > 1.05 ? [] : [{ id: v.id, name: v.in ? `${nameOf(v)}, indoors` : nameOf(v), x: sx, y: sy, far, in: v.in, hid: behind.get(k.id) || underPanel(sx, sy), sought: seek, ...(seek && sought.t < 6.1 && !v.in && { story: greeting(S, v) }) }];
   }));
 }

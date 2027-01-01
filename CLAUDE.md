@@ -548,7 +548,7 @@ legacy/       the 2D prototype (design reference; do not edit)
     (`Vill.lift`, clip `show`, gear `lifted`: the baby sat up between the hands, `held` in `folk.ts`). Whoever stood on that spot makes room.
     People with a trade are still `worker` when asleep at home (`in`), so ask for both. Under the name stands what is between you (`greeting`).
   - **Gravestones** are read by pointing at the stone that is drawn (`graveUnder`), and the earth about each is bare, or the grass hides it.
-  - `goRound`'s "is it hidden" asks the building models themselves, so keep it to one or two questions a frame. Smoke section `known`.
+  - `goRound`'s "is it hidden" asks the building models themselves, so keep it to one or two questions a frame. `nameThem` stops early from high up, and never asks the page for sizes: that lays the page out every frame, which a big village feels. Smoke section `known`.
 - **Loved or feared** (phase 25). Every villager has `lean` (-1 dread to 1 love) beside `bel`; `feeling(v)` (`belief.ts`) is the two together, and what everything else reads.
   - Wonders, gifts and help lean people to love (`awe(..., lean)`); throwing people, boulders, wrecked homes and hurled miracles to dread (`harm`). Both believe, and both give prayer power;
     dread fades 1.5 times as fast. Robots check it's fair: `STYLE=kind|wicked|mixed|cruel|idle npm run balance`. Cruelty alone must never beat doing nothing.
