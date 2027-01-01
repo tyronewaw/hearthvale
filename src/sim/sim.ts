@@ -11,7 +11,7 @@ import { nudgeNature, stepNature, stepTier } from './nature';
 import { spreadTrees } from './flora';
 import { plenty, stepFields } from './fields';
 import { mark, stepLand } from './land';
-import { firstSix } from './known';
+import { firstSix, visited } from './known';
 import { stepHomes } from './homes';
 import { ADULT, bornAgo, christen, fixPeople, nameOf, stepPeople, years } from './people';
 import { allFrom, gatherNext, grabGrain, isLoad, takeFrom, type Taken } from './gather';
@@ -497,6 +497,11 @@ export class Sim implements Ctx, PetCtx {
   grab(id: number): boolean {
     const v = this.S.vills.find((o) => o.id === id);
     return !!v && grabVillager(this, v);
+  }
+
+  /** The player goes to see somebody they know. */
+  visit(id: number): void {
+    visited(this, id);
   }
 
   /** Knock on a home, a building or the Hearth, or on the ground at (x, y). */

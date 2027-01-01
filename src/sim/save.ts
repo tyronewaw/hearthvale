@@ -6,6 +6,7 @@ import { BLANK, footprint } from './village';
 import { DAY, N, SMALL, aloft, ofSize, idx, type Held, type State, type Vill } from './world';
 import { emptyState } from './worldgen';
 import { firstSix } from './known';
+import { christen } from './people';
 
 /** localStorage key for the 3D game (the prototype used hearthvale-v2, which is left alone). */
 export const SAVE_KEY = 'hearthvale-v3';
@@ -245,7 +246,11 @@ export function deserialize(json: string): State | null {
     S.below = S.vills.filter((v) => v.pit);
     if (S.below.length) S.vills = S.vills.filter((v) => !v.pit);
     // (an older world: those of its first family who are still about, by the numbers they were given)
-    if (!o.known) S.known = firstSix(S).filter((k) => k.id < 8);
+    if (!o.known) {
+      S.known = firstSix(S).filter((k) => k.id < 8);
+      const six = S.vills.filter((v) => S.known.some((k) => k.id === v.id));
+      six.forEach((v, i) => christen(v, six.slice(0, i))); // (two of them may have shared a name)
+    }
     return S;
   } catch {
     return null;

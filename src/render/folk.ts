@@ -381,6 +381,21 @@ function unpack(buf: ArrayBuffer, scale = 0, id = 0, bones?: number[]): Model {
   return { levels, morph, morphs: { x: k, y: scale, z: h } };
 }
 
+/** The baby in its mother's arms lies against her breast; lifted, the same model lies between her hands. */
+function held(buf: ArrayBuffer): ArrayBuffer {
+  const out = buf.slice(0), D = new DataView(out);
+  let at = 4;
+  for (let l = D.getUint32(0, true); l > 0; l--) {
+    const nv = D.getUint32(at, true), ni = D.getUint32(at + 4, true), mapped = D.getUint32(at + 8, true), pos = new Int16Array(out, at + 12, nv * 4);
+    for (let i = 0; i < nv; i++) {
+      for (let j = 0; j < 3; j++) pos[i * 4 + j] = pos[i * 4 + j]! - Math.round([0.02, -0.03, 0.135][j]! * 24000);
+      pos[i * 4 + 3] = (pos[i * 4 + 3]! & 7) | 8; // (held, not worn on the breast)
+    }
+    at += 12 + nv * 24 + (mapped ? nv * 4 : 0) + (ni + (ni % 2)) * 2;
+  }
+  return out;
+}
+
 /** A picture whose see-through channel carries a number of its own, so it mustn't be multiplied in. */
 async function picture(name: string, colour: boolean): Promise<Texture> {
   const blob = await (await fetch(SKIN[`../assets/folk/${name}.webp`]!)).blob(), t = new Texture(await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
@@ -476,7 +491,7 @@ export interface Look {
 }
 
 /** Things worn on the head, held or carried (scripts/creatures/gear.py), and where each belongs. */
-export const GEAR = ['strawhat', 'cap', 'reedhat', 'headband', 'headdress', 'hoe', 'axe', 'rod', 'mallet', 'staff', 'planks', 'baby', 'basket', 'sheaf', 'sickle', 'crown'] as const;
+export const GEAR = ['strawhat', 'cap', 'reedhat', 'headband', 'headdress', 'hoe', 'axe', 'rod', 'mallet', 'staff', 'planks', 'baby', 'basket', 'sheaf', 'sickle', 'crown', 'lifted'] as const;
 export const gearId = (g: (typeof GEAR)[number]): number => GEAR.indexOf(g);
 /** Added to a tool's number while it is slung across the back. */
 export const SLUNG = 64;
@@ -506,9 +521,9 @@ export class Folk {
     const get = async (n: string) => (await fetch(BINS[`../assets/folk/${n}.bin`]!)).arrayBuffer();
     const rigs = BODIES.map((b) => RIGS[`../assets/folk/${b}.rig.json`]!);
     const [bodies, gear, maps, bumps, fars] = await Promise.all([
-      Promise.all(BODIES.map(get)), Promise.all(GEAR.map(get)), Promise.all(BODIES.map((b) => picture(b, true))), Promise.all(BODIES.map((b) => picture(b + '-n', false))), Promise.all(BODIES.map((b) => picture(b + '-far', true))),
+      Promise.all(BODIES.map(get)), Promise.all(GEAR.map((g) => get(g === 'lifted' ? 'baby' : g))), Promise.all(BODIES.map((b) => picture(b, true))), Promise.all(BODIES.map((b) => picture(b + '-n', false))), Promise.all(BODIES.map((b) => picture(b + '-far', true))),
     ]);
-    return new Folk(scene, rigs, bodies.map((b, i) => unpack(b, rigs[i]!.morph)), gear.map((b, i) => unpack(b, 0, i, ['head', 'tool', 'clavR', 'chest'].map((n) => (n === 'tool' ? rigs[0]!.bones.length : rigs[0]!.bones.findIndex((q) => q[0] === n))))), maps, bumps, fars, caps, shadows);
+    return new Folk(scene, rigs, bodies.map((b, i) => unpack(b, rigs[i]!.morph)), gear.map((b, i) => unpack(i === gearId('lifted') ? held(b) : b, 0, i, ['head', 'tool', 'clavR', 'chest'].map((n) => (n === 'tool' ? rigs[0]!.bones.length : rigs[0]!.bones.findIndex((q) => q[0] === n))))), maps, bumps, fars, caps, shadows);
   }
 
   private constructor(scene: Scene, files: RigFile[], bodies: Model[], gear: Model[], maps: Texture[], bumps: Texture[], fars: Texture[], caps: number[], shadows: boolean) {

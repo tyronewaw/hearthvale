@@ -6,7 +6,7 @@ import { deserialize, serialize } from './save';
 import { Sim } from './sim';
 import { grabVillager, mkV, newHome, placeStruct } from './village';
 import { emptyState } from './worldgen';
-import { TICK, type Vill } from './world';
+import { tdist, TICK, type Vill } from './world';
 
 function village(): Sim {
   const S = emptyState(4);
@@ -129,6 +129,59 @@ describe('what you once did for them', () => {
   });
 });
 
+describe('going to see them', () => {
+  const home = (sim: Sim): [Vill, Vill] => {
+    const h = newHome(sim, 70, 60, 2), l = sim.S.vills.filter((v) => v.home === h.id);
+    sim.S.t = Math.floor(sim.S.t / 150) * 150 + 75; // (noon)
+    l.forEach((v) => (v.in = true));
+    return [l.find((v) => v.sex)!, l.find((v) => !v.sex)!];
+  };
+  it('by day somebody you know comes to the door and greets you; a stranger does not', () => {
+    const sim = village(), [ma, pa] = home(sim);
+    meet(sim, ma, 'carried');
+    sim.visit(ma.id);
+    sim.visit(pa.id);
+    expect([ma.in, pa.in]).toEqual([false, true]);
+    const at = [ma.x, ma.y];
+    run(sim, 3);
+    expect([ma.x, ma.y]).toEqual(at); // (they stand and wait for you)
+    expect(ma.in).toBe(false);
+    expect(ma.hail).toBeGreaterThan(0);
+  });
+  it('a newborn is held up to you, with the father beside her, if they are glad of you', () => {
+    for (const lean of [0.8, -0.9]) {
+      const sim = village(), [ma, pa] = home(sim);
+      meet(sim, pa, 'carried');
+      ma.baby = 0.05;
+      run(sim, 1.1);
+      ma.in = pa.in = true;
+      [ma.lean, ma.bel] = [lean, 80];
+      sim.visit(pa.id);
+      expect([ma.in, pa.in]).toEqual([false, false]);
+      expect(tdist(ma.x, ma.y, pa.x, pa.y)).toBeGreaterThan(0.25);
+      expect(tdist(ma.x, ma.y, pa.x, pa.y)).toBeLessThan(0.6);
+      expect((ma.lift ?? 0) > sim.S.t).toBe(lean > 0);
+      run(sim, BALANCE.known.greet + 0.5);
+      expect((ma.lift ?? 0) > sim.S.t).toBe(false);
+    }
+  });
+  it('at night they sleep on, and nobody leaves their prayers, their grief or their last walk for you', () => {
+    const sim = village(), [ma] = home(sim);
+    meet(sim, ma, 'carried');
+    sim.S.t = Math.floor(sim.S.t / 150) * 150 + 145;
+    sim.visit(ma.id);
+    expect(ma.in).toBe(true);
+    sim.S.t -= 70;
+    for (const o of [{ vigil: { x: 64, y: 64, to: [64, 64] as [number, number], t: 9, way: 0 } }, { grief: 5 }, { end: 1 }]) {
+      const was = { vigil: ma.vigil, grief: ma.grief, end: ma.end };
+      Object.assign(ma, o);
+      sim.visit(ma.id);
+      expect(ma.hail).toBeLessThanOrEqual(0);
+      Object.assign(ma, was);
+    }
+  });
+});
+
 describe('their news', () => {
   it('a child of somebody you know is told, with the match you made, and a click finds them', () => {
     const sim = village(), h = newHome(sim, 70, 60, 2), [p, q] = sim.S.vills.filter((v) => v.home === h.id) as [Vill, Vill], ma = p.sex ? p : q, pa = p.sex ? q : p;
@@ -145,6 +198,18 @@ describe('their news', () => {
     expect(news[0]!.msg).toMatch(/You/);
     expect(news[0]!.who).toBe(ma.id);
     expect(news[0]!.big).toBe(true);
+  });
+  it('numbers the children so nobody takes them all for sons, and says plainly what you did', () => {
+    const sim = village(), h = newHome(sim, 70, 60, 2), ma = sim.S.vills.find((v) => v.home === h.id && v.sex)!;
+    meet(sim, ma, 'match', ma.mate);
+    sim.S.stat.born = 40;
+    ma.kids = 6;
+    ma.baby = 0.1;
+    sim.drain();
+    run(sim, 2);
+    const msg = told(sim)[0]!.msg, pa = nameOf(sim.S.vills.find((v) => v.id === ma.mate)!);
+    expect(msg).toMatch(/has a new (son|daughter), \S+, her seventh child\. /);
+    expect([`You brought her and ${pa} together.`, `It was your hand that brought her to ${pa}.`]).toContain(msg.split('child. ')[1]);
   });
   it('strangers have their children unannounced', () => {
     const sim = village(), h = newHome(sim, 70, 60, 2), ma = sim.S.vills.find((v) => v.home === h.id && v.sex)!;
@@ -225,7 +290,7 @@ describe('a family that grows', () => {
     expect(lines[0]).toMatch(/first child/);
     expect(lines[1]).toMatch(/another/);
     expect(lines[2]).toMatch(/third/);
-    expect(lines[4]).toMatch(/five/);
+    expect(lines[4]).toMatch(/fifth/);
     // (what you did is said once in a while, not each time)
     expect(lines.filter((l) => /You|you/.test(l)).length).toBeLessThan(5);
     expect(lines[0]).toMatch(/[Yy]ou/);

@@ -199,6 +199,8 @@ export interface Vill {
   ma: number;
   pa: number;
   mate: number;
+  /** Until when she holds her newborn up to you (somebody you know, and you came to see them). */
+  lift?: number;
   /** Seconds until the baby she is expecting arrives (0: none), and whether she has a little one in her arms. */
   baby: number;
   arms: boolean;

@@ -229,6 +229,7 @@ export class Villagers {
     if (d < 55 && (clip === 'lug' || clip === 'beg' || clip === 'hungry' || clip === 'spent')) gear.push(gearId('basket')); // (further off it is smaller than a pixel)
     if (clip === 'haul') gear.push(gearId(v.sheaf ? 'sheaf' : 'planks'));
     if (clip === 'cradle' || clip === 'rock') gear.push(gearId('baby'));
+    if (clip === 'show') gear.push(gearId('lifted'));
     return { gear, hat: !trade ? 0 : trade[0] === 'headband' || trade[0] === 'headdress' ? 2 : 1 };
   }
 
@@ -279,7 +280,9 @@ export class Villagers {
     if (v.wave > 0) return { clip: 'wave', look: sight };
     if (bare && hand && soul > -0.3 && v.st !== 'work' && gd < (v.hail > 0 ? 9 : 4.5)) return { clip: 'beg', yaw: towards(x, z, god!.x, god!.z), look: hand };
     // their god's hand passes: the loving wave and cheer or go down on their knees, the fearful bow to the ground or shrink from it
-    if (v.hail > 0) return { clip: soul > 0 ? (v.arms ? 'rock' : soul > 0.55 && r(27) < 0.4 ? 'kneel' : r(28) < 0.5 ? 'wave' : 'cheer') : v.arms ? 'cradle' : soul < -0.3 && r(27) < 0.65 ? 'bow' : 'cower', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined, look: soul > 0 ? sight : undefined };
+    // you came to see the newborn
+    if ((v.lift ?? 0) > S.t && v.arms) return { clip: 'show', yaw: towards(x, z, this.cam.x, this.cam.z), look: eye.copy(this.cam) };
+    if (v.hail > 0) return { clip: soul > 0 ? (v.arms ? 'rock' : soul > 0.55 && r(27) < 0.4 ? 'kneel' : r(28) < 0.5 ? 'wave' : 'cheer') : v.arms ? 'cradle' : soul < -0.3 && r(27) < 0.65 ? 'bow' : 'cower', yaw: hand ? towards(x, z, god!.x, god!.z) : towards(x, z, this.cam.x, this.cam.z), look: soul > 0 ? (sight ?? eye.copy(this.cam)) : undefined };
     if (v.st === 'work') {
       if (v.chop) return { clip: v.role === 'farmer' ? 'reap' : 'chop', yaw: towards(x, z, v.chop[0] + 0.5, v.chop[1] + 0.5) };
       if (v.role === 'forester') return { clip: 'till', yaw: v.plant ? towards(x, z, v.plant[0] + 0.5, v.plant[1] + 0.5) : undefined };
@@ -485,7 +488,7 @@ export class Villagers {
 
       if (this.folk) {
         const d = f.d / this.fine, gait = GAITS.has(clip), live = d < LIVELY && slot < Math.min(LIVE, this.lively);
-        const from = clip === 'wave' || clip === 'bow' || clip === 'last' ? a.since : clip.startsWith('dance') || clip === 'cheer' ? (v.id % 2) * clipLen(clip) * 0.5 : -pick01(v.id, 7) * 40;
+        const from = clip === 'wave' || clip === 'show' || clip === 'bow' || clip === 'last' ? a.since : clip.startsWith('dance') || clip === 'cheer' ? (v.id % 2) * clipLen(clip) * 0.5 : -pick01(v.id, 7) * 40;
         // what they feel about you shows in how they dress
         const soul = v.tribe === 0 ? feeling(v) : 0, mood = dress(soul), worn = this.wears(S, v, body) as Omit<Look, 'body' | 'rowA' | 'rowB' | 'mix' | 'seed' | 'dye'>, things = this.carries(v, body, clip, f.d);
         cloth.copy((v.tribe === 1 ? RED : BLUE)[(v.id * 3 + v.c) % 8]!);

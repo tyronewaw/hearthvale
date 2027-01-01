@@ -4,10 +4,11 @@
  */
 import { BALANCE } from './balance';
 import { ROLE_NAME, type RoleId } from './defs';
-import { familyOf, nameOf, years } from './people';
+import { feeling } from './belief';
+import { familyOf, nameOf, TODDLER, years } from './people';
 import { hash2 } from './rng';
-import type { Ctx } from './village';
-import { aloft, type Deed, type Known, type State, type Vill } from './world';
+import { doorOf, stepOut, type Ctx } from './village';
+import { aloft, nightF, tdist, wrap, type Deed, type Known, type State, type Vill } from './world';
 
 const K = BALANCE.known;
 /** What is worth telling first. */
@@ -59,7 +60,7 @@ export function deedLine(S: State, v: { id: number; sex: 0 | 1 }, d: Deed, turn 
   const [they, them, their] = v.sex ? ['she', 'her', 'her'] : ['he', 'him', 'his'], a = (r: RoleId) => (/^[aeiou]/.test(ROLE_NAME[r]) ? 'an ' : 'a ') + ROLE_NAME[r];
   const other = d.k === 'match' ? nameById(S, d.who) : '', role = d.role ? a(d.role) : 'somebody with a trade';
   const both: [string, string] = {
-    match: other ? [`It was you who put ${them} down beside ${other}.`, `You brought ${them} and ${other} together.`] as [string, string] : [`It was you who found ${them} somebody to love.`, `You once put ${them} down beside somebody.`] as [string, string],
+    match: other ? [`It was your hand that brought ${them} to ${other}.`, `You brought ${them} and ${other} together.`] as [string, string] : [`It was you who found ${them} somebody to love.`, `You once brought ${them} somebody to love.`] as [string, string],
     pit: [`You gave ${them} to the Pit once.`, `There are nights ${they} still hears the Pit.`] as [string, string],
     heal: [`You healed ${them} once.`, `Your light took ${their} pain away once.`] as [string, string],
     thrown: [`You threw ${them} once.`, `${they === 'she' ? 'She' : 'He'} has not forgotten that you threw ${them}.`] as [string, string],
@@ -98,7 +99,7 @@ export function toldBirth(c: Ctx, kid: Vill, ma: Vill, pa: Vill | undefined): bo
   const what = n <= 1 ? (v === ma ? `${name} has had her first child, a ${girl} called ${little}` : `${name} is a father: a ${girl} called ${little}`)
     : n === 2 ? (v === ma ? `${name} has had another, a ${girl} called ${little}` : `${name} has another little one, a ${girl} called ${little}`)
     : n === 3 ? `A third child for ${name}: a ${girl}, ${little}`
-    : `${name} has a new ${child}, ${little}. That makes ${['four', 'five', 'six', 'seven', 'eight'][n - 4] ?? 'a houseful'}`;
+    : `${name} has a new ${child}, ${little}, ${v.sex ? 'her' : 'his'} ${['fourth', 'fifth', 'sixth', 'seventh', 'eighth'][n - 4] ?? 'umpteenth'} child`;
   // (what you did is said with every other child, and always soon after you did it)
   if (n % 2 || (d && c.S.t - d.t < 90)) tell(c, v, what, true);
   else c.emit({ k: 'toast', msg: what, big: true, who: v.id });
@@ -126,4 +127,33 @@ export function toldAgain(c: Ctx, v: Vill, was: string, ma: Vill | null): boolea
   if (!knownOf(c.S, v.id)) return false;
   tell(c, v, `Old ${was} has begun again, a baby once more${ma ? ` in ${nameOf(ma)}'s arms` : ''}`);
   return true;
+}
+
+/**
+ * You go to see somebody you know. By day they come to the door and greet you. If there is a newborn, both parents come out,
+ * and she holds it up to you, unless she is afraid of you. At night they sleep on, and nobody is called from anything that matters more.
+ */
+export function visited(c: Ctx, id: number): void {
+  const S = c.S, by = (i: number) => S.vills.find((o) => o.id === i), v = by(id);
+  if (!v || v.tribe !== 0 || !knownOf(S, id)) return;
+  const little = S.vills.filter((k) => (k.ma === id || k.pa === id) && years(S, k) < TODDLER).sort((a, b) => b.born - a.born)[0], ma = little && by(little.ma);
+  const come = (ma && ma.home === v.home ? [ma, by(little.pa)] : [v]).filter((o): o is Vill => !!o && o.type === 'resident' && o.home === v.home && !o.end && !o.vigil && o.grief <= 0 && !o.rush && o.dizzy <= 0 && (!o.in || nightF(S.t) <= 0.35));
+  come.forEach((o, i) => {
+    const b = S.homes.find((h) => h.id === o.home);
+    if (o.in && b) {
+      stepOut(o, b);
+      // (side by side before the door)
+      const [dx, dy] = doorOf(b), k = come.length > 1 ? (i ? -0.19 : 0.19) : 0;
+      [o.x, o.y] = [wrap(o.x + dy * k), wrap(o.y - dx * k)];
+      [o.px, o.py] = [o.tx, o.ty] = [o.x, o.y];
+      o.face = Math.atan2(dy, dx);
+    } else if (o !== v && tdist(o.x, o.y, v.x, v.y) > 1.5) return;
+    o.st = '';
+    o.mv = false;
+    o.hail = K.greet;
+    if (o === ma) {
+      o.arms = true;
+      if (feeling(o) > -0.15) o.lift = S.t + K.greet;
+    }
+  });
 }

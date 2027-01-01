@@ -50,6 +50,8 @@ export interface UiHandlers {
   goHome(): void;
   /** Fly to somebody you know. */
   visit(id: number): void;
+  /** What somebody is called. */
+  called(id: number): string;
   /** Keep the world in a file (there is no room to save it). */
   toFile(): void;
   toggleSound(): boolean;
@@ -451,7 +453,10 @@ export class Ui {
       return;
     }
     this.toastOn = true;
-    el.textContent = m;
+    // (whoever it is about stands out, so a glance tells you)
+    const name = line?.who ? this.h.called(line.who) : '', at = name ? m.indexOf(name) : -1, b = document.createElement('b');
+    b.textContent = name;
+    el.replaceChildren(...(at < 0 ? [m] : [m.slice(0, at), b, m.slice(at + name.length)]));
     el.classList.add('show');
     this.toastAt = performance.now();
     this.toastT = setTimeout(() => {

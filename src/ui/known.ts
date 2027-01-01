@@ -19,13 +19,13 @@ export function knownList(S: State): KnownRow[] {
     const v = all.find((o) => o.id === k.id);
     if (!v) return [];
     const d = recall(S, v), age = Math.floor(years(S, v));
-    return [{ id: v.id, name: nameOf(v), first: !!k.first, who: `${age}${v.role !== 'settler' ? `, ${ROLE_NAME[v.role]}` : age < ADULT ? ', a child' : age >= ELDER ? ', an elder' : ''}`, line: d ? deedLine(S, v, d) : kinLine(all, v), soul: feeling(v) }];
+    return [{ id: v.id, name: nameOf(v), first: !!k.first, who: `${age}${v.role !== 'settler' ? `, ${ROLE_NAME[v.role]}` : age < ADULT ? ', child' : age >= ELDER ? ', elder' : ''}`, line: d && (d.k !== 'carried' || !all.some((o) => o.id === v.mate)) ? deedLine(S, v, d) : kinLine(all, v), soul: feeling(v) }];
   });
 }
 
 export interface Head { id: number; name: string; /** Just over the head, in screen pixels. */ x: number; y: number; /** From the eye. */ far: number; in: boolean; /** A house stands in the way. */ hid?: boolean; /** The one you came to see: named wherever they stand. */ sought?: boolean }
 export interface Tag { id: number; name: string; x: number; y: number; a: number; sought?: boolean }
-const NEAR = 7, GONE = 11, LINE = 18;
+const NEAR = 7.2, GONE = 8.6, LINE = 18;
 /** Which names to show, how clearly and where: the nearest keep their places, and the others stand above them. */
 export function nameTags(heads: Head[]): Tag[] {
   const out: (Tag & { w: number })[] = [];
@@ -74,7 +74,8 @@ export class KnownView {
     this.row.querySelector('b')!.textContent = String(S.known.length);
     if (!S.known.length) this.open(false);
     if (!this.shown) return;
-    const html = '<h3>People you know</h3>' + knownList(S).map((o) => `<button data-id="${o.id}" class="${o.soul > 0.12 ? 'glad' : o.soul < -0.12 ? 'dread' : ''}"><b>${esc(o.name)}</b><span>${o.who}</span><i>${esc(o.line)}</i></button>`).join('');
+    const rows = knownList(S), split = rows.some((o) => o.first) && rows.some((o) => !o.first);
+    const html = '<h3>People you know</h3>' + rows.map((o, i) => `${split && (i === 0 || o.first !== rows[i - 1]!.first) ? `<h4>${o.first ? 'From the first day' : 'Met since'}</h4>` : ''}<button data-id="${o.id}" class="${o.soul > 0.12 ? 'glad' : o.soul < -0.12 ? 'dread' : ''}"><b>${esc(o.name)}</b><span>${o.who}</span><i>${esc(o.line)}</i></button>`).join('');
     if (html !== this.key) this.list.innerHTML = this.key = html;
   }
   float(heads: Head[]): void {

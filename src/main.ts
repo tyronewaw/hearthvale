@@ -320,6 +320,7 @@ const ui = new Ui({
   },
   goHome: () => goHome(),
   visit: (id) => visit(id),
+  called: (id) => { const o = whoIs(id) ?? sim.S.graves.find((g) => g.id === id); return o ? nameOf(o) : ''; },
   toFile: () => void toFile(stash ?? serialize(sim.S)).catch(() => ui.toast('The file could not be made')),
   helpClosed: () => {
     if (!sim.S.pet && !menu.mode && !params.has('nopet')) petCard.openChoose();
@@ -1605,14 +1606,17 @@ function goHome(): void {
 const whoIs = (id: number): Vill | undefined => [...sim.S.vills, ...aloft(sim.S)].find((v) => v.id === id);
 /** To somebody you know, near enough to see their face, or to their grave. */
 function visit(id: number): void {
+  sim.visit(id);
   const who = whoIs(id), at = who ? (indoors(who) ?? who) : sim.S.graves.find((g) => g.id === id);
   if (!at) return;
-  const zoom = Math.min(rig.zoom, 0.07);
+  const zoom = Math.min(rig.zoom, who?.in ? 0.07 : 0.03);
   rig.flyTo(at.x, at.y, zoom);
   sought = { id, t: 8, looks: 3, x: NaN, z: 0 };
   // (from a side where no roof hides them)
-  goRound(at, who ? (indoors(who)?.up ?? 0.4) : 0.4, zoom);
+  goRound(at, who ? (indoors(who)?.up ?? CHEST) : 0.2, zoom);
 }
+/** How high somebody's chest is: if a roof hides that, a head showing over it is no use to anyone. */
+const CHEST = 0.34;
 /** Swing the view round (at, `up` above the ground) until nothing hides it: the least turn that will do. */
 function goRound(at: { x: number; y: number }, up: number, zoom = rig.zoom): void {
   const was = rig.zoom;
@@ -1669,12 +1673,24 @@ function goAlong(rdt: number): void {
     const k = 1 - Math.exp(-rdt * 2.2);
     rig.fx = wrap(rig.fx + wd(rig.fx, p.x) * k);
     rig.fz = wrap(rig.fz + wd(rig.fz, p.z) * k);
-    if (sought.looks && sought.t < 1.5 + sought.looks * 1.5 && !turning) {
+    if (sought.looks && !turning && behind.get(sought.id)) {
       sought.looks--;
-      goRound({ x: wrap(p.x), y: wrap(p.z) }, 0.4);
+      behind.delete(sought.id);
+      goRound({ x: wrap(p.x), y: wrap(p.z) }, CHEST);
     }
   }
   [sought.x, sought.z] = [rig.fx, rig.fz];
+}
+/** The eye leans in to somebody you came to see once they stand before you, and sits back when they have been seen or you move on. */
+let lean = 0;
+const LENS = rig.camera.fov;
+function leanIn(rdt: number): void {
+  const close = sought.t > 0.9 && sought.t < 6.1 && sought.looks >= 0 && rig.zoom < 0.05 && R.villagers.drawn.some((o) => o.v.id === sought.id) && !behind.get(sought.id);
+  const to = Math.max(0, Math.min(1, lean + (close ? rdt / 1.6 : -rdt / 1.1)));
+  if (to === lean) return;
+  lean = to;
+  rig.camera.fov = LENS * (1 - 0.42 * lean * lean * (3 - 2 * lean));
+  rig.camera.updateProjectionMatrix();
 }
 /** Who stands behind a house, as it looked when last asked (one person a frame, turn by turn). */
 const behind = new Map<number, boolean>();
@@ -1686,16 +1702,19 @@ function nameThem(rdt: number): void {
   asking++;
   sought.t -= rdt;
   goAlong(rdt);
+  leanIn(rdt);
   people.float(S.known.flatMap((k, i) => {
     const v = S.vills.find((o) => o.id === k.id), at = R.villagers.drawn.find((o) => o.v.id === k.id)?.p, seek = sought.t > 0 && sought.id === k.id;
     if (!v || (!at && !seek)) return [];
     const roof = indoors(v), x = roof ? rig.fx + wd(rig.fx, roof.x) : (at?.x ?? rig.fx + wd(rig.fx, v.x)), z = roof ? rig.fz + wd(rig.fz, roof.y) : (at?.z ?? rig.fz + wd(rig.fz, v.y));
-    headAt.set(x, standY(S, wrap(x), wrap(z)) + (roof ? roof.up : years(S, v) < ADULT ? 0.47 : 0.68) - bendDrop(x, z), z);
+    const foot = standY(S, wrap(x), wrap(z)) - bendDrop(x, z), age = years(S, v);
+    headAt.set(x, foot + (roof ? roof.up : CHEST), z);
     const far = headAt.distanceTo(rig.camera.position);
     if (far < 12 && asking % S.known.length === i) {
       sightline.origin.copy(rig.camera.position);
       behind.set(k.id, hidden(far));
     }
+    if (!roof) headAt.y = foot + (age < ADULT ? 0.4 : age < ELDER ? 0.54 : 0.5) + ((v.lift ?? 0) > S.t ? 0.13 : 0);
     headAt.project(rig.camera);
     return headAt.z > 1 || Math.abs(headAt.x) > 1.05 || Math.abs(headAt.y) > 1.05 ? [] : [{ id: v.id, name: v.in ? `${nameOf(v)}, indoors` : nameOf(v), x: r.left + ((headAt.x + 1) / 2) * r.width, y: r.top + ((1 - headAt.y) / 2) * r.height, far, in: v.in, hid: behind.get(k.id), sought: seek }];
   }));
@@ -2362,7 +2381,7 @@ function frame(now: number): void {
     dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost: buildGhost(), plan: roadPlan(), bless: girth ? { at: { vx: girth[0], vz: girth[1] }, r: girth[2] + 0.55, square: false, ok: true } : bless, warn: warn ? { x: midOf(warn.b)[0], z: midOf(warn.b)[1], r: warn.b.kind === 'home' ? 1.4 : 1.95 } : null,
     handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
     miracle: isMiracle(tool) && !sendMode && !controls.drawing ? { id: tool, ready: !!sim.pour || !sim.may(tool) } : null, pour: sim.pour,
-    aim: lit() ?? (sought.t > 0 ? sought.id : null), palm: sim.hand.palm, astray: reaching.out > 0,
+    aim: lit() ?? (sought.t > 0 && !lean ? sought.id : null), palm: sim.hand.palm, astray: reaching.out > 0,
     whirl: controls.gathering && hover ? { x: hover.x, z: hover.z, r: gatherRadius(sim.S) } : null,
     leash: P?.mode === 'follow' ? 'hand' : P ? stakeOf(sim.S, P) : null, flyers: physics?.poses() ?? [],
   });

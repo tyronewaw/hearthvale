@@ -311,7 +311,7 @@ export const BALANCE = {
   /** People stop and greet the hand from this near, for so long (longer to bow to the ground), and then not again for a while. */
   hail: { near: 2.6, seconds: 2.2, bow: 4.2, every: 20 },
   /** People you know: the first family, and how many you have met last. They greet you from further off, and again sooner. */
-  known: { first: 6, met: 6, near: 4, every: 7 },
+  known: { first: 6, met: 6, near: 4, every: 7, greet: 7.5 },
   /** Belief everyone gains when something they wanted is put right. */
   thanks: 14,
   /** Prayer power a second from each person at prayer (a priest gives priestFaith). */

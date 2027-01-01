@@ -25,14 +25,20 @@ describe('the people you know, on screen', () => {
     expect(line(pa)).toBe(`${nameOf(ma)}'s husband. Three children.`);
     ma.kids = 1;
     expect(line(ma)).toMatch(/One child\./);
+    // (a family says more than having once been in your hand, and less than anything else you did)
+    meet(sim, ma, 'carried');
+    expect(line(ma)).toMatch(/wife\. One child\./);
+    meet(sim, ma, 'thrown');
+    expect(line(ma)).toMatch(/threw/);
     ma.mate = pa.mate = 0;
     expect(line(pa)).toBe('Here since the first day.');
   });
   it('names show close to, fade as you rise, and never for somebody indoors', () => {
     const at = (near: number, o = {}) => nameTags([{ id: 1, name: 'Fern', x: 100, y: 100, far: near, in: false, ...o }])[0]?.a ?? 0;
     expect(at(5)).toBe(1);
-    expect(at(9)).toBeGreaterThan(0);
-    expect(at(9)).toBeLessThan(1);
+    expect(at(8)).toBeGreaterThan(0);
+    expect(at(8)).toBeLessThan(1);
+    expect(at(9)).toBe(0); // (half a name hanging about is only clutter)
     expect(at(30)).toBe(0);
     expect(at(6, { in: true })).toBe(0);
     expect(at(6, { hid: true })).toBe(0);
@@ -40,7 +46,7 @@ describe('the people you know, on screen', () => {
     expect(at(14, { hid: true, sought: true })).toBe(1);
   });
   it('two names never lie on top of each other: the nearer one keeps its place', () => {
-    const tags = nameTags([{ id: 1, name: 'Fern', x: 100, y: 100, far: 9, in: false }, { id: 2, name: 'Bram', x: 110, y: 104, far: 6, in: false }]);
+    const tags = nameTags([{ id: 1, name: 'Fern', x: 100, y: 100, far: 8, in: false }, { id: 2, name: 'Bram', x: 110, y: 104, far: 6, in: false }]);
     const [p, q] = [tags.find((t) => t.id === 1)!, tags.find((t) => t.id === 2)!];
     expect(q.y).toBe(104);
     expect(Math.abs(p.y - q.y)).toBeGreaterThanOrEqual(18);
