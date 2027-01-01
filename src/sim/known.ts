@@ -94,7 +94,14 @@ export function toldWed(c: Ctx, a: Vill, b: Vill, byHand: boolean): boolean {
 export function toldBirth(c: Ctx, kid: Vill, ma: Vill, pa: Vill | undefined): boolean {
   const v = knows(c.S, ma, pa);
   if (!v) return false;
-  tell(c, v, v === ma ? `${nameOf(ma)} has had a ${kid.sex ? 'girl' : 'boy'}, ${nameOf(kid)}` : `${nameOf(v)} has a new ${kid.sex ? 'daughter' : 'son'}, ${nameOf(kid)}`, true);
+  const n = ma.kids, name = nameOf(v), girl = kid.sex ? 'girl' : 'boy', child = kid.sex ? 'daughter' : 'son', little = nameOf(kid), d = recall(c.S, v, true);
+  const what = n <= 1 ? (v === ma ? `${name} has had her first child, a ${girl} called ${little}` : `${name} is a father: a ${girl} called ${little}`)
+    : n === 2 ? (v === ma ? `${name} has had another, a ${girl} called ${little}` : `${name} has another little one, a ${girl} called ${little}`)
+    : n === 3 ? `A third child for ${name}: a ${girl}, ${little}`
+    : `${name} has a new ${child}, ${little}. That makes ${['four', 'five', 'six', 'seven', 'eight'][n - 4] ?? 'a houseful'}`;
+  // (what you did is said with every other child, and always soon after you did it)
+  if (n % 2 || (d && c.S.t - d.t < 90)) tell(c, v, what, true);
+  else c.emit({ k: 'toast', msg: what, big: true, who: v.id });
   return true;
 }
 

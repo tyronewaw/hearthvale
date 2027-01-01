@@ -1647,7 +1647,7 @@ const behind = new Map<number, boolean>();
 let asking = 0;
 /** The names of the people you know stand over their heads, where they were just drawn (which is not quite where the game has them: nobody is drawn inside a wall). */
 function nameThem(rdt: number): void {
-  if (!naming || stash || menu.mode || !R.draw) return people.float([]);
+  if (!naming || stash || menu.mode) return people.float([]);
   const r = canvas.getBoundingClientRect(), S = sim.S;
   asking++;
   sought.t -= rdt;

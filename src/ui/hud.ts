@@ -457,7 +457,7 @@ export class Ui {
     this.toastT = setTimeout(() => {
       el.classList.remove('show');
       this.toastT = setTimeout(() => this.nextToast(), 380);
-    }, line?.who ? 5200 : 2600);
+    }, line?.who && this.news.waiting < 3 ? 5200 : 2600);
   }
 
   /**

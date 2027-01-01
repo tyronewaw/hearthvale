@@ -204,6 +204,31 @@ describe('their news', () => {
   });
 });
 
+describe('a family that grows', () => {
+  it('each child is told in its own words: the first, the next, and how many that makes', () => {
+    const sim = village(), h = newHome(sim, 70, 60, 2), ma = sim.S.vills.find((v) => v.home === h.id && v.sex)!, lines: string[] = [];
+    h.lv = h.land = 6;
+    meet(sim, ma, 'carried');
+    knownOf(sim.S, ma.id)!.did[0]!.t = -500; // (long ago)
+    sim.drain();
+    for (let i = 0; i < 5; i++) {
+      ma.baby = 0.5;
+      for (let t = 0; t < 15; t++) {
+        sim.tick();
+        for (const e of sim.drain()) if (e.k === 'toast' && e.who === ma.id) lines.push(e.msg);
+      }
+    }
+    expect(lines).toHaveLength(5);
+    expect(lines[0]).toMatch(/first child/);
+    expect(lines[1]).toMatch(/another/);
+    expect(lines[2]).toMatch(/third/);
+    expect(lines[4]).toMatch(/five/);
+    // (what you did is said once in a while, not each time)
+    expect(lines.filter((l) => /You|you/.test(l)).length).toBeLessThan(5);
+    expect(lines[0]).toMatch(/[Yy]ou/);
+  });
+});
+
 describe('names', () => {
   it('no two of the first six share a name, in any world', () => {
     for (let seed = 1; seed < 9; seed++) {

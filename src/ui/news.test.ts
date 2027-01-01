@@ -31,4 +31,10 @@ describe('news waiting to be said', () => {
     n.add('Bram has had a boy, Cael', true, 8);
     expect([n.next(), n.next(), n.next()].map((o) => o?.who)).toEqual([7, 8, undefined]);
   });
+  it('at a fast speed the family news keeps up: the oldest of it gives way, and never other big news', () => {
+    const n = new News();
+    n.add('One people!', true);
+    for (let i = 0; i < 9; i++) n.add(`Child ${'abcdefghi'[i]}`, true, i + 1);
+    expect(all(n)).toEqual(['One people!', 'Child f', 'Child g', 'Child h', 'Child i']);
+  });
 });

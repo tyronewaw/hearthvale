@@ -226,6 +226,80 @@ const sections = {
     await desk.close();
   },
 
+  // ---------- people you know ----------
+  known: async () => {
+    const pg = await newPage('known');
+    await open(pg, '&seed=42&nohelp&nopet&fresh&nosave');
+    const ok = (what, good, r) => { if (!good) errors.push(`known: ${what}: ${JSON.stringify(r)}`); };
+    const S = (f, a) => pg.evaluate(f, a);
+    await S(() => { const hv = window.__hv, S = hv.sim().S; for (let i = 0; i < 30; i++) { S.food = 900; S.wood = 300; hv.ff(10); } hv.setTime((Math.floor(S.t / 150) + 1.4) * 150); hv.ff(20); hv.sim().drain(); }); // (and nobody reads out the news of all that time)
+    await frames(pg, 16);
+    const row = () => S(() => Number(document.querySelector('#hkn b').textContent)), six = await row();
+    ok('you start by knowing the first six', six === 6, six);
+    /** Somebody out of doors in clear view, and where their middle is on the screen. */
+    const spot = (id) => S((id) => {
+      const hv = window.__hv, v = hv.sim().S.vills.find((o) => o.id === id), p = hv.renderer.villagers.drawn.find((o) => o.v.id === id)?.p;
+      if (!v || !p) return null;
+      const q = hv.rig.camera.position.clone().set(p.x, hv.groundAt(p.x, p.z) - hv.bendDrop(p.x, p.z) + 0.3, p.z).project(hv.rig.camera);
+      return [((q.x + 1) * innerWidth) / 2, ((1 - q.y) * innerHeight) / 2];
+    }, id);
+    // carry a stranger a little way, by mouse
+    let met = null;
+    for (let turn = 0; turn < 8 && !met; turn++) {
+      const id = await S((turn) => {
+        const hv = window.__hv, S = hv.sim().S, r = hv.rig, far = (v) => Math.min(...[...S.homes, ...S.structs].map((b) => Math.hypot(b.x + 1 - v.x, b.y + 1 - v.y)));
+        const v = S.vills.filter((v) => !v.tribe && !v.in && S.t - v.born > 400 && !S.known.some((k) => k.id === v.id)).sort((a, b) => far(b) - far(a))[turn % 4];
+        if (!v) return 0;
+        r.still(); r.fx = v.x; r.fz = v.y; r.zoom = 0.08; r.apply();
+        return v.id;
+      }, turn);
+      if (!id) { await S(() => window.__hv.ff(5)); continue; }
+      await frames(pg, 3);
+      for (let i = 0; i < 2; i++) { const p = await spot(id); if (p) await pg.mouse.move(...p); await frames(pg, 1); }
+      await pg.mouse.down(); await pg.mouse.up(); await frames(pg, 3);
+      if (!(await S(() => window.__hv.sim().S.held))) continue;
+      const held = await S(() => window.__hv.sim().S.held.v?.id ?? 0);
+      await pg.mouse.move(760, 470, { steps: 12 }); await pg.waitForTimeout(500);
+      await pg.mouse.down(); await pg.mouse.up();
+      await pg.waitForFunction(() => !window.__hv.sim().S.held && !window.__hv.sim().S.flying.length, null, { timeout: 30000 }).catch(() => errors.push('known: the stranger never landed'));
+      if (held && (await S((id) => window.__hv.sim().S.known.some((k) => k.id === id), held))) met = held;
+      else if (held) ok('somebody you carried is somebody you know', false, held);
+      if (held) break;
+    }
+    ok('a stranger could be picked up', met, met);
+    await pg.waitForTimeout(400); await frames(pg, 16);
+    ok('the row counts one more', (await row()) === 7, await row());
+    // the list, and a click on a name in it
+    await pg.click('#hkn'); await frames(pg, 20);
+    const list = await S(() => [...document.querySelectorAll('#known button')].map((b) => b.textContent));
+    ok('the list says what you did', list.length === 7 && /carried|lifted|threw/i.test(list[6]), list);
+    await pg.click('#known button:nth-of-type(7)'); await pg.waitForTimeout(2600); await frames(pg, 6);
+    const there = await S((id) => { const hv = window.__hv, v = hv.sim().S.vills.find((v) => v.id === id); return { far: v && Math.hypot(v.x - hv.rig.fx, v.y - hv.rig.fz), gold: document.querySelector('#names .sought')?.textContent }; }, met);
+    ok('a click takes you to them, and shows which they are', there.far < 4 && there.gold, there);
+    await snap(pg, 'known-list');
+    await pg.click('#hkn'); await frames(pg, 3);
+    ok('the list shuts again', await S(() => document.getElementById('known').hidden), null);
+    // news of a birth, from the other side of the planet
+    const ma = await S(() => {
+      const hv = window.__hv, S = hv.sim().S, v = S.known.map((k) => S.vills.find((v) => v.id === k.id)).find((v) => v?.sex && S.homes.some((h) => h.id === v.home));
+      if (!v) return 0;
+      S.known.find((k) => k.id === v.id).did.push({ k: 'match', t: S.t, who: v.mate });
+      hv.rig.still(); hv.rig.fx = (v.x + 60) % hv.N; hv.rig.fz = (v.y + 60) % hv.N; hv.rig.zoom = 0.3; hv.rig.apply();
+      v.baby = 0.2;
+      return v.id;
+    });
+    ok('one of the first six has a home and could have a child', ma, ma);
+    await pg.waitForFunction(() => { const t = document.getElementById('toast'); return t.classList.contains('show') && t.classList.contains('go') && /you/i.test(t.textContent); }, null, { timeout: 60000 }).catch(() => errors.push('known: no news of the birth'));
+    const said = await S(() => document.getElementById('toast').textContent);
+    ok('the news says what you once did for them', /child|another|called|new (son|daughter)/.test(said) && /you/i.test(said), said);
+    await pg.click('#toast'); await pg.waitForTimeout(2600); await frames(pg, 6);
+    const home = await S((id) => { const hv = window.__hv, v = hv.sim().S.vills.find((v) => v.id === id), n = hv.N, d = (a, b) => ((((a - b + n / 2) % n) + n) % n) - n / 2; return Math.hypot(d(v.x, hv.rig.fx), d(v.y, hv.rig.fz)); }, ma);
+    ok('a click on the news takes you there', home < 6, home);
+    await snap(pg, 'known-news');
+    console.log('known:', said);
+    await pg.close();
+  },
+
   // ---------- a Well, a Spike, the Baths and the Pit ----------
   comfort: async () => {
     const pg = await newPage('comfort');
