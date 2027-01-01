@@ -191,7 +191,7 @@ await part('touch', async () => {
   };
   const kinds = (o.kinds ?? '').split(',').filter(Boolean), sizes = [['monkey', 0, 0.02], ['sheep', 0, 0.15], ['chicken', 1, 0.1], ['monkey', 1, 0.3], ['sheep', 2, 0.05], ['chicken', 2, 0.45]];
   for (const [kind, stage, zoom] of kinds.length ? kinds.flatMap((k) => sizes.filter((x) => !o.size || +o.size === x[2]).map(([, s, z]) => [k, s, z])) : sizes) {
-    await ev(([k, st]) => { const s = window.__hv.sim(), S = s.S; S.pet = null; s.choosePet(k, 'Pip', S.start[0] + 7, S.start[1] + 7); S.pet.xp = [0, 60, 200][st]; }, [kind, stage]);
+    await ev(([k, st]) => { const s = window.__hv.sim(), S = s.S; S.pet = null; s.choosePet(k, 'Pip', S.start[0] + 7, S.start[1] + 7); S.pet.xp = [0, 91, 280][st]; }, [kind, stage]);
     for (let i = 0; i < 150 && !(await ev(() => !!window.__hv.renderer.pet.creature)); i++) { await step(1); await new Promise((r) => setTimeout(r, 60)); }
     const wrong = []; let wide = 0;
     for (const [name, [want, way, ms]] of Object.entries(G)) {

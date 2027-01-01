@@ -14,6 +14,7 @@ import { isWater, setVertices, tileFlat } from './terrain';
 import { builtPen, centreX, centreY, findTile, finish, girthOf, hearth, homeById, impress, sizeOf, spark, stepOut, structById, structOk, voice, wayOf, type Ctx } from './village';
 import { petCast } from './miracles';
 import { nudgeNature } from './nature';
+import { PET_STAGE_SCALE, bodyMight, bodyPace, bodyTires, fatten, petSize, stepBody } from './raise';
 import { clamp, idx, nightF, tdist, wd, wrap, type Held, type State, type Vill, type Struct } from './world';
 
 export type PetKind = 'sheep' | 'monkey' | 'chicken';
@@ -98,6 +99,9 @@ export interface Pet {
   care?: number;
   /** When it was last taught something (sim seconds). */
   told?: number;
+  /** What its bringing up has made of its body (raise.ts): starved (-1) to very fat (1), and soft (-1) to strong (1). */
+  fat?: number;
+  brawn?: number;
 }
 
 export function mkPet(kind: PetKind, name: string, x: number, y: number): Pet {
@@ -119,7 +123,7 @@ export function fixPet(P: Pet): void {
   P.tricks = [...new Set(was.map((t) => (t === 'bloom' || t === 'rain' ? 'water' : t)))].filter((t): t is Trick => (TRICKS as readonly string[]).includes(t));
 }
 
-export const petStage = (P: Pet): number => (P.xp >= BALANCE.petGrand ? 2 : P.xp >= BALANCE.petYoung ? 1 : 0);
+export const petStage = (P: Pick<Pet, 'xp'>): number => (P.xp >= BALANCE.petGrand ? 2 : P.xp >= BALANCE.petYoung ? 1 : 0);
 
 /** Being looked after helps it grow, up to what a day's care can do. */
 function care(P: Pet, n: number): void {
@@ -186,11 +190,13 @@ function clearOf(c: Ctx, x: number, y: number, r: number): boolean {
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (c.bmap[idx(x + dx, y + dy)]) return false;
   return true;
 }
-/** How much room a creature needs to dance, lie down or sit about, from its middle (by growth stage). */
+/** How much room a creature needs to dance, lie down or sit about, from its middle (at the middling size of each age). */
 export const ROOM = [0.5, 0.95, 1.45] as const;
+const grownOf = (P: Pet): number => petSize(P) / PET_STAGE_SCALE[petStage(P)]!;
+export const roomOf = (P: Pet): number => ROOM[petStage(P)]! * grownOf(P);
 /** The nearest open ground to (x, y): dry, and far enough from every wall, trunk and boulder for the whole of it. */
 export function openGround(c: Ctx, P: Pet, x: number, y: number): [number, number] {
-  const S = c.S, room = ROOM[petStage(P)]!, free = (px: number, py: number): boolean => {
+  const S = c.S, room = roomOf(P), free = (px: number, py: number): boolean => {
     const X = Math.floor(px), Y = Math.floor(py);
     for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
       const t = idx(X + i, Y + j), b = c.bmap[t];
@@ -307,14 +313,14 @@ export function petRise(c: PetCtx, x: number, y: number): boolean {
 const BARN = 0.72;
 /** The barn of a pen, as something to walk round: its middle and how far out its walls are. */
 const barnOf = (pen: Struct): [number, number, number] => [wrap(centreX(pen) - Math.sin(wayOf(pen)) * 0.5), wrap(centreY(pen) - Math.cos(wayOf(pen)) * 0.5), BARN];
-/** How far from the middle of the barn it lies, by stage: a little one in the straw, one too big for it clear of the walls. */
-const bedOut = (stage: number): number => (stage ? BARN + BULK[stage]! + 0.06 : 0.16);
+/** How far from the middle of the barn it lies: a little one in the straw, one too big for it clear of the walls. */
+const bedOut = (P: Pet): number => (petStage(P) ? BARN + bulkOf(P) + 0.06 : 0.16);
 /** The ways round the barn a bed could be, the yard in front first. */
 const BED_WAYS = [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.6, -2.6, Math.PI] as const;
 
 /** Where it lies down in its pen: whole inside the barn, or whole outside it, and clear of what else stands near. */
 export function penBed(c: Ctx, P: Pet, pen: Struct): [number, number] {
-  const S = c.S, st = petStage(P), way = wayOf(pen), [bx, by] = barnOf(pen), far = bedOut(st), big = BULK[st]!;
+  const S = c.S, st = petStage(P), way = wayOf(pen), [bx, by] = barnOf(pen), far = bedOut(P), big = bulkOf(P);
   const at = (a: number): [number, number] => [wrap(bx + Math.sin(way + a) * far), wrap(by + Math.cos(way + a) * far)];
   if (!st) return at(0);
   let best = at(0), least = Infinity;
@@ -341,7 +347,7 @@ function penNear(S: State, P: Pet, [x, y]: [number, number] = [P.x, P.y]): boole
   const pen = builtPen(S), st = petStage(P);
   if (!pen) return false;
   const [bx, by] = barnOf(pen);
-  return tdist(bx, by, x, y) < (st ? bedOut(st) + 0.5 : 1.7);
+  return tdist(bx, by, x, y) < (st ? bedOut(P) + 0.5 : 1.7);
 }
 /** Where a stake holds it when told to stay. At home in its pen it needs none: a post driven through its own bed looks daft. */
 export const stakeOf = (S: State, P: Pet): [number, number] | null => (P.mode === 'stay' && P.post && !penNear(S, P, [P.post[0], P.post[1]]) ? [P.post[0], P.post[1]] : null);
@@ -456,7 +462,7 @@ export function startAct(c: PetCtx, id: PetActId): void {
         // up to the wall, a beak's length off
         a.b = b.id;
         tgt = [b.x, b.y];
-        a.reach = girthOf(b)[2] + 0.42 * PET_STAGE_SCALE[petStage(P)]!;
+        a.reach = girthOf(b)[2] + 0.42 * petSize(P);
       }
     }
     a.t = 2.5;
@@ -490,6 +496,7 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
   let msg: string | null = null;
   const t = idx(tx, ty);
   if (a.id === 'eat') {
+    fatten(P, 60);
     n.food = Math.min(100, n.food + 60);
     if (a.store) S.food = Math.max(0, S.food - 5);
     else if (S.flower[t]) {
@@ -514,7 +521,7 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
     if (k === 'sheep') {
       const s = structById(S, a.s ?? null), b = homeById(S, a.b ?? null);
       if (s) {
-        s.fert = BALANCE.fertSeconds;
+        s.fert = BALANCE.fertSeconds * bodyMight(P);
         msg = `${P.name} fertilised the farm`;
       } else if (b) {
         b.grow = Math.min(3, b.grow + 1);
@@ -522,8 +529,8 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
       }
       spark(c, P.x, P.y, 'spark', 6);
     } else if (k === 'monkey' && st === 0) {
-      S.wood += 1;
-      S.stat.woodIn += 1;
+      S.wood += bodyMight(P);
+      S.stat.woodIn += bodyMight(P);
       msg = `${P.name} brought back a stick`;
       spark(c, P.x, P.y, 'spark', 3);
     } else if (k === 'monkey') {
@@ -541,13 +548,13 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
         // (no store within its rope: people come for the wood)
       }
       P.carry = null;
-      const g = st === 2 ? 6 : 4;
+      const g = (st === 2 ? 6 : 4) * bodyMight(P);
       S.wood += g;
       S.stat.woodIn += g;
       msg = `${P.name} fetched wood`;
       spark(c, P.x, P.y, 'spark', 6);
     } else {
-      const g = st === 2 ? 1.5 : st === 0 ? 0.5 : 1;
+      const g = (st === 2 ? 1.5 : st === 0 ? 0.5 : 1) * bodyMight(P);
       givePower(S, 12 * g);
       S.food += 4 * g;
       msg = st === 0 ? `${P.name} laid a tiny egg` : `${P.name} laid a golden egg`;
@@ -580,7 +587,7 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
       const s = structById(S, a.s ?? null);
       did = !!s && s.prog < 1;
       if (s && did) {
-        s.prog = Math.min(1, s.prog + BALANCE.petBuild * (st === 2 ? 1.4 : 1));
+        s.prog = Math.min(1, s.prog + BALANCE.petBuild * (st === 2 ? 1.4 : 1) * bodyMight(P));
         if (s.prog >= 1) finish(c, s);
       }
     }
@@ -610,6 +617,7 @@ export function finishAct(c: PetCtx, a: PetAct): 'keep' | void {
         c.emit({ k: 'flora', tiles: [t] });
         msg = `${P.name} trampled the flowers`;
       }
+      fatten(P, 25);
       n.food = Math.min(100, n.food + 25);
     } else if (k === 'monkey') {
       const v = S.vills.find((o) => o.id === a.v);
@@ -651,6 +659,7 @@ export function stepPet(c: PetCtx, dt: number): void {
   P.px = P.x;
   P.py = P.y;
   P.age += dt;
+  stepBody(P, dt, c.petting > 0);
   P.xp += dt * BALANCE.petAge;
   P.care = Math.min(BALANCE.petCareMost, (P.care ?? BALANCE.petCareMost) + dt * BALANCE.petCare);
   if (P.trickCD > 0) P.trickCD -= dt;
@@ -674,7 +683,7 @@ export function stepPet(c: PetCtx, dt: number): void {
   n.food = Math.max(0, n.food - dt * 0.2);
   n.fun = Math.max(0, n.fun - dt * 0.17);
   const asleep = !!a0 && a0.id === 'sleep' && a0.ph === 'do' && !a0.step, inPen = asleep && !!a0.pen && penNear(S, P);
-  n.energy = clamp(n.energy + dt * (asleep ? BALANCE.petSleep * (inPen ? BALANCE.penRest : 1) : -0.14), 0, 100);
+  n.energy = clamp(n.energy + dt * (asleep ? BALANCE.petSleep * (inPen ? BALANCE.penRest : 1) : -0.14 * bodyTires(P)), 0, 100);
   P.love += (50 - P.love) * dt * 0.0015;
   if (inPen) P.love = Math.min(100, P.love + BALANCE.penLove * dt);
   if (P.poop > 0 && (P.poop -= dt) <= 0 && (!a0 || a0.id === 'wander')) startAct(c, 'poop');
@@ -736,7 +745,7 @@ export function stepPet(c: PetCtx, dt: number): void {
       if (A.id === 'mischief' || A.id === 'help') petVoice(c, 'call', P.kind);
       else if (A.id === 'sleep') petVoice(c, 'sleep');
     } else {
-      const sp = PETS[P.kind].speed * [0.8, 1, 1.15][petStage(P)]! * (A.id === 'follow' ? 1.7 : 1), k = Math.min(1, (sp * dt) / d);
+      const sp = PETS[P.kind].speed * [0.8, 1, 1.15][petStage(P)]! * bodyPace(P) * (A.id === 'follow' ? 1.7 : 1), k = Math.min(1, (sp * dt) / d);
       const to = roundabout(c, P, A, P.x + dx * k, P.y + dy * k, sp * dt);
       if (!to) {
         // as near as it can get without walking through a wall
@@ -796,7 +805,7 @@ function inWall(c: PetCtx, P: Pet): boolean {
     const b = c.bmap[idx(Math.floor(P.x) + i, Math.floor(P.y) + j)];
     if (!b || (b.kind === 'struct' && b.k === 'pen')) continue;
     const [bx, by, g] = girthOf(b);
-    if (tdist(P.x, P.y, bx, by) < g + BULK[petStage(P)]!) return true;
+    if (tdist(P.x, P.y, bx, by) < g + bulkOf(P)) return true;
   }
   return false;
 }
@@ -927,6 +936,7 @@ export function feedPet(c: PetCtx): boolean {
     return false;
   }
   S.food -= 8;
+  fatten(P, 50);
   P.need.food = Math.min(100, P.need.food + 50);
   care(P, 5);
   P.love = Math.min(100, P.love + 3);
@@ -954,21 +964,20 @@ export function stepPoos(c: Ctx, dt: number): void {
 }
 
 
-/** Pet size by stage, for catching things dropped on it (render uses the same scales). */
-export const PET_STAGE_SCALE = [1, 1.9, 3] as const;
 /** How near it has to come: a giant stands back from your hand, and from the villagers it plays with. */
 const arm = (P: Pet, { id, step, reach }: Pick<PetAct, 'id' | 'step' | 'reach'>): number => {
-  const k = PET_STAGE_SCALE[petStage(P)]!;
+  const k = petSize(P);
   if (reach) return reach;
   // an arm's length from the tree it pulls up, and from whoever it snatches; a snout's from what it nibbles
-  if (P.kind === 'monkey' && id === 'help' && !step && k > 1) return 0.3 * k;
+  if (P.kind === 'monkey' && id === 'help' && !step && petStage(P) > 0) return 0.3 * k;
   if (id === 'mischief') return 0.45 * k;
   if (id === 'eat' || (id === 'help' && P.kind === 'monkey' && !step)) return Math.max(0.35, 0.4 * k);
   return 0.35 + (id === 'follow' ? 0.9 * k : id === 'play' ? 0.25 * (k - 1) : 0);
 };
 
-/** How much room its body takes, by stage. */
+/** How much room its body takes, at the middling size of each age. */
 export const BULK = [0.3, 0.6, 1.05] as const;
+export const bulkOf = (P: Pet): number => BULK[petStage(P)]! * grownOf(P);
 
 /**
  * Its next step from here towards (nx, ny), going round any building in the way. Null when what it wants
@@ -977,7 +986,7 @@ export const BULK = [0.3, 0.6, 1.05] as const;
 export function roundabout(c: PetCtx, P: Pet, A: PetAct, nx: number, ny: number, step: number): [number, number] | null {
   const X = Math.floor(nx), Y = Math.floor(ny);
   // shoulders through a gap that's too tight for it, rather than get stuck
-  for (const room of [BULK[petStage(P)]!, BULK[petStage(P)]! * 0.3]) {
+  for (const room of [bulkOf(P), bulkOf(P) * 0.3]) {
     let hit: [number, number, number] | null = null, n = 0;
     const seen = new Set<unknown>();
     for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
@@ -1010,9 +1019,10 @@ export function roundabout(c: PetCtx, P: Pet, A: PetAct, nx: number, ny: number,
  */
 export function petCatch(c: Ctx, obj: Held, x: number, y: number, thrown: boolean): boolean {
   const S = c.S, P = S.pet;
-  if (!P || tdist(P.x, P.y, x, y) > BULK[petStage(P)]! + 0.35) return false; // (only what touches it)
+  if (!P || tdist(P.x, P.y, x, y) > bulkOf(P) + 0.35) return false; // (only what touches it)
   if ((obj.k === 'tree' || obj.k === 'food') && petFull(P)) return false;
   if (obj.k === 'tree') {
+    fatten(P, 40);
     P.need.food = Math.min(100, P.need.food + 40);
     care(P, 4);
     P.love = Math.min(100, P.love + 2);
@@ -1022,6 +1032,7 @@ export function petCatch(c: Ctx, obj: Held, x: number, y: number, thrown: boolea
     return true;
   }
   if (obj.k === 'food') {
+    fatten(P, obj.n * 3);
     P.need.food = Math.min(100, P.need.food + obj.n * 3);
     const part = Math.min(1, obj.n / BALANCE.scoop); // (poured out bit by bit, it is still one meal)
     care(P, 5 * part);

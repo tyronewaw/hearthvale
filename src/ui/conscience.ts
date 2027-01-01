@@ -3,7 +3,7 @@
  * and Pocket, a magpie who hopes you won't. They speak now and then, one at a time, and never nag.
  */
 export type Voice = 'glim' | 'pocket';
-export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm' | 'kindwork' | 'cruelwork' | 'kindgift' | 'cruelgift' | 'called' | 'dreaded' | 'allcalled' | 'letgo' | 'brimful' | 'spring' | 'spines';
+export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm' | 'kindwork' | 'cruelwork' | 'kindgift' | 'cruelgift' | 'called' | 'dreaded' | 'allcalled' | 'letgo' | 'brimful' | 'spring' | 'spines' | 'fat' | 'thin' | 'strong';
 
 const LINES: Record<Moment, [Voice, string][]> = {
   throw: [['pocket', 'Ha! Look at them go. Further next time.'], ['glim', 'Oh! They landed softly… but do ask first.'], ['pocket', 'Mine would have cleared the roof.'], ['glim', 'I shut my eyes for that one.']],
@@ -42,6 +42,9 @@ const LINES: Record<Moment, [Voice, string][]> = {
   spring: [['glim', 'It is coming up by itself. They have not even dug.'], ['pocket', 'A puddle. You did all that for a puddle.']],
   spines: [['pocket', 'Ooh. We have spikes. I did not even ask for spikes.'], ['glim', 'The children used to sit just there.']],
   hungry: [['glim', 'Your friend is hungry. Bring it a basket from the store.'], ['pocket', 'That stomach. I can hear it from here.']],
+  fat: [['glim', 'It has had enough, I think. Look at that tummy.'], ['pocket', 'One more basket. I want to see it roll.']],
+  thin: [['glim', 'It is wasting away. Please, bring it something to eat.'], ['pocket', 'You can count its ribs. I did. Twice.']],
+  strong: [['glim', 'All that work has made it strong. It carries so much more now.'], ['pocket', 'Look at those arms. Imagine what it could throw.']],
   died: [['glim', 'A long life, well lived. Listen, they are telling stories about it.'], ['pocket', 'I… was fond of that one. Do not tell anybody.']],
   night: [['glim', 'They leave the fires lit for you.'], ['pocket', 'Everyone asleep. So… what shall we move?']],
 };

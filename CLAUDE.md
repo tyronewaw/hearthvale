@@ -65,6 +65,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 
   - phase 32: quests in any order (road map 15), and a Hearth that shows what you are (road map 6): a lily pool for a kind god, black glass for a cruel one. See *The Hearth shows what you are*.
   - phase 33: smooth at a thousand people (road map 5). See *Big villages*; `npm run crowd` fails when a big village gets slow.
+  - phase 34: a creature you raise (road map 23): it grows a little all the time, its body shows how it is fed and worked, and flowers or scorched grass show what it has become. See *A creature you raise*.
 
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
@@ -73,7 +74,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, rival, tiers, pwa, update, slips, prayer, hearth, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, raise, rival, tiers, pwa, update, slips, prayer, hearth, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow. Each section has a browser of its own: in one, they share one software graphics card and a page can wait two minutes for another's pictures.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -95,7 +96,8 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run buildshots` renders every building (home levels, work buildings, a site at three stages, Red homes) into `shots/buildings.png`, for reviewing building art.
 - `npm run petshots` renders every pet species at every growth stage into `shots/pets-growth.jpg` (3×3), for reviewing pet art.
 - Close looks, all with the clock stepped by hand (`scripts/stage.mjs`), so each is quick and repeatable; usage at the top of each script:
-  - `npm run petlook -- monkey1 --act idle,eat@1.2,dance --view front,side,back,face,head,mug,profile,hand,palm,foot [--seq 8] [--size 900] [--tod 0.93] [--calm] [--al -1|1]` → `shots/pet-<name>.jpg`
+  - `npm run petlook -- monkey1 --act idle,eat@1.2,dance --view front,side,back,face,head,mug,profile,hand,palm,foot [--seq 8] [--size 900] [--tod 0.93] [--calm] [--al -1|1] [--body 1,0:-1,0:0,1]` → `shots/pet-<name>.jpg` (`--body` is fat,brawn, a row for each)
+  - `npm run treadlook -- monkey1 --al 1|-1 [--n 2] [--every 7] [--yaw 2.9]` → `shots/tread-<name>-kind|cruel.jpg`: a walk, and what it leaves behind it.
   - `npm run racklook -- monkey1 --moves walk,yawn,eat [--frames 7] [--cols 7] [--zoom 0.35]` → a contact sheet of movements from the test rack.
   - `node scripts/uiart.mjs --only monkey0,monkey,monkey2` redraws just those menu portraits.
   - `npm run turnaround -- monkey1 [--rows turn,face] [--no-sheet]` puts a creature under its drawing in `design/sheets/`, turned the same ways.
@@ -150,6 +152,7 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   roads.ts    roads as lines: `smoothLine`, the net people walk by (`buildNet`, `byRoad`, `wayTo`)
   building.ts laying and lifting roads, placing homes, why not (`whyNot`), what a place would mean (`outlook`), carrying timber (`raise`), and the village building for itself (`stepElders`)
   save.ts     serialize/deserialize (localStorage hearthvale-v3; maps as base64), and the spare copies (`openSave`, `keepSave`, `lastGood`); maps are run-length packed (`~`) when that is shorter
+  raise.ts    what bringing it up makes of its body: size, fat and brawn, what they change, and the word for it
   pet.ts      the god pet (prototype mkPet/startAct/finishAct/stepPet/teach/watchLearn): needs,
               habit-weighted action choice, species help/mischief, tricks, stages, leash, droppings,
               petCatch (trees dropped on it are snacks, gently dropped villagers are playmates)
@@ -202,6 +205,8 @@ src/render/   three.js only, and it reads sim state
   border.ts   land borders (daubs of paint along the 0 contour of each tribe's influenceField, B toggles) and the blessing ring,
               drawn by the ground and water shaders
   creature.ts one sculpted pet: skin, coat, eyes and lids, and the shaders for hair, fleece, feathers and skin
+  creature-build.ts the clay under its coat: fat, thin, strong or soft, by moving the resting body's own points
+  treads.ts   the flowers a kind creature leaves where it walks (a cruel one's soot goes to scars.ts)
   locks.ts    the pets' loose hair and feathers: ribbons the shader cuts into strands, or into one feather each
   creature-anim.ts the pets' poses and gaits, blended, with springs for ears, tail, comb and belly, and where they look;
               each of the nine has its own way of standing (`stance`) and walking (`GAIT`)
@@ -537,6 +542,13 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **What the hand meant** is worked out in one place, `input/touch.ts`, by Black & White 2's rule (its manual: "slowly up and down his body to stroke him", "swiftly move the Hand left to right, as if slapping him"): **speed decides**. Moved gently it strokes, each swift swing across it is a slap there and then, to and fro or not, and a bare click is a pat (friendly, teaches nothing).
     All of it is measured in the creature's own size on the screen, a swing may set out from the ground beside it (`BESIDE`), and nothing purrs in the first `STROKE_AFTER` ms. More smacks on one press count for less. Once it has turned back without a slap it is taken for a rub, and a slap must go further (`RUN_ON`). `handcheck -- --only touch` plays thirteen ways of touching it at six sizes: run it after any change.
     Each act can be taught once (`Pet.told`). The sign over its head shows what it just did and drains over the time left to teach it.
+  - **A creature you raise** (phase 34, `raise.ts`, `BALANCE.raise`; design in the project's `plan/brief/raise.md`). `petSize(P)` is how big it is, always: never `PET_STAGE_SCALE`, which is only the middle of each age. It grows through every age and for as long again once grand.
+    - `Pet.fat` and `Pet.brawn` run -1 to 1 (missing = 0). A meal it had no need of makes fat, hunger makes it thin, being on its feet makes it strong, standing about makes it soft. Fat is slow, strong brings home more. Under your hand it is at rest.
+    - **The body** (`Build`): moves the points of the resting skin, coat and locks on the processor, a little at a time and only when it has changed enough, so no shader, shadow or animation knows of it. A fat belly is an egg that the
+      measured skin swells out to (`measure`, `swell`), round below and behind too; a belly that is only scaled up ends in a hem, like a skirt. `PAUNCH` in `creature.ts` is for those whose coat hides it.
+      Nothing that changes the model's bones, face, hands or feet belongs there (`creature-build.test.ts`, all nine). `Animator.bear` gives the way it carries itself.
+    - Judge it without words: show somebody three pictures of one creature and ask how each has been living.
+    - **Treads:** `leaves(alignment)` says flowers, scorch or nothing, by the creature's own nature and not yours. Smoke section `raise`.
   - **Growing up** comes from care, banked up to a limit (`BALANCE.petAge`, `petCare`, `petCareMost`): about two hours looked after, four left alone. No fuss or feast hurries it.
   - It takes only what touches it, and nothing when full (`petFull`). Food held out over it is eaten from the hand (`handFed` in main). Told to stay, it keeps to its rope.
   - Strokes and scolds teach the habit acted on within `BALANCE.teachWindow` (20 s): ×(1+0.4·L) or ×(1−0.35·L), kept within 0.1..5. L is the species' learn rate (the monkey's is 1.5), ×1.3 for a baby.

@@ -38,7 +38,7 @@ try {
     if (pet) {
       sim.choosePet(kind, 'Pip', S.start[0] + 0.5, S.start[1] + 5.5);
       const P = S.pet;
-      P.xp = [0, 60, 200][stage];
+      P.xp = [0, 91, 280][stage];
       P.stage = stage;
       sim.tick = () => {};
       look(P.x, P.y, 0, 0);

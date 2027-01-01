@@ -580,7 +580,7 @@ const sections = {
     ok('a banner stands by the Hearth, and nobody is called yet', r.foot && r.people > 12, r);
     const look = () => pg.evaluate(() => {
       const { S } = window.__hv.sim(), R = window.__hv.renderer, w = (id) => parseFloat(document.getElementById(id).style.width) || 0;
-      return { called: S.vills.filter((v) => v.vigil).length, kneeling: S.vills.filter((v) => v.vigil && v.st === 'pray').length, workers: S.vills.filter((v) => v.vigil && v.st === 'work').length, grown: S.vills.filter((v) => !v.tribe && S.t - v.born > 240).length, faith: S.faith, y: R.banner.y, fill: w('hfb'), soon: w('hfs'), toast: document.getElementById('toast').textContent };
+      return { called: S.vills.filter((v) => v.vigil).length, kneeling: S.vills.filter((v) => v.vigil && v.st === 'pray').length, workers: S.vills.filter((v) => v.vigil && v.st === 'work').length, grown: S.vills.filter((v) => !v.tribe && S.t - v.born > 240 && v.role !== 'priest' && !v.baby && !v.end && !(v.grief > 0)).length, faith: S.faith, y: R.banner.y, fill: w('hfb'), soon: w('hfs'), toast: document.getElementById('toast').textContent };
     });
     const before = await look();
     await pg.evaluate(() => { const hv = window.__hv, r = hv.rig, f = hv.renderer.banner.foot; r.still(); r.fx = f.x + 1; r.fz = f.z + 1; r.zoom = 0.08; r.yaw = 0.7; r.apply(); hv.sim().callToPrayer(2); });
@@ -588,7 +588,7 @@ const sections = {
     await pg.evaluate(() => window.__hv.ff(22));
     await frames(pg, 40);
     r = await look();
-    // (half of those who can: how many are grown by now varies a little from run to run, and mothers with babies stay)
+    // (half of those who can: how many that is varies a little from run to run, as mothers with babies, priests and mourners stay)
     ok('people come and kneel', r.called >= Math.max(2, r.grown * 0.35) && r.kneeling >= Math.min(3, r.called) && !r.workers, r);
     ok('power gathers, and the bar shows what is coming', r.faith > before.faith + 5 && r.soon > r.fill, { before, r });
     ok('the cloth climbs the pole', r.y > before.y + 0.5, { before: before.y, now: r.y });
@@ -1699,7 +1699,7 @@ const sections = {
     console.log(`pet sounds: ${ps.spoken.filter((e) => e.startsWith('monkey_')).join(', ') || 'none'} (audio ${ps.running ? 'running' : 'not running'})`);
     if (ps.count && ps.running && !ps.spoken.some((e) => e.startsWith('monkey_'))) errors.push('pet: no sound when stroked or scolded');
     // each species at a different size
-    for (const [kind, xp] of [['sheep', 0], ['monkey', 60], ['chicken', 200]]) {
+    for (const [kind, xp] of [['sheep', 0], ['monkey', 91], ['chicken', 280]]) {
       await pg.evaluate(([kind, xp]) => { const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start, old = { x: sx + 2.6, y: sy + 2.4 };
         sim.choosePet(kind, kind, old.x, old.y); S.pet.face = Math.PI / 2 - 0.7; S.pet.xp = xp; S.pet.stage = xp >= 160 ? 2 : xp >= 40 ? 1 : 0; S.pet.mode = 'stay'; S.pet.post = [old.x, old.y];
         if (kind === 'monkey') { S.pet.w = { help: 4, plant: 4, dance: 4, play: 1, mischief: 0.2 }; }
@@ -1750,6 +1750,51 @@ const sections = {
   },
 
   // ---------- the Red tribe ----------
+  raise: async () => {
+    // how it is brought up shows: meals it has no need of (given with the mouse) make it fat, and its nature lies behind it on the ground
+    const pg = await newPage('raise');
+    await open(pg, '&seed=42&nohelp&nopet&nosave&sandbox');
+    const ok = (what, good, r) => { if (!good) errors.push(`raise: ${what}: ${JSON.stringify(r)}`); };
+    await pg.evaluate(() => { const hv = window.__hv, sim = hv.sim(), S = sim.S, [sx, sy] = S.start; sim.choosePet('sheep', 'Pip', sx + 3, sy + 3); const P = S.pet; P.xp = 91; P.stage = 1; P.mode = 'stay'; P.post = [P.x, P.y]; hv.setTime(150 * 0.42); });
+    await pg.waitForFunction(() => window.__hv.renderer.pet.creature, null, { timeout: 60000 });
+    const still = () => pg.evaluate(() => { const hv = window.__hv, P = hv.sim().S.pet, r = hv.rig; P.need = { food: 80, energy: 90, fun: 90 }; P.post = [P.x, P.y];
+      P.act = { id: 'wander', ph: 'do', tx: P.x, ty: P.y, t: 99, go: 0, tile: [Math.floor(P.x), Math.floor(P.y)] }; r.still(); r.fx = P.x; r.fz = P.y; r.zoom = 0.1; r.apply(); });
+    const state = () => pg.evaluate(() => { const hv = window.__hv, P = hv.sim().S.pet, C = hv.renderer.pet.creature; const g = C.skin.geometry, A = g.getAttribute('position'), I = g.getAttribute('skinIndex'), W = g.getAttribute('skinWeight'), B = C.rig.bones, at = (n) => B.find((b) => b[0] === n)[3], H = at('hips'), long = at('chest') - H;
+      let w = 0; // (how wide its trunk is at the belly)
+      for (let i = 0; i < A.count; i++) { const h = (A.getY(i) - H) / long; if (h < 0.3 || h > 0.6) continue; let t = 0; for (let k = 0; k < 4; k++) if (/^(hips|spine|chest)$/.test(B[I.getComponent(i, k)][0])) t += W.getComponent(i, k); if (t > 0.8) w = Math.max(w, A.getX(i)); }
+      return { fat: P.fat ?? 0, wide: w, body: C.clay.now.map((v) => +v.toFixed(2)), card: document.getElementById('petAlign').textContent, grown: document.getElementById('petXp').textContent, flowers: hv.renderer.treads.flowers.length, said: document.getElementById('voice').textContent }; });
+    await still();
+    await frames(pg, 6);
+    const before = await state();
+    ok('an ordinary one to begin with', before.fat === 0 && /^Nature/.test(before.card), before);
+    for (let i = 0; i < 9; i++) {
+      await still();
+      const at = await pg.evaluate(() => { const hv = window.__hv, c = hv.renderer.pet.centre, p = hv.rig.camera.position.clone().set(c.x, c.y, c.z).project(hv.rig.camera); return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight }; });
+      await pg.mouse.move(at.x - 40, at.y); await pg.mouse.move(at.x, at.y, { steps: 3 });
+      await pg.evaluate(() => { window.__hv.sim().S.held = { k: 'food', n: 20 }; });
+      await pg.waitForTimeout(350); await frames(pg, 2);
+      await pg.mouse.down(); await pg.mouse.up();
+      await frames(pg, 2);
+    }
+    await frames(pg, 10);
+    const fed = await state();
+    ok('nine baskets it did not need made it fat, and it looks it', fed.fat > 0.4 && fed.body[0] > 0.4 && fed.wide > before.wide * 1.15, { before, fed });
+    ok('its card says so', /^(Plump|Very fat)/.test(fed.card), fed.card);
+    await snap(pg, 'raise-fat');
+    // for a walk, kind and then cruel
+    for (const [w, what] of [[{ help: 4, plant: 4, dance: 4, play: 1, mischief: 0.2 }, 'kind'], [{ help: 0.3, plant: 0.3, dance: 0.3, play: 1, mischief: 4 }, 'cruel']]) {
+      await pg.evaluate((w) => { const hv = window.__hv, P = hv.sim().S.pet, R = hv.renderer; P.w = w; P.act = null; P.calm = 0; P.need = { food: 80, energy: 90, fun: 90 }; R.treads.flowers.length = 0; window.__soot = 0;
+        const S = R.wonders.scars; S.was ??= S.dab; S.dab = function (ch, ...a) { if (ch === 0) window.__soot++; return S.was.call(this, ch, ...a); };
+        P.post = [P.x + 5, P.y - 4]; }, w);
+      await pg.waitForFunction((what) => (what === 'kind' ? window.__hv.renderer.treads.flowers.length > 12 : window.__soot > 3), what, { timeout: 40000 }).catch(() => {});
+      await frames(pg, 3);
+      const r = await pg.evaluate(() => ({ flowers: window.__hv.renderer.treads.flowers.length, soot: window.__soot, mode: window.__hv.sim().S.pet.mode, act: window.__hv.sim().S.pet.act?.id }));
+      ok(what === 'kind' ? 'flowers spring up where a kind one treads' : 'the grass is burnt where a cruel one treads', what === 'kind' ? r.flowers > 12 && !r.soot : r.soot > 3 && !r.flowers, r);
+      await snap(pg, `raise-${what}`);
+    }
+    console.log('raise:', { fat: +fed.fat.toFixed(2), card: fed.card, grown: fed.grown, wider: +(fed.wide / before.wide).toFixed(2), said: fed.said });
+    await pg.close();
+  },
   rival: async () => {
     const pg = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     watch(pg, 'rival');

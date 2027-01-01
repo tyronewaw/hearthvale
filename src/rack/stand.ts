@@ -7,8 +7,8 @@ import { Hand } from '../render/hand';
 import { Particles, type ParticleKind } from '../render/particles';
 import { PetView } from '../render/pets';
 import { surfaceY, WATER_Y } from '../render/scale';
-import { BALANCE } from '../sim/balance';
-import { PET_STAGE_SCALE, mkPet, type Pet, type PetAct, type PetKind } from '../sim/pet';
+import { mkPet, type Pet, type PetAct, type PetKind } from '../sim/pet';
+import { PET_STAGE_SCALE } from '../sim/raise';
 import { emptyState } from '../sim/worldgen';
 import { wrap, type State } from '../sim/world';
 import { LEAD, movesOf, paceOf, startOf, type Move, type Take } from './moves';
@@ -134,7 +134,7 @@ export class Stand {
     this.S = emptyState(1);
     this.S.h.fill(1);
     this.P = this.S.pet = mkPet(kind, kind, HOME, HOME);
-    this.P.xp = [0, BALANCE.petYoung, BALANCE.petGrand][stage]!;
+    this.P.xp = [0, 91.5, 280][stage]!; // (the middling size of its age)
     this.y = surfaceY(this.S, HOME, HOME);
     this.tall = 0.95 * k;
     this.radius = radiusOf(stage, kind);

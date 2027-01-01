@@ -294,6 +294,32 @@ export class Animator {
     return p;
   }
 
+  /** How fat and how strong it is, each -1 to 1: a body carries itself by what it weighs. */
+  fat = 0;
+  brawn = 0;
+  /** The fat lean back from their bellies and waddle, the starved stoop, the strong put out their chests. */
+  private bear(sum: Record<string, V3>, hip: V3, hipR: V3, F: { L: V3; R: V3 }, plant: number): void {
+    const sleep = this.w.get('sleep')?.w[TRUNK] ?? 0, on = max(0, min(1, plant)) * (1 - min(1, sleep));
+    if (on < 0.01 || (!this.fat && !this.brawn)) return;
+    const plump = max(0, this.fat) * on, thin = max(0, -this.fat) * on, strong = max(0, this.brawn) * on, soft = max(0, -this.brawn) * on;
+    const add = (b: string, x: number, z = 0) => {
+      const r = (sum[b] ??= [0, 0, 0]);
+      r[0] += x;
+      r[2] += z;
+    };
+    add('spine', -0.07 * plump + 0.1 * thin - 0.02 * strong + 0.04 * soft);
+    add('chest', -0.05 * plump + 0.13 * thin - 0.1 * strong + 0.05 * soft);
+    add('neck', 0.06 * plump + 0.06 * thin + 0.04 * strong);
+    add('head', 0.05 * plump - 0.16 * thin + 0.06 * strong - 0.05 * soft);
+    const out = 0.17 * plump - 0.05 * thin + 0.17 * strong;
+    add('armL', 0, out);
+    add('armR', 0, -out);
+    F.L[0] += 0.016 * plump + 0.008 * strong;
+    F.R[0] -= 0.016 * plump + 0.008 * strong;
+    hip[0] *= 1 + 0.7 * plump;
+    hipR[2] *= 1 + 0.9 * plump;
+  }
+
   private apply(layers: Layer[], m: Mood, free: boolean): void {
     const { bone, rest } = this.c;
     const sum: Record<string, V3> = {}, hip: V3 = [0, 0, 0], hipR: V3 = [0, 0, 0], F = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3, pL: 0, pR: 0, yL: 0, yR: 0 }, hand = { L: [0, 0, 0] as V3, R: [0, 0, 0] as V3 }, held = { L: 0, R: 0 }, elbow = { L: 0, R: 0 }, on = { L: 0, R: 0 }, grip = { L: 0, R: 0 }, rake = { L: 0, R: 0 };
@@ -326,6 +352,8 @@ export class Animator {
       squint += p.squint * top;
       chew += p.chew * top;
     }
+
+    this.bear(sum, hip, hipR, F, plant);
 
     // ---- look: head and eyes turn to what matters, the eyes first ----
     let yaw = 0, pitch = 0;

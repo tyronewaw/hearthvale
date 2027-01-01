@@ -55,7 +55,8 @@ import { ON_OFF } from './ui/settings';
 import { recall, remember } from './prefs';
 import { Worlds, browserStore, cardOf, nameFor, nameOf as worldName, newId, type WorldCard } from './worlds';
 import { PetCard } from './ui/petcard';
-import { HNAME, PET_STAGE_SCALE, keen, lesson, openGround, petFull, petStage, stakeOf, taught, wronged, type Habit } from './sim/pet';
+import { HNAME, keen, lesson, openGround, petFull, stakeOf, taught, wronged, type Habit } from './sim/pet';
+import { petSize } from './sim/raise';
 import type { Held, Home, Struct, Vill } from './sim/world';
 
 /** Debug and test hook used by scripts/smoke.mjs. */
@@ -953,7 +954,7 @@ function pour(dt: number): void {
 /** Food held out right over the creature is taken out of the hand, not dropped on its back. */
 function handFed(obj: Held): boolean {
   const P = sim.S.pet, at = controls.pointer;
-  if (!P || !at || petFull(P) || (obj.k !== 'food' && obj.k !== 'grain' && obj.k !== 'tree') || !petAt(at.x, at.y, 0.22 * PET_STAGE_SCALE[petStage(P)]!)) return false;
+  if (!P || !at || petFull(P) || (obj.k !== 'food' && obj.k !== 'grain' && obj.k !== 'tree') || !petAt(at.x, at.y, 0.22 * petSize(P))) return false;
   R.sent(obj);
   sim.landed(obj, P.x, P.y, false);
   return true;
@@ -1124,7 +1125,7 @@ function showLesson(rdt: number): void {
   if (learned && (learned.t -= rdt) <= 0) learned = null;
   R.pet.quiet = controls.touching || !!learned; // (the words over its head say it all)
   if (!P || !R.pet.centre.visible || (!controls.stroking && !learned)) return ui.lesson(null);
-  const h = R.pet.headAt, sc = PET_STAGE_SCALE[petStage(P)]!, r = canvas.getBoundingClientRect();
+  const h = R.pet.headAt, sc = petSize(P), r = canvas.getBoundingClientRect();
   pp.set(h.x, h.y + 0.3 * sc - bendDrop(h.x, h.z), h.z).project(rig.camera);
   if (pp.z > 1) return ui.lesson(null);
   const at = { x: r.left + ((pp.x + 1) / 2) * r.width, y: r.top + ((1 - pp.y) / 2) * r.height };
@@ -1160,7 +1161,13 @@ function observe(): void {
   if (night && !wasNight) conscience.note('night');
   wasNight = night;
   if (S.call && S.praying > 3 && S.faith >= powerCap(S) - 0.5) conscience.note('brimful', true);
-  if (S.pet && S.pet.need.food < 22) conscience.note('hungry');
+  if (S.pet) {
+    const { fat = 0, brawn = 0, need } = S.pet;
+    if (fat > 0.45) conscience.note('fat');
+    else if (fat < -0.45) conscience.note('thin');
+    if (brawn > 0.45) conscience.note('strong');
+    if (need.food < 22) conscience.note('hungry');
+  }
 }
 
 /** What's near the camera, a few times a second, for the sound of the place. */
@@ -1230,7 +1237,7 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   const P = sim.S.pet, drawing = controls.drawing;
   if (handAnim.t > 0 && P && !drawing && controls.pointer) {
     // a pat where the pointer is, or a slap that goes right through
-    const c = R.pet.centre, size = petHand(PET_STAGE_SCALE[petStage(P)]!), right = rig.axes().right;
+    const c = R.pet.centre, size = petHand(petSize(P)), right = rig.axes().right;
     // the pet's centre is stored with the bend applied; undo it, since the hand is bent in its shader
     const mid = () => new Vector3(c.x, c.y + bendDrop(c.x, c.z), c.z);
     if (handAnim.k === 'slap') {
@@ -1245,9 +1252,9 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
   }
   if (P && tool === 'hand' && !drawing && !sim.S.held && !controls.dragging && !sendMode && controls.pointer) {
     // over the pet the hand lies along its body, and strokes where you rub
-    const on = petAt(controls.pointer.x, controls.pointer.y, 0.05) ?? (controls.touching ? petAt(controls.pointer.x, controls.pointer.y, 0.3 * PET_STAGE_SCALE[petStage(P)]!) : null); // (a rub that slips off its edge stays on it)
+    const on = petAt(controls.pointer.x, controls.pointer.y, 0.05) ?? (controls.touching ? petAt(controls.pointer.x, controls.pointer.y, 0.3 * petSize(P)) : null); // (a rub that slips off its edge stays on it)
     if (on) {
-      const size = petHand(PET_STAGE_SCALE[petStage(P)]!), n = on.n.clone();
+      const size = petHand(petSize(P)), n = on.n.clone();
       // a hand never flattens itself against a flank like a wall: it reaches over, fingers trailing down the side
       n.y = Math.max(n.y, 0.12) + (on.head ? 2.4 : 0.75);
       n.normalize();

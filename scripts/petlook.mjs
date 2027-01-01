@@ -1,5 +1,5 @@
 // Close looks at the god pet, with the clock stepped by hand: a contact sheet of poses into shots/pet-<name>.jpg.
-// Usage: npm run petlook -- monkey1 [monkey2 …] [--act idle,walk,eat@1.2] [--view front,side,back,face,head,mug,profile,other,hand,palm,foot] [--size 480] [--seq 8] [--al 1|-1]
+// Usage: npm run petlook -- monkey1 [monkey2 …] [--act idle,walk,eat@1.2] [--view front,side,back,face,head,mug,profile,other,hand,palm,foot] [--size 480] [--seq 8] [--al 1|-1] [--body 1,0:0,1]
 //   Besides what it does in the game: walk, run, joy, hurt, and going from one to another: turn, stop, go, round.
 //   act@t is the pose t seconds into the act; --seq N draws N frames in a row of each act, for judging motion.
 import { writeFileSync } from 'node:fs';
@@ -8,6 +8,8 @@ import { openStage } from './stage.mjs';
 const argv = process.argv.slice(2), opt = (k, d) => (argv.includes('--' + k) ? argv[argv.indexOf('--' + k) + 1] : d);
 const names = argv.filter((a, i) => !a.startsWith('--') && (!argv[i - 1]?.startsWith('--') || argv[i - 1] === '--calm'));
 const s = +opt('size', 480), acts = opt('act', 'idle').split(','), views = opt('view', 'front,side,back,face').split(','), seq = +opt('seq', 0), al = +opt('al', 0), gap = +opt('gap', 100), tod = +opt('tod', 0.4);
+// how it was raised: --body fat,brawn (each -1 to 1), or several to compare, a row each: --body 0,0:1,0:-1,0:0,1
+const bodies = opt('body', '0,0').split(':').map((b) => b.split(',').map(Number));
 const { page, finish } = await openStage({ width: s, height: s, query: '&seed=42&q=' + opt('q', 'high') });
 try {
   await page.evaluate(() => {
@@ -29,7 +31,7 @@ try {
       go: (t) => { const u = Math.max(0, t - 0.2); return [Math.sin(2) * u * 0.95, Math.cos(2) * u * 0.95, u ? 2 : 0, u > 0]; },
       round: (t) => [1.6 - 1.6 * Math.cos(t * 0.6), 1.6 * Math.sin(t * 0.6), t * 0.6, true],
     };
-    window.__pose = async ({ kind, stage, act, at, view, al, tod, calm, first, gap }) => {
+    window.__pose = async ({ kind, stage, act, at, view, al, tod, calm, first, gap, body }) => {
       const [sx, sy] = S.start, r = hv.rig, R = hv.renderer;
       if (act === 'walk' || act === 'run' || TRIPS[act]) window.__plain();
       if (TRIPS[act] && first) {
@@ -47,13 +49,15 @@ try {
         S.t = 150 * 3 + tod * 150;
         sim.choosePet(kind, kind, sx + 0.5, sy + 5.5);
         const P = S.pet;
-        P.x = P.px = sx + 0.5; P.y = P.py = sy + 5.5; P.xp = [0, 60, 200][stage]; P.stage = stage; P.face = Math.PI / 2;
+        P.x = P.px = sx + 0.5; P.y = P.py = sy + 5.5; P.xp = [0, 91, 280][stage]; P.stage = stage; P.face = Math.PI / 2;
         P.need = { food: 100, energy: 100, fun: 100 };
         if (al > 0) P.w.help = P.w.dance = 4; if (al < 0) P.w.mischief = 5;
         R.pet.calm = calm; r.fx = P.x; r.fz = P.y; r.yaw = 0; r.zoom = 0; r.apply();
         window.__settle(60);
         for (let i = 0; i < 200 && !R.pet.ready(kind, stage); i++) await new Promise((f) => setTimeout(f, 50));
       }
+      Object.assign(S.pet, { fat: body[0], brawn: body[1] });
+      window.__hv.renderer.pet.felt = null; // (at once: in the game it takes a second or two to show)
       const P = S.pet, walk = act === 'walk' || act === 'run', cam = r.camera, top = R.pet.creature.rig.top * [1, 1.9, 3][stage];
       const upd = R.pet.update;
       if (window.__act !== act + at + stage + kind) { P.x = P.px = sx + 0.5; P.y = P.py = sy + 5.5; P.face = Math.PI / 2; } // each act starts from the same spot, facing us
@@ -100,13 +104,13 @@ try {
   for (const n of names) {
     const kind = n.slice(0, -1), stage = +n.slice(-1), rows = [];
     let first = true;
-    for (const a of acts) {
+    for (const body of bodies) for (const a of acts) {
       const [act, at] = a.split('@'), row = [];
       for (const view of views)
         for (let k = 0; k < Math.max(1, seq); k++) {
           const step = k && (act === 'walk' || act === 'run') ? gap : 0; // a walk steps while it walks
           if (k && !step) await page.evaluate((ms) => window.__settle(Math.ceil(ms / 34), ms / Math.ceil(ms / 34)), gap);
-          row.push(await page.evaluate((o) => window.__pose(o), { kind, stage, act, at: +at || 0, view, al, tod, calm: argv.includes('--calm'), first, gap: step }));
+          row.push(await page.evaluate((o) => window.__pose(o), { kind, stage, act, at: +at || 0, view, al, tod, calm: argv.includes('--calm'), first, gap: step, body }));
           first = false;
         }
       rows.push(row);

@@ -15,7 +15,7 @@ try {
     hv.renderer.pet.calm = true;
     let i = 0;
     for (const kind of ['sheep', 'monkey', 'chicken'])
-      for (const [stage, xp] of [[0, 0], [1, 60], [2, 200]]) {
+      for (const [stage, xp] of [[0, 0], [1, 91], [2, 280]]) {
         S.t = 150 * 3 + 0.4 * 150;
         sim.choosePet(kind, kind, x, y);
         const P = S.pet, r = hv.rig;

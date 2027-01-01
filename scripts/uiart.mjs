@@ -66,7 +66,7 @@ try {
       if (it.pet) {
         sim.choosePet(it.pet, it.pet, x, y);
         const P = S.pet;
-        P.x = P.px = x; P.y = P.py = y; P.xp = [0, 60, 200][it.stage]; P.stage = it.stage; P.face = Math.PI / 2 + (it.pet === 'monkey' ? [0.25, 0.45, 0.45][it.stage] : -0.5); // (a monkey is turned so that its tail shows)
+        P.x = P.px = x; P.y = P.py = y; P.xp = [0, 91, 280][it.stage]; P.stage = it.stage; P.face = Math.PI / 2 + (it.pet === 'monkey' ? [0.25, 0.45, 0.45][it.stage] : -0.5); // (a monkey is turned so that its tail shows)
         Object.assign(P, { calm: 99 }); P.need = { food: 100, energy: 100, fun: 100 };
       }
       r.fx = x; r.fz = y; r.yaw = 0; r.zoom = 0; r.apply();
