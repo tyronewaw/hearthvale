@@ -154,6 +154,7 @@ export const GROUND_GLSL = /* glsl */ `
 #ifndef PETAL
 #define PETAL 0.0
 #define PETAL_FAR 0.0
+#define PETAL_WIDE 0.0
 #endif
 uniform sampler2D uNoise, uHeight, uShoreD, uWear, uNap, uLand;
 uniform vec3 uPal[9];
@@ -252,8 +253,11 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
     vec3 t = fract(vec3(mod(tid, GN * 2.5).xyx) * vec3(0.1031, 0.1030, 0.0973));
     t += dot(t, t.yzx + 33.33);
     t = fract((t.xxy + t.yzz) * t.zyx);
-    float clump = step(t.z, drift * (0.34 + 0.34 * grace)) * smoothstep(0.24 + 0.22 * t.y, 0.10 + 0.14 * t.y, length(fract(tuft) - 0.35 - 0.3 * t.xy));
-    float far = open * drift * (0.07 + 0.05 * grace + 0.5 * clump) * PETAL_FAR;
+    // (gathered: thick in some places and hardly any in others, or they stand in rows like a printed pattern)
+    float thick = smoothstep(0.40, 0.62, nMid.b * 0.6 + nFine.g * 0.4);
+    float clump = step(t.z, drift * (0.1 + 0.9 * thick) * (0.5 + 0.4 * grace)) * smoothstep(0.16 + 0.14 * t.y, 0.06 + 0.1 * t.y, length(fract(tuft) - 0.27 - 0.46 * t.xy));
+    // (higher still a clump is a pixel or two and would twinkle as you move: there they melt into the drifts they stand in)
+    float wide = PETAL_WIDE, far = open * drift * (0.06 + 0.05 * grace + mix(0.55 * clump, 0.2 * thick, wide)) * PETAL_FAR;
     c = mix(c, gPetal(nBig, t.yx), far);
     c = mix(c, mix(petal, vec3(0.85, 0.52, 0.06), smoothstep(0.09, 0.05, d)), bloom * smoothstep(0.1 + 0.12 * rnd.y, 0.06 + 0.1 * rnd.y, d) * PETAL);
     gGlim = petal * GLIMMER * uNight * grace * (bloom * smoothstep(0.16, 0.04, d) * PETAL * 1.6 + far * 0.9);

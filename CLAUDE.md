@@ -80,7 +80,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
 - `npm run sparks` looks for broken pixels: all nine creatures and six views (about 3 minutes; name some to be quicker, `--q medium`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
 - `npm run hitches -- [--save village.json]` flies round a village and names the frames that ran long and what they were busy with (stutter);
-  `npm run pops -- [--zoom 0.25] [--yaw 0.7] [--turn 0.004] [--film x]` glides over a wood and flags any frame that changes far more than its neighbours (popping).
+  `npm run pops -- [--zoom 0.25] [--yaw 0.7] [--turn 0.004] [--film x]` glides over a wood and flags any frame that changes far more than its neighbours (popping; `--land 95` over land that loves you).
 - `npm run menulook -- [title worlds new settings how game] [--save village.json] [--w 1920 --h 1080]` photographs the main menu and the Esc menu → `shots/menu-*.jpg`.
 - `npm run uiart` renders the menus' pictures (buildings, every pet stage) from the game's own models into `src/assets/ui/*.webp`, then the app icons.
   Run it after changing a building or pet. `npm run uishots` photographs every panel and dialog.

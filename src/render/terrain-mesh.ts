@@ -59,7 +59,7 @@ function groundMaterial(): MeshLambertMaterial {
       .replace('#include <common>', '#include <common>\nattribute float level;\nvarying vec3 vGP;\nvarying vec2 vGN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGP = (modelMatrix * vec4(position, 1.0)).xyz;\nvGN = vec2(normal.y, level);');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vGP;\nvarying vec2 vGN;\nuniform sampler2D uTurf;\nuniform vec3 uWetSky;\n#define PETAL 0.95 * smoothstep(${near.toFixed(1)}, ${(near * 1.9).toFixed(1)}, 1.0 / gl_FragCoord.w)\n#define PETAL_FAR smoothstep(26.0, 58.0, 1.0 / gl_FragCoord.w)\n${GROUND_GLSL}\n${MARKS_GLSL}\n${CRACKS_GLSL}\n${PAVING_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vGP;\nvarying vec2 vGN;\nuniform sampler2D uTurf;\nuniform vec3 uWetSky;\n#define PETAL 0.95 * smoothstep(${near.toFixed(1)}, ${(near * 1.9).toFixed(1)}, 1.0 / gl_FragCoord.w)\n#define PETAL_FAR smoothstep(26.0, 58.0, 1.0 / gl_FragCoord.w)\n#define PETAL_WIDE smoothstep(40.0, 74.0, 1.0 / gl_FragCoord.w)\n${GROUND_GLSL}\n${MARKS_GLSL}\n${CRACKS_GLSL}\n${PAVING_GLSL}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
   vec4 gBig = texture2D(uNoise, vGP.xz / 32.0), gMid = texture2D(uNoise, vGP.xz / 8.0), gFine = texture2D(uNoise, vGP.xz / 2.0);
   vec3 gMask;

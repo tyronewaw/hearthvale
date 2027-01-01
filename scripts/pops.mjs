@@ -1,6 +1,6 @@
 // Finds things that pop: glides the camera over a wood in small even steps with the wind and the clock stopped, and measures how much each frame
 // differs from the last. A smooth glide changes about as much every frame; a frame that changes far more than its neighbours is something popping.
-// Usage: npm run pops -- [--zoom 0.25] [--step 0.12] [--frames 60] [--yaw 0.7] [--q high] [--turn 0.004] [--film x]      (--film saves the frames as shots/pops-x-*.jpg)
+// Usage: npm run pops -- [--zoom 0.25] [--step 0.12] [--frames 60] [--yaw 0.7] [--q high] [--turn 0.004] [--film x] [--land 95]      (--land: how the land feels about you, -100 to 100; --film saves the frames as shots/pops-x-*.jpg)
 import { writeFileSync } from 'node:fs';
 import { openStage } from './stage.mjs';
 
@@ -16,6 +16,7 @@ try {
     // the thickest leafy wood near home
     let b = -1e9, x = 0, y = 0;
     for (let j = -30; j <= 30; j++) for (let i = -30; i <= 30; i++) { let n = -Math.hypot(i, j) * 0.12; for (let k = 0; k < 25; k++) n += S.tree[((S.start[1] + j + (k % 5) - 2 + N) % N) * N + ((S.start[0] + i + ((k / 5) | 0) - 2 + N) % N)] > 0; if (n > b) { b = n; x = S.start[0] + i; y = S.start[1] + j; } }
+    if (o.land) { S.land.fill(o.land); sim.emit({ k: 'land' }); }
     r.zoom = o.zoom; r.yaw = o.yaw; r.fx = x; r.fz = y; r.apply();
     window.__settle(40, 50);
     const c = document.getElementById('cv'), k = document.createElement('canvas'), out = [], shots = [];
@@ -34,7 +35,7 @@ try {
     }
     if (!seen) throw new Error('the picture is black: nothing was drawn, so nothing was checked');
     return { out, shots };
-  }, { zoom: Number(o.zoom ?? 0.25), yaw: Number(o.yaw ?? 0.7), step: Number(o.step ?? 0.12), frames: Number(o.frames ?? 60), turn: Number(o.turn ?? 0), film: !!o.film });
+  }, { zoom: Number(o.zoom ?? 0.25), yaw: Number(o.yaw ?? 0.7), step: Number(o.step ?? 0.12), frames: Number(o.frames ?? 60), turn: Number(o.turn ?? 0), film: !!o.film, land: Number(o.land ?? 0) });
   res.shots.forEach((s, i) => writeFileSync(`shots/pops-${o.film}-${String(i).padStart(3, '0')}.jpg`, Buffer.from(s.split(',')[1], 'base64')));
   const near = (i) => { const l = res.out.slice(Math.max(0, i - 6), i + 7).sort((a, b) => a - b); return l[l.length >> 1]; };
   const pops = res.out.map((v, i) => ({ frame: i + 1, extra: v - near(i) })).filter((p) => p.extra > near(p.frame - 1) * 0.12 + 200);
