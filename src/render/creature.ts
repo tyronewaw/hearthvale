@@ -52,6 +52,8 @@ export interface Rig {
   plume?: number;
 }
 const RIGS = rigFile as unknown as Record<string, Rig>;
+/** The apes have no fleece or feathers to fill out, so a fat one needs more of a belly; the old one hides his behind a beard (see `Build`). */
+export const PAUNCH: Record<string, number> = { monkey0: 1.12, monkey1: 1.5, monkey2: 2.1 };
 const FILES = import.meta.glob<string>('../assets/creatures/*.bin', { query: '?url', import: 'default', eager: true });
 
 /** Colour painted by the sculptor (sRGB bytes) to linear floats. */
@@ -565,7 +567,7 @@ export class Creature {
   private constructor(name: string, buf: ArrayBuffer, layers: number) {
     const rig = (this.rig = RIGS[name]!);
     this.layers = layers;
-    this.clay = new Build(rig.bones);
+    this.clay = new Build(rig.bones, PAUNCH[name]);
     const [nv, ni, cv, ci] = new Uint32Array(buf, 0, 4) as unknown as [number, number, number, number];
     const [skin, at] = unpack(buf, 16, nv, ni), bones: Bone[] = [];
     rig.bones.forEach(([n, p, x, y, z], i) => {

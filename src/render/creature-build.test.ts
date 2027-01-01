@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { BufferAttribute, type BufferGeometry } from 'three';
 import rigs from '../assets/creatures/rig.json';
 import { Build, type BoneRow } from './creature-build';
-import { unpack } from './creature';
+import { PAUNCH, unpack } from './creature';
 
 const NAMES = Object.keys(rigs) as (keyof typeof rigs)[];
 const read = (name: string): { g: BufferGeometry; bones: BoneRow[] } => {
@@ -27,7 +27,7 @@ const trunk = (g: BufferGeometry, bones: BoneRow[], i: number): number => {
 
 describe.each(NAMES)('the body of %s', (name) => {
   const { g, bones } = read(name), P0 = (g.getAttribute('position').array as Float32Array).slice(), N0 = (g.getAttribute('normal').array as Float32Array).slice(), n = P0.length / 3;
-  const build = new Build(bones);
+  const build = new Build(bones, PAUNCH[name]);
   build.take(g);
   const P = () => (g.getAttribute('position') as BufferAttribute).array as Float32Array;
   const who = Array.from({ length: n }, (_, i) => owner(g, bones, i));
@@ -50,7 +50,7 @@ describe.each(NAMES)('the body of %s', (name) => {
       for (let i = 0; i < n; i++) if (trunk(g, bones, i) > 0.8 && Math.abs((P()[i * 3 + 1]! - H) / long - from) < 0.09) w = Math.max(w, P()[i * 3]!);
       return w;
     };
-    expect(wide(-0.1) / wide(0.4)).toBeLessThan(0.78);
+    expect(wide(-0.1) / wide(0.4)).toBeLessThan(0.8);
     build.set(0, 0);
   });
 

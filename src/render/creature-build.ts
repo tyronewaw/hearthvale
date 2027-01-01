@@ -47,7 +47,11 @@ export class Build {
   /** Bones that ride on the body without changing: the tail, or a tuft of one. */
   private rides: boolean[];
 
-  constructor(bones: readonly BoneRow[]) {
+  /**
+   * `paunch`: how much more of a belly it takes before it looks fat, for a creature with no coat to fill out. Without one, its coat
+   * hangs like a skirt from the hips (fleece, feathers), and a wide belly has to be rounded off below.
+   */
+  constructor(bones: readonly BoneRow[], private paunch = 0) {
     for (const [n, , x, y, z] of bones) this.at.set(n, [x, y, z]);
     this.trunk = bones.map(([n]) => (/^(hips|spine|chest)$/.test(n) ? 1 : n === 'neck' ? 0.45 : /^clav/.test(n) ? 1 : 0));
     this.limb = bones.map(([n]) => {
@@ -72,13 +76,14 @@ export class Build {
     let sx = 0, sz = 0, dy = 0, dz = 0;
     if (way === 'plump') {
       // a paunch that hangs in front and rolls over the hips
-      sx = 0.44 * belly + 0.06 * breast + 0.12 * throat;
-      sz = 0.3 * belly + 0.14 * throat;
+      const more = this.paunch || 1;
+      sx = 0.44 * more * belly + 0.06 * breast + 0.12 * throat;
+      sz = 0.3 * more * belly + 0.14 * throat;
       // (less for one that has a good round belly already, or it comes to a point)
       const lean = 1 - 0.8 * smooth(0.35, 0.95, r / long);
-      dz = 0.56 * long * belly * front * lean;
+      dz = 0.56 * more * long * belly * front * lean;
       // (and it is round below: a fleece that only grew wider would end in a straight hem, like a skirt)
-      const under = 1 - smooth(-0.5, 0.42, (y - H[1]) / long);
+      const under = this.paunch ? 0 : 1 - smooth(-0.5, 0.42, (y - H[1]) / long);
       sx -= 0.46 * under;
       sz -= 0.3 * under;
       dy = (0.05 - 0.27 * lean) * long * belly * front;
