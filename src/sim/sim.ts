@@ -13,7 +13,7 @@ import { plenty, stepFields } from './fields';
 import { mark, stepLand } from './land';
 import { firstSix } from './known';
 import { stepHomes } from './homes';
-import { ADULT, bornAgo, fixPeople, nameOf, stepPeople, years } from './people';
+import { ADULT, bornAgo, christen, fixPeople, nameOf, stepPeople, years } from './people';
 import { allFrom, gatherNext, grabGrain, isLoad, takeFrom, type Taken } from './gather';
 import { HandOnLand, flyTossed, knock, stepPalm, type Knocked } from './palm';
 import { stepQuests } from './quests';
@@ -105,6 +105,7 @@ export class Sim implements Ctx, PetCtx {
     // (so there is one goodbye in the first session, with a family to say it)
     const [son, , , girl, pa, ma] = sim.S.vills as [Vill, Vill, Vill, Vill, Vill, Vill];
     for (const k of [son, girl]) [k.pa, k.ma] = [pa.id, ma.id];
+    for (const [i, v] of sim.S.vills.entries()) christen(v, sim.S.vills.slice(0, i));
     sim.S.known = firstSix(sim.S);
     recheck(sim);
     spawnRival(sim, false);

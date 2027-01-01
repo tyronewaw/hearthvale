@@ -204,16 +204,47 @@ describe('their news', () => {
   });
 });
 
+describe('names', () => {
+  it('no two of the first six share a name, in any world', () => {
+    for (let seed = 1; seed < 9; seed++) {
+      const six = Sim.newWorld(seed).S.vills.filter((v) => !v.tribe).map(nameOf);
+      expect(new Set(six).size, six.join(' ')).toBe(6);
+    }
+  });
+  it('a child is not given the name of its parents, its brothers and sisters, or anybody you know, and keeps its own on the grave', () => {
+    const sim = village(), h = newHome(sim, 70, 60, 2), ma = sim.S.vills.find((v) => v.home === h.id && v.sex)!;
+    h.lv = h.land = 6;
+    for (let i = 0; i < 6; i++) meet(sim, person(sim, 1, 60 + i, 70), 'carried');
+    for (let i = 0; i < 12; i++) {
+      ma.baby = 0.5;
+      run(sim, 1.5);
+    }
+    // (Two strangers who are grown already may share a name: nobody is renamed for being met.)
+    const kids = sim.S.vills.filter((v) => v.ma === ma.id), old = new Set([ma.id, ma.mate!, ...sim.S.known.map((k) => k.id)].map((id) => nameOf(sim.S.vills.find((v) => v.id === id)!)));
+    expect(kids.length).toBeGreaterThan(8);
+    expect(new Set(kids.map(nameOf)).size).toBe(kids.length);
+    expect(kids.map(nameOf).filter((n) => old.has(n))).toEqual([]);
+    const k = kids.find((v) => v.alias)!;
+    expect(k).toBeTruthy();
+    const was = nameOf(k);
+    sim.S.vills.splice(sim.S.vills.indexOf(k), 1);
+    passAway(sim, k);
+    expect(nameOf(sim.S.graves.at(-1)!)).toBe(was);
+  });
+});
+
 describe('saves', () => {
-  it('who you know comes back with the world, and an older world starts by knowing nobody', () => {
+  it('who you know comes back with the world, and in an older world you know those of the first six who are still about', () => {
     const sim = Sim.newWorld(5), v = sim.S.vills[0]!;
     meet(sim, v, 'heal');
     const back = new Sim(deserialize(serialize(sim.S))!);
     expect(back.S.known).toEqual(sim.S.known);
     const o = JSON.parse(serialize(sim.S)) as Record<string, unknown>;
     delete o.known;
+    o.vills = (o.vills as { id: number }[]).filter((w) => w.id !== v.id).concat([{ ...(o.vills as { id: number }[])[1]!, id: 900 }]);
     const old = new Sim(deserialize(JSON.stringify(o))!);
-    expect(old.S.known).toEqual([]);
+    expect(old.S.known).toHaveLength(5);
+    expect(old.S.known.every((k) => k.first && !k.did.length && k.id !== 900)).toBe(true);
   });
   it('whoever is gone from the village is forgotten', () => {
     const sim = village(), v = person(sim, 0);

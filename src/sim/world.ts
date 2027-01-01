@@ -153,6 +153,8 @@ export type VillType = 'settler' | 'resident' | 'worker';
 /** A walking villager. Settlers look for land, residents potter round home, workers work. */
 export interface Vill {
   id: number;
+  /** Another name than their own number would give them, because somebody near already had it (people.ts nameOf). */
+  alias?: number;
   type: VillType;
   role: RoleId;
   /** Struct id of the job, or null. */
@@ -299,6 +301,7 @@ export interface Known {
 
 export interface Grave {
   id: number;
+  alias?: number;
   x: number;
   y: number;
   t: number;

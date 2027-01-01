@@ -2,7 +2,7 @@ import '@fontsource/alegreya-sans/latin-400.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
-import { Vector2, Vector3, type Ray } from 'three';
+import { Ray, Vector2, Vector3 } from 'three';
 import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, isMiracle, type MiracleId, type ToolId } from './sim/defs';
 import { graveAt } from './render/graves';
 import { doorstep } from './ui/doorstep';
@@ -1606,21 +1606,63 @@ const whoIs = (id: number): Vill | undefined => [...sim.S.vills, ...aloft(sim.S)
 /** To somebody you know, near enough to see their face, or to their grave. */
 function visit(id: number): void {
   const at = whoIs(id) ?? sim.S.graves.find((g) => g.id === id);
-  if (at) rig.flyTo(at.x, at.y, Math.min(rig.zoom, 0.13));
+  if (!at) return;
+  const zoom = Math.min(rig.zoom, 0.07);
+  rig.flyTo(at.x, at.y, zoom);
+  sought = { id, t: 8 };
+  // (from a side where no roof hides them: the least turn that will do)
+  const was = rig.zoom;
+  rig.zoom = zoom;
+  const d = rig.dist, p = rig.pitch, x = rig.fx + wd(rig.fx, at.x), z = rig.fz + wd(rig.fz, at.y), y = standY(sim.S, at.x, at.y) + 0.4 - bendDrop(x, z);
+  rig.zoom = was;
+  const clear = (by: number): boolean => {
+    const yaw = rig.yaw + by;
+    headAt.set(x, y, z);
+    sightline.origin.set(x + Math.sin(yaw) * Math.cos(p) * d, y + Math.sin(p) * d, z + Math.cos(yaw) * Math.cos(p) * d);
+    return !hidden(d);
+  };
+  const by = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.4, -2.4, Math.PI].find(clear) ?? 0;
+  turning = by ? { by, done: 0 } : null;
 }
-/** Their names stand over the heads of the people you know. */
-const known1 = new Vector3();
-function nameThem(alpha: number): void {
+/** The one you came to see: their name shows, and they are lit, for a moment after you arrive. */
+let sought = { id: 0, t: 0 };
+/** The view swinging round to them, and how much of the way it has come. */
+let turning: { by: number; done: number } | null = null;
+function swingRound(rdt: number): void {
+  if (!turning) return;
+  const ease = (u: number) => u * u * (3 - 2 * u), to = Math.min(1, turning.done + rdt / 1.1);
+  rig.yaw += turning.by * (ease(to) - ease(turning.done));
+  turning.done = to;
+  if (to >= 1) turning = null;
+}
+const headAt = new Vector3(), sightline = new Ray();
+/** Is there a building on the line from `sightline`'s start to `headAt`, `far` away? */
+function hidden(far: number): boolean {
+  sightline.direction.copy(headAt).sub(sightline.origin).normalize();
+  const mid = sightline.at(Math.max(0, far - 6), new Vector3());
+  return R.screened(sightline, far - 0.1, wrap(headAt.x), wrap(headAt.z)) || (far > 6 && R.screened(sightline, far - 0.1, wrap(mid.x), wrap(mid.z)));
+}
+/** Who stands behind a house, as it looked when last asked (one person a frame, turn by turn). */
+const behind = new Map<number, boolean>();
+let asking = 0;
+/** The names of the people you know stand over their heads, where they were just drawn (which is not quite where the game has them: nobody is drawn inside a wall). */
+function nameThem(rdt: number): void {
   if (!naming || stash || menu.mode || !R.draw) return people.float([]);
   const r = canvas.getBoundingClientRect(), S = sim.S;
-  people.float(S.known.flatMap((k) => {
-    const v = S.vills.find((o) => o.id === k.id);
-    if (!v) return [];
-    const x = rig.fx + wd(rig.fx, v.px + wd(v.px, v.x) * alpha), z = rig.fz + wd(rig.fz, v.py + wd(v.py, v.y) * alpha), y = standY(S, wrap(x), wrap(z)) + (years(S, v) < ADULT ? 0.47 : 0.68) - bendDrop(x, z);
-    known1.set(x, y, z);
-    const far = known1.distanceTo(rig.camera.position);
-    known1.project(rig.camera);
-    return known1.z > 1 || Math.abs(known1.x) > 1.05 || Math.abs(known1.y) > 1.05 ? [] : [{ id: v.id, name: nameOf(v), x: r.left + ((known1.x + 1) / 2) * r.width, y: r.top + ((1 - known1.y) / 2) * r.height, far, in: v.in }];
+  asking++;
+  sought.t -= rdt;
+  people.float(S.known.flatMap((k, i) => {
+    const v = S.vills.find((o) => o.id === k.id), at = R.villagers.drawn.find((o) => o.v.id === k.id)?.p, seek = sought.t > 0 && sought.id === k.id;
+    if (!v || (!at && !seek)) return [];
+    const x = at?.x ?? rig.fx + wd(rig.fx, v.x), z = at?.z ?? rig.fz + wd(rig.fz, v.y);
+    headAt.set(x, standY(S, wrap(x), wrap(z)) + (v.in ? 1.3 : years(S, v) < ADULT ? 0.47 : 0.68) - bendDrop(x, z), z);
+    const far = headAt.distanceTo(rig.camera.position);
+    if (far < 12 && asking % S.known.length === i) {
+      sightline.origin.copy(rig.camera.position);
+      behind.set(k.id, hidden(far));
+    }
+    headAt.project(rig.camera);
+    return headAt.z > 1 || Math.abs(headAt.x) > 1.05 || Math.abs(headAt.y) > 1.05 ? [] : [{ id: v.id, name: nameOf(v), x: r.left + ((headAt.x + 1) / 2) * r.width, y: r.top + ((1 - headAt.y) / 2) * r.height, far, in: v.in, hid: behind.get(k.id), sought: seek }];
   }));
 }
 
@@ -2240,6 +2282,7 @@ function frame(now: number): void {
   // The pet's Follow leash follows the hand's spot on the ground.
   sim.handGround = controls.hover ? [wrap(controls.hover.x), wrap(controls.hover.z)] : null;
   const P = sim.S.pet;
+  swingRound(rdt);
   rig.update(rdt, standY(sim.S, rig.fx, rig.fz));
   // the view may have moved under a pointer that is still: a flight, a glide, a zoom
   const view = [rig.fx, rig.fz, rig.fy, rig.zoom, rig.yaw, rig.tilt];
@@ -2284,7 +2327,7 @@ function frame(now: number): void {
     dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost: buildGhost(), plan: roadPlan(), bless: girth ? { at: { vx: girth[0], vz: girth[1] }, r: girth[2] + 0.55, square: false, ok: true } : bless, warn: warn ? { x: midOf(warn.b)[0], z: midOf(warn.b)[1], r: warn.b.kind === 'home' ? 1.4 : 1.95 } : null,
     handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
     miracle: isMiracle(tool) && !sendMode && !controls.drawing ? { id: tool, ready: !!sim.pour || !sim.may(tool) } : null, pour: sim.pour,
-    aim: lit(), palm: sim.hand.palm, astray: reaching.out > 0,
+    aim: lit() ?? (sought.t > 0 ? sought.id : null), palm: sim.hand.palm, astray: reaching.out > 0,
     whirl: controls.gathering && hover ? { x: hover.x, z: hover.z, r: gatherRadius(sim.S) } : null,
     leash: P?.mode === 'follow' ? 'hand' : P ? stakeOf(sim.S, P) : null, flyers: physics?.poses() ?? [],
   });
@@ -2295,7 +2338,7 @@ function frame(now: number): void {
   }
   for (const q of R.wonders.quake.splice(0)) rig.shake(q.k * nearness(q.x, q.z));
   ui.hud(sim.S, rdt);
-  nameThem(paused ? 1 : Math.min(1, acc / TICK));
+  nameThem(rdt);
   if (frameNo % 15 === 0) people.draw(sim.S);
   showLesson(rdt);
   if (!stash) {

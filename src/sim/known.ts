@@ -38,7 +38,7 @@ export function meet(c: Ctx, v: Vill, k: Deed['k'], who?: number): void {
 }
 
 /** The first family of a new world. */
-export const firstSix = (S: State): Known[] => S.vills.filter((v) => v.tribe === 0).slice(0, K.first).map((v) => ({ id: v.id, first: true, t: S.t, did: [] }));
+export const firstSix = (S: State): Known[] => S.vills.filter((v) => v.tribe === 0).sort((a, b) => a.id - b.id).slice(0, K.first).map((v) => ({ id: v.id, first: true, t: S.t, did: [] }));
 
 /** Of several deeds, the one that matters most. */
 export const foremost = (did: Deed[]): Deed | null => did.slice().sort((a, b) => RANK.indexOf(a.k) - RANK.indexOf(b.k))[0] ?? null;

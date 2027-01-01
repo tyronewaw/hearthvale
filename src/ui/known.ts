@@ -17,14 +17,14 @@ export function knownList(S: State): KnownRow[] {
   });
 }
 
-export interface Head { id: number; name: string; /** Just over the head, in screen pixels. */ x: number; y: number; /** From the eye. */ far: number; in: boolean }
-export interface Tag { id: number; name: string; x: number; y: number; a: number }
-const NEAR = 11, GONE = 16, LINE = 18;
+export interface Head { id: number; name: string; /** Just over the head, in screen pixels. */ x: number; y: number; /** From the eye. */ far: number; in: boolean; /** A house stands in the way. */ hid?: boolean; /** The one you came to see: named wherever they stand. */ sought?: boolean }
+export interface Tag { id: number; name: string; x: number; y: number; a: number; sought?: boolean }
+const NEAR = 7, GONE = 11, LINE = 18;
 /** Which names to show, how clearly and where: the nearest keep their places, and the others stand above them. */
 export function nameTags(heads: Head[]): Tag[] {
   const out: (Tag & { w: number })[] = [];
   for (const h of heads.slice().sort((a, b) => a.far - b.far)) {
-    const a = h.in ? 0 : Math.min(1, Math.max(0, (GONE - h.far) / (GONE - NEAR))), w = 8 + h.name.length * 8;
+    const a = h.sought ? 1 : h.in || h.hid ? 0 : Math.min(1, Math.max(0, (GONE - h.far) / (GONE - NEAR))), w = 8 + h.name.length * 8;
     if (a <= 0) continue;
     let y = h.y;
     for (let hit = true; hit; ) {
@@ -34,7 +34,7 @@ export function nameTags(heads: Head[]): Tag[] {
         hit = true;
       }
     }
-    out.push({ id: h.id, name: h.name, x: h.x, y, a, w });
+    out.push({ id: h.id, name: h.name, x: h.x, y, a, w, ...(h.sought && { sought: true }) });
   }
   return out;
 }
@@ -68,7 +68,7 @@ export class KnownView {
     this.row.querySelector('b')!.textContent = String(S.known.length);
     if (!S.known.length) this.open(false);
     if (!this.shown) return;
-    const html = knownList(S).map((o) => `<button data-id="${o.id}" class="${o.soul > 0.12 ? 'glad' : o.soul < -0.12 ? 'dread' : ''}"><b>${esc(o.name)}</b><span>${o.who}</span><i>${esc(o.line)}</i></button>`).join('');
+    const html = '<h3>People you know</h3>' + knownList(S).map((o) => `<button data-id="${o.id}" class="${o.soul > 0.12 ? 'glad' : o.soul < -0.12 ? 'dread' : ''}"><b>${esc(o.name)}</b><span>${o.who}</span><i>${esc(o.line)}</i></button>`).join('');
     if (html !== this.key) this.list.innerHTML = this.key = html;
   }
   float(heads: Head[]): void {
@@ -80,12 +80,14 @@ export class KnownView {
         el.textContent = t.name;
         this.tags.set(t.id, el);
       }
+      el.className = t.sought ? 'sought' : '';
       el.style.opacity = t.a.toFixed(2);
       el.style.transform = `translate(${t.x.toFixed(1)}px,${t.y.toFixed(1)}px) translate(-50%,-100%)`;
     }
     for (const [id, el] of this.tags) if (!now.some((t) => t.id === id)) {
-      el.remove();
       this.tags.delete(id);
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), 260); // (it fades, as they step behind a house)
     }
   }
 }

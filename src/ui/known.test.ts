@@ -21,11 +21,14 @@ describe('the people you know, on screen', () => {
   });
   it('names show close to, fade as you rise, and never for somebody indoors', () => {
     const at = (near: number, o = {}) => nameTags([{ id: 1, name: 'Fern', x: 100, y: 100, far: near, in: false, ...o }])[0]?.a ?? 0;
-    expect(at(6)).toBe(1);
-    expect(at(13)).toBeGreaterThan(0);
-    expect(at(13)).toBeLessThan(1);
+    expect(at(5)).toBe(1);
+    expect(at(9)).toBeGreaterThan(0);
+    expect(at(9)).toBeLessThan(1);
     expect(at(30)).toBe(0);
     expect(at(6, { in: true })).toBe(0);
+    expect(at(6, { hid: true })).toBe(0);
+    // (the one you came to see is named wherever they stand)
+    expect(at(14, { hid: true, sought: true })).toBe(1);
   });
   it('two names never lie on top of each other: the nearer one keeps its place', () => {
     const tags = nameTags([{ id: 1, name: 'Fern', x: 100, y: 100, far: 9, in: false }, { id: 2, name: 'Bram', x: 110, y: 104, far: 6, in: false }]);

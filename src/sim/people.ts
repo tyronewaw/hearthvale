@@ -48,10 +48,18 @@ const MEN = ('Abel Adair Alby Arlo Asa Baird Barra Bram Bron Cael Calder Col Cor
 const WOMEN = ('Ada Aila Alma Anwen Asta Aven Bea Bree Briar Bryn Cala Cora Dalla Della Dove Edda Elin Elka Esme Etta Fara Fern Freya Gale Greta Hanna ' +
   'Hazel Heath Hilda Ida Ilsa Inga Isla Ivy Juno Kaia Kara Lark Lena Lilja Linnet Lora Maeve Maren Mira Moira Myrtle Nell Nessa Nora Oda Olwen Orla ' +
   'Petra Poppy Raya Romy Rosa Runa Sage Selma Signe Sunna Tansy Thea Tilda Una Vera Wren Yara Ylva Zinnia').split(' ');
-export function nameOf(v: { id: number; sex: 0 | 1 }): string {
+export function nameOf(v: { id: number; sex: 0 | 1; alias?: number }): string {
   const list = v.sex ? WOMEN : MEN;
-  return list[hash2(v.id, 77) % list.length]!;
+  return list[hash2(v.id, 77 + (v.alias ?? 0)) % list.length]!;
 }
+/** Give somebody new another name while theirs is already taken by one of these. */
+export function christen(v: Vill, others: Iterable<Vill>): void {
+  const taken = new Set<string>();
+  for (const o of others) if (o !== v) taken.add(nameOf(o));
+  for (let i = 1; i < 40 && taken.has(nameOf(v)); i++) v.alias = i * 101;
+}
+/** Everyone you know who is still about. */
+const acquaintances = (c: Ctx): Vill[] => c.S.known.map((k) => c.who.get(k.id)).filter((v): v is Vill => !!v);
 
 /** Someone new and grown up: their sex, and an age between 18 and 34, always the same for an id. */
 export const grownUp = (S: State, id: number): Pick<Vill, 'sex' | 'born'> => ({ sex: (hash2(id, 5) % 2) as 0 | 1, born: bornAgo(S, 18 + (hash2(id, 6) % 160) / 10) });
@@ -228,6 +236,7 @@ export function match(c: Ctx, v: Vill): Vill | null {
 function birth(c: Ctx, ma: Vill, b: Home): void {
   const S = c.S, pa = ma.mate, kid = mkV(c, 'resident', b.x + 0.5, b.y + 0.5, { ma: ma.id, pa, born: S.t, tribe: b.tribe, home: b.id, in: true, bel: ma.bel * 0.9, lean: ma.lean });
   kid.sk = c.rng.next() < 0.5 ? ma.sk : (c.who.get(pa)?.sk ?? ma.sk);
+  christen(kid, [ma, ...S.vills.filter((o) => o.home === b.id || o.ma === ma.id || o.id === pa), ...acquaintances(c)]);
   b.pop++;
   ma.kids++;
   S.vills.push(kid);
@@ -308,7 +317,7 @@ export function passAway(c: Ctx, v: Vill): void {
   if (mate) mate.mate = 0;
   moveOut(c, v);
   c.gone.push(v);
-  S.graves.push({ id: v.id, x: at[0], y: at[1], t: S.t, sex: v.sex, age, kids, tribe: v.tribe, ...(was !== 'settler' && { job: was }), soul: Math.round(feeling(v) * 100) / 100, ...(did?.length && { did }) });
+  S.graves.push({ id: v.id, ...(v.alias && { alias: v.alias }), x: at[0], y: at[1], t: S.t, sex: v.sex, age, kids, tribe: v.tribe, ...(was !== 'settler' && { job: was }), soul: Math.round(feeling(v) * 100) / 100, ...(did?.length && { did }) });
   while (S.graves.length > B.mostGraves) S.graves.shift();
   if (v.tribe !== 0) return;
   S.stat.died++;
@@ -362,6 +371,7 @@ function newcomers(c: Ctx): void {
   pa.mate = ma.id;
   ma.mate = pa.id;
   for (const k of all.slice(2)) [k.ma, k.pa] = [ma.id, pa.id];
+  for (const [i, v] of all.entries()) christen(v, [...all.slice(0, i), ...acquaintances(c)]);
   S.vills.push(...all);
   c.emit({ k: 'toast', msg: `${nameOf(ma)}, ${nameOf(pa)} ${n > 2 ? 'and their children have' : 'have'} heard of you and come to live here` });
   c.emit({ k: 'life', ev: 'arrive', id: ma.id, x: at[0] + 0.5, y: at[1] + 0.5 });
