@@ -13,6 +13,7 @@ import { BALANCE, RULES } from './balance';
 import { BMAX } from './defs';
 import { canGrow } from './homes';
 import { hunger, joy } from './hunger';
+import { meet, note, toldAgain, toldBirth, toldDeath, toldFading, toldWed } from './known';
 import { hash2 } from './rng';
 import { isWater } from './terrain';
 import { BLANK, findTile, foundNear, hearth, homeById, mkV, rivalHearth, spark, stepOut, voice, type Ctx } from './village';
@@ -171,8 +172,8 @@ export function household(c: Ctx, b: Home, n: number): Vill[] {
 
 // ---------------------------------------------------------------- love
 
-/** Two people become a couple. */
-export function wed(c: Ctx, a: Vill, b: Vill): void {
+/** Two people become a couple, by themselves or because the hand brought them together. */
+export function wed(c: Ctx, a: Vill, b: Vill, byHand = false): void {
   const S = c.S;
   a.mate = b.id;
   b.mate = a.id;
@@ -180,7 +181,7 @@ export function wed(c: Ctx, a: Vill, b: Vill): void {
   if (a.tribe !== 0) return;
   S.stat.weds++;
   for (const v of [a, b]) if (!v.in) joy(c, v.x, v.y, 3);
-  if (S.stat.weds <= 3) c.emit({ k: 'toast', msg: `${nameOf(a)} and ${nameOf(b)} have fallen in love` });
+  if (!toldWed(c, a, b, byHand) && S.stat.weds <= 3) c.emit({ k: 'toast', msg: `${nameOf(a)} and ${nameOf(b)} have fallen in love` });
   c.emit({ k: 'life', ev: 'wed', id: a.id, x: a.x, y: a.y });
 }
 
@@ -212,11 +213,12 @@ export function match(c: Ctx, v: Vill): Vill | null {
   if (!best && close && v.tribe === 0 && !S.hinted.match) c.emit({ k: 'toast', msg: `A little closer: put ${nameOf(v)} down right beside ${nameOf(close)}` });
   if (!best) return null;
   const fresh = best.id !== v.mate;
-  if (fresh) wed(c, v, best);
+  if (v.tribe === 0) for (const [p, q] of [[v, best], [best, v]] as const) fresh ? meet(c, p, 'match', q.id) : note(S, p, 'match', { who: q.id });
+  if (fresh) wed(c, v, best, true);
   v.keen = best.keen = S.t + B.keenSeconds;
   S.hinted.match = 1;
   v.love = best.love = B.courtSeconds;
-  if (!fresh || S.stat.weds > 3) c.emit({ k: 'toast', msg: fresh ? `${nameOf(v)} and ${nameOf(best)} have fallen in love` : `${nameOf(v)} and ${nameOf(best)} are hoping for a baby` });
+  if (!fresh) c.emit({ k: 'toast', msg: `${nameOf(v)} and ${nameOf(best)} are hoping for a baby` });
   spark(c, v.x, v.y, 'heart', 6);
   return best;
 }
@@ -233,7 +235,7 @@ function birth(c: Ctx, ma: Vill, b: Home): void {
   if (b.tribe !== 0) return;
   S.stat.born++;
   joy(c, b.x + 0.5, b.y + 0.5, 4);
-  if (S.stat.born <= 3) c.emit({ k: 'toast', msg: `A baby! ${nameOf(ma)} has a little ${kid.sex ? 'girl' : 'boy'} called ${nameOf(kid)}` });
+  if (!toldBirth(c, kid, ma, c.who.get(pa)) && S.stat.born <= 3) c.emit({ k: 'toast', msg: `A baby! ${nameOf(ma)} has a little ${kid.sex ? 'girl' : 'boy'} called ${nameOf(kid)}` });
   voice(c, 'grow', b.x + 0.5, b.y + 0.5, ma.id);
   c.emit({ k: 'life', ev: 'born', id: kid.id, x: b.x + 0.5, y: b.y + 0.5 });
 }
@@ -301,16 +303,17 @@ export function passAway(c: Ctx, v: Vill): void {
   const S = c.S, name = nameOf(v), age = Math.floor(years(S, v)), at = v.st === 'pray' && v.spot ? v.spot : (restingPlace(c, v) ?? [v.x, v.y]);
   const was = v.role;
   passOn(c, v);
-  const mate = c.who.get(v.mate), kids = familyOf(S, v).kids.length;
+  const mate = c.who.get(v.mate), kids = familyOf(S, v).kids.length, told = v.tribe === 0 && toldDeath(c, v), did = S.known.find((k) => k.id === v.id)?.did;
+  S.known = S.known.filter((k) => k.id !== v.id);
   if (mate) mate.mate = 0;
   moveOut(c, v);
   c.gone.push(v);
-  S.graves.push({ id: v.id, x: at[0], y: at[1], t: S.t, sex: v.sex, age, kids, tribe: v.tribe, ...(was !== 'settler' && { job: was }), soul: Math.round(feeling(v) * 100) / 100 });
+  S.graves.push({ id: v.id, x: at[0], y: at[1], t: S.t, sex: v.sex, age, kids, tribe: v.tribe, ...(was !== 'settler' && { job: was }), soul: Math.round(feeling(v) * 100) / 100, ...(did?.length && { did }) });
   while (S.graves.length > B.mostGraves) S.graves.shift();
   if (v.tribe !== 0) return;
   S.stat.died++;
   spark(c, v.x, v.y, 'faith', 8);
-  if (S.stat.died <= 3) c.emit({ k: 'toast', msg: `Old ${name} has died, aged ${age}${kids ? `, leaving ${kids} ${kids > 1 ? 'children' : 'child'}` : ''}` });
+  if (!told && S.stat.died <= 3) c.emit({ k: 'toast', msg: `Old ${name} has died, aged ${age}${kids ? `, leaving ${kids} ${kids > 1 ? 'children' : 'child'}` : ''}` });
   c.emit({ k: 'life', ev: 'died', id: v.id, x: v.x, y: v.y });
 }
 
@@ -340,7 +343,7 @@ export function reborn(c: Ctx, v: Vill): void {
   if (v.tribe !== 0) return;
   S.stat.again++;
   spark(c, at[0], at[1], 'spark', 12);
-  if (S.stat.again <= 3) c.emit({ k: 'toast', msg: `Old ${was} has begun again, a baby once more${ma ? ` in ${nameOf(ma)}'s arms` : ''}` });
+  if (!toldAgain(c, v, was, ma) && S.stat.again <= 3) c.emit({ k: 'toast', msg: `Old ${was} has begun again, a baby once more${ma ? ` in ${nameOf(ma)}'s arms` : ''}` });
   c.emit({ k: 'life', ev: 'again', id: v.id, x: at[0], y: at[1] });
 }
 
@@ -412,6 +415,7 @@ export function stepPeople(c: Ctx, dt: number): void {
     if (v.type === 'settler') wand[v.tribe]!++;
   }
   for (const v of aloft(S)) c.who.set(v.id, v);
+  S.known = S.known.filter((k) => c.who.has(k.id));
   for (const b of S.homes) b.pop = at.get(b.id)!.length;
 
   for (const v of S.vills.slice()) {
@@ -446,7 +450,10 @@ export function stepPeople(c: Ctx, dt: number): void {
     if (y >= lastYear(v) && !v.end && v.dizzy <= 0 && S.vills.includes(v)) {
       v.end = B.endSeconds;
       v.spot = v.goal = null;
-      if (RULES.death) c.emit({ k: 'life', ev: 'fading', id: v.id, x: v.x, y: v.y });
+      if (RULES.death) {
+        c.emit({ k: 'life', ev: 'fading', id: v.id, x: v.x, y: v.y });
+        toldFading(c, v);
+      }
       // old couples begin again together
       else if (mate && years(S, mate) >= ELDER + 12) mate.end = v.end;
     }

@@ -1,0 +1,91 @@
+/** The people you know, on screen: their names over their heads close to, and a short list of them by the people row. */
+import { feeling } from '../sim/belief';
+import { ROLE_NAME } from '../sim/defs';
+import { deedLine, recall } from '../sim/known';
+import { ADULT, ELDER, nameOf, years } from '../sim/people';
+import { aloft, type State } from '../sim/world';
+
+export interface KnownRow { id: number; name: string; first: boolean; who: string; line: string; soul: number }
+/** The first six, then those you met, the last one first. */
+export function knownList(S: State): KnownRow[] {
+  const all = [...S.vills, ...aloft(S)];
+  return S.known.slice().sort((a, b) => Number(!!b.first) - Number(!!a.first) || (a.first ? 0 : b.t - a.t)).flatMap((k) => {
+    const v = all.find((o) => o.id === k.id);
+    if (!v) return [];
+    const d = recall(S, v), age = Math.floor(years(S, v));
+    return [{ id: v.id, name: nameOf(v), first: !!k.first, who: `${age}${v.role !== 'settler' ? `, ${ROLE_NAME[v.role]}` : age < ADULT ? ', a child' : age >= ELDER ? ', an elder' : ''}`, line: d ? deedLine(S, v, d) : 'Here since the first day.', soul: feeling(v) }];
+  });
+}
+
+export interface Head { id: number; name: string; /** Just over the head, in screen pixels. */ x: number; y: number; /** From the eye. */ far: number; in: boolean }
+export interface Tag { id: number; name: string; x: number; y: number; a: number }
+const NEAR = 11, GONE = 16, LINE = 18;
+/** Which names to show, how clearly and where: the nearest keep their places, and the others stand above them. */
+export function nameTags(heads: Head[]): Tag[] {
+  const out: (Tag & { w: number })[] = [];
+  for (const h of heads.slice().sort((a, b) => a.far - b.far)) {
+    const a = h.in ? 0 : Math.min(1, Math.max(0, (GONE - h.far) / (GONE - NEAR))), w = 8 + h.name.length * 8;
+    if (a <= 0) continue;
+    let y = h.y;
+    for (let hit = true; hit; ) {
+      hit = false;
+      for (const o of out) if (Math.abs(o.x - h.x) < (o.w + w) / 2 && Math.abs(o.y - y) < LINE) {
+        y = o.y - LINE;
+        hit = true;
+      }
+    }
+    out.push({ id: h.id, name: h.name, x: h.x, y, a, w });
+  }
+  return out;
+}
+
+const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Both of them in the page. */
+export class KnownView {
+  private tags = new Map<number, HTMLElement>();
+  private names = document.getElementById('names')!;
+  private list = document.getElementById('known')!;
+  private row = document.getElementById('hkn')! as HTMLButtonElement;
+  private key = '';
+  constructor(visit: (id: number) => void) {
+    this.row.onclick = () => this.open(!this.shown);
+    this.list.onclick = (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-id]');
+      if (b) visit(Number(b.dataset.id));
+    };
+  }
+  get shown(): boolean {
+    return !this.list.hidden;
+  }
+  open(on: boolean): void {
+    this.list.hidden = !on;
+    this.row.setAttribute('aria-expanded', String(on));
+    this.key = '';
+  }
+  draw(S: State): void {
+    this.row.hidden = !S.known.length;
+    this.row.querySelector('b')!.textContent = String(S.known.length);
+    if (!S.known.length) this.open(false);
+    if (!this.shown) return;
+    const html = knownList(S).map((o) => `<button data-id="${o.id}" class="${o.soul > 0.12 ? 'glad' : o.soul < -0.12 ? 'dread' : ''}"><b>${esc(o.name)}</b><span>${o.who}</span><i>${esc(o.line)}</i></button>`).join('');
+    if (html !== this.key) this.list.innerHTML = this.key = html;
+  }
+  float(heads: Head[]): void {
+    const now = nameTags(heads);
+    for (const t of now) {
+      let el = this.tags.get(t.id);
+      if (!el) {
+        el = this.names.appendChild(document.createElement('span'));
+        el.textContent = t.name;
+        this.tags.set(t.id, el);
+      }
+      el.style.opacity = t.a.toFixed(2);
+      el.style.transform = `translate(${t.x.toFixed(1)}px,${t.y.toFixed(1)}px) translate(-50%,-100%)`;
+    }
+    for (const [id, el] of this.tags) if (!now.some((t) => t.id === id)) {
+      el.remove();
+      this.tags.delete(id);
+    }
+  }
+}

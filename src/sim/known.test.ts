@@ -1,0 +1,225 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { BALANCE, RULES } from './balance';
+import { deedLine, knownOf, meet, recall } from './known';
+import { bornAgo, lastYear, nameOf, passAway, stepPeople, wed } from './people';
+import { deserialize, serialize } from './save';
+import { Sim } from './sim';
+import { grabVillager, mkV, newHome, placeStruct } from './village';
+import { emptyState } from './worldgen';
+import { TICK, type Vill } from './world';
+
+function village(): Sim {
+  const S = emptyState(4);
+  S.h.fill(2);
+  const sim = new Sim(S);
+  placeStruct(sim, 'hearth', 60, 60, 1);
+  S.food = S.wood = 300;
+  S.newIn = 1e9;
+  sim.drain();
+  return sim;
+}
+const run = (sim: Sim, seconds: number) => {
+  for (let i = 0; i < seconds / TICK; i++) sim.tick();
+};
+/** Somebody new out on the grass. */
+const person = (sim: Sim, sex: 0 | 1, x = 64, y = 64, age = 24): Vill => {
+  const v = mkV(sim, 'settler', x, y, { sex, born: bornAgo(sim.S, age) });
+  sim.S.vills.push(v);
+  return v;
+};
+const carry = (sim: Sim, v: Vill, x: number, y: number, thrown = false): void => {
+  expect(grabVillager(sim, v)).toBe(true);
+  sim.drop(x, y, thrown);
+};
+/** What was said about people you know, and where a click on it goes. */
+const told = (sim: Sim) => sim.drain().flatMap((e) => (e.k === 'toast' && e.who ? [e] : []));
+const kinds = (sim: Sim, v: Vill) => knownOf(sim.S, v.id)?.did.map((d) => d.k) ?? null;
+
+afterEach(() => {
+  RULES.death = true;
+});
+
+describe('who you know', () => {
+  it('a new world starts with its first six known, and they stay known however many you meet', () => {
+    const sim = Sim.newWorld(5), S = sim.S, six = S.vills.filter((v) => !v.tribe);
+    expect(S.known.map((k) => k.id).sort()).toEqual(six.map((v) => v.id).sort());
+    for (let i = 0; i < 10; i++) meet(sim, person(sim, 0), 'carried');
+    expect(six.every((v) => knownOf(S, v.id)?.first)).toBe(true);
+    expect(S.known).toHaveLength(12);
+  });
+  it('you remember the six you met last, and meeting somebody again keeps them', () => {
+    const sim = village(), all = Array.from({ length: 7 }, () => person(sim, 0));
+    all.slice(0, 6).forEach((v) => (sim.S.t++, meet(sim, v, 'carried')));
+    sim.S.t++;
+    meet(sim, all[0]!, 'carried');
+    sim.S.t++;
+    meet(sim, all[6]!, 'carried');
+    expect(all.map((v) => !!knownOf(sim.S, v.id))).toEqual([true, false, true, true, true, true, true]);
+  });
+  it('a hand that carries somebody meets them; a handful of people, or the creature\'s mischief, is no meeting', () => {
+    const sim = village(), a = person(sim, 0), b = person(sim, 1, 70, 70), d = person(sim, 1, 80, 80);
+    carry(sim, a, 66, 66);
+    expect(kinds(sim, a)).toEqual(['carried']);
+    sim.S.flying.push({ k: 'v', v: b, lot: 3 });
+    sim.S.vills.splice(sim.S.vills.indexOf(b), 1);
+    sim.landed(sim.S.flying[0]!, 72, 72, false);
+    expect(kinds(sim, b)).toBeNull();
+    sim.S.vills.splice(sim.S.vills.indexOf(d), 1);
+    sim.landed({ k: 'v', v: d }, 82, 82, true, true);
+    expect(kinds(sim, d)).toBeNull();
+  });
+  it('a Red villager is only known once they are one of yours', () => {
+    const sim = village(), v = person(sim, 0, 100, 100);
+    v.tribe = 1;
+    meet(sim, v, 'carried');
+    expect(knownOf(sim.S, v.id)).toBeUndefined();
+  });
+});
+
+describe('what you once did for them', () => {
+  it('remembers a match for both, a throw, a trade and a new home', () => {
+    const sim = village(), a = person(sim, 0), b = person(sim, 1, 66, 66), t = person(sim, 0, 75, 60), w = person(sim, 0, 50, 60), m = person(sim, 0, 52, 52);
+    carry(sim, a, 66.3, 66);
+    expect(kinds(sim, a)).toContain('match');
+    expect(kinds(sim, b)).toContain('match');
+    carry(sim, t, 78, 60, true);
+    expect(kinds(sim, t)).toEqual(['thrown']);
+    const camp = placeStruct(sim, 'lumber', 44, 60, 1);
+    carry(sim, w, camp.x + 1, camp.y + 1);
+    expect(kinds(sim, w)).toContain('work');
+    const h = newHome(sim, 52, 70, 0);
+    h.lv = 3;
+    carry(sim, m, h.x + 0.5, h.y + 0.5);
+    expect(kinds(sim, m)).toContain('home');
+  });
+  it('a feast for a house is remembered by whoever you know in it, and meets nobody new', () => {
+    const sim = village(), h = newHome(sim, 70, 60, 2), [p, q] = sim.S.vills.filter((v) => v.home === h.id) as [Vill, Vill];
+    meet(sim, p, 'carried');
+    sim.landed({ k: 'food', n: 20 }, h.x + 0.5, h.y + 0.5, false);
+    expect(kinds(sim, p)).toEqual(['carried', 'fed']);
+    expect(kinds(sim, q)).toBeNull();
+  });
+  it('keeps one deed of each kind, the newest', () => {
+    const sim = village(), v = person(sim, 0);
+    meet(sim, v, 'carried');
+    sim.S.t = 50;
+    meet(sim, v, 'thrown');
+    sim.S.t = 90;
+    meet(sim, v, 'carried');
+    expect(knownOf(sim.S, v.id)!.did).toEqual([{ k: 'thrown', t: 50 }, { k: 'carried', t: 90 }]);
+  });
+  it('recalls the deed that matters most, and a match only while it still holds', () => {
+    const sim = village(), a = person(sim, 0), b = person(sim, 1);
+    meet(sim, a, 'carried');
+    expect(recall(sim.S, a)!.k).toBe('carried');
+    meet(sim, a, 'match', b.id);
+    wed(sim, a, b);
+    expect(recall(sim.S, a)!.k).toBe('match');
+    a.mate = 0;
+    expect(recall(sim.S, a, true)!.k).toBe('carried');
+    expect(recall(sim.S, person(sim, 0))).toBeNull();
+  });
+  it('has words for every deed, and none of them is empty or unfinished', () => {
+    const sim = village(), v = person(sim, 1), o = person(sim, 0);
+    for (const k of ['match', 'pit', 'heal', 'thrown', 'fed', 'work', 'home', 'carried'] as const) {
+      const line = deedLine(sim.S, v, { k, t: 0, who: o.id, ...(k === 'work' && { role: 'farmer' as const }) });
+      expect(line, k).toMatch(/^[A-Z].+\.$/);
+      expect(line, k).not.toMatch(/undefined|null|NaN/);
+    }
+  });
+});
+
+describe('their news', () => {
+  it('a child of somebody you know is told, with the match you made, and a click finds them', () => {
+    const sim = village(), h = newHome(sim, 70, 60, 2), [p, q] = sim.S.vills.filter((v) => v.home === h.id) as [Vill, Vill], ma = p.sex ? p : q, pa = p.sex ? q : p;
+    sim.S.stat.born = 40; // (long after births stopped being news)
+    meet(sim, ma, 'match', pa.id);
+    meet(sim, pa, 'match', ma.id);
+    ma.baby = 0.5;
+    sim.drain();
+    run(sim, 2);
+    const kid = sim.S.vills.find((v) => v.ma === ma.id)!, news = told(sim);
+    expect(news).toHaveLength(1); // (once, though you know them both)
+    expect(news[0]!.msg).toContain(nameOf(kid));
+    expect(news[0]!.msg).toContain(nameOf(ma));
+    expect(news[0]!.msg).toMatch(/You/);
+    expect(news[0]!.who).toBe(ma.id);
+    expect(news[0]!.big).toBe(true);
+  });
+  it('strangers have their children unannounced', () => {
+    const sim = village(), h = newHome(sim, 70, 60, 2), ma = sim.S.vills.find((v) => v.home === h.id && v.sex)!;
+    sim.S.stat.born = 40;
+    ma.baby = 0.5;
+    sim.drain();
+    run(sim, 2);
+    expect(sim.S.stat.born).toBe(41);
+    expect(told(sim)).toHaveLength(0);
+  });
+  it('a couple, the last walk and the death are told once each, and the first few are not said twice', () => {
+    const sim = village(), a = person(sim, 0), b = person(sim, 1);
+    meet(sim, a, 'thrown');
+    sim.drain();
+    wed(sim, a, b);
+    let all = sim.drain().filter((e) => e.k === 'toast');
+    expect(all).toHaveLength(1);
+    expect(all[0]!.msg).toMatch(/You threw/);
+    a.born = bornAgo(sim.S, lastYear(a) + 0.1);
+    stepPeople(sim, 1);
+    expect(told(sim).map((e) => e.who)).toEqual([a.id]);
+    sim.S.vills.splice(sim.S.vills.indexOf(a), 1);
+    passAway(sim, a);
+    all = sim.drain().filter((e) => e.k === 'toast');
+    expect(all).toHaveLength(1);
+    expect(all[0]!.msg).toContain(nameOf(a));
+    expect(knownOf(sim.S, a.id)).toBeUndefined();
+    expect(sim.S.graves.at(-1)!.did).toMatchObject([{ k: 'thrown' }]);
+  });
+  it('the death of a husband, a mother or a child is news of the one you know', () => {
+    const sim = village(), a = person(sim, 1), b = person(sim, 0);
+    wed(sim, a, b);
+    meet(sim, a, 'fed');
+    sim.S.stat.died = 20;
+    sim.drain();
+    sim.S.vills.splice(sim.S.vills.indexOf(b), 1);
+    passAway(sim, b);
+    const news = told(sim);
+    expect(news).toHaveLength(1);
+    expect(news[0]!.who).toBe(a.id);
+    expect(news[0]!.msg).toContain(nameOf(a));
+    expect(news[0]!.msg).toContain(nameOf(b));
+    expect(news[0]!.msg).toMatch(/husband/);
+  });
+  it('with death off, somebody you know who begins again is still known', () => {
+    RULES.death = false;
+    const sim = village(), a = person(sim, 1, 62, 62);
+    newHome(sim, 70, 60, 2);
+    meet(sim, a, 'heal');
+    sim.S.stat.again = 9;
+    a.born = bornAgo(sim.S, lastYear(a) + 0.1);
+    sim.drain();
+    run(sim, BALANCE.endSeconds + 30);
+    expect(a.lives).toBe(1);
+    expect(knownOf(sim.S, a.id)).toBeTruthy();
+    expect(told(sim).some((e) => /again/.test(e.msg))).toBe(true);
+  });
+});
+
+describe('saves', () => {
+  it('who you know comes back with the world, and an older world starts by knowing nobody', () => {
+    const sim = Sim.newWorld(5), v = sim.S.vills[0]!;
+    meet(sim, v, 'heal');
+    const back = new Sim(deserialize(serialize(sim.S))!);
+    expect(back.S.known).toEqual(sim.S.known);
+    const o = JSON.parse(serialize(sim.S)) as Record<string, unknown>;
+    delete o.known;
+    const old = new Sim(deserialize(JSON.stringify(o))!);
+    expect(old.S.known).toEqual([]);
+  });
+  it('whoever is gone from the village is forgotten', () => {
+    const sim = village(), v = person(sim, 0);
+    meet(sim, v, 'carried');
+    sim.S.vills.splice(sim.S.vills.indexOf(v), 1);
+    run(sim, 2);
+    expect(sim.S.known).toHaveLength(0);
+  });
+});

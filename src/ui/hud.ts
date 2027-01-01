@@ -48,6 +48,8 @@ export interface UiHandlers {
   helpClosed(): void;
   /** Fly back to our own village. */
   goHome(): void;
+  /** Fly to somebody you know. */
+  visit(id: number): void;
   /** Keep the world in a file (there is no room to save it). */
   toFile(): void;
   toggleSound(): boolean;
@@ -70,6 +72,7 @@ export class Ui {
   private toastOn = false;
   private toastT: ReturnType<typeof setTimeout> | undefined;
   private toastAt = 0;
+  private toastWho: number | undefined;
   private hudT = 0;
 
   private descT = 0;
@@ -109,6 +112,7 @@ export class Ui {
     $('quest').onclick = () => $('quest').classList.toggle('open');
     $('bStart').onclick = () => this.toggleHelp(false);
     $('folk').onclick = () => this.h.goHome();
+    $('toast').onclick = () => this.toastWho && this.h.visit(this.toastWho);
     $('bUnsaved').onclick = () => this.h.toFile();
     // a round button pressed with the mouse gives the keyboard back to the game, or Space would press it again
     for (const id of ['left', 'right', 'dock', 'unsaved']) $(id).addEventListener('click', (e) => e.detail > 0 && (document.activeElement as HTMLElement | null)?.blur());
@@ -419,17 +423,18 @@ export class Ui {
     el.style.top = Math.max(8, y / z - 80) + 'px';
   }
 
-  toast(m: string, big = false): void {
+  /** `who`: somebody it is about; a click on the line goes to them. */
+  toast(m: string, big = false, who?: number): void {
     // the same news with new numbers replaces the old, so pouring an armful doesn't queue up a dozen lines
     if (this.toastOn && $('toast').classList.contains('show') && same($('toast').textContent, m)) return void ($('toast').textContent = m);
-    this.news.add(m, big);
+    this.news.add(m, big, who);
     if (!this.toastOn) this.nextToast();
   }
 
   /** Say why something the player just did can't be done. It doesn't wait for the news to finish: an answer that comes ten seconds later is none. */
   answer(m: string): void {
     const el = $('toast'), was = el.textContent;
-    if (this.toastOn && el.classList.contains('show') && was && was !== m && performance.now() - this.toastAt < 1300) this.news.first(was); // (hardly read yet)
+    if (this.toastOn && el.classList.contains('show') && was && was !== m && performance.now() - this.toastAt < 1300) this.news.first(was, this.toastWho); // (hardly read yet)
     this.news.first(m);
     clearTimeout(this.toastT);
     this.nextToast();
@@ -437,7 +442,9 @@ export class Ui {
 
   private nextToast(): void {
     const el = $('toast');
-    const m = this.news.next();
+    const line = this.news.next(), m = line?.m;
+    this.toastWho = line?.who;
+    el.classList.toggle('go', !!line?.who);
     if (m === undefined) {
       this.toastOn = false;
       el.classList.remove('show');
@@ -450,7 +457,7 @@ export class Ui {
     this.toastT = setTimeout(() => {
       el.classList.remove('show');
       this.toastT = setTimeout(() => this.nextToast(), 380);
-    }, 2600);
+    }, line?.who ? 5200 : 2600);
   }
 
   /**

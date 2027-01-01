@@ -23,7 +23,8 @@ export type SimEvent =
   | { k: 'wreck'; x: number; y: number }
   | { k: 'season'; season: number }
   /** `big`: news that must be seen, however much else is waiting to be said. */
-  | { k: 'toast'; msg: string; big?: true }
+  /** `who`: it is about somebody you know, and a click on it goes to them. */
+  | { k: 'toast'; msg: string; big?: true; who?: number }
   | { k: 'sfx'; id: string }
   | { k: 'spark'; x: number; y: number; kind: SparkKind; n: number }
   /** The pet took a lesson: it will do this more (good) or less. */

@@ -15,6 +15,7 @@ import { bathe, intoPit, nearest, poolside, wellside } from './comfort';
 import { mark } from './land';
 import { canGrow, faceHome, homeAtWork, workOn, workside } from './homes';
 import { byStore, hungry } from './hunger';
+import { knownOf, meet, note } from './known';
 import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn, moveOut, nameOf, passAway, reborn, restingPlace, reunion, settleIn, years } from './people';
 import { freeTile } from './gather';
 import { bringIn, stepFarmer } from './fields';
@@ -953,12 +954,15 @@ function greet(c: Ctx, v: Vill, dt: number): boolean {
   const B = BALANCE.hail, at = c.handGround;
   if (v.hail < 0) v.hail = Math.min(0, v.hail + dt);
   if (v.hail > 0) {
-    if ((v.hail -= dt) <= 0) v.hail = -B.every;
+    if ((v.hail -= dt) <= 0) v.hail = -(knownOf(c.S, v.id) ? BALANCE.known.every : B.every);
     v.mv = false;
     if (at) v.face = Math.atan2(wd(v.y, at[1]), wd(v.x, at[0]));
     return true;
   }
-  if (!at || v.hail < 0 || v.tribe !== 0 || v.type === 'worker' || v.st === 'pray' || v.st === 'work' || v.grief > 0 || v.rush || v.carry || v.love > 0 || c.S.fest > 0 || Math.abs(feeling(v)) < 0.12 || tdist(v.x, v.y, at[0], at[1]) > B.near) return false;
+  if (!at || v.hail < 0 || v.tribe !== 0 || v.type === 'worker' || v.st === 'pray' || v.st === 'work' || v.grief > 0 || v.rush || v.carry || v.love > 0 || c.S.fest > 0) return false;
+  // (those you know by name greet you from further off, whatever they think of you)
+  const d = tdist(v.x, v.y, at[0], at[1]);
+  if (d > BALANCE.known.near || ((d > B.near || Math.abs(feeling(v)) < 0.12) && !knownOf(c.S, v.id))) return false;
   v.hail = feeling(v) < 0 ? B.bow : B.seconds;
   return true;
 }
@@ -1294,6 +1298,7 @@ function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number):
       else {
         home.grow = Math.min(3, home.grow + n * BALANCE.foodGrow);
         home.fed = Math.max(home.fed ?? 0, S.t) + BALANCE.hunger.fed * share;
+        for (const v of S.vills) if (v.home === home.id) note(S, v, 'fed');
       }
       awe(c, 'gift', x, y, 7, BALANCE.awe.gift, 1, share);
       if (!red) mark(c, x, y, 2, 1, BALANCE.land.mark * share);
@@ -1390,6 +1395,7 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
       toast(c, 'Put Red villagers down inside your own land to win them over');
     }
   }
+  if (!quiet && !some) meet(c, v, thrown ? 'thrown' : 'carried');
   const pit = v.tribe === 0 && !quiet ? nearStruct(S, x, y, 1.3, 0) : null;
   if (pit?.k === 'pit' && pit.prog >= 1 && intoPit(c, v, pit, say)) return;
   if (!quiet && v.tribe === 0) {
@@ -1419,6 +1425,7 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
       v.role = def.role;
       v.job = s.id;
       v.dizzy = Math.min(v.dizzy, 0.5);
+      note(S, v, 'work', { role: def.role });
       say(`${nameOf(v)} is now a ${ROLE_NAME[def.role]}`);
       sfx(c, 'settle');
       voice(c, 'job', x, y, v.id);
@@ -1426,8 +1433,9 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
     } else say(`${def.name} is full (${def.cap} workers)`);
   } else {
     const b = c.bmap[t];
-    const there = b && b.kind === 'home' && b.tribe === v.tribe && !thrown ? settleIn(c, v, b) : 'full';
+    const was = v.home, there = b && b.kind === 'home' && b.tribe === v.tribe && !thrown ? settleIn(c, v, b) : 'full';
     if (there === 'in') {
+      if (was !== v.home) note(S, v, 'home');
       v.in = v.type === 'resident';
       v.dizzy = 0;
       spark(c, x, y, 'heart', 1);

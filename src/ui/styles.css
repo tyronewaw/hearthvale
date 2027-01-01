@@ -74,6 +74,17 @@ b{font-weight:700}
 #folk .meter{margin:5px 0 6px}
 #folk .opt{font-size:14px;color:var(--mist);white-space:normal;text-wrap:balance}
 #hrr{display:flex;justify-content:space-between;align-items:center;width:100%;margin-top:11px;padding:5px 10px;border-radius:6px;font-size:15px;background:rgba(217,100,74,.2);box-shadow:inset 3px 0 0 var(--madder)}
+#hkn{display:flex;justify-content:space-between;align-items:center;width:100%;margin-top:9px;padding:5px 10px;border-radius:6px;font-size:15px;background:rgba(238,174,63,.14);box-shadow:inset 3px 0 0 var(--ochre)}
+#hkn[hidden],#known[hidden]{display:none}
+#hkn:hover,#hkn[aria-expanded=true]{background:rgba(238,174,63,.28)}
+#known{max-height:min(38vh,330px);overflow-y:auto;margin-top:5px;scrollbar-width:thin;scrollbar-color:var(--ochre) transparent}
+#known button{display:block;width:100%;text-align:left;padding:5px 8px 6px 10px;border-radius:5px;box-shadow:none;background:none;line-height:1.2}
+#known button:hover{background:rgba(243,232,208,.12)}
+#known b{font:600 17px/1.1 var(--head);color:var(--bone)}#known .glad b{color:#ffd58a}#known .dread b{color:#f0917b}
+#known span{margin-left:7px;font-size:14px;color:var(--mist)}#known i{display:block;font-size:14px;color:var(--mist)}
+#names{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:1}
+#names span{position:absolute;left:0;top:0;font:600 17px/1 var(--head);color:#fff3d8;white-space:nowrap;text-shadow:0 1px 2px rgba(8,12,28,.95),0 0 7px rgba(8,12,28,.7)}
+#toast.go{cursor:pointer}
 #hrr:hover{background:rgba(217,100,74,.36)}
 #quest{padding:14px 17px 15px;cursor:pointer}
 #quest small{font-size:14px;color:var(--mist);display:block}
@@ -384,7 +395,7 @@ body.m .pc{display:grid;grid-template-columns:74px 1fr;column-gap:12px;padding:9
 .set .seg{margin:0}.set .seg .btn{flex:none}
 #menuPage .set .btn{min-height:34px;padding:4px 14px;font-size:15px;white-space:nowrap}
 .set input{width:210px;accent-color:var(--ochre)}
-body.menued :is(#left,#right,#dock,#toast,#voice,#tip,#lesson,#stats){visibility:hidden!important}
+body.menued :is(#names,#left,#right,#dock,#toast,#voice,#tip,#lesson,#stats){visibility:hidden!important}
 #veil{position:fixed;inset:0;z-index:12;pointer-events:none;opacity:0;background:linear-gradient(#4f8fce,#a9d4ee 72%,#e9dcc0);transition:opacity .3s}
 #veil.on{opacity:1}
 /* it unrolls once as the game opens */

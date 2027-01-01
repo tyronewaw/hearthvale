@@ -110,6 +110,7 @@ export function emptyState(seed: number): State {
     land: new Int8Array(N * N),
     stale: {},
     newIn: BALANCE.newcomersEvery,
+    known: [],
     graves: [],
     yard: [null, null],
     roads: [],

@@ -282,6 +282,21 @@ export interface Stats {
 }
 
 /** Where somebody was laid to rest: who, how old they lived to be, their living children, and when (world seconds). */
+/** Something you did for (or to) somebody you know (sim/known.ts), and when: beside whom you put them, or the trade you gave them. */
+export interface Deed {
+  k: 'match' | 'pit' | 'heal' | 'thrown' | 'fed' | 'work' | 'home' | 'carried';
+  t: number;
+  who?: number;
+  role?: RoleId;
+}
+/** Somebody you know: one of the `first` six, or somebody you have had in your hand, last at `t`. */
+export interface Known {
+  id: number;
+  first?: true;
+  t: number;
+  did: Deed[];
+}
+
 export interface Grave {
   id: number;
   x: number;
@@ -295,6 +310,8 @@ export interface Grave {
   job?: RoleId;
   /** What they felt for you at the end: -1 dread to 1 love (older graves don't say). */
   soul?: number;
+  /** What you once did for them, if you knew them. */
+  did?: Deed[];
 }
 
 export interface Zone {
@@ -417,6 +434,8 @@ export interface State {
   hands: Hands;
   /** Seconds until the next family comes to live here. */
   newIn: number;
+  /** The people you know, twelve at the most (sim/known.ts). */
+  known: Known[];
   /** Graves, oldest first, and each tribe's burial ground (chosen when it is first needed). */
   graves: Grave[];
   yard: ([number, number] | null)[];

@@ -7,6 +7,8 @@ import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, isMiracle, type Mirac
 import { graveAt } from './render/graves';
 import { doorstep } from './ui/doorstep';
 import { epitaph } from './ui/epitaph';
+import { KnownView } from './ui/known';
+import { deedLine, foremost, recall as recallDeed } from './sim/known';
 import { BALANCE, RULES } from './sim/balance';
 import type { State } from './sim/world';
 import { GO } from './planet-size';
@@ -291,6 +293,8 @@ let paused = false;
 let speed = 1;
 let acc = 0;
 
+const people = new KnownView((id) => visit(id));
+let naming = recall('hearthvale-names', 'on') === 'on';
 const ui = new Ui({
   pickTool,
   pickStruct: (k) => {
@@ -315,6 +319,7 @@ const ui = new Ui({
     sim.metRival();
   },
   goHome: () => goHome(),
+  visit: (id) => visit(id),
   toFile: () => void toFile(stash ?? serialize(sim.S)).catch(() => ui.toast('The file could not be made')),
   helpClosed: () => {
     if (!sim.S.pet && !menu.mode && !params.has('nopet')) petCard.openChoose();
@@ -1596,6 +1601,29 @@ function goHome(): void {
   rig.flyTo(x, y, Math.min(rig.zoom, 0.35));
 }
 
+/** Somebody in the village, in the hand, in the air or down the Pit. */
+const whoIs = (id: number): Vill | undefined => [...sim.S.vills, ...aloft(sim.S)].find((v) => v.id === id);
+/** To somebody you know, near enough to see their face, or to their grave. */
+function visit(id: number): void {
+  const at = whoIs(id) ?? sim.S.graves.find((g) => g.id === id);
+  if (at) rig.flyTo(at.x, at.y, Math.min(rig.zoom, 0.13));
+}
+/** Their names stand over the heads of the people you know. */
+const known1 = new Vector3();
+function nameThem(alpha: number): void {
+  if (!naming || stash || menu.mode || !R.draw) return people.float([]);
+  const r = canvas.getBoundingClientRect(), S = sim.S;
+  people.float(S.known.flatMap((k) => {
+    const v = S.vills.find((o) => o.id === k.id);
+    if (!v) return [];
+    const x = rig.fx + wd(rig.fx, v.px + wd(v.px, v.x) * alpha), z = rig.fz + wd(rig.fz, v.py + wd(v.py, v.y) * alpha), y = standY(S, wrap(x), wrap(z)) + (years(S, v) < ADULT ? 0.47 : 0.68) - bendDrop(x, z);
+    known1.set(x, y, z);
+    const far = known1.distanceTo(rig.camera.position);
+    known1.project(rig.camera);
+    return known1.z > 1 || Math.abs(known1.x) > 1.05 || Math.abs(known1.y) > 1.05 ? [] : [{ id: v.id, name: nameOf(v), x: r.left + ((known1.x + 1) / 2) * r.width, y: r.top + ((1 - known1.y) / 2) * r.height, far, in: v.in }];
+  }));
+}
+
 function togglePause(): boolean {
   paused = !paused;
   ui.setPaused(paused);
@@ -1866,6 +1894,7 @@ const menu: Menu = new Menu({
         if (begun && keep && !elsewhere && !params.has('nosave')) try { keepSave(localStorage, S); } catch { /* storage is blocked */ }
       },
     },
+    { id: 'names', group: 'Playing', name: 'Names of people you know', help: 'They stand over their heads when you are close.', choices: ON_OFF, get: () => (naming ? 'on' : 'off'), set: (v) => remember('hearthvale-names', (naming = v === 'on') ? 'on' : 'off') },
     { id: 'border', group: 'Playing', name: 'Borders on the land', help: 'The rows of stones round each tribe’s land. The B key does this too.', choices: ON_OFF, get: () => (R.border.visible ? 'on' : 'off'), set: (v) => { R.border.visible = v === 'on'; remember('hearthvale-border', v); } },
   ],
 });
@@ -1960,10 +1989,11 @@ function aboutVill(v: Vill): string {
   if (v.baby > 0) kin.push('Expecting a baby');
   if (age < ADULT && (f.ma || f.pa)) kin.push(`Child of ${list([f.ma, f.pa].filter((o) => !!o).map((o) => nameOf(o)))}`);
   if (f.kids.length) kin.push(f.kids.length > 4 ? `${f.kids.length} children` : `Children: ${list(f.kids.map(nameOf))}`);
+  const deed = recallDeed(S, v), once = deed && deedLine(S, v, deed);
   // some believe because they love you, and some because they are afraid of you
   const soul = feeling(v);
   const faith = soul > 0.5 ? 'Loves you, and tells everybody so' : soul > 0.12 ? 'Believes in you, and is glad of you' : soul < -0.5 ? 'Believes in you. Has trouble sleeping' : soul < -0.12 ? 'Believes in you, and wishes otherwise' : v.bel < 25 ? 'Hardly believes in you' : v.bel < 45 ? 'Half believes in you' : v.bel < 65 ? 'Believes in you' : v.bel < 85 ? 'Believes in you deeply' : 'Would follow you anywhere';
-  return `<b>${nameOf(v)}</b>, ${age}${what ? `, ${what}` : ''}${kin.length ? `<br>${kin.join('<br>')}` : ''}<br><i>${v.end ? (RULES.death ? 'A long life is nearly over' : 'Going to the Hearth to begin again') : faith}</i>`;
+  return `<b>${nameOf(v)}</b>, ${age}${what ? `, ${what}` : ''}${kin.length ? `<br>${kin.join('<br>')}` : ''}${once ? `<br>${once}` : ''}<br><i>${v.end ? (RULES.death ? 'A long life is nearly over' : 'Going to the Hearth to begin again') : faith}</i>`;
 }
 
 /** How a home is getting on towards the next size, and what it still needs. */
@@ -2032,7 +2062,7 @@ function tooltip(): string | null {
     return `<b class="warn">${BROKEN}${whose}</b>${n ? `<br>${n === 1 ? 'One person lives' : `${n} people live`} here` : ''}${doom.n > 1 ? `<br>And ${doom.n - 1} more beside it` : ''}<br><i>It will not stand if you do this</i>`;
   }
   const g = graveAt(S, hit.x, hit.z);
-  if (g) return `<b>${nameOf(g)}, ${g.age}</b><br>${[g.job && g.job !== 'settler' ? cap(ROLE_NAME[g.job]) : '', g.kids ? `${g.kids > 1 ? cap(count(g.kids)) : 'One'} ${g.kids > 1 ? 'children' : 'child'}` : 'No children'].filter(Boolean).join('. ')}.<br><i>${epitaph(g)}</i>`;
+  if (g) return `<b>${nameOf(g)}, ${g.age}</b><br>${[g.job && g.job !== 'settler' ? cap(ROLE_NAME[g.job]) : '', g.kids ? `${g.kids > 1 ? cap(count(g.kids)) : 'One'} ${g.kids > 1 ? 'children' : 'child'}` : 'No children'].filter(Boolean).join('. ')}.${g.did ? `<br>${deedLine(S, g, foremost(g.did)!)}` : ''}<br><i>${epitaph(g)}</i>`;
   // what is drawn there, roof and all, before whatever stands on the land behind it
   const b = (tool === 'hand' && pickBuilding(ptr.x, ptr.y)) || sim.bmap[idx(hit.tx, hit.tz)];
   if (b?.kind === 'home' && b.tribe === 1) {
@@ -2167,7 +2197,7 @@ function frame(now: number): void {
       // (a refusal comes with its own sound, and is said at once)
       const next = news[i + 1];
       if (next?.k === 'sfx' && next.id === 'no') ui.answer(e.msg);
-      else ui.toast(e.msg, e.big);
+      else ui.toast(e.msg, e.big, e.who);
     }
     else if (e.k === 'sfx') audio.sfx(e.id);
     else if (e.k === 'strike') audio.strike(e.what, nearness(e.x, e.y));
@@ -2265,6 +2295,8 @@ function frame(now: number): void {
   }
   for (const q of R.wonders.quake.splice(0)) rig.shake(q.k * nearness(q.x, q.z));
   ui.hud(sim.S, rdt);
+  nameThem(paused ? 1 : Math.min(1, acc / TICK));
+  if (frameNo % 15 === 0) people.draw(sim.S);
   showLesson(rdt);
   if (!stash) {
     conscience.update(rdt);

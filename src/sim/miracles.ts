@@ -12,6 +12,7 @@ import { festival } from './blessings';
 import { MIRACLES, TOOL, TOOLS, type MiracleId, type ToolId } from './defs';
 import type { Strike as StrikeKind } from './events';
 import { grow, reap } from './fields';
+import { note } from './known';
 import { mark } from './land';
 import { lately, nudgeNature } from './nature';
 import { TRICKS, watchLearn, type PetCtx, type Trick } from './pet';
@@ -415,7 +416,10 @@ export function stepPour(c: PetCtx, P: Pour, dt: number, pay: (n: number) => boo
     // (where it lingers, it spreads)
     for (const [x, y] of spots) water(c, x, y, M.water.pourR * big, 0.35);
   } else if (id === 'heal') {
-    if (still) heal(c, P.x, P.y, M.heal.pourR * big, 0.5 / whole * 2);
+    if (still) {
+      heal(c, P.x, P.y, M.heal.pourR * big, 0.5 / whole * 2);
+      for (const v of about(S, P.x, P.y, M.heal.pourR * big)) note(S, v, 'heal');
+    }
   } else if (id === 'fire') {
     for (const [x, y] of spots) light(c, x, y);
     if (still && !k) {
@@ -489,6 +493,7 @@ export function burst(c: PetCtx, id: MiracleId, x: number, y: number, vx: number
   } else if (id === 'heal') {
     const r = M.heal.throwR * big;
     heal(c, x, y, r, 1.5);
+    for (const v of about(S, x, y, r)) note(S, v, 'heal');
     strike(c, 'heal', x, y, r);
     told(c, id, x, y, r, 1, 1);
     marvel(c, x, y, r);
