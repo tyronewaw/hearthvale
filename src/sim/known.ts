@@ -8,9 +8,11 @@ import { feeling } from './belief';
 import { familyOf, nameOf, TODDLER, years } from './people';
 import { hash2 } from './rng';
 import { doorOf, stepOut, type Ctx } from './village';
-import { aloft, nightF, tdist, wrap, type Deed, type Known, type State, type Vill } from './world';
+import { aloft, tdist, wd, wrap, type Deed, type Known, type State, type Vill } from './world';
 
 const K = BALANCE.known;
+/** As near as two people can stand without being in each other, in tiles. */
+const ELBOW = 0.35;
 /** What is worth telling first. */
 const RANK: Deed['k'][] = ['match', 'pit', 'heal', 'thrown', 'fed', 'work', 'home', 'carried'];
 
@@ -130,14 +132,14 @@ export function toldAgain(c: Ctx, v: Vill, was: string, ma: Vill | null): boolea
 }
 
 /**
- * You go to see somebody you know. By day they come to the door and greet you. If there is a newborn, both parents come out,
- * and she holds it up to you, unless she is afraid of you. At night they sleep on, and nobody is called from anything that matters more.
+ * You go to see somebody you know. They come to the door and greet you, out of their beds too. If there is a newborn, both parents come out,
+ * and she holds it up to you, unless she is afraid of you. Nobody is called from anything that matters more.
  */
 export function visited(c: Ctx, id: number): void {
   const S = c.S, by = (i: number) => S.vills.find((o) => o.id === i), v = by(id);
   if (!v || v.tribe !== 0 || !knownOf(S, id)) return;
   const little = S.vills.filter((k) => (k.ma === id || k.pa === id) && years(S, k) < TODDLER).sort((a, b) => b.born - a.born)[0], ma = little && by(little.ma);
-  const come = (ma && ma.home === v.home ? [ma, by(little.pa)] : [v]).filter((o): o is Vill => !!o && o.type === 'resident' && o.home === v.home && !o.end && !o.vigil && o.grief <= 0 && !o.rush && o.dizzy <= 0 && (!o.in || nightF(S.t) <= 0.35));
+  const come = (ma && ma.home === v.home ? [ma, by(little.pa)] : [v]).filter((o): o is Vill => !!o && (o.type === 'resident' || (o.type === 'worker' && o.in)) && o.home === v.home && !o.end && !o.vigil && o.grief <= 0 && !o.rush && o.dizzy <= 0);
   come.forEach((o, i) => {
     const b = S.homes.find((h) => h.id === o.home);
     if (o.in && b) {
@@ -156,4 +158,13 @@ export function visited(c: Ctx, id: number): void {
       if (feeling(o) > -0.15) o.lift = S.t + K.greet;
     }
   });
+  // (whoever stood on that spot makes room)
+  for (const o of S.vills) {
+    if (o.in || come.includes(o)) continue;
+    const on = come.find((m) => !m.in && tdist(o.x, o.y, m.x, m.y) < ELBOW);
+    if (!on) continue;
+    const b = S.homes.find((h) => h.id === on.home), [dx, dy] = b ? doorOf(b) : [0, 1], side = wd(on.x, o.x) * dy - wd(on.y, o.y) * dx >= 0 ? 1 : -1, far = 0.19 * 2 + ELBOW;
+    [o.x, o.y] = [wrap(on.x + dy * side * far), wrap(on.y - dx * side * far)];
+    [o.px, o.py] = [o.tx, o.ty] = [o.x, o.y];
+  }
 }

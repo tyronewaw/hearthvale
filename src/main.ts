@@ -7,7 +7,7 @@ import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, isMiracle, type Mirac
 import { graveUnder } from './render/graves';
 import { doorstep } from './ui/doorstep';
 import { epitaph } from './ui/epitaph';
-import { KnownView } from './ui/known';
+import { greeting, KnownView } from './ui/known';
 import { deedLine, foremost, recall as recallDeed } from './sim/known';
 import { BALANCE, RULES } from './sim/balance';
 import type { State } from './sim/world';
@@ -1613,12 +1613,13 @@ function visit(id: number): void {
   rig.flyTo(at.x, at.y, zoom);
   sought = { id, t: 8, looks: 3, x: NaN, z: 0 };
   // (from a side where no roof hides them)
-  goRound(at, who ? (indoors(who)?.up ?? CHEST) : 0.2, zoom);
+  const by = who?.mate && !who.in ? whoIs(who.mate) : undefined;
+  goRound(at, who ? (indoors(who)?.up ?? CHEST) : 0.2, zoom, by && !by.in && tdist(at.x, at.y, by.x, by.y) < 1 ? by : undefined);
 }
 /** How high somebody's chest is: if a roof hides that, a head showing over it is no use to anyone. */
 const CHEST = 0.34;
-/** Swing the view round (at, `up` above the ground) until nothing hides it: the least turn that will do. */
-function goRound(at: { x: number; y: number }, up: number, zoom = rig.zoom): void {
+/** Swing the view round (at, `up` above the ground) until nothing hides it: the least turn that will do, and one that shows `beside` beside them, not behind. */
+function goRound(at: { x: number; y: number }, up: number, zoom = rig.zoom, beside?: { x: number; y: number }): void {
   const was = rig.zoom;
   rig.zoom = zoom;
   const d = rig.dist, p = rig.pitch, x = rig.fx + wd(rig.fx, at.x), z = rig.fz + wd(rig.fz, at.y), y = standY(sim.S, at.x, at.y) + up - bendDrop(x, z);
@@ -1629,7 +1630,9 @@ function goRound(at: { x: number; y: number }, up: number, zoom = rig.zoom): voi
     sightline.origin.set(x + Math.sin(yaw) * Math.cos(p) * d, y + Math.sin(p) * d, z + Math.cos(yaw) * Math.cos(p) * d);
     return !hidden(d);
   };
-  const by = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.4, -2.4, Math.PI].find(clear) ?? 0;
+  const ways = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.4, -2.4, Math.PI].filter(clear);
+  const apart = (by: number): number => beside ? Math.abs(wd(at.x, beside.x) * Math.cos(rig.yaw + by) - wd(at.y, beside.y) * Math.sin(rig.yaw + by)) : 1;
+  const by = ways.find((w) => apart(w) > 0.24) ?? ways.sort((p, q) => apart(q) - apart(p))[0] ?? 0;
   turning = by ? { by, done: 0 } : null;
 }
 /** The one you came to see: their name shows, and they are lit, for a moment after you arrive. */
@@ -1689,12 +1692,22 @@ function leanIn(rdt: number): void {
   const to = Math.max(0, Math.min(1, lean + (close ? rdt / 1.6 : -rdt / 1.1)));
   if (to === lean) return;
   lean = to;
-  rig.camera.fov = LENS * (1 - 0.42 * lean * lean * (3 - 2 * lean));
+  const k = lean * lean * (3 - 2 * lean), w = innerWidth, h = innerHeight;
+  rig.camera.fov = LENS * (1 - 0.55 * k);
+  // (and a little down, or the toolbar hides their feet and a roof fills the picture)
+  if (k) rig.camera.setViewOffset(w, h, 0, 0.13 * h * k, w, h);
+  else rig.camera.clearViewOffset();
   rig.camera.updateProjectionMatrix();
 }
 /** Who stands behind a house, as it looked when last asked (one person a frame, turn by turn). */
 const behind = new Map<number, boolean>();
 let asking = 0;
+/** Would a name here lie under the panels on the left? (Measured now and then: they hardly ever change.) */
+let panels: DOMRect[] = [];
+function underPanel(x: number, y: number): boolean {
+  if (asking % 40 === 0 || !panels.length) panels = [...document.querySelectorAll('#left > *')].map((e) => e.getBoundingClientRect());
+  return panels.some((b) => b.width > 0 && x > b.left - 20 && x < b.right + 20 && y > b.top && y - 18 < b.bottom);
+}
 /** The names of the people you know stand over their heads, where they were just drawn (which is not quite where the game has them: nobody is drawn inside a wall). */
 function nameThem(rdt: number): void {
   if (!naming || stash || menu.mode) return people.float([]);
@@ -1714,9 +1727,10 @@ function nameThem(rdt: number): void {
       sightline.origin.copy(rig.camera.position);
       behind.set(k.id, hidden(far));
     }
-    if (!roof) headAt.y = foot + (age < ADULT ? 0.4 : age < ELDER ? 0.54 : 0.5) + ((v.lift ?? 0) > S.t ? 0.13 : 0);
+    if (!roof) headAt.y = foot + (age < ADULT ? 0.4 : age < ELDER ? 0.54 : 0.5) + ((v.lift ?? 0) > S.t ? 0.13 : v.type === 'worker' ? 0.09 : 0);
     headAt.project(rig.camera);
-    return headAt.z > 1 || Math.abs(headAt.x) > 1.05 || Math.abs(headAt.y) > 1.05 ? [] : [{ id: v.id, name: v.in ? `${nameOf(v)}, indoors` : nameOf(v), x: r.left + ((headAt.x + 1) / 2) * r.width, y: r.top + ((1 - headAt.y) / 2) * r.height, far, in: v.in, hid: behind.get(k.id), sought: seek }];
+    const sx = r.left + ((headAt.x + 1) / 2) * r.width, sy = r.top + ((1 - headAt.y) / 2) * r.height;
+    return headAt.z > 1 || Math.abs(headAt.x) > 1.05 || Math.abs(headAt.y) > 1.05 ? [] : [{ id: v.id, name: v.in ? `${nameOf(v)}, indoors` : nameOf(v), x: sx, y: sy, far, in: v.in, hid: behind.get(k.id) || underPanel(sx, sy), sought: seek, ...(seek && sought.t < 6.1 && !v.in && { story: greeting(S, v) }) }];
   }));
 }
 

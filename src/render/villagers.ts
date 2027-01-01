@@ -223,7 +223,7 @@ export class Villagers {
     const trade = body === CHILD || v.type !== 'worker' ? undefined : TRADES[v.role], gear: number[] = [];
     if (trade) gear.push(gearId(trade[0]));
     // (with a sickle in the hand or a sheaf on the shoulder, the hoe has been left at the farm; and called to prayer, they lay everything down)
-    if (trade && !v.sheaf && !v.vigil && clip !== 'reap') gear.push(gearId(clip === 'till' ? 'hoe' : trade[1]) + (trade[2].includes(clip) ? 0 : SLUNG));
+    if (trade && !v.sheaf && !v.vigil && !v.arms && clip !== 'reap') gear.push(gearId(clip === 'till' ? 'hoe' : trade[1]) + (trade[2].includes(clip) ? 0 : SLUNG));
     if (!trade && v.st === 'work' && body !== CHILD) gear.push(gearId('mallet') + (clip === 'hammer' ? 0 : SLUNG)); // working on their own house
     if (clip === 'reap') gear.push(gearId('sickle'));
     if (d < 55 && (clip === 'lug' || clip === 'beg' || clip === 'hungry' || clip === 'spent')) gear.push(gearId('basket')); // (further off it is smaller than a pixel)

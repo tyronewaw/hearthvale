@@ -86,10 +86,10 @@ b{font-weight:700}
 #known b{font:600 17px/1.1 var(--head);color:var(--bone)}#known .glad b{color:#ffd58a}#known .dread b{color:#f0917b}
 #known span{margin-left:7px;font-size:14px;color:var(--mist)}#known i{display:block;font-size:14px;color:var(--mist)}
 #names{position:fixed;inset:0;overflow:hidden;pointer-events:none}
-#names span{position:absolute;transition:opacity .25s;left:0;top:0;font:600 17px/1 var(--head);color:#fff3d8;white-space:nowrap;text-shadow:0 1px 2px rgba(8,12,28,.95),0 0 7px rgba(8,12,28,.7)}
-#names .sought{color:#ffd76a;font-size:21px}
-#toast.go{cursor:pointer;padding-right:40px}
-#toast.go::after{display:block;content:'\203A';position:absolute;inset:50% 17px auto auto;border:0;transform:translateY(-54%);font:600 27px/1 var(--head);color:var(--ochre)}
+#names span{position:absolute;transition:opacity .25s;left:0;top:0;font:600 17px/1 var(--head);color:#fff3d8;white-space:nowrap;text-shadow:0 0 2px #080c1c,0 1px 2px #080c1c,0 0 3px #080c1c,0 0 9px rgba(8,12,28,.85);text-align:center}
+#names .sought{color:#ffd76a;font-size:23px;padding:5px 16px 7px;border-radius:16px;background:radial-gradient(closest-side,rgba(10,16,36,.62),rgba(10,16,36,.38) 62%,transparent)}#names i{display:block;margin-top:5px;font:500 17px/1.1 'Alegreya Sans',system-ui,sans-serif;color:#fff3d8}
+#toast.go{cursor:pointer}
+#toast.go::after{display:block;content:'Go and see \203A';position:static;border:0;margin-top:4px;font:600 18px/1 var(--head);color:var(--ochre)}
 #hrr:hover{background:rgba(217,100,74,.36)}
 #quest{padding:14px 17px 15px;cursor:pointer}
 #quest small{font-size:14px;color:var(--mist);display:block}

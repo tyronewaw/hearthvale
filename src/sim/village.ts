@@ -410,7 +410,7 @@ export const wayOf = (s: Struct): number => s.turn ?? (s.k === 'hearth' || s.k =
 /** Which way a home's door faces, as a step on the map (the renderer turns the model to match). */
 export const doorOf = (b: Home): [number, number] => b.turn !== undefined ? [Math.sin(b.turn), Math.cos(b.turn)] : ([[0, 1], [1, 0], [0, -1], [-1, 0]] as const)[hash2(b.id, 3) % 4]!.slice() as [number, number];
 /** Where people step out of a home. */
-const doorstep = (b: Home): [number, number] => {
+export const doorstep = (b: Home): [number, number] => {
   const [dx, dy] = doorOf(b), r = HOME_GIRTH[b.lv]! + 0.12;
   return [wrap(b.x + 0.5 + dx * r), wrap(b.y + 0.5 + dy * r)];
 };

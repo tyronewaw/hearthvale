@@ -4,7 +4,7 @@ import { deedLine, knownOf, meet, recall } from './known';
 import { bornAgo, lastYear, nameOf, passAway, stepPeople, wed } from './people';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
-import { grabVillager, mkV, newHome, placeStruct } from './village';
+import { doorstep, grabVillager, mkV, newHome, placeStruct } from './village';
 import { emptyState } from './worldgen';
 import { tdist, TICK, type Vill } from './world';
 
@@ -165,13 +165,58 @@ describe('going to see them', () => {
       expect((ma.lift ?? 0) > sim.S.t).toBe(false);
     }
   });
-  it('at night they sleep on, and nobody leaves their prayers, their grief or their last walk for you', () => {
+  it('at night they get up for you too, and go back to bed', () => {
     const sim = village(), [ma] = home(sim);
     meet(sim, ma, 'carried');
-    sim.S.t = Math.floor(sim.S.t / 150) * 150 + 145;
+    sim.S.t = Math.floor(sim.S.t / 150) * 150 + 135;
     sim.visit(ma.id);
+    run(sim, 4);
+    expect(ma.in).toBe(false);
+    run(sim, BALANCE.known.greet + 10);
     expect(ma.in).toBe(true);
-    sim.S.t -= 70;
+    // (someone with a trade sleeps at home as well)
+    const farm = placeStruct(sim, 'farm', 74, 60, 1);
+    Object.assign(ma, { type: 'worker', role: 'farmer', job: farm.id });
+    sim.visit(ma.id);
+    run(sim, 1);
+    expect(ma.in).toBe(false);
+    run(sim, BALANCE.known.greet + 10);
+    expect(ma.in).toBe(true);
+    // (but is not called from work)
+    ma.in = false;
+    ma.hail = 0;
+    sim.visit(ma.id);
+    expect(ma.hail).toBe(0);
+  });
+  it('whoever is under their feet makes room, so nobody stands inside anybody', () => {
+    const sim = village(), [ma, pa] = home(sim);
+    meet(sim, ma, 'carried');
+    ma.baby = 0.05;
+    run(sim, 1.1);
+    ma.in = pa.in = true;
+    const [dx, dy] = doorstep(sim.S.homes[0]!), child = mkV(sim, 'settler', dx + 0.1, dy), other = mkV(sim, 'settler', dx, dy + 1.2);
+    sim.S.vills.push(child, other);
+    sim.visit(ma.id);
+    for (const o of [ma, pa]) expect(tdist(child.x, child.y, o.x, o.y)).toBeGreaterThan(0.34);
+    expect([other.x, other.y]).toEqual([dx, dy + 1.2]); // (not in anybody's way)
+  });
+  it('a mother with a trade holds her newborn all the while, and only then', () => {
+    const sim = village(), [ma] = home(sim), farm = placeStruct(sim, 'farm', 74, 60, 1);
+    meet(sim, ma, 'carried');
+    ma.baby = 0.05;
+    run(sim, 1.1);
+    Object.assign(ma, { type: 'worker', role: 'farmer', job: farm.id, in: true });
+    sim.S.t = Math.floor(sim.S.t / 150) * 150 + 135;
+    sim.S.vills.find((v) => v.ma === ma.id)!.born = sim.S.t - 2;
+    sim.visit(ma.id);
+    run(sim, 4);
+    expect([ma.in, ma.arms]).toEqual([false, true]);
+    run(sim, BALANCE.known.greet + 2);
+    expect(ma.arms).toBe(false);
+  });
+  it('nobody leaves their prayers, their grief or their last walk for you', () => {
+    const sim = village(), [ma] = home(sim);
+    meet(sim, ma, 'carried');
     for (const o of [{ vigil: { x: 64, y: 64, to: [64, 64] as [number, number], t: 9, way: 0 } }, { grief: 5 }, { end: 1 }]) {
       const was = { vigil: ma.vigil, grief: ma.grief, end: ma.end };
       Object.assign(ma, o);

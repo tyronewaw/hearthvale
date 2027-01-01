@@ -381,14 +381,23 @@ function unpack(buf: ArrayBuffer, scale = 0, id = 0, bones?: number[]): Model {
   return { levels, morph, morphs: { x: k, y: scale, z: h } };
 }
 
-/** The baby in its mother's arms lies against her breast; lifted, the same model lies between her hands. */
+/** The baby in its mother's arms lies against her breast; lifted, the same model sits up between her hands, its face to you, in a shawl as pale as it was woven (in her own blue it read as a hat). */
 function held(buf: ArrayBuffer): ArrayBuffer {
   const out = buf.slice(0), D = new DataView(out);
   let at = 4;
   for (let l = D.getUint32(0, true); l > 0; l--) {
-    const nv = D.getUint32(at, true), ni = D.getUint32(at + 4, true), mapped = D.getUint32(at + 8, true), pos = new Int16Array(out, at + 12, nv * 4);
+    const nv = D.getUint32(at, true), ni = D.getUint32(at + 4, true), mapped = D.getUint32(at + 8, true), pos = new Int16Array(out, at + 12, nv * 4), nor = new Int8Array(out, at + 12 + nv * 8, nv * 4), tone = new Uint8Array(out, at + 12 + nv * 12, nv * 4), r = Math.SQRT1_2;
+    // (its head lies towards +x, its face up and out)
+    const sit = (A: Int16Array | Int8Array, i: number, x: number, y: number, z: number, k: number) => {
+      const a = A[i]! - x, b = A[i + 1]! - y, c = A[i + 2]! - z;
+      A[i] = Math.round((c - b) * r * k);
+      A[i + 1] = Math.round(a * k);
+      A[i + 2] = Math.round((b + c) * r * k);
+    };
     for (let i = 0; i < nv; i++) {
-      for (let j = 0; j < 3; j++) pos[i * 4 + j] = pos[i * 4 + j]! - Math.round([0.02, -0.03, 0.135][j]! * 24000);
+      sit(pos, i * 4, 0.05 * 24000, -0.012 * 24000, 0.135 * 24000, 1.12);
+      sit(nor, i * 4, 0, 0, 0, 1);
+      if ((pos[i * 4 + 3]! & 7) === 2) tone[i * 4 + 3] = tone[i * 4 + 3]! * 0.12;
       pos[i * 4 + 3] = (pos[i * 4 + 3]! & 7) | 8; // (held, not worn on the breast)
     }
     at += 12 + nv * 24 + (mapped ? nv * 4 : 0) + (ni + (ni % 2)) * 2;

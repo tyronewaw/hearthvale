@@ -506,7 +506,7 @@ export function stepPeople(c: Ctx, dt: number): void {
       w.baby = 0;
       birth(c, w, b);
     }
-    for (const w of folk) w.arms = w.sex === 1 && w.type === 'resident' && folk.some((k) => k.ma === w.id && years(S, k) < TODDLER);
+    for (const w of folk) w.arms = w.sex === 1 && (w.type === 'resident' || (w.lift ?? 0) > S.t) && folk.some((k) => k.ma === w.id && years(S, k) < TODDLER);
     if (b.pop >= BMAX[b.lv]! && !canGrow(b) && wand[b.tribe]! < cap[b.tribe]!) leaveHome(c, b, folk, cap[b.tribe]! - wand[b.tribe]!);
   }
 

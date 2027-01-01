@@ -272,7 +272,7 @@ const sections = {
     // the list, and a click on a name in it
     await pg.click('#hkn'); await frames(pg, 20);
     const list = await S(() => [...document.querySelectorAll('#known button')].map((b) => b.textContent));
-    ok('the list says what you did', list.length === 7 && /carried|lifted|threw/i.test(list[6]), list);
+    ok('the list says who each of them is', list.length === 7 && /carried|lifted|threw|husband|wife|child|home/i.test(list[6]), list);
     await pg.click('#known button:nth-of-type(7)'); await pg.waitForTimeout(2600); await frames(pg, 6);
     const there = await S((id) => { const hv = window.__hv, v = hv.sim().S.vills.find((v) => v.id === id); return { far: v && Math.hypot(v.x - hv.rig.fx, v.y - hv.rig.fz), gold: document.querySelector('#names .sought')?.textContent }; }, met);
     ok('a click takes you to them, and shows which they are', there.far < 4 && there.gold, there);
@@ -295,6 +295,10 @@ const sections = {
     await pg.click('#toast'); await pg.waitForTimeout(2600); await frames(pg, 6);
     const home = await S((id) => { const hv = window.__hv, v = hv.sim().S.vills.find((v) => v.id === id), n = hv.N, d = (a, b) => ((((a - b + n / 2) % n) + n) % n) - n / 2; return Math.hypot(d(v.x, hv.rig.fx), d(v.y, hv.rig.fz)); }, ma);
     ok('a click on the news takes you there', home < 6, home);
+    // she comes to the door with the baby, and the view leans in
+    await frames(pg, 30);
+    const met2 = await S((id) => { const hv = window.__hv, S = hv.sim().S, v = S.vills.find((v) => v.id === id), day = (S.t / 150) % 1; return { in: !!v.in, arms: !!v.arms, lift: v.lift - S.t, day, fov: hv.rig.camera.fov }; }, ma);
+    ok('by day she comes out and holds the baby up', met2.day > 0.7 || met2.day < 0.25 || (!met2.in && met2.arms && met2.lift > -6), met2);
     await snap(pg, 'known-news');
     // the view goes along with them for a moment, but never against the player
     await pg.click('#hkn'); await frames(pg, 3); await pg.click('#known button'); await pg.waitForTimeout(2300);
@@ -302,6 +306,9 @@ const sections = {
     await pg.waitForTimeout(900); await frames(pg, 3);
     const mine1 = await S(() => [window.__hv.rig.fx, window.__hv.rig.fz]); await pg.waitForTimeout(900); await frames(pg, 3);
     const mine2 = await S(() => [window.__hv.rig.fx, window.__hv.rig.fz]);
+    await pg.waitForTimeout(700); await frames(pg, 20);
+    const fov = await S(() => window.__hv.rig.camera.fov);
+    ok('and sits back as it was', fov === 48, fov);
     ok('once you move the view yourself, it stays where you put it', Math.hypot(mine1[0] - mine2[0], mine1[1] - mine2[1]) < 0.3, { mine1, mine2 });
     console.log('known:', said);
     await pg.close();
