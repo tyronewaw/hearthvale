@@ -296,6 +296,13 @@ const sections = {
     const home = await S((id) => { const hv = window.__hv, v = hv.sim().S.vills.find((v) => v.id === id), n = hv.N, d = (a, b) => ((((a - b + n / 2) % n) + n) % n) - n / 2; return Math.hypot(d(v.x, hv.rig.fx), d(v.y, hv.rig.fz)); }, ma);
     ok('a click on the news takes you there', home < 6, home);
     await snap(pg, 'known-news');
+    // the view goes along with them for a moment, but never against the player
+    await pg.click('#hkn'); await frames(pg, 3); await pg.click('#known button'); await pg.waitForTimeout(2300);
+    await pg.mouse.move(800, 420); await pg.mouse.down({ button: 'right' }); await pg.mouse.move(560, 420, { steps: 8 }); await pg.mouse.up({ button: 'right' });
+    await pg.waitForTimeout(900); await frames(pg, 3);
+    const mine1 = await S(() => [window.__hv.rig.fx, window.__hv.rig.fz]); await pg.waitForTimeout(900); await frames(pg, 3);
+    const mine2 = await S(() => [window.__hv.rig.fx, window.__hv.rig.fz]);
+    ok('once you move the view yourself, it stays where you put it', Math.hypot(mine1[0] - mine2[0], mine1[1] - mine2[1]) < 0.3, { mine1, mine2 });
     console.log('known:', said);
     await pg.close();
   },

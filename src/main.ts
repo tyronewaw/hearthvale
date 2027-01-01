@@ -1605,15 +1605,19 @@ function goHome(): void {
 const whoIs = (id: number): Vill | undefined => [...sim.S.vills, ...aloft(sim.S)].find((v) => v.id === id);
 /** To somebody you know, near enough to see their face, or to their grave. */
 function visit(id: number): void {
-  const at = whoIs(id) ?? sim.S.graves.find((g) => g.id === id);
+  const who = whoIs(id), at = who ? (indoors(who) ?? who) : sim.S.graves.find((g) => g.id === id);
   if (!at) return;
   const zoom = Math.min(rig.zoom, 0.07);
   rig.flyTo(at.x, at.y, zoom);
-  sought = { id, t: 8 };
-  // (from a side where no roof hides them: the least turn that will do)
+  sought = { id, t: 8, looks: 3, x: NaN, z: 0 };
+  // (from a side where no roof hides them)
+  goRound(at, who ? (indoors(who)?.up ?? 0.4) : 0.4, zoom);
+}
+/** Swing the view round (at, `up` above the ground) until nothing hides it: the least turn that will do. */
+function goRound(at: { x: number; y: number }, up: number, zoom = rig.zoom): void {
   const was = rig.zoom;
   rig.zoom = zoom;
-  const d = rig.dist, p = rig.pitch, x = rig.fx + wd(rig.fx, at.x), z = rig.fz + wd(rig.fz, at.y), y = standY(sim.S, at.x, at.y) + 0.4 - bendDrop(x, z);
+  const d = rig.dist, p = rig.pitch, x = rig.fx + wd(rig.fx, at.x), z = rig.fz + wd(rig.fz, at.y), y = standY(sim.S, at.x, at.y) + up - bendDrop(x, z);
   rig.zoom = was;
   const clear = (by: number): boolean => {
     const yaw = rig.yaw + by;
@@ -1625,7 +1629,7 @@ function visit(id: number): void {
   turning = by ? { by, done: 0 } : null;
 }
 /** The one you came to see: their name shows, and they are lit, for a moment after you arrive. */
-let sought = { id: 0, t: 0 };
+let sought = { id: 0, t: 0, looks: 0, x: NaN, z: 0 };
 /** The view swinging round to them, and how much of the way it has come. */
 let turning: { by: number; done: number } | null = null;
 function swingRound(rdt: number): void {
@@ -1635,12 +1639,42 @@ function swingRound(rdt: number): void {
   turning.done = to;
   if (to >= 1) turning = null;
 }
+/** The house somebody is in: its middle, and how far up its roof ends. */
+function indoors(v: Vill): { x: number; y: number; up: number } | null {
+  if (!v.in) return null;
+  const b = sim.S.homes.filter((h) => h.tribe === v.tribe && tdist(h.x + 0.5, h.y + 0.5, v.x, v.y) < 3).sort((p, q) => tdist(p.x + 0.5, p.y + 0.5, v.x, v.y) - tdist(q.x + 0.5, q.y + 0.5, v.x, v.y))[0];
+  return b ? { x: b.x + 0.5, y: b.y + 0.5, up: HOMES[b.lv]!.h + 0.1 } : null;
+}
 const headAt = new Vector3(), sightline = new Ray();
+/** Does the cloth of the prayer banner hang on the line of sight, `far` long? */
+function behindBanner(far: number): boolean {
+  const F = R.banner.foot, { origin: o, direction: d } = sightline;
+  if (!F) return false;
+  const k = R.banner.size, x = rig.fx + wd(rig.fx, F.x) - o.x, z = rig.fz + wd(rig.fz, F.z) - o.z, flat = Math.hypot(d.x, d.z), t = (x * d.x + z * d.z) / Math.max(1e-6, flat * flat);
+  return t > 0 && t < far - 0.1 && Math.hypot(x - d.x * t, z - d.z * t) < R.banner.half.w * k && Math.abs(o.y + d.y * t - (F.y - bendDrop(x + o.x, z + o.z) + R.banner.y * k)) < R.banner.half.h * k;
+}
 /** Is there a building on the line from `sightline`'s start to `headAt`, `far` away? */
 function hidden(far: number): boolean {
   sightline.direction.copy(headAt).sub(sightline.origin).normalize();
+  if (behindBanner(far)) return true;
   const mid = sightline.at(Math.max(0, far - 6), new Vector3());
   return R.screened(sightline, far - 0.1, wrap(headAt.x), wrap(headAt.z)) || (far > 6 && R.screened(sightline, far - 0.1, wrap(mid.x), wrap(mid.z)));
+}
+/** People don't stand still: once there, the view goes along with them and looks again whether anything hides them, until the player moves it. */
+function goAlong(rdt: number): void {
+  if (sought.t <= 0 || sought.t > 6.1 || sought.looks < 0) return; // (on its way there, or let go)
+  if (Math.abs(wd(rig.fx, sought.x)) + Math.abs(wd(rig.fz, sought.z)) > 0.02) return void (sought.looks = -1);
+  const p = R.villagers.drawn.find((o) => o.v.id === sought.id)?.p;
+  if (p) {
+    const k = 1 - Math.exp(-rdt * 2.2);
+    rig.fx = wrap(rig.fx + wd(rig.fx, p.x) * k);
+    rig.fz = wrap(rig.fz + wd(rig.fz, p.z) * k);
+    if (sought.looks && sought.t < 1.5 + sought.looks * 1.5 && !turning) {
+      sought.looks--;
+      goRound({ x: wrap(p.x), y: wrap(p.z) }, 0.4);
+    }
+  }
+  [sought.x, sought.z] = [rig.fx, rig.fz];
 }
 /** Who stands behind a house, as it looked when last asked (one person a frame, turn by turn). */
 const behind = new Map<number, boolean>();
@@ -1651,18 +1685,19 @@ function nameThem(rdt: number): void {
   const r = canvas.getBoundingClientRect(), S = sim.S;
   asking++;
   sought.t -= rdt;
+  goAlong(rdt);
   people.float(S.known.flatMap((k, i) => {
     const v = S.vills.find((o) => o.id === k.id), at = R.villagers.drawn.find((o) => o.v.id === k.id)?.p, seek = sought.t > 0 && sought.id === k.id;
     if (!v || (!at && !seek)) return [];
-    const x = at?.x ?? rig.fx + wd(rig.fx, v.x), z = at?.z ?? rig.fz + wd(rig.fz, v.y);
-    headAt.set(x, standY(S, wrap(x), wrap(z)) + (v.in ? 1.3 : years(S, v) < ADULT ? 0.47 : 0.68) - bendDrop(x, z), z);
+    const roof = indoors(v), x = roof ? rig.fx + wd(rig.fx, roof.x) : (at?.x ?? rig.fx + wd(rig.fx, v.x)), z = roof ? rig.fz + wd(rig.fz, roof.y) : (at?.z ?? rig.fz + wd(rig.fz, v.y));
+    headAt.set(x, standY(S, wrap(x), wrap(z)) + (roof ? roof.up : years(S, v) < ADULT ? 0.47 : 0.68) - bendDrop(x, z), z);
     const far = headAt.distanceTo(rig.camera.position);
     if (far < 12 && asking % S.known.length === i) {
       sightline.origin.copy(rig.camera.position);
       behind.set(k.id, hidden(far));
     }
     headAt.project(rig.camera);
-    return headAt.z > 1 || Math.abs(headAt.x) > 1.05 || Math.abs(headAt.y) > 1.05 ? [] : [{ id: v.id, name: nameOf(v), x: r.left + ((headAt.x + 1) / 2) * r.width, y: r.top + ((1 - headAt.y) / 2) * r.height, far, in: v.in, hid: behind.get(k.id), sought: seek }];
+    return headAt.z > 1 || Math.abs(headAt.x) > 1.05 || Math.abs(headAt.y) > 1.05 ? [] : [{ id: v.id, name: v.in ? `${nameOf(v)}, indoors` : nameOf(v), x: r.left + ((headAt.x + 1) / 2) * r.width, y: r.top + ((1 - headAt.y) / 2) * r.height, far, in: v.in, hid: behind.get(k.id), sought: seek }];
   }));
 }
 

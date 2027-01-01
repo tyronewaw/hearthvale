@@ -17,7 +17,16 @@ describe('the people you know, on screen', () => {
     expect(l.slice(0, 6).every((o) => o.first)).toBe(true);
     expect(l.slice(6).map((o) => o.name)).toEqual([nameOf(b), nameOf(a)]);
     expect(l[6]!.line).toMatch(/threw/);
-    expect(l[0]!.line).not.toBe('');
+    // (where you have done nothing for them yet, it says who they are to each other)
+    const ma = S.vills.find((v) => v.sex && v.mate)!, pa = S.vills.find((v) => v.id === ma.mate)!, line = (v: typeof ma) => knownList(S).find((o) => o.id === v.id)!.line;
+    expect(line(ma)).toBe(`${nameOf(pa)}'s wife.`);
+    ma.kids = 3;
+    expect(line(ma)).toBe(`${nameOf(pa)}'s wife. Three children.`);
+    expect(line(pa)).toBe(`${nameOf(ma)}'s husband. Three children.`);
+    ma.kids = 1;
+    expect(line(ma)).toMatch(/One child\./);
+    ma.mate = pa.mate = 0;
+    expect(line(pa)).toBe('Here since the first day.');
   });
   it('names show close to, fade as you rise, and never for somebody indoors', () => {
     const at = (near: number, o = {}) => nameTags([{ id: 1, name: 'Fern', x: 100, y: 100, far: near, in: false, ...o }])[0]?.a ?? 0;

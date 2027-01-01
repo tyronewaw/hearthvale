@@ -3,9 +3,15 @@ import { feeling } from '../sim/belief';
 import { ROLE_NAME } from '../sim/defs';
 import { deedLine, recall } from '../sim/known';
 import { ADULT, ELDER, nameOf, years } from '../sim/people';
-import { aloft, type State } from '../sim/world';
+import { aloft, type State, type Vill } from '../sim/world';
 
 export interface KnownRow { id: number; name: string; first: boolean; who: string; line: string; soul: number }
+const COUNT = ['', 'One child', 'Two children', 'Three children', 'Four children', 'Five children', 'Six children', 'Seven children'];
+/** Who they are to somebody else, for those you have done nothing for yet. */
+function kinLine(all: Vill[], v: Vill): string {
+  const m = all.find((o) => o.id === v.mate), kids = Math.max(v.kids, m?.kids ?? 0);
+  return m ? `${nameOf(m)}'s ${v.sex ? 'wife' : 'husband'}.${kids ? ` ${COUNT[kids] ?? 'A houseful of children'}.` : ''}` : 'Here since the first day.';
+}
 /** The first six, then those you met, the last one first. */
 export function knownList(S: State): KnownRow[] {
   const all = [...S.vills, ...aloft(S)];
@@ -13,7 +19,7 @@ export function knownList(S: State): KnownRow[] {
     const v = all.find((o) => o.id === k.id);
     if (!v) return [];
     const d = recall(S, v), age = Math.floor(years(S, v));
-    return [{ id: v.id, name: nameOf(v), first: !!k.first, who: `${age}${v.role !== 'settler' ? `, ${ROLE_NAME[v.role]}` : age < ADULT ? ', a child' : age >= ELDER ? ', an elder' : ''}`, line: d ? deedLine(S, v, d) : 'Here since the first day.', soul: feeling(v) }];
+    return [{ id: v.id, name: nameOf(v), first: !!k.first, who: `${age}${v.role !== 'settler' ? `, ${ROLE_NAME[v.role]}` : age < ADULT ? ', a child' : age >= ELDER ? ', an elder' : ''}`, line: d ? deedLine(S, v, d) : kinLine(all, v), soul: feeling(v) }];
   });
 }
 
@@ -80,6 +86,7 @@ export class KnownView {
         el.textContent = t.name;
         this.tags.set(t.id, el);
       }
+      if (el.textContent !== t.name) el.textContent = t.name;
       el.className = t.sought ? 'sought' : '';
       el.style.opacity = t.a.toFixed(2);
       el.style.transform = `translate(${t.x.toFixed(1)}px,${t.y.toFixed(1)}px) translate(-50%,-100%)`;
