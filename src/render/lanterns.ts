@@ -65,8 +65,15 @@ function lanternGeo(): BufferGeometry {
 
 /** A staff of driftwood with its top bent over, for a lantern to hang from. */
 function crookGeo(): BufferGeometry {
-  const t = new TubeGeometry(new CatmullRomCurve3([[0, -0.05, 0], [0.012, 0.16, 0.004], [-0.01, 0.34, -0.003], [0.008, 0.47, 0], [0.05, 0.555, 0], [0.118, 0.57, 0], [0.165, 0.528, 0], [0.166, 0.49, 0]].map((p) => new Vector3(...p))), 30, 0.0135, 7);
-  const P = t.getAttribute('position') as BufferAttribute, C = new Float32Array(P.count * 3), c = new Color('#7d5a3a');
+  const t = new TubeGeometry(new CatmullRomCurve3([[0, -0.05, 0], [0.012, 0.16, 0.004], [-0.01, 0.34, -0.003], [0.008, 0.47, 0], [0.05, 0.555, 0], [0.118, 0.57, 0], [0.165, 0.528, 0], [0.166, 0.49, 0]].map((p) => new Vector3(...p))), 44, 0.0135, 8);
+  const P = t.getAttribute('position') as BufferAttribute, Nn = t.getAttribute('normal') as BufferAttribute, C = new Float32Array(P.count * 3), c = new Color('#8f6a45');
+  // (driftwood: thick at the foot, with knots where the twigs came off)
+  for (let i = 0; i < P.count; i++) {
+    const ring = Math.floor(i / 9), knot = [7, 15, 22, 31].reduce((m, r, j) => Math.max(m, Math.exp(-((ring - r) ** 2) / 1.3) * Math.max(0, Math.cos(((i % 9) / 8) * Math.PI * 2 - j * 2.1))), 0);
+    const d = 0.006 * (1 - ring / 44) + 0.011 * knot + 0.0025 * Math.sin(((i % 9) % 8) * 2.4 + ring * 0.35);
+    P.setXYZ(i, P.getX(i) + Nn.getX(i) * d, P.getY(i) + Nn.getY(i) * d, P.getZ(i) + Nn.getZ(i) * d);
+  }
+  t.computeVertexNormals();
   for (let i = 0; i < P.count; i++) {
     const k = 0.72 + 0.42 * ((hash2(i % 8, 3) % 100) / 100) * (0.8 + 0.2 * Math.sin(P.getY(i) * 60 + (i % 8)));
     C.set([c.r * k, c.g * k, c.b * k], i * 3);
@@ -87,6 +94,7 @@ export class Lanterns {
   private halo: Sprites;
   private loose: Loose[] = [];
   private uNight = { value: 0 };
+  private eye = new Vector3();
   private n = 0;
   /** The one over somebody's head: where it has got to, and whose it is. */
   private at = new Vector3();
@@ -128,12 +136,12 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
         .replace('#include <color_fragment>', `#include <color_fragment>
 {
   float lit = vLook.y, day = 1.0 - uNightL, side = 0.66 + 0.34 * clamp(vUpN * 0.5 + 0.5, 0.0, 1.0);
-  vec3 air = mix(vec3(0.20, 0.25, 0.42), vec3(1.0, 0.97, 0.9), day) * side;
+  vec3 air = mix(vec3(0.10, 0.125, 0.22), vec3(1.0, 0.97, 0.9), day) * side;
   float a = atan(vAt.x, vAt.z);
   if (vKind > 0.5) {
     vec2 w = vec2(a * 3.0, vAt.y * 7.0);
     float torn = lNoise(w * 1.3 + vLook.w) * 0.65 + lNoise(w * 3.7 + vLook.w) * 0.35;
-    if (torn < vLook.z * 0.47) discard;
+    if (torn < vLook.z * 0.4) discard;
     float fibre = 0.93 + 0.1 * lNoise(vec2(a * 30.0, vAt.y * 9.0)) + 0.05 * lNoise(vec2(a * 9.0, vAt.y * 60.0));
     vec3 sheet = diffuseColor.rgb * fibre * mix(vec3(0.74, 0.73, 0.74), vec3(1.0), max(lit, 0.0));
     // the picture, painted on the side they turn to you
@@ -145,7 +153,7 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
     float face = gl_FrontFacing ? clamp(vFaceN.z, 0.0, 1.0) : 0.85, low = vAt.y + 0.16;
     float hot = face * face * exp(-low * low * 4.2);
     vec3 glow = mix(vec3(0.86, 0.40, 0.11), vec3(1.0, 0.80, 0.46), hot) * (0.42 + 0.75 * hot);
-    vec3 dayLit = sheet * air * 0.86 + glow * 0.26, nightLit = glow * (0.95 + 0.25 * hot) * fibre;
+    vec3 dayLit = sheet * air * vec3(0.72, 0.68, 0.6) + glow * 0.42, nightLit = glow * (0.95 + 0.25 * hot) * fibre;
     diffuseColor.rgb = mix(sheet * air * 0.9, mix(nightLit, dayLit, day), lit);
     diffuseColor.rgb *= mix(vec3(1.0), vec3(0.09, 0.15, 0.40), ink * 0.94);
   } else diffuseColor.rgb *= air * 1.05 + lit * uNightL * vec3(0.5, 0.26, 0.1);
@@ -167,6 +175,11 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
     }
   }
 
+  /** The top of the one over this person's head, if there is one. */
+  over(id: number): Vector3 | null {
+    return this.whose === id ? above.copy(this.at).setY(this.at.y + SIZE * this.size * 1.02) : null;
+  }
+
   /** What is about to happen to the one over their head. */
   event(e: SimEvent & { k: 'wish' }, S: State): void {
     const cell = PICTURES.indexOf([...S.vills, ...S.flying.flatMap((o) => (o.k === 'v' ? [o.v] : [])), ...(S.held?.k === 'v' ? [S.held.v] : []), ...S.below].find((v) => v.id === e.id)?.wish?.k ?? S.graves.find((g) => g.id === e.id)?.wish?.k ?? 'sea');
@@ -180,6 +193,7 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
   /** `who`: where the head is of whoever is asking, if anybody is. */
   update(S: State, fx: number, fz: number, time: number, dt: number, night: number, cam: PerspectiveCamera, who: { id: number; k: WishId; x: number; y: number; z: number; roof: number } | null, warm: (x: number, z: number, r: number, k: number) => void): void {
     this.uNight.value = Math.min(1, night * 1.15);
+    this.eye.copy(cam.position);
     this.n = 0;
     let crooks = 0;
     this.halo.begin();
@@ -204,7 +218,7 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
       this.cell = PICTURES.indexOf(who.k);
       const yaw = Math.atan2(cam.position.x - this.at.x, cam.position.z - this.at.z) + Math.sin(time * 0.55) * 0.16;
       q4.setFromAxisAngle(Y, yaw).multiply(q2.setFromAxisAngle(Z, sway * 2 + lx * 0.3)).multiply(q2.setFromAxisAngle(X, -0.1 - lz * 0.3));
-      this.put(this.at.x + sway, this.at.y, this.at.z, q4, SIZE * k, this.cell, 1, 0, 0, night, time);
+      this.put(this.at.x + sway, this.at.y, this.at.z, q4, SIZE * k, this.cell, 1, 0, 0, night, time, Math.min(1, (k - 1) / 2));
       if (who.roof <= 0.3 && k < 1.6) {
         const y0 = who.y - 0.2, y1 = this.at.y - 1.3 * SIZE * k;
         if (y1 > y0) {
@@ -245,13 +259,13 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
       const cruel = g.wish.got === 'cruel', kept = g.wish.got === 'kept', side = g.id % 2 ? 1 : -1;
       // it stands at the head, beside the stone, and leans the lantern out over the mound
       const ox = 0.2 * side, oz = -0.16, c = Math.cos(P.turn), s = Math.sin(P.turn), x = P.x + ox * c + oz * s, z = P.z - ox * s + oz * c, y = surfaceY(S, x, z) - (1 - up) * 0.3 - P.sink;
-      q4.setFromAxisAngle(Y, P.turn + (side > 0 ? Math.PI + 0.5 : -0.5)).multiply(q2.setFromAxisAngle(Z, cruel ? 0.42 : 0.03 * side));
-      this.crook.setMatrixAt(crooks++, m4.compose(v3.set(x, y, z), q4, s3.set(1, cruel ? 0.72 : 1, 1)));
+      q4.setFromAxisAngle(Y, P.turn + (side > 0 ? Math.PI + 0.5 : -0.5)).multiply(q2.setFromAxisAngle(Z, cruel ? 0.95 : 0.03 * side));
+      this.crook.setMatrixAt(crooks++, m4.compose(v3.set(x, y, z), q4, s3.set(1, cruel ? 0.8 : 1, 1)));
       const cell = PICTURES.indexOf(g.wish.k);
       if (cruel) {
         q2.setFromAxisAngle(Y, hash2(g.id, 8) % 7).multiply(q4.setFromAxisAngle(Z, 1.4));
-        const tx = P.x + (ox * 1.5) * c + 0.16 * s, tz = P.z - ox * 1.5 * s + 0.16 * c;
-        this.put(tx, surfaceY(S, tx, tz) + 0.045 - P.sink, tz, q2, 0.125 * up, cell, 0, 1, g.id % 9, night, time);
+        const tx = P.x + ox * 1.9 * c + 0.1 * s, tz = P.z - ox * 1.9 * s + 0.1 * c;
+        this.put(tx, surfaceY(S, tx, tz) + 0.06 - P.sink, tz, q2, 0.14 * up, cell, 0, 1, g.id % 9, night, time);
         continue;
       }
       const hook = v3.set(0.166, 0.49, 0).applyQuaternion(q4), sc = 0.105 * up, lit = kept ? 0.45 + 0.55 * night : 0;
@@ -269,12 +283,15 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
     if (this.n) this.look.needsUpdate = true;
   }
 
-  private put(x: number, y: number, z: number, q: Quaternion, k: number, cell: number, lit: number, torn: number, seed: number, night: number, time: number): void {
+  private put(x: number, y: number, z: number, q: Quaternion, k: number, cell: number, lit: number, torn: number, seed: number, night: number, time: number, far = 0): void {
     if (this.n >= CAP) return;
     const flame = 0.93 + 0.05 * Math.sin(time * 7.3) + 0.04 * Math.sin(time * 12.1 + 2);
     this.look.setXYZW(this.n, cell, lit * flame, torn, seed);
     this.paper.setMatrixAt(this.n++, m4.compose(lagged.set(x, y, z), q, s3.setScalar(k)));
-    if (lit > 0.3 && !torn) this.halo.put(CELL.star, x, y, z, k * 2.1, WARM, (0.1 + 0.42 * night) * lit * flame);
+    if (lit <= 0.3 || torn) return;
+    // (behind it, or it washes out the picture)
+    const b = s3.set(x - this.eye.x, y - this.eye.y, z - this.eye.z).normalize().multiplyScalar(k * 0.75);
+    this.halo.put(CELL.star, x + b.x, y + b.y, z + b.z, k * (2.1 + 1.4 * far), WARM, (0.1 + 0.3 * night + 0.85 * far * (1 - night * 0.6)) * lit * flame); // (from high up by day it must still catch the eye)
   }
 }
-const lagged = new Vector3();
+const lagged = new Vector3(), above = new Vector3();

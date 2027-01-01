@@ -1611,20 +1611,27 @@ function visit(id: number): void {
   sim.visit(id);
   const who = whoIs(id), at = who ? (indoors(who) ?? who) : sim.S.graves.find((g) => g.id === id);
   if (!at) return;
-  const zoom = Math.min(rig.zoom, who?.in ? 0.07 : 0.03);
+  const by = who?.mate && !who.in ? whoIs(who.mate) : undefined, beside = by && !by.in && tdist(at.x, at.y, by.x, by.y) < 1 ? by : undefined, up = who ? (indoors(who)?.up ?? chestOf(who)) : 0.2, front = who?.wish && !who.in ? who.face : undefined;
+  let zoom = Math.min(rig.zoom, who?.in ? 0.07 : 0.03);
+  // (from a side where no roof hides them; and from higher up, if they sit too close under the eaves for that)
+  const first = goRound(at, up, zoom, beside, front);
+  if (first < 2 && !who?.in) {
+    const tries = [0.05, 0.08, 0.12, 0.16].map((z) => [z, goRound(at, up, z, beside, front)] as const), best = tries.find(([, n]) => n === 2) ?? (first ? undefined : tries.find(([, n]) => n));
+    if (best) zoom = best[0];
+    goRound(at, up, zoom, beside, front);
+  }
   rig.flyTo(at.x, at.y, zoom);
   sought = { id, t: 8, looks: 3, x: NaN, z: 0 };
-  // (from a side where no roof hides them)
-  const by = who?.mate && !who.in ? whoIs(who.mate) : undefined;
-  goRound(at, who ? (indoors(who)?.up ?? CHEST) : 0.2, zoom, by && !by.in && tdist(at.x, at.y, by.x, by.y) < 1 ? by : undefined);
 }
 /** How high somebody's chest is: if a roof hides that, a head showing over it is no use to anyone. */
 const CHEST = 0.34;
-/** Swing the view round (at, `up` above the ground) until nothing hides it: the least turn that will do, and one that shows `beside` beside them, not behind. */
-function goRound(at: { x: number; y: number }, up: number, zoom = rig.zoom, beside?: { x: number; y: number }): void {
+/** …and when they are sitting down. */
+const chestOf = (v: Vill): number => (v.wish && !v.mv ? 0.1 : CHEST);
+/** Swing the view round (at, `up` above the ground) until nothing hides it: the least turn that will do, and one that shows `beside` beside them, not behind. Says 2 for a clear view, 1 for one past trees or scaffolds, 0 for none. */
+function goRound(at: { x: number; y: number }, up: number, zoom = rig.zoom, beside?: { x: number; y: number }, front?: number): 0 | 1 | 2 {
   const was = rig.zoom;
   rig.zoom = zoom;
-  const d = rig.dist, p = rig.pitch, mid = [rig.fx + wd(rig.fx, at.x), rig.fz + wd(rig.fz, at.y)] as const, low = standY(sim.S, at.x, at.y) + up - bendDrop(...mid);
+  const d = rig.dist, p = rig.pitch, mid = [rig.fx + wd(rig.fx, at.x), rig.fz + wd(rig.fz, at.y)] as const, low = standY(sim.S, at.x, at.y) - bendDrop(...mid);
   rig.zoom = was;
   /** Is the chest of whoever stands at `o` in plain view from there? */
   const sees = (o: { x: number; y: number }, by: number): boolean => {
@@ -1633,10 +1640,30 @@ function goRound(at: { x: number; y: number }, up: number, zoom = rig.zoom, besi
     sightline.origin.set(mid[0] + Math.sin(yaw) * Math.cos(p) * d, low + Math.sin(p) * d, mid[1] + Math.cos(yaw) * Math.cos(p) * d);
     return !hidden(headAt.distanceTo(sightline.origin));
   };
-  const ways = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.4, -2.4, Math.PI].filter((w) => sees(at, w));
+  let ways = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.4, -2.4, Math.PI].filter((w) => sees(at, w));
+  // (past trees and scaffolds too, if there is such a way)
+  const open = ways.filter((w) => !cluttered(mid, rig.yaw + w, Math.cos(p) * d, Math.tan(p)));
+  if (open.length) ways = open;
+  // (somebody sitting still is looked in the face)
+  if (front !== undefined) ways = ways.map((w) => [w, Math.sin(rig.yaw + w) * Math.cos(front) + Math.cos(rig.yaw + w) * Math.sin(front) - Math.abs(w) * 0.08] as const).sort((m, n) => n[1] - m[1]).map(([w]) => w);
   const apart = (by: number): number => beside ? Math.abs(wd(at.x, beside.x) * Math.cos(rig.yaw + by) - wd(at.y, beside.y) * Math.sin(rig.yaw + by)) : 1;
   const by = ways.find((w) => apart(w) > 0.24 && (!beside || sees(beside, w))) ?? ways.sort((m, n) => apart(n) - apart(m))[0] ?? 0;
   turning = by ? { by, done: 0 } : null;
+  return open.length ? 2 : ways.length ? 1 : 0;
+}
+/** Does a tree or a half-built house stand between (at) and an eye `far` away over the ground, towards `yaw`, whose sight climbs by `rise`? */
+function cluttered(at: readonly [number, number], yaw: number, far: number, rise: number): boolean {
+  const S = sim.S, dx = Math.sin(yaw), dz = Math.cos(yaw);
+  const inWay = (x: number, z: number, wide: number, tall: number): boolean => {
+    const px = wd(at[0], x), pz = wd(at[1], z), t = px * dx + pz * dz;
+    return t > 0.15 && t < far + wide && Math.abs(px * dz - pz * dx) < wide && t * rise < tall;
+  };
+  if (S.structs.some((s) => s.prog < 1 && inWay(centreX(s), centreY(s), 1.45, 2.2))) return true;
+  for (let t = 0; t <= far + 0.5; t += 0.5) for (const o of [-0.6, 0, 0.6]) {
+    const x = Math.floor(at[0] + dx * t + dz * o), y = Math.floor(at[1] + dz * t - dx * o);
+    if (S.tree[idx(x, y)] && inWay(x + 0.5, y + 0.5, 0.62, 1.5)) return true;
+  }
+  return false;
 }
 /** The one you came to see: their name shows, and they are lit, for a moment after you arrive. */
 let sought = { id: 0, t: 0, looks: 0, x: NaN, z: 0 };
@@ -1682,7 +1709,8 @@ function goAlong(rdt: number): void {
     if (sought.looks && !turning && behind.get(sought.id)) {
       sought.looks--;
       behind.delete(sought.id);
-      goRound({ x: wrap(p.x), y: wrap(p.z) }, CHEST);
+      const v = whoIs(sought.id);
+      goRound({ x: wrap(p.x), y: wrap(p.z) }, v ? chestOf(v) : CHEST);
     }
   }
   [sought.x, sought.z] = [rig.fx, rig.fz];
@@ -1691,7 +1719,7 @@ function goAlong(rdt: number): void {
 let lean = 0;
 const LENS = rig.camera.fov;
 function leanIn(rdt: number): void {
-  const close = sought.t > 0.9 && sought.t < 6.1 && sought.looks >= 0 && rig.zoom < 0.05 && R.villagers.drawn.some((o) => o.v.id === sought.id) && !behind.get(sought.id);
+  const close = sought.t > 0.9 && sought.t < 6.1 && sought.looks >= 0 && rig.zoom < 0.16 && R.villagers.drawn.some((o) => o.v.id === sought.id) && !behind.get(sought.id);
   const to = Math.max(0, Math.min(1, lean + (close ? rdt / 1.6 : -rdt / 1.1)));
   if (to === lean) return;
   lean = to;
@@ -1726,13 +1754,16 @@ function nameThem(rdt: number): void {
     if (!v || (!at && !seek)) return [];
     const roof = indoors(v), x = roof ? rig.fx + wd(rig.fx, roof.x) : (at?.x ?? rig.fx + wd(rig.fx, v.x)), z = roof ? rig.fz + wd(rig.fz, roof.y) : (at?.z ?? rig.fz + wd(rig.fz, v.y));
     const foot = standY(S, wrap(x), wrap(z)) - bendDrop(x, z), age = years(S, v);
-    headAt.set(x, foot + (roof ? roof.up : CHEST), z);
+    headAt.set(x, foot + (roof ? roof.up : chestOf(v)), z);
     const far = headAt.distanceTo(rig.camera.position);
     if (far < 12 && asking % S.known.length === i) {
       sightline.origin.copy(rig.camera.position);
       behind.set(k.id, hidden(far));
     }
     if (!roof) headAt.y = foot + (age < ADULT ? 0.4 : age < ELDER ? 0.54 : 0.5) + ((v.lift ?? 0) > S.t ? 0.13 : v.type === 'worker' ? 0.09 : 0);
+    // (over their lantern, not across it)
+    const lamp = R.lanterns.over(v.id);
+    if (lamp) headAt.set(lamp.x, lamp.y - bendDrop(lamp.x, lamp.z), lamp.z);
     headAt.project(rig.camera);
     const sx = ((headAt.x + 1) / 2) * W, sy = ((1 - headAt.y) / 2) * H;
     return headAt.z > 1 || Math.abs(headAt.x) > 1.05 || Math.abs(headAt.y) > 1.05 ? [] : [{ id: v.id, name: v.in ? `${nameOf(v)}, indoors` : nameOf(v), x: sx, y: sy, far, in: v.in, hid: behind.get(k.id) || underPanel(sx, sy), sought: seek, ...(seek && sought.t < 6.1 && !v.in && { story: greeting(S, v) }) }];
@@ -2136,10 +2167,7 @@ function readGrave(rdt: number): void {
   const x = rig.fx + wd(rig.fx, g.x), z = rig.fz + wd(rig.fz, g.y);
   headAt.set(x, standY(sim.S, g.x, g.y) + (g.wish && g.wish.got !== 'cruel' ? 0.66 : 0.36) - bendDrop(x, z), z).project(rig.camera);
   graveside.show(sim.S, g, rdt, ((headAt.x + 1) / 2) * innerWidth, ((1 - headAt.y) / 2) * innerHeight);
-  if (graveside.read > 2.6 && !spokenAt.has(g.id)) {
-    spokenAt.add(g.id);
-    conscience.note(g.wish ? (`stone${g.wish.got}` as const) : 'stone', true);
-  }
+  if (graveside.read > 2.6 && !spokenAt.has(g.id) && conscience.note(g.wish ? (`stone${g.wish.got}` as const) : 'stone', true)) spokenAt.add(g.id);
 }
 
 /** Tooltip for whatever is under the pointer (the prototype's hover()). */
@@ -2198,8 +2226,14 @@ function tooltip(): string | null {
   }
   const g = graveUnder(S, rayAt(ptr.x, ptr.y), rig.camera, rig.fx, rig.fz, rig.camera.position.distanceTo(hit));
   if (g) {
-    restsOn = g;
-    return null;
+    // (not through somebody's roof)
+    const gx = rig.fx + wd(rig.fx, g.x), gz = rig.fz + wd(rig.fz, g.y);
+    headAt.set(gx, standY(S, g.x, g.y) + 0.16 - bendDrop(gx, gz), gz);
+    sightline.origin.copy(rig.camera.position);
+    if (!hidden(headAt.distanceTo(sightline.origin))) {
+      restsOn = g;
+      return null;
+    }
   }
   // what is drawn there, roof and all, before whatever stands on the land behind it
   const b = (tool === 'hand' && pickBuilding(ptr.x, ptr.y)) || sim.bmap[idx(hit.tx, hit.tz)];

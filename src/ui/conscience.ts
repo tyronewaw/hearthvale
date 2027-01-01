@@ -80,10 +80,10 @@ export class Conscience {
   private el = document.getElementById('voice')!;
 
   /** Something happened. Speaks only if nobody has for a while (sooner for things that matter). */
-  note(m: Moment, matters = false): void {
-    if (this.cool > (matters ? 22 : 0)) return;
+  note(m: Moment, matters = false): boolean {
+    if (this.cool > (matters ? 22 : 0)) return false;
     const pool = LINES[m], least = Math.min(...pool.map(([, s]) => this.used.get(s) ?? 0));
-    if (least >= (pool.length > 1 ? 2 : 1)) return; // heard it all before
+    if (least >= (pool.length > 1 ? 2 : 1)) return true; // heard it all before
     const [who, text] = pool.find(([, s]) => (this.used.get(s) ?? 0) === least)!;
     this.used.set(text, least + 1);
     this.cool = 34;
@@ -91,6 +91,7 @@ export class Conscience {
     this.el.className = `cloth show ${who}`;
     this.el.innerHTML = `${FACE[who]}<p><b>${NAME[who]}</b></p>`;
     this.el.querySelector('p')!.append(text);
+    return true;
   }
 
   update(rdt: number): void {

@@ -39,8 +39,9 @@ export class Reading {
       this.el.replaceChildren(...(['b', 'span', 'i'] as const).map((tag, i) => Object.assign(document.createElement(tag), { textContent: [r.name, r.life, r.words][i]! })));
     }
     this.t += rdt;
-    const W = innerWidth, half = Math.min(250, W / 2 - 12);
-    this.el.style.transform = `translate(${Math.max(half, Math.min(W - half, x)).toFixed(1)}px,${Math.max(150, y).toFixed(1)}px) translate(-50%,-100%)`;
+    // (clear of the panel on the left)
+    const W = innerWidth, half = Math.min(250, W / 2 - 12), from = W > 900 ? (document.getElementById('left')?.offsetWidth ?? 0) + 18 : 0;
+    this.el.style.transform = `translate(${Math.max(from + half, Math.min(W - half, x)).toFixed(1)}px,${Math.max(150, y).toFixed(1)}px) translate(-50%,-100%)`;
     this.el.classList.toggle('show', this.t > WAIT);
   }
 }
