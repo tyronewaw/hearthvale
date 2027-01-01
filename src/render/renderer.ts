@@ -270,7 +270,7 @@ export class GameRenderer {
       this.onStone?.(x, z);
     };
     this.graves = new Graves(this.scene);
-    this.lanterns = new Lanterns(this.scene);
+    this.lanterns = new Lanterns(this.scene, q.tier !== 'low');
     this.treads.show(this.scene);
     this.leash = new Leash(this.scene);
     rig.shifted = (dx, dz) => this.shift(dx, dz);
@@ -679,7 +679,7 @@ export class GameRenderer {
     const x = p?.x ?? (v && fx + wd(fx, v.x)) ?? 0, z = p?.z ?? (v && fz + wd(fz, v.y)) ?? 0, y = p ? p.y + bendDrop(x, z) : v ? surfaceY(S, x, z) + 0.3 : 0;
     // (from further off it stands over their roof, or the house would hide it from half the village)
     const b = v && homeById(S, v.home), by = !!b && tdist(b.x + 0.5, b.y + 0.5, x, z) < 3, high = Math.min(1, Math.max(0, (this.rig.dist - 9) / 9)), roof = by ? high * Math.max(0, HOMES[b!.lv]!.h - 0.35) : 0;
-    this.lanterns.update(S, fx, fz, time, dt, this.sky.night, cam, v ? { id: v.id, k: v.wish!.k, x, y, z, roof } : null, (X, Z, r, k) => this.wonders.scars.dab(Scar.holy, X, Z, r, k, 0.05));
+    this.lanterns.update(S, fx, fz, time, dt, this.sky.night, cam, v ? { id: v.id, k: v.wish!.k, x, y, z, roof, held: S.held?.k === 'v' && S.held.v === v } : null, (X, Z, r, k) => this.wonders.scars.dab(Scar.holy, X, Z, r, k, 0.05));
   }
 
   /** Off: everything moves but nothing is drawn. The smoke test draws only the frames it looks at. */

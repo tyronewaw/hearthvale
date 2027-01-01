@@ -11,7 +11,7 @@ describe('what is read at a grave', () => {
     const r = reading(S, g({ job: 'farmer', wish: { k: 'sea', got: 'kept' } }));
     expect(r.name).toMatch(/^\w+, 83$/);
     expect(r.life).toBe('Farmer. Four children.');
-    expect(r.words).toBe("She wanted to see the sea again. You took her. She didn't say a word all the way.");
+    expect(r.words).toBe("She wanted to see the sea again. You took her. She sat and looked at it for a long time.");
   });
   it('the same life, treated kindly, forgotten or cruelly, reads three different ways', () => {
     const w = (['kept', 'late', 'cruel'] as const).map((got) => reading(S, g({ wish: { k: 'tree', got, ...(got === 'cruel' && { by: 'thrown' as const }) } })).words);

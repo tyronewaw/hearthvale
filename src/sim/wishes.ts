@@ -104,7 +104,7 @@ export function stepWishes(c: Ctx): void {
   const b = homeById(S, v.home);
   if ((w.k === 'kin' && ![...S.vills, ...aloft(S)].some((o) => o.id === w.who && o.tribe === v.tribe)) || (w.k === 'creature' && !S.pet) || ((w.k === 'tree' || w.k === 'supper') && !b)) {
     v.wish = { ...choose(S, v), t: w.t, at: w.at };
-    c.emit({ k: 'toast', msg: `Old ${nameOf(v)} has thought again, and wishes ${wishOf(S, v, v.wish)}`, big: true, who: v.id });
+    c.emit({ k: 'toast', msg: `Old ${nameOf(v)} has a new wish: ${wishOf(S, v, v.wish)}`, big: true, who: v.id });
   }
   if (v.in && b) stepOut(v, b);
   if (b) v.wish!.at = seat(S, v);
@@ -221,9 +221,9 @@ export function setDown(c: Ctx, v: Vill): boolean {
       if (on) stepOut(kid, b);
       if (a === v) sitHere();
       keep(c, a);
-      // face to face
-      kid.face = Math.atan2(wd(kid.y, a.y), wd(kid.x, a.x));
-      kid.st = 'sit';
+      // the child goes over and sits close against them
+      const way = Math.atan2(wd(a.y, kid.y), wd(a.x, kid.x));
+      kid.call = { x: wrap(a.x + Math.cos(way) * 0.3), y: wrap(a.y + Math.sin(way) * 0.3), t: W.sit, why: 'kin', to: [a.x, a.y] };
       return true;
     }
   }
@@ -280,7 +280,7 @@ export const wishHow = (S: State, v: Vill, w: Wish): string => HOW[w.k](said(S, 
 const KEPT: Record<WishId, (w: Said, v: Vill) => string> = {
   sea: (_, v) => `Old ${nameOf(v)} has come to the sea, and would like to stay a while`,
   tree: (_, v) => `Old ${nameOf(v)} has a tree by the door, and has already told it a secret`,
-  kin: (w, v) => `Old ${nameOf(v)} has ${w.name ?? 'the little one'} back, and isn't letting go`,
+  kin: (w, v) => `Old ${nameOf(v)} has ${w.name ?? 'the little one'} close by again, and is telling the long story`,
   creature: (w, v) => `Old ${nameOf(v)} has met ${creature(w)}. Neither of them blinked`,
   dance: (_, v) => `Old ${nameOf(v)} is up and dancing, and nobody can keep up`,
   supper: (_, v) => `Old ${nameOf(v)} has had two helpings, and is eyeing a third`,
@@ -298,8 +298,8 @@ const INSTEAD: Record<WishHarm, (them: string) => string> = {
 const STONE: Record<WishId, { asked: (w: Said, v: Sexed) => string; kept: (w: Said, v: Sexed) => string; late: (w: Said, v: Sexed) => string; cruel: Record<Exclude<WishHarm, 'held'>, (w: Said, v: Sexed) => string> }> = {
   sea: {
     asked: (_, v) => `${Cap(they(v)[0])} wanted to see the sea again.`,
-    kept: (_, v) => `You took ${they(v)[1]}. ${Cap(they(v)[0])} didn't say a word all the way.`,
-    late: () => 'It was never very far. Nobody came.',
+    kept: (_, v) => `You took ${they(v)[1]}. ${Cap(they(v)[0])} sat and looked at it for a long time.`,
+    late: (_, v) => `Nobody took ${they(v)[1]}.`,
     cruel: {
       thrown: (_, v) => `You threw ${they(v)[1]}. ${Cap(they(v)[0])} did see it, for a moment, from very high up.`,
       struck: (_, v) => `The sky fell on ${they(v)[1]} first.`,
@@ -313,7 +313,7 @@ const STONE: Record<WishId, { asked: (w: Said, v: Sexed) => string; kept: (w: Sa
     late: () => 'Nobody planted it.',
     cruel: {
       thrown: (_, v) => `You threw ${they(v)[1]} over the trees instead.`,
-      struck: () => 'You sent fire from the sky.',
+      struck: (_, v) => `You struck ${they(v)[1]} down instead.`,
       pit: (_, v) => `You gave ${they(v)[1]} to the Pit, where nothing grows.`,
       wreck: () => 'You took the door away.',
     },
@@ -323,20 +323,20 @@ const STONE: Record<WishId, { asked: (w: Said, v: Sexed) => string; kept: (w: Sa
     kept: () => 'You brought them together. Nobody said anything for a long time.',
     late: () => 'There wasn\'t time.',
     cruel: {
-      thrown: (w, v) => `${w.name ?? 'The child'} saw you throw ${they(v)[1]}.`,
-      struck: (w) => `${w.name ?? 'The child'} heard the thunder, and didn't know what it was for.`,
-      pit: (w) => `${w.name ?? 'The child'} still asks who was in the Pit that day.`,
-      wreck: (w) => `${w.name ?? 'The child'} came to visit, and there was no house.`,
+      thrown: (_, v) => `You threw ${they(v)[1]} instead.`,
+      struck: (_, v) => `You struck ${they(v)[1]} down instead.`,
+      pit: (_, v) => `You gave ${they(v)[1]} to the Pit instead.`,
+      wreck: (_, v) => `You pulled down the house where ${they(v)[0]} was waiting.`,
     },
   },
   creature: {
     asked: (w, v) => `${Cap(they(v)[0])} wanted to meet ${creature(w)}.`,
     kept: (w) => `${Cap(creature(w))} came, and was very nearly still.`,
-    late: (w) => `${Cap(creature(w))} was busy that day.`,
+    late: (w) => `${Cap(creature(w))} never came.`,
     cruel: {
-      thrown: (w, v) => `${Cap(creature(w))} watched ${they(v)[1]} go over.`,
-      struck: (_, v) => `${Cap(they(v)[0])} met your temper.`,
-      pit: (_, v) => `${Cap(they(v)[0])} met the Pit.`,
+      thrown: (_, v) => `You came yourself, and threw ${they(v)[1]}.`,
+      struck: (_, v) => `You came yourself, and struck ${they(v)[1]} down.`,
+      pit: (_, v) => `You came yourself, and gave ${they(v)[1]} to the Pit.`,
       wreck: (_, v) => `You came yourself, and took ${they(v)[2]} house.`,
     },
   },
@@ -346,9 +346,9 @@ const STONE: Record<WishId, { asked: (w: Said, v: Sexed) => string; kept: (w: Sa
     late: () => 'The drums stayed on the wall.',
     cruel: {
       thrown: (_, v) => `You threw ${they(v)[1]}. ${Cap(they(v)[0])} had meant something slower.`,
-      struck: () => 'You gave them thunder to dance to.',
-      pit: () => 'It was a long way down, and there was no music.',
-      wreck: () => 'You brought the roof down, and not with singing.',
+      struck: (_, v) => `You struck ${they(v)[1]} down. There was no music.`,
+      pit: (_, v) => `You gave ${they(v)[1]} to the Pit. There was no music.`,
+      wreck: (_, v) => `You pulled ${they(v)[2]} house down. Nobody danced.`,
     },
   },
   supper: {
@@ -357,9 +357,9 @@ const STONE: Record<WishId, { asked: (w: Said, v: Sexed) => string; kept: (w: Sa
     late: () => 'The table was laid. Nobody brought anything.',
     cruel: {
       thrown: (_, v) => `You threw ${they(v)[1]}. The soup went cold.`,
-      struck: () => 'You burnt it.',
-      pit: (_, v) => `The Pit had ${they(v)[1]} instead.`,
-      wreck: () => 'You pulled the kitchen down.',
+      struck: (_, v) => `You struck ${they(v)[1]} down. The soup went cold.`,
+      pit: (_, v) => `You gave ${they(v)[1]} to the Pit. The bowl was still on the table.`,
+      wreck: (_, v) => `You pulled ${they(v)[2]} house down, table and all.`,
     },
   },
   peace: {
@@ -375,6 +375,6 @@ const STONE: Record<WishId, { asked: (w: Said, v: Sexed) => string; kept: (w: Sa
   },
 };
 export function epitaphOfWish(_S: State, v: Sexed, w: LastWish): string {
-  const T = STONE[w.k], what = w.got === 'cruel' ? (w.by === 'held' ? `You did it the same day.` : T.cruel[w.by ?? 'thrown'](w, v)) : T[w.got](w, v);
+  const T = STONE[w.k], what = w.got === 'cruel' ? (w.by === 'held' ? `You picked ${they(v)[1]} up again.` : T.cruel[w.by ?? 'thrown'](w, v)) : T[w.got](w, v);
   return `${T.asked(w, v)} ${what}`;
 }

@@ -317,7 +317,7 @@ export const BALANCE = {
    * a tree by the door, a child and the creature, and how far off a thing must be to be worth asking for. What keeping it, or the opposite, does
    * to the person and to their family.
    */
-  wish: { before: 200, room: 60, sea: 3.2, tree: 2.7, kin: 2, creature: 2.4, far: 6, seek: 46, love: 40, family: 14, dread: 14, late: 4 },
+  wish: { before: 200, room: 60, sea: 3.2, tree: 2.7, kin: 2, sit: 45, creature: 2.4, far: 6, seek: 46, love: 40, family: 14, dread: 14, late: 4 },
   /** Belief everyone gains when something they wanted is put right. */
   thanks: 14,
   /** Prayer power a second from each person at prayer (a priest gives priestFaith). */

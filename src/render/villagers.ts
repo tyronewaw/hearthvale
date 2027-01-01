@@ -268,7 +268,7 @@ export class Villagers {
     if (v.call?.why === 'fear') return { clip: 'cower', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined };
     // moved along by the great hand: they turn round to see what it was
     if (v.herd && !v.arms) return { clip: lately(S) < -0.35 ? 'cower' : r(34, 3) < 0.45 ? 'laugh' : r(34, 3) < 0.7 ? 'hips' : 'awe', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined, look: hand ?? undefined };
-    if (v.call && !v.arms) {
+    if (v.call && !v.arms && v.call.why !== 'kin') {
       const b = r(35, 6);
       // the family at its door looks up at whoever knocked; round the fire they wait to hear why they were called
       if (v.call.why === 'door') return { clip: lately(S) < -0.35 ? (b < 0.7 ? 'cower' : 'awe') : b < 0.35 ? 'wave' : b < 0.6 ? 'awe' : b < 0.8 ? 'hips' : 'idle', yaw: hand ? towards(x, z, god!.x, god!.z) : undefined, look: hand ?? undefined };
@@ -353,6 +353,7 @@ export class Villagers {
       const s = nearest(S, v.x, v.y, 4.5, 'spike'), b = r(49, 8);
       if (s) return { clip: b < 0.45 ? 'cower' : b < 0.8 ? 'bowB' : 'listen', yaw: towards(x, z, centreX(s), centreY(s)) + (b < 0.45 ? 2.5 * (b < 0.22 ? 1 : -1) : 0), look: b < 0.8 ? undefined : new Vector3(centreX(s), 0.35 + surfaceY(S, x, z), centreY(s)) };
     }
+    if (v.call?.to) return { clip: 'sit', yaw: towards(x, z, ...v.call.to) + 0.9 };
     if (v.st === 'sit') return { clip: v.id % 3 && fire !== undefined ? 'warm' : 'sit', yaw: fire };
     // people standing together pass the time of day, turn about
     for (const o of near) {

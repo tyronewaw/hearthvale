@@ -235,7 +235,7 @@ export interface Vill {
   /** Hurrying ahead of the hand laid on the land: where to, seconds left, and how long they have been stuck. */
   herd?: { x: number; y: number; t: number; w: number };
   /** Called by a knock (to the fire, or out of the door), or frozen with fright: where, and seconds left. */
-  call?: { x: number; y: number; t: number; why: 'fire' | 'door' | 'fear' | 'show' };
+  call?: { x: number; y: number; t: number; why: 'fire' | 'door' | 'fear' | 'show' | 'kin'; to?: [number, number] };
   /** Called to prayer by the banner (sim/prayer.ts): their place, what they face, seconds of it left, and seconds spent on the way. */
   vigil?: { x: number; y: number; to: [number, number]; t: number; way: number };
   /** Until when they are too tired to be called to prayer again (world seconds). */

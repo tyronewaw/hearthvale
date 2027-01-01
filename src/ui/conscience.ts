@@ -53,7 +53,7 @@ const LINES: Record<Moment, [Voice, string][]> = {
   wish: [['glim', 'One of them has a last wish. Go and listen. It won\'t take you long.'], ['pocket', 'One wish? At that age I\'d ask for two.'], ['glim', 'A lantern by the door. Somebody is hoping you will see it.'], ['pocket', 'They want something. They always want something. Shall we look?']],
   wishkept: [['glim', 'You did it in time. Look at that face.'], ['pocket', 'I\'m not crying. It\'s a beetle. It flew in.'], ['glim', 'Such a little thing, and it was everything.'], ['pocket', 'Fine. That was nice. Don\'t make a habit of it.']],
   wishlate: [['glim', 'We were too late. Stay with them a minute.'], ['pocket', 'I thought there was longer. I\'m usually good at counting.'], ['glim', 'The lantern went out by itself. Nobody was unkind. Nobody came, either.']],
-  wishcruel: [['glim', 'They only asked for one thing.'], ['pocket', 'Oh. I laughed, and then I stopped. Did you notice that?'], ['glim', 'The whole family was watching. Please. Not that again.'], ['pocket', 'Well. That\'s one way to answer a letter.']],
+  wishcruel: [['glim', 'They only asked for one thing.'], ['pocket', 'Oh. I laughed, and then I stopped. Did you notice that?'], ['glim', 'Please. Not that again. They only had a little while left.'], ['pocket', 'Well. That\'s one way to answer a letter.']],
   stone: [['glim', 'I like to read them slowly.'], ['pocket', 'I don\'t come here. I just happened to be passing. Every day.'], ['glim', 'Somebody has been sweeping.'], ['pocket', 'They never write down the good jokes.']],
   stonekept: [['glim', 'You remembered. So do they.'], ['pocket', 'You left the light on. Soft.'], ['glim', 'The lantern is for you to find the way back by.']],
   stonelate: [['glim', 'It would have taken us a minute. I think about that.'], ['pocket', 'Don\'t look at me. I can\'t carry anything.']],
@@ -92,6 +92,11 @@ export class Conscience {
     this.el.innerHTML = `${FACE[who]}<p><b>${NAME[who]}</b></p>`;
     this.el.querySelector('p')!.append(text);
     return true;
+  }
+
+  /** What was being said no longer fits. */
+  enough(): void {
+    this.hide = Math.min(this.hide, 0.01);
   }
 
   update(rdt: number): void {

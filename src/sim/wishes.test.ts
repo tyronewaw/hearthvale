@@ -172,8 +172,10 @@ describe('asking', () => {
     // and if that child is lost to the village, something else is wished for
     S.vills.splice(S.vills.indexOf(kid), 1);
     S.vills.splice(S.vills.indexOf(son), 1);
+    sim.drain();
     run(sim, 1.2);
     expect(v.wish!.k).not.toBe('kin');
+    expect(sim.drain().find((e) => e.k === 'toast' && e.msg.includes('new wish'))).toBeTruthy();
   });
 });
 
@@ -238,6 +240,12 @@ describe('kept', () => {
     kept(sim, v);
     expect(kid.in).toBe(false);
     expect(Math.hypot(kid.x - v.x, kid.y - v.y)).toBeLessThan(2);
+    // and goes and sits close against them for a while
+    run(sim, 6);
+    expect(Math.hypot(kid.x - v.x, kid.y - v.y)).toBeLessThan(0.45);
+    expect(kid.st).toBe('sit');
+    run(sim, 60);
+    expect(kid.call).toBeUndefined();
   });
   it('your creature comes and stands by them', () => {
     const { sim, v } = wishing('creature'), P = sim.S.pet!;
@@ -324,6 +332,8 @@ describe('what is said', () => {
         const s = epitaphOfWish(S, { sex: 0 }, { k, got, by, name: 'Bree' });
         expect(s).not.toMatch(/undefined|null|NaN|—|  /);
         expect(s).toMatch(/[.]$/);
+        // (a stone says only what the game knows to be so)
+        expect(s).not.toMatch(/never very far|same day|saw you|heard|still asks|was busy|a word all the way/);
         all.add(s);
         n++;
       }

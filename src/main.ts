@@ -4,7 +4,7 @@ import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
 import { Ray, Vector2, Vector3 } from 'three';
 import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, isMiracle, type MiracleId, type ToolId } from './sim/defs';
-import { graveUnder } from './render/graves';
+import { graveAt, graveUnder } from './render/graves';
 import { doorstep } from './ui/doorstep';
 import { Reading } from './ui/reading';
 import { greeting, KnownView } from './ui/known';
@@ -1359,6 +1359,11 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     const target = hover(at, c, pose, Math.min(off * scale, at.distanceTo(c) * 0.12));
     // about to take something, it stops a finger's breadth short of it on the screen: small things stay in full view
     if (reachTo && !roof) target.addScaledVector(pv.setFromMatrixColumn(rig.camera.matrixWorld, 1), -0.13 * scale).addScaledVector(pv.setFromMatrixColumn(rig.camera.matrixWorld, 0), 0.04 * scale);
+    // at a gravestone it rests its fingertips on the stone's shoulder, and covers neither the stone nor the lantern
+    if (restsOn && !reachTo && !roof && pose === 'open') {
+      const g = restsOn, P = graveAt(S, g, rig.fx, rig.fz), sx = P.x - 0.2 * Math.sin(P.turn), sz = P.z - 0.2 * Math.cos(P.turn);
+      target.set(sx, standY(S, g.x, g.y) + 0.17 - P.sink, sz).addScaledVector(pv.setFromMatrixColumn(rig.camera.matrixWorld, 0), 0.13 + 0.16 * scale).addScaledVector(pv.setFromMatrixColumn(rig.camera.matrixWorld, 1), -0.1 * scale);
+    }
     return { target, pose, normal, scale };
   }
   // (with something in it, it goes above the house, wall or roof)
@@ -2161,13 +2166,20 @@ const graveside = new Reading();
 let restsOn: Grave | null = null;
 /** Stones that Glim or Pocket have had something to say at, this visit. */
 const spokenAt = new Set<number>();
+/** The stone they are speaking of just now. */
+let saidOf = 0;
 function readGrave(rdt: number): void {
   const g = restsOn && !stash && !menu.mode ? restsOn : null;
+  // (what was said at one stone is not left standing beside another)
+  if (g && saidOf && g.id !== saidOf) {
+    conscience.enough();
+    saidOf = 0;
+  }
   if (!g) return graveside.show(sim.S, null, rdt);
   const x = rig.fx + wd(rig.fx, g.x), z = rig.fz + wd(rig.fz, g.y);
   headAt.set(x, standY(sim.S, g.x, g.y) + (g.wish && g.wish.got !== 'cruel' ? 0.66 : 0.36) - bendDrop(x, z), z).project(rig.camera);
   graveside.show(sim.S, g, rdt, ((headAt.x + 1) / 2) * innerWidth, ((1 - headAt.y) / 2) * innerHeight);
-  if (graveside.read > 2.6 && !spokenAt.has(g.id) && conscience.note(g.wish ? (`stone${g.wish.got}` as const) : 'stone', true)) spokenAt.add(g.id);
+  if (graveside.read > 2.6 && !spokenAt.has(g.id) && conscience.note(g.wish ? (`stone${g.wish.got}` as const) : 'stone', true)) spokenAt.add((saidOf = g.id));
 }
 
 /** Tooltip for whatever is under the pointer (the prototype's hover()). */
