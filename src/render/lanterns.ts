@@ -141,7 +141,9 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
   if (vKind > 0.5) {
     vec2 w = vec2(a * 3.0, vAt.y * 7.0);
     float torn = lNoise(w * 1.3 + vLook.w) * 0.65 + lNoise(w * 3.7 + vLook.w) * 0.35;
-    if (torn < vLook.z * 0.4) discard;
+    // one great rip from the upper ring down past the middle, with ragged lips, and a hole or two beside it
+    float rip = length(vec2((a - 1.15) * 0.62, (vAt.y - 0.2) * 1.5)) + (torn - 0.5) * 0.62;
+    if (rip < vLook.z * 0.62 || torn < vLook.z * 0.2) discard;
     float fibre = 0.93 + 0.1 * lNoise(vec2(a * 30.0, vAt.y * 9.0)) + 0.05 * lNoise(vec2(a * 9.0, vAt.y * 60.0));
     vec3 sheet = diffuseColor.rgb * fibre * mix(vec3(0.74, 0.73, 0.74), vec3(1.0), max(lit, 0.0));
     // the picture, painted on the side they turn to you
@@ -263,8 +265,9 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
       this.crook.setMatrixAt(crooks++, m4.compose(v3.set(x, y, z), q4, s3.set(1, cruel ? 0.8 : 1, 1)));
       const cell = PICTURES.indexOf(g.wish.k);
       if (cruel) {
-        q2.setFromAxisAngle(Y, hash2(g.id, 8) % 7).multiply(q4.setFromAxisAngle(Z, 1.4));
-        const tx = P.x + ox * 1.9 * c + 0.1 * s, tz = P.z - ox * 1.9 * s + 0.1 * c;
+        // (rolled up against the stones, the rip and the picture both to the front)
+        q2.setFromAxisAngle(Y, P.turn + ((hash2(g.id, 8) % 10) / 10 - 0.5) * 0.8).multiply(q4.setFromAxisAngle(Z, 1.32));
+        const tx = P.x + ox * 1.5 * c + 0.24 * s, tz = P.z - ox * 1.5 * s + 0.24 * c;
         this.put(tx, surfaceY(S, tx, tz) + 0.06 - P.sink, tz, q2, 0.14 * up, cell, 0, 1, g.id % 9, night, time);
         continue;
       }

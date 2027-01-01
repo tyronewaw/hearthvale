@@ -38,6 +38,8 @@ function cairn(far = false): BufferGeometry {
   return g;
 }
 
+const GOLDS = ['#ffcf3a', '#ffb02e', '#f58a3c'].map((c) => new Color(c));
+
 /** Where a grave is drawn: which way it is turned, and how far it has sunk back into the grass. */
 export function graveAt(S: State, g: Grave, fx: number, fz: number): { x: number; z: number; turn: number; sink: number } {
   const age = Math.max(0, S.t - g.t);
@@ -55,7 +57,7 @@ export class Graves {
     const M = foliageMaterials(), far = cairn(true);
     this.stones = [new InstancedMesh(cairn(), M.rock, SHOWN), new InstancedMesh(far, M.rock, SHOWN)];
     this.cast = new Casters(scene, far, far, SHOWN, bentDepth);
-    this.flowers = new InstancedMesh(flowerGeo(), M.flower, SHOWN * 6);
+    this.flowers = new InstancedMesh(flowerGeo(), M.flower, SHOWN * 14);
     this.flowers.setColorAt(0, PETALS[0]![0]!);
     for (const m of [...this.stones, this.flowers]) {
       m.frustumCulled = false;
@@ -89,6 +91,16 @@ export class Graves {
           this.flowers.setMatrixAt(f, m4.compose(v3.set(fx + dx + px, y + 0.01, fz + dz + pz), q4.setFromAxisAngle(Y, a % 7), s3.set(1, wilt, 1).multiplyScalar(Math.min(1, age / 6) * (0.8 + (a % 5) * 0.08))));
           this.flowers.setColorAt(f++, PETALS[g.tribe]![(a >>> 4) % 3]!);
         }
+      // under the lantern of a wish you made come true, gold ones that never wilt
+      if (dist < 34 && g.wish?.got === 'kept') {
+        const side = g.id % 2 ? 1 : -1, c = Math.cos(P.turn), s = Math.sin(P.turn);
+        for (let i = 0; i < 8; i++) {
+          const a = hash2(g.id * 11 + i, 17), ox = (0.12 + ((a % 97) / 97) * 0.17) * side, oz = -0.14 + (((a >>> 8) % 89) / 89) * 0.22;
+          const px = ox * c + oz * s, pz = oz * c - ox * s;
+          this.flowers.setMatrixAt(f, m4.compose(v3.set(fx + dx + px, surfaceY(S, g.x + px, g.y + pz) - P.sink, fz + dz + pz), q4.setFromAxisAngle(Y, a % 7), s3.setScalar(Math.min(1, age / 6) * (0.75 + ((a >>> 3) % 5) * 0.1))));
+          this.flowers.setColorAt(f++, GOLDS[(a >>> 4) % 3]!);
+        }
+      }
     }
     this.cast.flush();
     for (const [m, k] of [[this.stones[0], n[0]!], [this.stones[1], n[1]!], [this.flowers, f]] as const) {
