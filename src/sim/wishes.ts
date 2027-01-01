@@ -301,7 +301,7 @@ const STONE: Record<WishId, { asked: (w: Said, v: Sexed) => string; kept: (w: Sa
     kept: (_, v) => `You took ${they(v)[1]}. ${Cap(they(v)[0])} sat and looked at it for a long time.`,
     late: (_, v) => `Nobody took ${they(v)[1]}.`,
     cruel: {
-      thrown: (_, v) => `You threw ${they(v)[1]}. ${Cap(they(v)[0])} did see it, for a moment, from very high up.`,
+      thrown: (_, v) => `You threw ${they(v)[1]} instead.`,
       struck: (_, v) => `The sky fell on ${they(v)[1]} first.`,
       pit: () => 'You chose the Pit. There is no sea down there.',
       wreck: (_, v) => `You pulled ${they(v)[2]} house down. The bag was packed by the door.`,
@@ -312,7 +312,7 @@ const STONE: Record<WishId, { asked: (w: Said, v: Sexed) => string; kept: (w: Sa
     kept: () => 'You set it there with your own hand. The children climb it now.',
     late: () => 'Nobody planted it.',
     cruel: {
-      thrown: (_, v) => `You threw ${they(v)[1]} over the trees instead.`,
+      thrown: (_, v) => `You threw ${they(v)[1]} instead.`,
       struck: (_, v) => `You struck ${they(v)[1]} down instead.`,
       pit: (_, v) => `You gave ${they(v)[1]} to the Pit, where nothing grows.`,
       wreck: () => 'You took the door away.',
@@ -345,7 +345,7 @@ const STONE: Record<WishId, { asked: (w: Said, v: Sexed) => string; kept: (w: Sa
     kept: (_, v) => `You lit the lanterns, and ${they(v)[0]} was up before the drum.`,
     late: () => 'The drums stayed on the wall.',
     cruel: {
-      thrown: (_, v) => `You threw ${they(v)[1]}. ${Cap(they(v)[0])} had meant something slower.`,
+      thrown: (_, v) => `You threw ${they(v)[1]}. There was no music.`,
       struck: (_, v) => `You struck ${they(v)[1]} down. There was no music.`,
       pit: (_, v) => `You gave ${they(v)[1]} to the Pit. There was no music.`,
       wreck: (_, v) => `You pulled ${they(v)[2]} house down. Nobody danced.`,
