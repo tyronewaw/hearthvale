@@ -159,7 +159,7 @@ export function stepBelief(c: Ctx, dt: number): void {
   const varied = Math.min(B.variety.most, sides * B.variety.each);
   for (const v of ours) {
     const near = shrines.some((s) => tdist(centreX(s), centreY(s), v.x, v.y) < 10);
-    const rest = 20 + S.mood * 30 + (near ? 10 : 0) + varied, pray = v.st === 'pray' && !v.mv;
+    const rest = 20 + S.mood * 30 + (near ? 10 : 0) + (v.by ? B.comfort.rest : 0) + varied, pray = v.st === 'pray' && !v.mv;
     if (pray) {
       praying += v.role === 'priest' ? 0 : 1;
       v.bel = Math.min(100, v.bel + dt * (v.vigil ? B.prayer.belief : B.prayBelief) * (1 - v.bel / 100));

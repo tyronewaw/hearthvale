@@ -35,6 +35,8 @@ export type SimEvent =
   | { k: 'gifts'; tier: number; more: boolean }
   /** The prayer banner went to another height (sim/prayer.ts): by your hand, or by the elders of a village that decides for itself. */
   | { k: 'call'; level: 0 | 1 | 2; was: 0 | 1 | 2; elders?: true }
+  /** Somebody went into the Pit, or climbed `out` of it. */
+  | { k: 'pit'; id: number; x: number; y: number; out: boolean }
   /** A tool unlocked, a quest finished… anything the toolbar should redraw for. */
   | { k: 'ui' }
   /** Something must fly (the monkey flinging a villager, or what the palm sweeps along): physics or an arc takes it. */

@@ -142,6 +142,8 @@ export interface Struct {
   got?: number;
   /** Side of its square footprint in tiles, from (x, y): 2 since phase 14; absent (1) in older saves. */
   sz?: number;
+  /** When the Pit last took somebody (world seconds). */
+  fed?: number;
   /** Built by the Red tribe, their way: in clay. */
   clay?: true;
 }
@@ -172,7 +174,7 @@ export interface Vill {
   sk: number;
   /** Heading in radians (atan2 of movement in x/y). */
   face: number;
-  st: '' | 'sit' | 'work' | 'rest' | 'pray' | 'mourn' | 'beg';
+  st: '' | 'sit' | 'work' | 'rest' | 'pray' | 'mourn' | 'beg' | 'bathe';
   t: number;
   dizzy: number;
   wave: number;
@@ -232,6 +234,11 @@ export interface Vill {
   vigil?: { x: number; y: number; to: [number, number]; t: number; way: number };
   /** Until when they are too tired to be called to prayer again (world seconds). */
   tired: number;
+  /** What they feel close by, looked at once a second, and until when a Spike by their work drives them on (sim/comfort.ts). */
+  by?: 'well' | 'spike';
+  goad?: number;
+  /** Down in the Pit: which, and seconds left. */
+  pit?: { at: number; t: number };
 }
 
 /** Who builds: you alone; you the workplaces and roads and they their own homes; or they do all of it. */
@@ -338,6 +345,8 @@ export interface State {
   grown: Record<number, number>;
   /** Things the hand threw or dropped that are still in the air (physics owns their motion). */
   flying: Held[];
+  /** Those down in the Pit (sim/comfort.ts). */
+  below: Vill[];
   totem: [number, number] | null;
   /** Highest population reached (unlocks blessings). */
   best: number;
@@ -426,7 +435,7 @@ export interface Rival {
 }
 
 /** Everyone in the hand and in the air. */
-export const aloft = (S: State): Vill[] => [S.held, ...S.flying].flatMap((o) => (o?.k === 'v' ? [o.v, ...(o.more ?? [])] : []));
+export const aloft = (S: State): Vill[] => [...[S.held, ...S.flying].flatMap((o) => (o?.k === 'v' ? [o.v, ...(o.more ?? [])] : [])), ...S.below];
 
 export const season = (t: number): number => Math.floor(t / DAY / 3) % 4;
 /** Time of day in [0, 1): 0 is midnight, 0.5 is noon. */

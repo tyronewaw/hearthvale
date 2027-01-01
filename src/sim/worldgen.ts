@@ -67,6 +67,7 @@ export function emptyState(seed: number): State {
     vills: [],
     held: null,
     flying: [],
+    below: [],
     grown: {},
     totem: null,
     best: 0,

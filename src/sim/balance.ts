@@ -291,6 +291,21 @@ export const BALANCE = {
   variety: { each: 3, most: 15, seconds: 420 },
   /** Belief lost by someone thrown and those who see it, and by a family whose home you break and those who see that. */
   harm: { thrown: 15, thrownR: 5, thrownSee: 5, wreck: 30, wreckR: 8, wreckSee: 10 },
+  /**
+   * Buildings that comfort or frighten (sim/comfort.ts). Whoever is within `near` tiles of a Well or a Spike goes `pull` of the way
+   * towards `to` every second (-1 dread, 1 love; faster in the Baths), and their belief rests `rest` higher.
+   * Wheat within `farm` of a Well grows at least this well in `winter`. Within `work` of a Spike people work `will` times as fast, and
+   * have `births` times as many children. Baths: `seats` on their `rim`, `round` the front; each second there `mend`s so many of tiredness and grief.
+   * The Pit: the share of all the `power` you can hold that one person brings, seconds they are `down`, and it must `rest`; belief lost by
+   * their `family` and by those who have `seen` it; and how long they work with a will afterwards.
+   */
+  comfort: {
+    near: 7, pull: 0.005, rest: 6,
+    well: { to: 0.6, farm: 6, winter: 0.8, visit: 10 },
+    spike: { to: -0.7, work: 6, will: 1.25, births: 0.7 },
+    baths: { to: 0.9, pull: 0.025, mend: 3, seats: 9, rim: 0.78, round: 3.5 },
+    pit: { power: 0.25, down: 40, rest: 180, family: 20, seen: 6, seenR: 8, spur: 120 },
+  },
   /** What the land shows of it (sim/land.ts): points a second it moves, a deed's mark, and how long that takes to lose a point. */
   land: { grow: 1, mark: 30, fade: 10 },
   /** People stop and greet the hand from this near, for so long (longer to bow to the ground), and then not again for a while. */

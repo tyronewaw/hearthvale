@@ -5,6 +5,7 @@
  */
 import { BALANCE } from './balance';
 import { wetAt } from './miracles';
+import { thawed } from './comfort';
 import { hash2 } from './rng';
 import { centreX, centreY, footprintAt, girthOf, moveTo, sizeOf, spark, storeSpots, willing, type Ctx } from './village';
 import { N, clamp, idx, season, tdist, wd, wrap, type State, type Struct, type Vill } from './world';
@@ -59,7 +60,7 @@ export function stepFields(c: Ctx, dt: number): void {
   for (const f of S.structs) {
     if (f.k !== 'farm' || f.prog < 1) continue;
     const care = F.own + (1 - F.own) * Math.min(1, (hoeing.get(f.id) ?? 0) / 4);
-    const by = ((dt * BALANCE.farmSeason[season(S.t)]!) / F.ripen) * care * (f.fert > 0 ? 2 : 1) * (wetAt(S, centreX(f), centreY(f)) ? BALANCE.rainGrowth : 1);
+    const by = ((dt * thawed(S, f, BALANCE.farmSeason[season(S.t)]!)) / F.ripen) * care * (f.fert > 0 ? 2 : 1) * (wetAt(S, centreX(f), centreY(f)) ? BALANCE.rainGrowth : 1);
     for (const t of fieldOf(c, f)) {
       if (done.has(t)) continue; // (two farms side by side share it)
       done.add(t);

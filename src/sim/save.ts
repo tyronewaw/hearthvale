@@ -156,7 +156,7 @@ function readMap(s: string): Uint8Array {
 function packV(v: Vill): Record<string, unknown> {
   const out: Record<string, unknown> = {}, blank = BLANK as Record<string, unknown>;
   for (const [k, x] of Object.entries(v)) {
-    if (k === 'px' || k === 'py' || k === 'herd' || k === 'call' || k === 'vigil' || (k in blank && blank[k] === x) || ((k === 'tx' || k === 'ty') && v.in)) continue;
+    if (k === 'px' || k === 'py' || k === 'herd' || k === 'call' || k === 'vigil' || k === 'by' || k === 'goad' || (k in blank && blank[k] === x) || ((k === 'tx' || k === 'ty') && v.in)) continue;
     out[k] = typeof x === 'number' ? Math.round(x * 100) / 100 : x;
   }
   return out;
@@ -176,9 +176,10 @@ function write(S: State): string {
   for (const v of aloft(S)) vills.push({ ...v });
   // Food and wood in the hand or the air go back in the store.
   const hand = [S.held, ...S.flying], loose = (k: Held['k']) => hand.reduce((n, o) => n + (o?.k === k && 'n' in o ? o.n : 0), 0);
-  const { h, tree, flower, rock, held, flying, land, ...rest } = S;
+  const { h, tree, flower, rock, held, flying, below, land, ...rest } = S;
   void held;
   void flying;
+  void below;
   // Trees and rocks go back where they stood, or beside it if something has been built or grown there since.
   const built = new Set([...S.homes.map((b) => idx(b.x, b.y)), ...S.structs.flatMap((s) => footprint(s).map(([x, y]) => idx(x, y)))]);
   const stand = { tree: tree.slice(), rock: rock.slice() };
@@ -240,6 +241,8 @@ export function deserialize(json: string): State | null {
     }
     S.fam = o.fam ? 2 : 0; // (older saves only had a number of people in each home: people.ts gives them families)
     S.vills = S.vills.map((v) => ({ ...(S.fam ? BLANK : {}), ...v, tx: v.tx ?? v.x, ty: v.ty ?? v.y, px: v.x, py: v.y }));
+    S.below = S.vills.filter((v) => v.pit);
+    if (S.below.length) S.vills = S.vills.filter((v) => !v.pit);
     return S;
   } catch {
     return null;

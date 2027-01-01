@@ -5,6 +5,7 @@ import { BMAX, TOOL, TOOLS, STRUCTS, isMiracle, type MiracleId, type StructKind,
 import type { SimEvent } from './events';
 import { awe, dailyPower, harm, gainPower, givePower, prayerPower, stepBelief } from './belief';
 import { burst, costOf, toPour, domeAt, endPour, hasMiracle, loosed, rested, startPour, stepMiracles, stepPour, wetAt, type Pour } from './miracles';
+import { shadowed, stepBelow, stepComfort } from './comfort';
 import { stepPrayer, bannerSpot } from './prayer';
 import { nudgeNature, stepNature, stepTier } from './nature';
 import { spreadTrees } from './flora';
@@ -186,6 +187,8 @@ export class Sim implements Ctx, PetCtx {
       this.gifts();
     }
 
+    if (turn(9)) stepComfort(this, 1);
+
     // Homes with a couple and room to spare grow: every so often one has a baby on the way (people.ts).
     const sm = growthMultiplier(S);
     if (S.food < 10 && !S.hinted.food) {
@@ -212,6 +215,7 @@ export class Sim implements Ctx, PetCtx {
     // Villagers
     stepPalm(this, dt);
     for (const v of S.vills) stepV(this, v, dt, night);
+    stepBelow(this, dt);
     flyTossed(this);
     if (this.gone.length) {
       for (const v of this.gone) {
@@ -431,7 +435,7 @@ export class Sim implements Ctx, PetCtx {
       this.emit({ k: 'sfx', id: 'no' });
       return false;
     }
-    const s = placeStruct(this, k, x, y, k === 'hearth' ? 1 : 0), t = turn ?? facing(this, x + 1, y + 1, 2);
+    const s = placeStruct(this, k, x, y, k === 'hearth' ? 1 : 0), t = turn ?? facing(this, centreX(s), centreY(s), sizeOf(s));
     if (t !== null) s.turn = t;
     // the timber is still in the store: somebody has to carry it here
     if (s.prog < 1 && !this.sandbox) s.got = 0;
@@ -689,5 +693,5 @@ export function homeGrowth(S: State, b: Home, sm: number): number {
   if (season(S.t) === 3 && domeAt(S, b.x + 0.5, b.y + 0.5)) m *= B.growSeason[0]! / B.growSeason[3]!;
   if (S.structs.some((s) => s.k === 'nursery' && s.tribe === b.tribe && s.prog >= 1 && tdist(b.x + 0.5, b.y + 0.5, centreX(s), centreY(s)) < B.nurseryR)) m *= B.nurseryGrowth;
   if (S.cheers.some((c) => tdist(b.x, b.y, c.x, c.y) < 4)) m *= B.cheerGrowth;
-  return m;
+  return b.tribe === 0 ? m * shadowed(S, b.x + 0.5, b.y + 0.5) : m;
 }

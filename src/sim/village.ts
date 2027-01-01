@@ -11,6 +11,7 @@ import { BMAX, BN, BTH, LODGE, STRUCTS, ROLE_NAME, UNIQUE, type StructKind } fro
 import type { SimEvent, SparkKind } from './events';
 import { awe, feeling, gainPower, harm } from './belief';
 import { stepVigil } from './prayer';
+import { bathe, intoPit, nearest, poolside, wellside } from './comfort';
 import { mark } from './land';
 import { canGrow, faceHome, homeAtWork, workOn, workside } from './homes';
 import { byStore, hungry } from './hunger';
@@ -62,6 +63,8 @@ export function structById(S: State, id: number | null): Struct | undefined {
 /** Our Hearth (the Red tribe has its own, see rivalHearth). */
 /** Buildings placed from phase 14 on are 2×2 tiles; older saves keep their 1×1 buildings. */
 export const NEW_SIZE = 2;
+/** How many tiles a side a building of this kind takes when it is placed today. */
+export const sizeFor = (k: StructKind): number => (STRUCTS[k].small ? 1 : NEW_SIZE);
 export const sizeOf = (s: Struct): number => s.sz ?? 1;
 /** A building's centre (tile units). */
 export const centreX = (s: Struct): number => s.x + sizeOf(s) / 2;
@@ -711,13 +714,13 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
       w.face = Math.atan2(wd(w.y, pile.y), wd(w.x, pile.x));
       return void (w.st = 'beg');
     }
-    if (w.spot && w.st === 'pray') return; // lost in prayer until it's time to go
+    if (w.spot && (w.st === 'pray' || (!kid && fest <= 0 && bathe(S, w)))) return; // lost in prayer, or deep in warm water, until it's time to go
     if ((w.t -= dt) <= 0) {
       w.t = kid ? 0.4 + R.next() * 2.2 : 2 + R.next() * 4;
       w.st = R.next() < (kid ? 0.12 : 0.3) && fest <= 0 ? 'sit' : '';
       if (w.spot) {
         // at the fire some pray, at an altar everyone does
-        if (!kid && !w.rush && fest <= 0 && (w.goal || R.next() < 0.35)) {
+        if (!kid && !w.rush && fest <= 0 && (w.goal || (R.next() < 0.35 && !nearest(S, w.x, w.y, 1.6, 'well')))) {
           w.st = 'pray';
           w.goal = null;
           const at = nearStruct(S, w.x, w.y, 3.5, w.tribe);
@@ -752,6 +755,13 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
         [w.tx, w.ty] = play;
         return;
       }
+      const pool = !kid && night < 0.2 && R.next() < BALANCE.visitChance ? poolside(c, b.x + 0.5, b.y + 0.5) : null, well = !pool && night < 0.2 && R.next() < BALANCE.visitChance ? wellside(c, b.x + 0.5, b.y + 0.5) : null, out = pool ?? well;
+      if (out) {
+        w.spot = out;
+        w.spotT = tdist(out[0], out[1], w.x, w.y) / 0.6 + BALANCE.visitSeconds * (0.8 + R.next());
+        [w.tx, w.ty] = out;
+        return;
+      }
       const altar = !kid && night < 0.2 && R.next() < BALANCE.visitChance ? altarside(c, w, b.x + 0.5, b.y + 0.5) : null;
       if (altar) {
         w.spot = w.goal = altar;
@@ -770,8 +780,8 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
       }
       const P = S.pet, chase = kid && !!P && tdist(P.x, P.y, w.x, w.y) < 8 && tdist(P.x, P.y, b.x, b.y) < 10 && R.next() < 0.5;
       // people spend their time in front of the house; children run all round it
-      const [ox, oy] = doorOf(b), out = HOME_GIRTH[b.lv]! + 0.15;
-      const a = chase || kid ? R.next() * 6.3 : Math.atan2(oy, ox) + (R.next() - 0.5) * 2.2, r = chase ? 1.3 + R.next() * 0.5 : out + R.next() * (kid ? 1.9 : 1.1), x = (chase ? P.x : b.x + 0.5) + Math.cos(a) * r, y = (chase ? P.y : b.y + 0.5) + Math.sin(a) * r;
+      const [ox, oy] = doorOf(b), wall = HOME_GIRTH[b.lv]! + 0.15;
+      const a = chase || kid ? R.next() * 6.3 : Math.atan2(oy, ox) + (R.next() - 0.5) * 2.2, r = chase ? 1.3 + R.next() * 0.5 : wall + R.next() * (kid ? 1.9 : 1.1), x = (chase ? P.x : b.x + 0.5) + Math.cos(a) * r, y = (chase ? P.y : b.y + 0.5) + Math.sin(a) * r;
       if (!isWater(S, Math.floor(x), Math.floor(y))) {
         w.tx = wrap(x);
         w.ty = wrap(y);
@@ -933,6 +943,8 @@ export function finish(c: Ctx, s: Struct): void {
   toast(c, STRUCTS[s.k].name + ' is built');
   sfx(c, 'build');
   if (s.k === 'farm') calcCrops(c);
+  if (s.k === 'well' || s.k === 'baths') nudgeNature(c.S, s.k, 1);
+  else if (s.k === 'spike' || s.k === 'pit') nudgeNature(c.S, s.k, -1);
 }
 
 /** Someone with nothing pressing to do stops as their god's hand comes near, and turns to it. True while they do. */
@@ -964,8 +976,8 @@ function drawn(c: Ctx, w: Vill, b: Home): boolean {
   return true;
 }
 
-/** How hard someone works: harder for a while after they were healed, or saw lightning. */
-export const willing = (S: State, v: Vill): number => (v.spur > S.t ? BALANCE.miracles.will : 1);
+/** How hard someone works: harder for a while after they were healed, saw lightning or have been in the Pit, and as long as a Spike stands by their work. */
+export const willing = (S: State, v: Vill): number => (v.spur > S.t || (v.goad ?? 0) > S.t ? BALANCE.miracles.will : 1);
 
 /** One villager step. */
 export function stepV(c: Ctx, v: Vill, dt: number, night: number): void {
@@ -1073,7 +1085,7 @@ export function tribePop(S: State, t: Tribe): number {
  * Can a new building go here? Its 2×2 footprint (anchored at x, y) needs good footing, no
  * trees, rocks or crops, and no other building on or right next to it.
  */
-export function validSite(c: Ctx, k: StructKind, x: number, y: number, sz = NEW_SIZE): boolean {
+export function validSite(c: Ctx, k: StructKind, x: number, y: number, sz = sizeFor(k)): boolean {
   const S = c.S, road = roadAt(c.net, x + sz / 2, y + sz / 2);
   if (road && road.d < sz / 2 + 0.12 + ROAD.room) return false;
   if (UNIQUE.includes(k) && S.structs.some((s) => s.k === k && s.tribe === 0)) return false;
@@ -1086,7 +1098,7 @@ export function validSite(c: Ctx, k: StructKind, x: number, y: number, sz = NEW_
   return true;
 }
 
-export function placeStruct(c: Ctx, k: StructKind, x: number, y: number, prog: number, tribe: Tribe = 0, sz = NEW_SIZE): Struct {
+export function placeStruct(c: Ctx, k: StructKind, x: number, y: number, prog: number, tribe: Tribe = 0, sz = sizeFor(k)): Struct {
   const S = c.S, s: Struct = { kind: 'struct', id: S.uid++, k, x: wrap(x), y: wrap(y), prog, fert: 0, tribe, sz, ...(tribe === 1 && { clay: true as const }) };
   S.structs.push(s);
   for (const [tx, ty] of footprint(s)) {
@@ -1377,6 +1389,8 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
       toast(c, 'Put Red villagers down inside your own land to win them over');
     }
   }
+  const pit = v.tribe === 0 && !quiet ? nearStruct(S, x, y, 1.3, 0) : null;
+  if (pit?.k === 'pit' && pit.prog >= 1 && intoPit(c, v, pit, say)) return;
   if (!quiet && v.tribe === 0) {
     // (a handful thrown together is one deed, shared out among them)
     if (thrown) harm(c, [v], BALANCE.harm.thrown, x, y, BALANCE.harm.thrownR, BALANCE.harm.thrownSee * share, some ? Math.min(0.4, BALANCE.scareThrow + 0.03 * obj.lot!) * share : undefined);
