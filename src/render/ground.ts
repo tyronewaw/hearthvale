@@ -167,6 +167,8 @@ vec2 gHeight(vec2 p) { return textureLod(uHeight, (p + ${(0.5 / SUB).toFixed(4)}
 float gShore(vec2 p) { return textureLod(uShoreD, (p + 0.25) / GN, 0.0).r; }
 // how the land feels about its god: -1 dread to 1 love (sim/land.ts)
 float gLand(vec2 p) { return textureLod(uLand, p / GN, 0.0).r * 2.55 - 1.28; }
+// ... as it is painted: it runs out in tongues, wide ones you see from high up and small ones within them
+float gSoul(vec2 p, vec4 nBig, vec4 nMid) { return gLand(p + (nBig.gr - 0.5) * 9.0 + (nMid.rb - 0.5) * 3.0); }
 // ... and how near heaven it has come, where the wild flowers stand thick, and the colour each drift keeps to
 ${GRACE_GLSL}
 float gDrift(vec4 nBig, vec4 nMid, float love, float grace) { float lo = 0.52 - 0.13 * grace; return smoothstep(lo, lo + 0.14, nBig.b * 0.3 + nMid.r * 0.7 + love * 0.05); }
@@ -185,7 +187,7 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
   grass = mix(grass, uPal[2], flatness * (0.35 + 0.35 * nBig.g));
   grass = mix(grass, uPal[3], smoothstep(1.6, 3.6, y + (nMid.r - 0.5)));
   // where you are loved the turf is lush and bright; where you are feared it dries, then blackens in patches
-  float soul = gLand(p + (nMid.rb - 0.5) * 1.5);
+  float soul = gSoul(p, nBig, nMid);
   soul *= smoothstep(0.02, 0.1, abs(soul));
   float love = clamp(soul * 1.25, 0.0, 1.0), dread = clamp(-soul * 1.25, 0.0, 1.0);
   grass = mix(grass, mix(vec3(0.125, 0.240, 0.040), vec3(0.265, 0.390, 0.085), clamp(flatness * 0.35 + (nMid.g - 0.5) * 1.3 + nBig.g * 0.5, 0.0, 1.0)), love * 0.75);

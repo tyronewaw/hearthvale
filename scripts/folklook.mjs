@@ -33,7 +33,7 @@ try {
     });
     V.force = (v) => { const a = cast[v.id - 101]?.act; return a === 'run' ? 'walk' : a; };
     V.cast = (v) => { const { act, dye, trade, soul, ...c } = cast[v.id - 101]; void act; void soul; void trade; return c; };
-    const gait = ['walk', 'haul', 'tote', 'staff', 'cradle', 'skip', 'run', 'lug'];
+    const gait = ['walk', 'haul', 'tote', 'staff', 'cradle', 'skip', 'run', 'lug', 'glad', 'creep'];
     let march = 0;
     sim.tick = () => { for (const v of S.vills) { const c = cast[v.id - 101]; if (gait.includes(c.act)) { v.px = v.x; v.py = v.y; v.y += o.pace * 0.06 * (c.act === 'run' ? 2.2 : 1); v.mv = true; } } march++; };
     hv.rig.fx = x0 + 0.5; hv.rig.fz = y0 + 0.5; hv.rig.yaw = 0; hv.rig.zoom = 0; hv.rig.apply();

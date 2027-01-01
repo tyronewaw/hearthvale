@@ -83,7 +83,7 @@ function groundMaterial(): MeshLambertMaterial {
     gMask.x *= 1.0 - pave.a;
   }
   // feared ground splits, and where it is worst something glows down there
-  float gDread = -gLand(vGP.xz) - 0.16;
+  float gDread = -gSoul(vGP.xz, gBig, gMid) - 0.16;
   vec3 gEmber = gGlim;
   if (gDread > 0.0) {
     vec3 ck = cracks(vGP.xz + (gMid.rg - 0.5) * 0.6 + (gFine.gr - 0.5) * 0.22, gDread, length(fwidth(vGP.xz)));

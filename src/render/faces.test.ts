@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crowned, dress, grace } from './faces';
+import { crowned, dress, grace, gait } from './faces';
 
 describe('what people feel shows on them', () => {
   it('doubt, love and dread share a person out between them', () => {
@@ -30,5 +30,16 @@ describe('what people feel shows on them', () => {
     expect(grace(25)).toBe(0);
     expect(grace(45)).toBeGreaterThan(0.4);
     expect(grace(70)).toBe(1);
+  });
+});
+
+describe('how somebody walks', () => {
+  const share = (soul: number, how: string) => Array.from({ length: 100 }, (_, i) => gait(soul, i / 100)).filter((g) => g === how).length;
+  it('is plain while they doubt you, and glad or stooped for most once they are sure of you', () => {
+    expect(share(0, 'walk')).toBe(100);
+    expect(share(0.45, 'glad')).toBeGreaterThan(60);
+    expect(share(0.95, 'glad')).toBeGreaterThan(75);
+    expect(share(-0.4, 'creep')).toBeGreaterThan(60);
+    expect(share(0.95, 'creep') + share(-0.95, 'glad')).toBe(0);
   });
 });

@@ -35,17 +35,20 @@ function posy(light: boolean): { pos: Float32Array; blade: Float32Array } {
   const pos: number[] = [], bl: number[] = [];
   const put = (x: number, y: number, z: number, lean: number[], k: number) => void (pos.push(x, y, z), bl.push(lean[0]!, lean[1]!, y, k));
   for (let f = 0; f < (light ? 2 : 3); f++) {
-    const h = hash2(f, 91), a = f * 2.2 + (h % 100) / 90, r = 0.05 + ((h >>> 8) % 100) / 1400, tall = 1 - f * 0.17, lean = [Math.cos(a) * 0.25, Math.sin(a) * 0.25], x = Math.cos(a) * r, z = Math.sin(a) * r, R = 0.034 - f * 0.005;
+    const h = hash2(f, 91), a = f * 2.2 + (h % 100) / 90, r = 0.05 + ((h >>> 8) % 100) / 1400, tall = 1 - f * 0.17, lean = [Math.cos(a) * 0.25, Math.sin(a) * 0.25], x = Math.cos(a) * r, z = Math.sin(a) * r, R = 0.028 - f * 0.005;
     if (!light) {
       for (const s of [-0.007, 0.007]) put(x + s, 0, z, lean, 0.4);
       put(x, tall, z, lean, 0.4);
     }
-    // five petals, a little cupped, tipped outwards
+    // five petals, a little cupped, tipped outwards: round ones, or plain wedges for slower computers
     for (let i = 0; i < 5; i++) {
-      const b = (i / 5) * Math.PI * 2 + f, w = 0.43;
+      const b = (i / 5) * Math.PI * 2 + f, edge = (w: number, out: number, up: number) => put(x + Math.cos(b + w) * R * out, tall + up, z + Math.sin(b + w) * R * out, lean, 1.3);
+      const wide = light ? 0.43 : 0.56, out = light ? 1 : 0.72;
       put(x, tall - 0.02, z, lean, 1);
-      put(x + Math.cos(b + w) * R, tall + 0.03, z + Math.sin(b + w) * R, lean, 1.3);
-      put(x + Math.cos(b - w) * R, tall + 0.03, z + Math.sin(b - w) * R, lean, 1.3);
+      edge(wide, out, 0.03); edge(-wide, out, 0.03);
+      if (light) continue;
+      edge(wide, out, 0.03); edge(0.24, 1, 0.045); edge(-0.24, 1, 0.045);
+      edge(wide, out, 0.03); edge(-0.24, 1, 0.045); edge(-wide, out, 0.03);
     }
     for (let i = 0; i < (light ? 1 : 2); i++) for (const c of [0, 1, 2]) put(x + Math.cos(i * 3.14 + c * 2.1) * R * 0.4, tall + 0.05, z + Math.sin(i * 3.14 + c * 2.1) * R * 0.33, lean, 2);
   }
@@ -140,7 +143,7 @@ vec2 cellHash(vec2 c) {
   vec3 gHue = vec3(0.0);
   if (gPosy) {
     // a flower stands a little over the grass, here thick and there thin, and only where the land loves its god
-    float soul = gLand(gAt), grace = gGrace(soul), drift = gDrift(gBig, gMid, soul, grace);
+    float soul = gSoul(gAt, gBig, gMid), grace = gGrace(soul), drift = gDrift(gBig, gMid, soul, grace);
     gBloom = step(gRnd2.y, grace * (0.13 + 0.77 * drift)) * smoothstep(0.35, 0.6, gMask.x) * smoothstep(0.0, 0.18, 1.0 - gFar - gRnd2.x * 0.45);
     gTall = (0.17 + 0.07 * gRnd.y) * gBloom;
     gHue = gPetal(gBig, gRnd);

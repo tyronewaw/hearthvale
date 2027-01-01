@@ -58,14 +58,14 @@ vec3 airHash(vec2 c) { vec3 q = fract(vec3(c.xyx) * vec3(0.1031, 0.1030, 0.0973)
   vec2 foot = (at + 0.1 + 0.8 * rnd.xy) * ${SPAN}.0;
   // clouds open and close above: each shaft comes and goes in its own time
   float open = smoothstep(0.1, 0.8, 0.5 + 0.5 * sin(uTime * (0.10 + 0.08 * rnd.z) + rnd.x * 40.0)), far = length(foot - uBase) / ${(SPAN * WAY).toFixed(1)};
-  float there = graceAt(foot) * open * smoothstep(1.0, 0.6, far) * step(rnd.z, 0.62) * uShow;
+  float there = graceAt(foot) * open * smoothstep(1.0, 0.6, far) * step(rnd.z, 0.5) * uShow;
   float ground = textureLod(uHeight, foot / GN, 0.0).r;
   vec3 root = vec3(foot.x, ground - 0.15, foot.y), axis = normalize(uSun), eye = normalize(cameraPosition - root - axis * 2.0);
   vec3 side = normalize(cross(axis, eye) + vec3(1e-4, 0.0, 0.0));
-  float tall = 7.0 + 4.0 * rnd.y, wide = (0.45 + 0.75 * rnd.x) * (1.0 + 0.35 * position.y);
+  float tall = 7.0 + 4.0 * rnd.y, wide = (0.5 + 0.9 * rnd.x) * (1.0 + 0.35 * position.y);
   vec3 transformed = there > 0.01 ? root + axis * position.y * tall + side * position.x * wide : vec3(0.0, -90.0, 0.0);
   // (not in the face of somebody standing in one)
-  vAir = vec3(position.x, position.y, there * smoothstep(1.5, 6.0, distance(cameraPosition, root + axis * position.y * tall)));`);
+  vAir = vec3(position.x, position.y, there * smoothstep(3.0, 11.0, distance(cameraPosition, root + axis * position.y * tall)));`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAir;\nuniform vec3 uTint;\nuniform float uTime;')
         .replace('#include <color_fragment>', `
   float across = max(0.0, 1.0 - vAir.x * vAir.x), fine = 0.78 + 0.22 * sin(vAir.x * 9.0 + sin(vAir.x * 4.0 + uTime * 0.2) * 2.0);
@@ -103,7 +103,7 @@ vec3 airHash(vec2 c) { vec3 q = fract(vec3(c.xyx) * vec3(0.1031, 0.1030, 0.0973)
     if (show <= 0.01) return;
     this.u.uShow.value = show;
     this.u.uBase.value = [fx, fz];
-    this.u.uSun.value.set(sun.x, Math.max(0.45, sun.y), sun.z).normalize();
+    this.u.uSun.value.set(sun.x, Math.min(0.72, Math.max(0.45, sun.y)), sun.z).normalize();
     this.u.uTint.value.copy(skyUniforms.uSunCol.value).lerp(GOLD, 0.5).multiplyScalar(0.22 * up);
     this.u.uGold.value.copy(GOLD).multiplyScalar(0.6 + 0.7 * night);
   }

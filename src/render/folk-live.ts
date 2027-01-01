@@ -5,7 +5,7 @@
  */
 import { Vector3 } from 'three';
 import { AT, Bones, PARAMS, Rig, solve, type Loose } from './folk-rig';
-import { clipEase, Pose, poseOf, type ClipId, type Mover } from './folk-clips';
+import { clipEase, GAITS, Pose, poseOf, type ClipId, type Mover } from './folk-clips';
 import { writeFace } from './folk-bake';
 
 /** Acts done standing in one place: the feet stay put. */
@@ -39,6 +39,8 @@ export interface Stand {
   loose: boolean;
   /** How afraid of you they are, 0 to 1: it shows in the face and the shoulders whatever they are doing. */
   dread?: number;
+  /** And how fond of you, 0 to 1. */
+  love?: number;
 }
 
 interface Foot { x: number; z: number; a: number; step: number; ex: number; ez: number; ea: number; fx: number; fz: number; fa: number }
@@ -159,9 +161,16 @@ export class Living {
       P[AT.smile!] = P[AT.smile!]! * (1 - d) - 0.8 * d;
       P[AT.frown!] = Math.max(P[AT.frown!]!, 0.6 * d);
       P[AT.brow!] = Math.max(P[AT.brow!]!, 0.35 * d);
-      P[AT.cheP!] = P[AT.cheP!]! + 0.11 * d;
-      P[AT.necP!] = P[AT.necP!]! + 0.09 * d;
+      P[AT.cheP!] = P[AT.cheP!]! + (GAITS.has(clip) && clip !== 'creep' ? 0.2 : 0.11) * d;
+      P[AT.necP!] = P[AT.necP!]! + 0.11 * d;
       P[AT.heaP!] = P[AT.heaP!]! + 0.1 * d;
+    }
+    if (st.love) {
+      const l = st.love;
+      if (P[AT.frown!]! < 0.3) P[AT.smile!] = Math.min(1, P[AT.smile!]! + 0.35 * l);
+      P[AT.cheP!] = P[AT.cheP!]! - 0.05 * l;
+      P[AT.necP!] = P[AT.necP!]! - 0.05 * l;
+      P[AT.heaP!] = P[AT.heaP!]! - 0.05 * l;
     }
     this.glance(dt, clip, st, unit);
     this.stand(dt, clip, st, unit, fresh);
