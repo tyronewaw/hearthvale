@@ -247,9 +247,16 @@ vec3 groundColour(vec2 p, float y, float ny, float flatness, vec4 nBig, vec4 nMi
     // each drift keeps to a colour or two; from far off it melts into a soft wash of them
     vec3 petal = gPetal(nBig, rnd.xy);
     float bloom = step(rnd.z, drift * 0.85 + 0.004) * open * (1.0 - PETAL_FAR);
-    c = mix(c, petal, drift * drift * open * (0.3 + 0.3 * grace) * PETAL_FAR);
+    // (in clumps with green between them: an even wash looks like a stain)
+    vec2 tuft = p * 2.5 + (nMid.rg - 0.5) * 0.8, tid = floor(tuft);
+    vec3 t = fract(vec3(mod(tid, GN * 2.5).xyx) * vec3(0.1031, 0.1030, 0.0973));
+    t += dot(t, t.yzx + 33.33);
+    t = fract((t.xxy + t.yzz) * t.zyx);
+    float clump = step(t.z, drift * (0.34 + 0.34 * grace)) * smoothstep(0.24 + 0.22 * t.y, 0.10 + 0.14 * t.y, length(fract(tuft) - 0.35 - 0.3 * t.xy));
+    float far = open * drift * (0.07 + 0.05 * grace + 0.5 * clump) * PETAL_FAR;
+    c = mix(c, gPetal(nBig, t.yx), far);
     c = mix(c, mix(petal, vec3(0.85, 0.52, 0.06), smoothstep(0.09, 0.05, d)), bloom * smoothstep(0.1 + 0.12 * rnd.y, 0.06 + 0.1 * rnd.y, d) * PETAL);
-    gGlim = petal * GLIMMER * uNight * grace * (bloom * smoothstep(0.16, 0.04, d) * PETAL * 1.6 + drift * drift * open * 0.4 * PETAL_FAR);
+    gGlim = petal * GLIMMER * uNight * grace * (bloom * smoothstep(0.16, 0.04, d) * PETAL * 1.6 + far * 0.9);
   }
   // the sea floor, and a dark wet line where the waves reach
   c = mix(c, uPal[8] * (0.8 + 0.4 * nMid.g), smoothstep(-0.25, -0.62, y));
