@@ -42,6 +42,18 @@ describe.each(NAMES)('the body of %s', (name) => {
     return { x, front };
   };
 
+  it('has a belly that is round below when it is fat, not cut off straight', () => {
+    build.set(1, 0);
+    const H = bones.find((b) => b[0] === 'hips')![3], long = bones.find((b) => b[0] === 'chest')![3] - H;
+    const wide = (from: number) => {
+      let w = 0;
+      for (let i = 0; i < n; i++) if (trunk(g, bones, i) > 0.8 && Math.abs((P()[i * 3 + 1]! - H) / long - from) < 0.09) w = Math.max(w, P()[i * 3]!);
+      return w;
+    };
+    expect(wide(-0.1) / wide(0.4)).toBeLessThan(0.78);
+    build.set(0, 0);
+  });
+
   it('is as it was made when it is neither fat nor thin, strong nor soft', () => {
     build.set(1, 1);
     build.set(0, 0);

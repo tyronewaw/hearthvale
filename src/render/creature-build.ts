@@ -77,6 +77,10 @@ export class Build {
       // (less for one that has a good round belly already, or it comes to a point)
       const lean = 1 - 0.8 * smooth(0.35, 0.95, r / long);
       dz = 0.56 * long * belly * front * lean;
+      // (and it is round below: a fleece that only grew wider would end in a straight hem, like a skirt)
+      const under = 1 - smooth(-0.5, 0.42, (y - H[1]) / long);
+      sx -= 0.46 * under;
+      sz -= 0.3 * under;
       dy = (0.05 - 0.27 * lean) * long * belly * front;
     } else if (way === 'thin') {
       // hollow under the ribs, and narrow all the way up
