@@ -14,7 +14,8 @@ import { hash2 } from '../sim/rng';
 import { PICTURES } from '../sim/wishes';
 import { wd, type State, type WishId } from '../sim/world';
 import { bent } from './bend';
-import { castsShadow, extendShader, worldMat } from './materials';
+import { Casters, sight } from './casters';
+import { bentDepth, castsShadow, extendShader, worldMat } from './materials';
 import { surfaceY } from './scale';
 import { CELL, Sprites } from './sprites';
 import { graveAt } from './graves';
@@ -42,20 +43,20 @@ const rod = (pts: [number, number, number][], r: number, hex: string, n = 10): B
 
 /** Rice paper over bent twigs, tied with twine: a ring above and below, four ribs, a knot, and a tail with a blue bead. */
 function lanternGeo(): BufferGeometry {
-  const out: BufferGeometry[] = [], ys = Array.from({ length: 15 }, (_, i) => i / 14 - 0.5);
-  out.push(colour(new LatheGeometry(ys.map((y) => new Vector2(belly(y), y)), 40), '#f6e7c6', 1));
+  const out: BufferGeometry[] = [], ys = Array.from({ length: 13 }, (_, i) => i / 12 - 0.5);
+  out.push(colour(new LatheGeometry(ys.map((y) => new Vector2(belly(y), y)), 30), '#f6e7c6', 1));
   for (const y of [-0.5, 0.5]) {
-    out.push(colour(new TorusGeometry(belly(y) + 0.012, 0.03, 6, 28).rotateX(Math.PI / 2).translate(0, y, 0), '#a8713c', 0, (_y, i) => 0.75 + 0.35 * ((hash2(i >> 3, 4) % 100) / 100)));
+    out.push(colour(new TorusGeometry(belly(y) + 0.012, 0.03, 5, 22).rotateX(Math.PI / 2).translate(0, y, 0), '#a8713c', 0, (_y, i) => 0.75 + 0.35 * ((hash2(i >> 3, 4) % 100) / 100)));
     for (let i = 0; i < 4; i++) {
       const a = (i + 0.5) * (Math.PI / 2), r = belly(y) + 0.01;
-      out.push(colour(new SphereGeometry(0.052, 7, 5).translate(Math.sin(a) * r, y, Math.cos(a) * r), '#8d6a40', 0, (_y, j) => (j % 3 ? 1 : 0.7)));
-      out.push(rod([[Math.sin(a) * r, y, Math.cos(a) * r], [Math.sin(a) * r * 0.5, y * 1.42, Math.cos(a) * r * 0.5], [0, y * 1.72, 0]], 0.016, '#b58a55', 5));
+      out.push(colour(new SphereGeometry(0.052, 6, 4).translate(Math.sin(a) * r, y, Math.cos(a) * r), '#8d6a40', 0, (_y, j) => (j % 3 ? 1 : 0.7)));
+      out.push(rod([[Math.sin(a) * r, y, Math.cos(a) * r], [Math.sin(a) * r * 0.5, y * 1.42, Math.cos(a) * r * 0.5], [0, y * 1.72, 0]], 0.016, '#b58a55', 3));
     }
     out.push(colour(new SphereGeometry(0.05, 8, 6).scale(1, 0.85, 1).translate(0, y * 1.74, 0), '#9b7547', 0, (_y, j) => (j % 4 > 1 ? 1 : 0.72)));
   }
   for (let i = 0; i < 4; i++) {
     const a = (i + 0.5) * (Math.PI / 2);
-    out.push(rod(ys.filter((_, j) => j % 2 === 0).map((y) => [Math.sin(a) * (belly(y) + 0.012), y, Math.cos(a) * (belly(y) + 0.012)]), 0.02, '#a8713c', 14));
+    out.push(rod(ys.filter((_, j) => j % 2 === 0).map((y) => [Math.sin(a) * (belly(y) + 0.012), y, Math.cos(a) * (belly(y) + 0.012)]), 0.02, '#a8713c', 9));
   }
   out.push(rod([[0, -0.9, 0], [0.012, -1, 0], [0, -1.06, 0]], 0.013, '#9b7547', 4), colour(new SphereGeometry(0.052, 10, 8).translate(0, -1.1, 0), '#2f66c2', 0, (y) => 0.8 + (y + 1.1) * 6));
   for (let i = 0; i < 5; i++) out.push(rod([[0, -1.14, 0], [Math.sin(i * 1.3) * 0.03, -1.22, Math.cos(i * 1.3) * 0.03], [Math.sin(i * 1.3) * 0.055, -1.31, Math.cos(i * 1.3) * 0.055]], 0.009, '#b58a55', 3));
@@ -88,6 +89,7 @@ interface Loose { up: boolean; cell: number; x: number; y: number; z: number; t:
 
 export class Lanterns {
   private paper: InstancedMesh;
+  private cast: Casters;
   private look: InstancedBufferAttribute;
   private crook: InstancedMesh;
   private thread: InstancedMesh;
@@ -162,7 +164,9 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
 }`);
     });
     this.paper = new InstancedMesh(geo, mat, CAP);
-    castsShadow(this.paper);
+    // (its shadow is that of a plain barrel)
+    const barrel = new LatheGeometry([-0.5, -0.25, 0, 0.25, 0.5].map((y) => new Vector2(belly(y), y)), 10);
+    this.cast = new Casters(scene, barrel, barrel, CAP, bentDepth);
     this.crook = new InstancedMesh(crookGeo(), worldMat(new MeshLambertMaterial({ vertexColors: true })), CAP);
     this.crook.receiveShadow = true;
     castsShadow(this.crook);
@@ -278,6 +282,7 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
       if (kept && night > 0.05) warm(g.x, g.y, 1.25, night * 0.5);
     }
     this.halo.end();
+    this.cast.flush();
     for (const [m, n] of [[this.paper, this.n], [this.crook, crooks], [this.thread, this.thread.count]] as const) {
       m.count = n;
       m.visible = n > 0;
@@ -291,6 +296,7 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
     const flame = 0.93 + 0.05 * Math.sin(time * 7.3) + 0.04 * Math.sin(time * 12.1 + 2);
     this.look.setXYZW(this.n, cell, lit * flame, torn, seed);
     this.paper.setMatrixAt(this.n++, m4.compose(lagged.set(x, y, z), q, s3.setScalar(k)));
+    this.cast.add(m4, sight.shades(x, y, z, k));
     if (lit <= 0.3 || torn) return;
     // (behind it, or it washes out the picture)
     const b = s3.set(x - this.eye.x, y - this.eye.y, z - this.eye.z).normalize().multiplyScalar(k * 0.75);

@@ -392,7 +392,7 @@ const sections = {
         words = await S(() => { const e = document.getElementById('reading'); return e.classList.contains('show') ? e.innerText : ''; });
       }
       ok('the stone can be read', /sea/.test(words), words);
-      ok('with no box beside it', await S(() => !document.getElementById('tip').classList.contains('show')), null);
+      ok('with no box beside it', await S(() => getComputedStyle(document.getElementById('tip')).display === 'none'), null);
       await snap(pg, 'wish-grave');
       console.log('wish:', words.replace(/\n+/g, ' / '));
     }

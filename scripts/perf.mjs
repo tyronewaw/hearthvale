@@ -39,6 +39,10 @@ await Promise.all(only.map(async (q) => {
       hv.ff(25);
       // and dearly loved: crowns on their heads, flowers in the grass, sunbeams and motes
       for (const v of S.vills) if (!v.tribe) { v.bel = 95; v.lean = 1; }
+      // somebody has a last wish, and there are graves that had one
+      const w = S.vills.find((v) => !v.tribe && v.home && !v.in && v.type !== 'worker');
+      if (w) w.wish = { k: 'dance', t: S.t, at: [w.x, w.y] };
+      for (const [i, got] of ['kept', 'late', 'cruel'].entries()) S.graves.push({ id: 990001 + i, x: S.start[0] + 3 + i, y: S.start[1] + 4, t: S.t - 100, sex: 0, age: 80, kids: 2, tribe: 0, wish: { k: 'sea', got } });
       for (let y = -16; y <= 16; y++) for (let x = -16; x <= 16; x++) S.land[((S.start[1] + y + hv.N) % hv.N) * hv.N + ((S.start[0] + x + hv.N) % hv.N)] = 90;
       hv.sim().emit({ k: 'land' });
       window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.45 * 150);

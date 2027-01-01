@@ -69,6 +69,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   - phase 35: faces of belief (road map 20): what people feel about you shows on them, and a village that loves you comes close to heaven. See *Faces of belief*.
   - phase 36: buildings that comfort or frighten (road map 13): a Well and a Spike for anyone, Baths for a kind god, the Pit for a cruel one. See *Buildings that comfort or frighten*.
   - phase 37: people you know (road map 21): the first six for life and the six you met last, by name, with their family's news and what you once did for them. See *People you know*.
+  - phase 38: one last wish (road map 22): somebody you know asks one thing of you before the end, and their grave remembers what you did. See *One last wish*.
 
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
@@ -77,11 +78,11 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, raise, rival, tiers, pwa, update, slips, prayer, hearth, faces, comfort, known, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, raise, rival, tiers, pwa, update, slips, prayer, hearth, faces, comfort, known, wish, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow. Each section has a browser of its own: in one, they share one software graphics card and a page can wait two minutes for another's pictures.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
-- `npm run sparks` looks for broken pixels: all nine creatures and sixteen views (about 3 minutes; name some to be quicker, `--q medium`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
+- `npm run sparks` looks for broken pixels: all nine creatures and seventeen views (about 3 minutes; name some to be quicker, `--q medium`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
 - `npm run hitches -- [--save village.json]` flies round a village and names the frames that ran long and what they were busy with (stutter);
   `npm run pops -- [--zoom 0.25] [--yaw 0.7] [--turn 0.004] [--film x]` glides over a wood and flags any frame that changes far more than its neighbours (popping; `--land 95` over land that loves you).
 - `npm run menulook -- [title worlds new settings how game] [--save village.json] [--w 1920 --h 1080]` photographs the main menu and the Esc menu → `shots/menu-*.jpg`.
@@ -153,6 +154,7 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   prayer.ts   the prayer banner: who comes when it is raised, where they kneel, how long, and their rest (`stepPrayer`, `stepVigil`, `bannerSays`)
   comfort.ts  the Well, the Spike, the Baths and the Pit: who feels them, who bathes, who is given to the Pit, and which a god has earned (`earned`, `running`)
   known.ts    the people you know: who they are (`S.known`), what you did for them, the news of their families, and a visit (`visited`)
+  wishes.ts   one last wish: who asks and for what, what keeps or spoils it, and every word of it, the grave's too (`epitaphOfWish`)
   homes.ts    homes worked up from one size to the next by the people in them
   roads.ts    roads as lines: `smoothLine`, the net people walk by (`buildNet`, `byRoad`, `wayTo`)
   building.ts laying and lifting roads, placing homes, why not (`whyNot`), what a place would mean (`outlook`), carrying timber (`raise`), and the village building for itself (`stepElders`)
@@ -202,6 +204,7 @@ src/render/   three.js only, and it reads sim state
   folk-clips.ts everything they do, written by hand as movement; folk-bake.ts keeps every clip in a texture for those further off;
               folk-live.ts works out those close by each frame: planted feet, one act flowing into the next, eyes before head, swinging cloth
   graves.ts   the burial ground
+  lanterns.ts the paper lantern of a last wish: over whoever asks, off into the sky, torn, and on its crook at the grave
   casters.ts  draws into each shadow map only what can throw a shadow into its part of the view
   banner.ts, prayers.ts the prayer banner on its pole, and the prayers that rise into it
   faces.ts    what somebody's feelings look like (`dress`, `crowned`, `gait`), and a place's (`grace`, `flock`)
@@ -249,6 +252,7 @@ src/boot.ts     runs first: settles the planet's size (planet-size.ts), then loa
 src/worlds.ts   the shelf of worlds not being played (IndexedDB), what the menu shows of one (`cardOf`), names; prefs.ts: small settings in localStorage
 src/ui/       menu.ts (the main menu and the menu in the game), settings.ts (what a setting is; the list itself is in main.ts), hud.ts (HUD, quest panel, toolbar, toasts, modals, win), icons.ts (drawn icons and pictures), styles.css,
               conscience.ts (Glim and Pocket, the two small voices), news.ts (lines waiting to be said; big news is never dropped), known.ts (the list of people you know, and the names over their heads), scale.ts (panels grow on big screens),
+              reading.ts (what is read at a gravestone),
               doorstep.ts (the line a home's tooltip ends on, by how its people feel),
               petcard.ts (pet card + choose screen; portraits per species and stage from src/assets/ui)
 src/rack/     the test rack: moves.ts (the list of movements), stand.ts, main.ts
@@ -549,6 +553,12 @@ legacy/       the 2D prototype (design reference; do not edit)
     People with a trade are still `worker` when asleep at home (`in`), so ask for both. Under the name stands what is between you (`greeting`).
   - **Gravestones** are read by pointing at the stone that is drawn (`graveUnder`), and the earth about each is bare, or the grass hides it.
   - `goRound`'s "is it hidden" asks the building models themselves, so keep it to one or two questions a frame. `nameThem` stops early from high up, and never asks the page for sizes: that lays the page out every frame, which a big village feels. Smoke section `known`.
+- **One last wish** (phase 38, `sim/wishes.ts`, `BALANCE.wish`, `render/lanterns.ts`, `ui/reading.ts`; design in the project's `plan/brief/wish.md`; drawn on `design/sheets/lantern.webp`). The user: "Commentary from the advisors, hover over gravestone for a sad reading".
+  - About 200 s before the end, somebody you know (one at a time) sits down by their door under a paper lantern painted with what they wish for: the sea, a tree by the door, a child, the creature, a dance, a supper;
+    whoever dreads you only wishes never to be picked up again. Only what can be done is asked for (`CAN`), and a new wish needs its picture in `assets/ui/wishes.webp` (in the order of `PICTURES`).
+  - It is `kept` (the lantern climbs into the sky), `late` (it goes out) or `cruel` (it tears). The family feels it, and the grave has a crook: lit at dusk with gold flowers under it, dark, or broken with the torn lantern beside it.
+  - **A gravestone is read** in words over the stone, with no box (`#reading`), while the wind drops (`ambient.hush`); then Glim or Pocket says something that fits that stone. Keep the lines short, plain and true of what happened.
+  - `goRound` and `visit` look for a side of the asker that no roof, tree or scaffold covers; the name sits above the lantern, never on it. The lantern's halo is drawn behind it, or it washes out the painting. Smoke section `wish`; `npm run sparks -- wish`.
 - **Loved or feared** (phase 25). Every villager has `lean` (-1 dread to 1 love) beside `bel`; `feeling(v)` (`belief.ts`) is the two together, and what everything else reads.
   - Wonders, gifts and help lean people to love (`awe(..., lean)`); throwing people, boulders, wrecked homes and hurled miracles to dread (`harm`). Both believe, and both give prayer power;
     dread fades 1.5 times as fast. Robots check it's fair: `STYLE=kind|wicked|mixed|cruel|idle npm run balance`. Cruelty alone must never beat doing nothing.
