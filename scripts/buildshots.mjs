@@ -68,8 +68,8 @@ try {
     });
     return out.toDataURL('image/jpeg', 0.92).split(',')[1];
   }, { items: ITEMS, same: process.argv.includes('--same'), s: size, cols: Number(arg('--cols', 6)), night: process.argv.includes('--night'), yaw: Number(arg('--yaw', 0.5)), near: Number(arg('--near', 1)), high: Number(arg('--up', 1.25)), lod: Number(arg('--lod', 0)) });
-  writeFileSync('shots/buildings.jpg', Buffer.from(sheet, 'base64'));
+  writeFileSync(`shots/${arg('--out', 'buildings')}.jpg`, Buffer.from(sheet, 'base64'));
 } finally {
   await finish();
 }
-console.log('wrote shots/buildings.jpg');
+console.log('wrote the sheet');

@@ -405,7 +405,7 @@ export const HOME_GIRTH = [0.36, 0.46, 0.54, 0.76, 0.88, 1.05, 1.92];
 export const girthOf = (b: Home | Struct): [number, number, number] =>
   b.kind === 'home' ? [b.x + 0.5, b.y + 0.5, HOME_GIRTH[b.lv]!] : [centreX(b), centreY(b), sizeOf(b) / 2 + 0.12];
 /** Which way a building's front faces, turned round from south. Until somebody turns it, a Hearth or a Shrine looks towards where a player first looks from. */
-export const wayOf = (s: Struct): number => s.turn ?? (s.k === 'hearth' || s.k === 'shrine' || STRUCTS[s.k].cap === 0 ? 0.7 : ((hash2(s.id, 3) % 4) * Math.PI) / 2);
+export const wayOf = (s: Struct): number => s.turn ?? (s.k === 'hearth' || s.k === 'shrine' || STRUCTS[s.k].small || STRUCTS[s.k].side ? 0.7 : ((hash2(s.id, 3) % 4) * Math.PI) / 2);
 /** Which way a home's door faces, as a step on the map (the renderer turns the model to match). */
 export const doorOf = (b: Home): [number, number] => b.turn !== undefined ? [Math.sin(b.turn), Math.cos(b.turn)] : ([[0, 1], [1, 0], [0, -1], [-1, 0]] as const)[hash2(b.id, 3) % 4]!.slice() as [number, number];
 /** Where people step out of a home. */
@@ -755,10 +755,10 @@ function stepRes(c: Ctx, w: Vill, dt: number, night: number): void {
         [w.tx, w.ty] = play;
         return;
       }
-      const pool = !kid && night < 0.2 && R.next() < BALANCE.visitChance ? poolside(c, b.x + 0.5, b.y + 0.5) : null, well = !pool && night < 0.2 && R.next() < BALANCE.visitChance ? wellside(c, b.x + 0.5, b.y + 0.5) : null, out = pool ?? well;
+      const pool = !kid && night < 0.2 && R.next() < BALANCE.comfort.baths.visit ? poolside(c, b.x + 0.5, b.y + 0.5) : null, well = !pool && night < 0.2 && R.next() < BALANCE.visitChance ? wellside(c, b.x + 0.5, b.y + 0.5) : null, out = pool ?? well;
       if (out) {
         w.spot = out;
-        w.spotT = tdist(out[0], out[1], w.x, w.y) / 0.6 + BALANCE.visitSeconds * (0.8 + R.next());
+        w.spotT = tdist(out[0], out[1], w.x, w.y) / 0.6 + BALANCE.visitSeconds * (pool ? BALANCE.comfort.baths.stay : 1) * (0.8 + R.next());
         [w.tx, w.ty] = out;
         return;
       }

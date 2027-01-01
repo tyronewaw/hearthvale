@@ -210,6 +210,19 @@ describe('the Baths and the Pit', () => {
   });
 });
 
+describe('a busy pool', () => {
+  it('has a good few people in it by day, in a village of fifty or so', () => {
+    const sim = village(14), s = placeStruct(sim, 'baths', 63, 62, 1);
+    sim.S.nature = 0.6;
+    sim.S.tier = 1;
+    let seats = 0, n = 0;
+    run(sim, 70, () => { n++; seats += sim.S.vills.filter((v) => v.st === 'bathe' && !v.mv).length; });
+    expect(sim.S.vills.length).toBeGreaterThan(30);
+    expect(s.prog).toBe(1);
+    expect(seats / n).toBeGreaterThan(4);
+  });
+});
+
 describe('being told', () => {
   it('when a building of ours is finished', () => {
     const sim = village(), s = placeStruct(sim, 'well', 64, 64, 0.999);

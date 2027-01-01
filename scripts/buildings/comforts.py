@@ -405,10 +405,12 @@ def pit(lod):
     hang = along(0.90)
     drop = 0.78  # where the basket hangs
     knot = A([hang[0], drop + 0.32, hang[2]])
+    if lod < 2:
+        lash(m, (0.585, 0.82, -0.655), (0, 1, 0), 0.082, 4, 6, 0.013)
+    m.grow = -1.0  # (what hangs from the arm waits until the arm is up)
     m.tube([hang, knot], 0.012 if lod < 2 else 0.02, CORD, seg(m, 6, 4, 3), caps=None)
     if lod < 2:
         lash(m, along(0.20), way, 0.074, 5, 5, 0.014)
-        lash(m, (0.585, 0.82, -0.655), (0, 1, 0), 0.082, 4, 6, 0.013)
         lash(m, hang, way, 0.052, 3, 8, 0.012)
         lash(m, knot, (0, 1, 0), 0.016, 3, 9, 0.011)
         for i in range(4):
@@ -432,6 +434,7 @@ def pit(lod):
             m.grid(Q, np.stack(np.broadcast_arrays(q * 0.25, v * 0.6), -1), "#d4d4d4" if f else "#ffffff", K_CLOTH, 1, 70, flip=f)
         if lod < 2:
             lash(m, c0 + [0, 0.045, 0], way, 0.058, 2, 20 + i, 0.012)
+    m.grow = 0.0
     # the boards they are walked out on
     for s in (-1, 1):
         m.tube([(s * 0.115, 0.050, 1.12), (s * 0.110, 0.070, 0.50)], 0.026, "#4d3a2c", seg(m, 6, 5, 4), caps="flat", lump=0.1, seed=s)

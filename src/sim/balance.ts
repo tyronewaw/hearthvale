@@ -303,7 +303,7 @@ export const BALANCE = {
     near: 7, pull: 0.005, rest: 6,
     well: { to: 0.6, farm: 6, winter: 0.8, visit: 10 },
     spike: { to: -0.7, work: 6, will: 1.25, births: 0.7 },
-    baths: { to: 0.9, pull: 0.025, mend: 3, seats: 9, rim: 0.78, round: 3.5 },
+    baths: { to: 0.9, pull: 0.025, mend: 3, seats: 9, rim: 0.78, round: 3.5, visit: 0.32, stay: 2.2 },
     pit: { power: 0.25, down: 40, rest: 180, family: 20, seen: 6, seenR: 8, spur: 120 },
   },
   /** What the land shows of it (sim/land.ts): points a second it moves, a deed's mark, and how long that takes to lose a point. */

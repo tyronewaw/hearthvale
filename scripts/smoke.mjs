@@ -226,6 +226,85 @@ const sections = {
     await desk.close();
   },
 
+  // ---------- a Well, a Spike, the Baths and the Pit ----------
+  comfort: async () => {
+    const pg = await newPage('comfort');
+    await open(pg, '&seed=42&nohelp&nopet&fresh&nosave');
+    const ok = (what, good, r) => { if (!good) errors.push(`comfort: ${what}: ${JSON.stringify(r)}`); };
+    const [cx, cy] = await pg.evaluate(() => {
+      const hv = window.__hv, m = hv.sim(), S = m.S, r = hv.rig, N = hv.N, I = (x, y) => (((y % N) + N) % N) * N + (((x % N) + N) % N), [x0, y0] = S.start, x = (x0 + 4) % N, y = (y0 + 3) % N, T = [];
+      for (let j = -12; j <= 10; j++) for (let i = -12; i <= 10; i++) { const t = I(x + i, y + j); S.h[t] = 2; S.tree[t] = S.rock[t] = 0; T.push(t); }
+      m.emit({ k: 'terrain', tiles: T }); m.emit({ k: 'flora', tiles: T });
+      S.wood = 400; S.food = 900; m.setHands('you');
+      hv.setTime(150 * 1.3);
+      r.still(); r.fx = x; r.fz = y; r.zoom = r.zoomTo = 0.3; r.yaw = r.yawTo = 0.7; r.apply();
+      return [x, y];
+    });
+    await pg.waitForTimeout(500);
+    const S = (f, a) => pg.evaluate(f, a);
+    const go = async (x, y, up = 0) => {
+      await pg.mouse.move(...(await S(([x, z, up]) => { const hv = window.__hv, n = hv.N, N = (a, b) => a + ((((b - a + n / 2) % n) + n) % n) - n / 2, X = N(hv.rig.fx, x), Z = N(hv.rig.fz, z), v = hv.rig.camera.position.clone().set(X, hv.groundAt(x, z) - hv.bendDrop(X, Z) + up, Z).project(hv.rig.camera); return [((v.x + 1) * innerWidth) / 2, ((1 - v.y) * innerHeight) / 2]; }, [x, y, up])), { steps: 3 });
+      await frames(pg, 3);
+    };
+    const click = async () => { await pg.mouse.down(); await pg.mouse.up(); await frames(pg, 3); };
+    const said = [], put = async () => { await click(); said.push(await S(() => document.getElementById('toast').textContent)); };
+    const shown = () => S(() => ['well', 'spike', 'baths', 'pit'].filter((k) => document.getElementById('s-' + k)?.offsetWidth));
+    await pg.keyboard.press('2');
+    await frames(pg, 2);
+    let r = await shown();
+    ok('anyone may dig a Well and raise a Spike, and no more', r.join() === 'well,spike', r);
+    await pg.click('#s-well'); await go(cx + 3.5, cy - 6.5); await put();
+    await pg.click('#s-spike'); await go(cx + 2.5, cy + 2.5); await put();
+    await S(() => { window.__hv.sim().S.nature = 0.6; window.__hv.sim().S.tier = 1; window.__hv.sim().emit({ k: 'ui' }); }); await frames(pg, 3);
+    r = await shown();
+    ok('a kind god has the Baths', r.join() === 'well,spike,baths', r);
+    await pg.click('#s-baths'); await go(cx + 5, cy - 2); await put();
+    await S(() => { window.__hv.sim().S.nature = -0.6; window.__hv.sim().S.tier = -1; window.__hv.sim().emit({ k: 'ui' }); }); await frames(pg, 3);
+    r = await shown();
+    ok('a cruel god has the Pit', r.join() === 'well,spike,pit', r);
+    await pg.click('#s-pit'); await go(cx - 1, cy + 5); await put();
+    r = await S(() => window.__hv.sim().S.structs.filter((s) => !s.tribe).map((s) => `${s.k}${s.sz}`));
+    ok('all four stand where they were put, in their own sizes', ['well1', 'spike1', 'baths2', 'pit2'].every((k) => r.includes(k)), [r, said]);
+    await pg.keyboard.press('1');
+    // wood is carried over, and they go up
+    r = await S(() => { const hv = window.__hv, S = hv.sim().S; for (let i = 0; i < 60 && S.structs.some((s) => !s.tribe && s.prog < 1); i++) { S.food = 900; S.wood = 400; S.nature = 0.6; S.tier = 1; hv.setTime((Math.floor(S.t / 150) + 0.35) * 150); hv.ff(10); } return S.structs.map((s) => [s.k, s.prog]); });
+    ok('they are built', r.every(([, p]) => p >= 1), r);
+    // a day under a kind god: somebody comes to bathe, and the Well and the Spike have people leaning each their own way
+    r = await S(() => {
+      const hv = window.__hv, S = hv.sim().S, out = { baths: 0, well: 0, spike: 0 };
+      hv.sim().setHands('both'); // (those with a home of their own go and bathe)
+      for (let i = 0; i < 500; i++) { S.food = 900; S.wood = 300; S.nature = 0.6; S.tier = 1; hv.ff(1); out.baths = Math.max(out.baths, S.vills.filter((v) => v.st === 'bathe' && !v.mv).length); for (const k of ['well', 'spike']) out[k] = Math.max(out[k], S.vills.filter((v) => v.by === k).length); if (out.baths && out.well && out.spike && S.vills.some((v) => v.st === 'bathe' && !v.mv)) break; }
+      return out;
+    });
+    ok('people bathe, and feel the Well and the Spike', r.baths && r.well && r.spike, r);
+    const tip = async (k, up) => { const at = await S((k) => { const s = window.__hv.sim().S.structs.find((s) => s.k === k); return [s.x + s.sz / 2, s.y + s.sz / 2]; }, k); await go(...at, up); await pg.waitForTimeout(350); await frames(pg, 10); return S(() => document.getElementById('tip').textContent); };
+    r = [await tip('well', 0.5), await tip('spike', 0.5), await tip('baths', 0.1), await tip('pit', 0.1)];
+    ok('each says what it does', /fonder/.test(r[0]) && /dread/.test(r[1]) && /seats taken|end of the day/.test(r[2]) && /Boarded over/.test(r[3]), r);
+    await S(() => window.__hv.timeOfDay(0.45));
+    await snap(pg, 'comfort-kind');
+    // a cruel one: somebody is picked up with the mouse, and dropped in
+    r = await S(() => {
+      const hv = window.__hv, S = hv.sim().S, p = S.structs.find((s) => s.k === 'pit');
+      S.nature = -0.6; S.tier = -1; S.faith = 0;
+      const v = S.vills.find((v) => !v.tribe && S.t - v.born > 300 && !v.baby && v.type !== 'worker');
+      Object.assign(v, { x: p.x + 3.5, y: p.y + 0.5, px: p.x + 3.5, py: p.y + 0.5, tx: p.x + 3.5, ty: p.y + 0.5, mv: false, think: 60, in: false, st: '' });
+      return { id: v.id, x: v.x, y: v.y, px: p.x + 1, py: p.y + 1 };
+    });
+    await frames(pg, 60);
+    const at = await S((id) => { const v = window.__hv.sim().S.vills.find((v) => v.id === id); return v && [v.x, v.y]; }, r.id);
+    await go(...(at ?? [r.x, r.y]), 0.25); await click();
+    const held = await S(() => window.__hv.sim().S.held?.v?.id ?? null);
+    await go(r.px, r.py, 0.05); await pg.waitForTimeout(700); await frames(pg, 5); await click();
+    await pg.waitForFunction(() => window.__hv.sim().S.below.length, null, { timeout: 15000 }).catch(() => {});
+    await snap(pg, 'comfort-cruel');
+    const fed = await S(() => { const S = window.__hv.sim().S; return { below: S.below.map((v) => v.id), faith: S.faith, tip: document.getElementById('toast').textContent }; });
+    ok('the Pit takes whoever is dropped in, and pays for them', held !== null && fed.below[0] === held && fed.faith > 20, { held, want: r.id, fed });
+    r = await S(() => { window.__hv.ff(45); const S = window.__hv.sim().S; return { below: S.below.length, out: S.vills.filter((v) => v.spur > S.t).length }; });
+    ok('and gives them back', !r.below && r.out, r);
+    console.log('comfort:', fed.faith.toFixed(0), 'power');
+    await pg.close();
+  },
+
   // ---------- village ----------
   village: async () => {
     const desk = await newPage('village');

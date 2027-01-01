@@ -145,7 +145,13 @@ export const uGift = { value: 0 };
 export const uGulp = { value: 0 };
 /** Parts made with `Model.growing` (scripts/buildings/carpentry.py) lie under the ground until their time, and only at a Hearth of ours. */
 const SPROUT_PARS = 'attribute float grow;\nuniform float uBloom, uGift;', SPROUT = /* glsl */ `
-if (grow < -0.9 || (grow > 0.96 && grow < 0.98)) {
+if (grow < -0.975) {
+  // what hangs from the crane over the Pit, once the crane stands
+#ifdef USE_INSTANCING_COLOR
+  float up = floor(instanceColor.r * 0.5);
+  if (up > 0.5 && up < 106.0) transformed = vec3(0.0, -1.0, 0.0);
+#endif
+} else if (grow < -0.9 || (grow > 0.96 && grow < 0.98)) {
   // the lid of the Pit, there unless its god is cruel, and the water of the Baths, there while theirs is kind
   float here = grow < 0.0 ? smoothstep(-0.9, -0.1, uGift) : smoothstep(0.1, 0.9, uGift);
   if (here <= 0.0) transformed = vec3(0.0, -1.0, 0.0);
