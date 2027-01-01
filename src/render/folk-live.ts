@@ -37,6 +37,8 @@ export interface Stand {
   look: Vector3 | null;
   /** Hair and cloth hang from someone turned over (tumbling), so they are left alone. */
   loose: boolean;
+  /** How afraid of you they are, 0 to 1: it shows in the face and the shoulders whatever they are doing. */
+  dread?: number;
 }
 
 interface Foot { x: number; z: number; a: number; step: number; ex: number; ez: number; ea: number; fx: number; fz: number; fa: number }
@@ -152,6 +154,15 @@ export class Living {
     this.yaw = st.yaw;
     if (dt > 0) this.spin += (dy / dt - this.spin) * (1 - Math.exp(-dt * 12));
 
+    if (st.dread) {
+      const d = st.dread;
+      P[AT.smile!] = P[AT.smile!]! * (1 - d) - 0.8 * d;
+      P[AT.frown!] = Math.max(P[AT.frown!]!, 0.6 * d);
+      P[AT.brow!] = Math.max(P[AT.brow!]!, 0.35 * d);
+      P[AT.cheP!] = P[AT.cheP!]! + 0.11 * d;
+      P[AT.necP!] = P[AT.necP!]! + 0.09 * d;
+      P[AT.heaP!] = P[AT.heaP!]! + 0.1 * d;
+    }
     this.glance(dt, clip, st, unit);
     this.stand(dt, clip, st, unit, fresh);
     if (st.loose) this.sway(dt, st, unit);

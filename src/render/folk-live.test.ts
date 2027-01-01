@@ -20,3 +20,19 @@ describe('somebody who comes back into view', () => {
     ankles(old).forEach((x, i) => expect(x).toBeCloseTo(ankles(fresh)[i]!, 1));
   });
 });
+
+describe('how somebody close by carries what they feel about you', () => {
+  const held = (dread: number) => {
+    const one = new Living(rig, 7);
+    for (let i = 0; i < 60; i++) one.update(0.03, 'stand', 0, M, { ...at(3, 3), dread }, row);
+    const face = (rig.n + 1) * 12;
+    return { smile: row[face + 1]!, frown: row[face + 4]!, head: one.bones.p[rig.b.head!]!.clone() };
+  };
+  it('wipes the smile off and bows the head of those who dread you', () => {
+    const calm = held(0), afraid = held(1);
+    expect(calm.frown).toBeLessThan(0.1);
+    expect(afraid.smile).toBeLessThan(calm.smile - 0.4);
+    expect(afraid.frown).toBeGreaterThan(0.35);
+    expect(afraid.head.y).toBeLessThan(calm.head.y);
+  });
+});

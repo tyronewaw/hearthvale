@@ -472,7 +472,7 @@ export class Villagers {
           if (gait) a.steps += moved / (unit * strideAt(Math.max(0.35, clip === 'skip' ? Math.max(a.pace, 1.7) : clip === 'haul' ? Math.min(a.pace, 1.6) : clip === 'cradle' ? Math.min(a.pace, 1.15) : a.pace), mover));
           const at = now.look, eyes = !at ? null : at instanceof Vector3 ? v3.set(fx + wd(fx, at.x), at.y, fz + wd(fz, at.z)) : v3.set(fx + wd(fx, at.x), surfaceY(S, at.x, at.z) + SIZE * this.bodyOf(S, at.v).tall * (this.bodyOf(S, at.v).body === CHILD ? 0.6 : 0.87), fz + wd(fz, at.z));
           const beat = now.beat ?? (gait ? a.steps : (time - from) / clipLen(clip));
-          const st: Stand = { x: wx, y, z: wz, yaw: a.yaw, size, ground: f.y !== undefined || wet ? null : (X, Z) => surfaceY(S, X, Z), look: eyes, loose: !f.q };
+          const st: Stand = { x: wx, y, z: wz, yaw: a.yaw, size, ground: f.y !== undefined || wet ? null : (X, Z) => surfaceY(S, X, Z), look: eyes, loose: !f.q, dread: mood.dread };
           a.live.update(dt, clip, beat, { ...mover, v: a.pace, own: pick01(v.id, 29) * 2 - 1 }, st, this.folk.slot(slot));
           look.rowA = look.rowB = -1 - slot++;
           a.row = this.folk.row(clip, beat);
