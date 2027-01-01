@@ -40,7 +40,7 @@ describe('what a creature leaves where it treads', () => {
   it('never crowds one spot, however long it stands about there', () => {
     const T = new Treads();
     for (let i = 0; i < 300; i++) T.plant(10, 20, 1, i * 0.05, anywhere);
-    expect(T.flowers.length).toBeLessThan(14);
+    expect(T.flowers.length).toBeLessThan(28); // (as many as have room)
     for (const a of T.flowers) for (const b of T.flowers) if (a !== b) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(0.08);
   });
 
@@ -55,6 +55,15 @@ describe('what a creature leaves where it treads', () => {
       return Math.max(...U.flowers.map((f) => Math.hypot(f.x - 10, f.z - 20)));
     };
     expect(wide(3)).toBeGreaterThan(wide(1) * 1.5);
+  });
+
+  it('comes up in little clumps of a kind, tall and short, not evenly strewn', () => {
+    const T = new Treads();
+    walk(T, 30, 0, 2.5);
+    const F = T.flowers, next = F.map((f) => F.filter((g) => g !== f).sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z))[0]!);
+    expect(F.filter((f, i) => next[i]!.hue === f.hue).length / F.length).toBeGreaterThan(0.6);
+    const tall = F.map((f) => f.s);
+    expect(Math.max(...tall) / Math.min(...tall)).toBeGreaterThan(1.7);
   });
 
   it('forgets them all when another world is opened, which is at an earlier hour', () => {

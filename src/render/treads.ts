@@ -36,12 +36,15 @@ export class Treads {
 
   /** A foot of a creature `size` times life size came down: a few flowers round it, where `on` says one may stand. */
   plant(x: number, z: number, size: number, t: number, on: (x: number, z: number) => boolean): void {
-    for (let i = 0; i < 9 && this.flowers.length < CAP; i++) {
-      const h = hash2(++this.n, 77), a = (h % 6283) / 1000, r = (0.05 + 0.13 * Math.sqrt(((h >>> 13) % 1000) / 1000)) * size;
-      const fx = wrap(x + Math.cos(a) * r), fz = wrap(z + Math.sin(a) * r);
-      if (!on(fx, fz) || this.flowers.some((f) => Math.abs(wd(f.x, fx)) < APART && Math.abs(wd(f.z, fz)) < APART && Math.hypot(wd(f.x, fx), wd(f.z, fz)) < APART)) continue;
-      const k = (h >>> 23) % 16;
-      this.flowers.push({ x: fx, z: fz, t: t + i * 0.09, hue: k < 8 ? 0 : k < 11 ? 1 : k < 14 ? 2 : 3, s: (0.72 + 0.4 * (((h >>> 5) % 97) / 97)) * (0.8 + 0.24 * size), turn: a * 3 });
+    for (let c = 0; c < 3; c++) {
+      // (a clump of one kind: the tallest in the middle, smaller ones leaning out round it)
+      const g = hash2(++this.n, 77), ga = (g % 6283) / 1000, gr = (0.04 + 0.13 * Math.sqrt(((g >>> 13) % 1000) / 1000)) * size, k = (g >>> 23) % 16, hue = k < 7 ? 0 : k < 10 ? 1 : k < 13 ? 2 : 3;
+      for (let i = 0; i < 4 && this.flowers.length < CAP; i++) {
+        const h = hash2(++this.n, 78), a = ga + i * 2.1 + (h % 1000) / 1000, r = i ? APART * (1.02 + ((h >>> 11) % 100) / 160) : 0;
+        const fx = wrap(x + Math.cos(ga) * gr + Math.cos(a) * r), fz = wrap(z + Math.sin(ga) * gr + Math.sin(a) * r);
+        if (!on(fx, fz) || this.flowers.some((f) => Math.abs(wd(f.x, fx)) < APART && Math.abs(wd(f.z, fz)) < APART && Math.hypot(wd(f.x, fx), wd(f.z, fz)) < APART)) continue;
+        this.flowers.push({ x: fx, z: fz, t: t + c * 0.15 + i * 0.12, hue, s: (i ? 0.55 + 0.35 * (((h >>> 5) % 97) / 97) : 1.05) * (0.85 + 0.12 * size), turn: a });
+      }
     }
   }
 
@@ -70,7 +73,7 @@ export class Treads {
       for (const f of this.flowers) {
         const k = bloomAt(S.t - f.t), dx = wd(fx, f.x), dz = wd(fz, f.z);
         if (k <= 0 || dx * dx + dz * dz > (16 + reach) ** 2) continue;
-        q4.setFromAxisAngle(lean.set(Math.cos(f.turn), 5, Math.sin(f.turn)).normalize(), f.turn);
+        q4.setFromAxisAngle(lean.set(Math.sin(f.turn), 2.6, -Math.cos(f.turn)).normalize(), f.turn);
         m.setMatrixAt(n, m4.compose(v3.set(fx + dx, surfaceY(S, f.x, f.z) - 0.01, fz + dz), q4, s3.set(f.s * (0.4 + 0.6 * k), f.s * k, f.s * (0.4 + 0.6 * k))));
         m.setColorAt(n++, snow ? SNOWDROP : PETALS[f.hue]!);
       }
