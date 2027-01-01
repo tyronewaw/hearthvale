@@ -230,7 +230,10 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
       L.position.set(x, y - bendDrop(x, z), z);
       L.intensity = k * (0.94 + 0.04 * Math.sin(time * 7.3) + 0.03 * Math.sin(time * 12.1 + 2));
     };
-    if (L) L.intensity = 0;
+    if (L) {
+      L.intensity = 0;
+      L.distance = 2.6;
+    }
     this.halo.begin();
     this.thread.count = 0;
     if (who) {
@@ -270,6 +273,7 @@ float lNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
       if (night > 0.05 && far < 30) {
         const a = Math.atan2(cam.position.x - x, cam.position.z - z);
         shine(x + Math.sin(a) * 0.34, who.y + 0.3, z + Math.cos(a) * 0.34, night * (who.held ? 0.5 : 0.72));
+        if (L) L.distance = who.held ? 1 : 2.6; // (carried, it lights them and not the land far below)
         near = 0;
       }
     } else if (!this.loose.length) this.whose = 0;
