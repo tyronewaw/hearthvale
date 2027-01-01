@@ -538,6 +538,12 @@ ${tribe ? `    // under a well loved one the walls are freshly limewashed, the p
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(petal, vec3(0.88, 0.55, 0.06), smoothstep(0.09 + soft, 0.07, r)), here * smoothstep(wide + soft, wide - soft, r) * min(1.0, 0.35 / soft));
       }
     }` : ''}
+    if (k == 4 && vSurfUv.x > 25.0) {
+      // the wall behind the Baths, in the light of its four lanterns (baths() in comforts.py)
+      vec4 off = (vec4(-1.16, -0.28, 0.34, 1.18) + 28.0 - vSurfUv.x) * 1.7, near = exp(-(off * off + (vSurfUv.y - 0.74) * (vSurfUv.y - 0.74) * 3.4) * 4.0);
+      float flick = 0.94 + 0.06 * sin(uTimeC * 6.1 + vHouse * 40.0) * sin(uTimeC * 2.3);
+      surfGlow += diffuseColor.rgb * vec3(1.0, 0.50, 0.17) * (0.06 + 0.85 * min(1.0, dot(near, vec4(1.0)))) * uLit * flick;
+    }
     // under a feared god everything is sooty and faded, worst down by the ground; what is about to fall is lit red
     float soot = clamp(-vSoul.x * 1.25 - 0.1, 0.0, 1.0);
     diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.32, 0.5, 0.18)) * vec3(0.66, 0.60, 0.57), soot * (k == 5 || k == 6 ? 0.62 : 0.42));

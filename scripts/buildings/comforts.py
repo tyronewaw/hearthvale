@@ -10,7 +10,7 @@ from hearthside import CHAR, CHARRED, HOT, LEVEL, LUSH, MOSS, MOSSY, SCORCHED, l
 from thatching import *  # noqa: F401,F403
 from thatching import A, K_CLOTH, K_DAUB, K_PLAIN, K_STONE, K_WOOD, Model, TAU, math, mix, np, rgb, seg, vnoise
 from carpentry import K_GLASS, K_WATER, K_WICKER
-from parts import basket, bench, pot
+from parts import basket, bench, lantern, pot
 from workplaces import Screen, trodden
 
 #: Where the shader looks for each round of water, and for the Pit's hole (`basin` and `hole` in src/render/surfaces.ts): u is this much + x.
@@ -295,6 +295,9 @@ def slab(m, x, y, z, w, h, d, seed, col):
     m.grid(P, np.stack([P[..., 0] + P[..., 1] * 0.4, P[..., 2] - P[..., 1]], -1) * 2, C, K_STONE, 0, 42)
 
 
+LAMPLIT = 28.0  # where the wall behind the Baths lies in the painting of daub
+
+
 def baths(lod):
     """A round pool of warm water brimming between pale smooth stones, two broad steps down into it, and a deep roof of straw
     that curves round behind it over a painted wall, with curtains tied back."""
@@ -324,8 +327,13 @@ def baths(lod):
                 lily(m, x, z, r, 40 + i, bool(flower))
     # the wall behind, painted on both its sides
     h = 0.80
+    first = len(m.parts)
     s = Screen(m, 1.02, 1.36, h, 0.0, 6)
+    inner = [first + 1, len(m.parts)]
     zigzag(m, s.inn, -0.90, 0.90, 0.47, 0.075, 0.070, 5, seed=3, flip=True, wob=0.008)
+    for i in inner:  # (its inside is lit by the lanterns: `surfaces.ts` knows it by where it lies in the painting, a long way along)
+        P, F, uv, *rest = m.parts[i]
+        m.parts[i] = (P, F, np.stack([LAMPLIT + np.arctan2(P[:, 0], -P[:, 2]), P[:, 1]], -1), *rest)
     zigzag(m, s.out, -0.98, 0.98, 0.42, 0.060, 0.060, 7, seed=5, wob=0.008)
     # the posts: two that the curtains hang by at the open ends, and two in the wall
     at = lambda b, r, y: A([math.sin(b) * r, y, -math.cos(b) * r])  # (b from the middle of the back)
@@ -345,6 +353,9 @@ def baths(lod):
         for d in (-0.13, -0.24) if i == 0 else (-0.14,):
             j = at(b + d, 0.925, 0)
             pot(m, j[0], j[2], 0.62, (CLAY, "#c98b5a")[i], 3 + i, y=0.145, pattern=i)
+    # gourd lanterns along it for the night, each at a height of its own
+    for b, r, y in ((-1.16, 0.88, 0.86), (-0.28, 0.88, 0.83), (0.34, 0.88, 0.87), (1.18, 0.88, 0.84)):
+        lantern(m, tuple(at(b, r, y)), 1.9, 0.07)
     # one deep roof of straw that follows the wall round
     for surf, width, slope, k in ((*curved(1.17, 0.735, 0.80, 1.19, span), 1), (*curved(0.56, 0.885, 0.80, 1.19, span, True), 2)):
         thatch(m, surf, width, slope, 50 + k, closed=False, th=0.085, tufts=0.9, hem=1.1, inside=0.018)

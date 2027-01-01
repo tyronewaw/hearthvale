@@ -8,7 +8,7 @@ import { openStage } from './stage.mjs';
 
 const argv = process.argv.slice(2), only = argv.includes('--tier') ? [argv[argv.indexOf('--tier') + 1]] : ['high', 'medium', 'low'], parts = argv.includes('--parts'), seed = argv.includes('--seed') ? argv[argv.indexOf('--seed') + 1] : 42, small = argv.includes('--small') ? '&n=128' : '', save = argv.includes('--save') ? argv[argv.indexOf('--save') + 1] : null;
 /** The most a tier may use at any zoom: [draw calls, thousand triangles]. */
-const BUDGET = save ? { high: [280, 4550], medium: [215, 3200], low: [185, 2470] } : { high: [250, 1950], medium: [180, 1200], low: [145, 1100] };
+const BUDGET = save ? { high: [280, 4550], medium: [215, 3200], low: [185, 2470] } : { high: [250, 1950], medium: [188, 1300], low: [153, 1100] }; // (medium rose by 8 calls and 100k, low by 8 calls, when a Well, a Spike and the Baths joined the village measured here)
 /** What the god hand may add to that, and what a full armful of trees may add on top. */
 const HAND = [8, 50], ARMFUL = [16, 80];
 // a wide planet has more of itself in view, so more draw calls; hardly more triangles
@@ -24,6 +24,14 @@ await Promise.all(only.map(async (q) => {
     const rows = await page.evaluate(({ parts, big }) => {
       const hv = window.__hv, S = hv.sim().S, r = hv.rig, out = [];
       hv.ff(big ? 20 : 150 * 6);
+      // a Well, a Spike and the Baths with people in them (a god has the Baths or the Pit, never both at work)
+      S.nature = 0.8; S.tier = 1; S.wood = 300;
+      for (const k of ['well', 'spike', 'baths']) {
+        let built = false;
+        for (let d = 3; d < 16 && !built; d++) for (let a = 0; a < 40 && !built; a++) built = hv.sim().build(k, (Math.round(S.start[0] + Math.cos(a * 0.157) * d) + hv.N) % hv.N, (Math.round(S.start[1] + Math.sin(a * 0.157) * d) + hv.N) % hv.N);
+        const s = S.structs.find((s) => s.k === k);
+        if (s) s.prog = 1; else if (!big) throw new Error(`nowhere to put the ${k}`);
+      }
       // everyone who can be spared at prayer, with all the light that rises from them
       window.__hv.setTime(Math.floor(S.t / 150) * 150 + 0.3 * 150);
       S.fest = 0;
