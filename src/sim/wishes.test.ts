@@ -21,6 +21,7 @@ function village(): Sim {
   placeStruct(sim, 'hearth', 60, 60, 1);
   S.food = S.wood = 300;
   S.newIn = 1e9;
+  S.best = 300;
   S.hands = 'you';
   sim.drain();
   return sim;
@@ -130,6 +131,26 @@ describe('asking', () => {
     const v = old(dry);
     stepWishes(dry);
     expect(['dance', 'supper']).toContain(v.wish!.k);
+  });
+  it('nobody asks for a dance before there are people enough for a festival', () => {
+    for (let i = 0; i < 24; i++) {
+      const sim = village(), S = sim.S;
+      S.best = 100;
+      S.uid += i * 3;
+      const v = old(sim);
+      stepWishes(sim);
+      expect(v.wish!.k).not.toBe('dance');
+    }
+  });
+  it('with nothing else left to hope for, they hope to be left in peace', () => {
+    const sim = village(), S = sim.S;
+    S.best = 100;
+    S.h.fill(2);
+    const v = old(sim);
+    S.homes.splice(0);
+    v.home = null;
+    stepWishes(sim);
+    expect(v.wish!.k).toBe('peace');
   });
   it('the last one you heard is not the next', () => {
     for (let i = 0; i < 12; i++) {

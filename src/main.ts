@@ -2352,7 +2352,10 @@ function frame(now: number): void {
       learned = { title: HNAME[e.habit], now: keen(e.was), next: keen(e.now), text: `${P.name} will do this ${e.good ? 'more' : 'less'}`, t: 2.4 };
     }
     if (e.k === 'gift' && e.to !== 'pet') conscience.note(e.to === 'red' ? 'redgift' : e.to === 'site' ? 'build' : 'gift');
-    if (e.k === 'wish') conscience.note(e.ev === 'asked' ? 'wish' : `wish${e.ev}`, true);
+    if (e.k === 'wish') {
+      conscience.note(e.ev === 'asked' ? 'wish' : `wish${e.ev}`, true);
+      audio.wish(e.ev, nearness(e.x, e.y));
+    }
     if (e.k === 'life' && e.ev === 'died') conscience.note('died');
     if (e.k === 'built' && (e.what === 'well' || e.what === 'spike' || e.what === 'baths')) conscience.note(e.what, true);
     if (e.k === 'pit') {

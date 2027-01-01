@@ -314,6 +314,91 @@ const sections = {
     await pg.close();
   },
 
+  // ---------- one last wish, and a grave with something to say ----------
+  wish: async () => {
+    const pg = await newPage('wish');
+    await open(pg, '&seed=42&nohelp&nopet&fresh&nosave');
+    const ok = (what, good, r) => { if (!good) errors.push(`wish: ${what}: ${JSON.stringify(r)}`); };
+    const S = (f, a) => pg.evaluate(f, a);
+    const go = async (x, y, up = 0) => {
+      await pg.mouse.move(...(await S(([x, z, up]) => { const hv = window.__hv, n = hv.N, N = (a, b) => a + ((((b - a + n / 2) % n) + n) % n) - n / 2, X = N(hv.rig.fx, x), Z = N(hv.rig.fz, z), v = hv.rig.camera.position.clone().set(X, hv.groundAt(x, z) - hv.bendDrop(X, Z) + up, Z).project(hv.rig.camera); return [((v.x + 1) * innerWidth) / 2, ((1 - v.y) * innerHeight) / 2]; }, [x, y, up])), { steps: 3 });
+      await frames(pg, 3);
+    };
+    // one of the first six comes to the last of their life
+    const old = await S(() => {
+      const hv = window.__hv, m = hv.sim(), S = m.S;
+      for (let i = 0; i < 30; i++) { S.food = 900; S.wood = 300; hv.ff(10); }
+      hv.setTime((Math.floor(S.t / 150) + 1.3) * 150);
+      const v = S.vills.find((v) => S.known.some((k) => k.id === v.id) && v.home && v.type !== 'worker') ?? S.vills.find((v) => S.known.some((k) => k.id === v.id) && v.home);
+      v.lean = 0.5; v.bel = 70;
+      for (let i = 0; i < 3000 && !v.wish && !v.end; i++) { if (i % 10 === 0) v.born -= 30; m.tick(); }
+      m.drain();
+      if (!v.wish) return null;
+      v.wish.k = 'sea';
+      m.emit({ k: 'wish', ev: 'asked', id: v.id, x: v.x, y: v.y });
+      hv.ff(30);
+      return { id: v.id, name: v.name ?? '', st: v.st, left: v.end ?? null };
+    });
+    ok('somebody you know asks, and sits down to wait', old && old.st === 'sit', old);
+    await frames(pg, 20);
+    ok('a flag says so', await S(() => document.getElementById('w-wish')?.offsetWidth > 0), null);
+    await pg.click('#w-wish'); await pg.waitForTimeout(2600); await frames(pg, 20);
+    let r = await S((id) => { const hv = window.__hv, v = hv.sim().S.vills.find((v) => v.id === id), lamp = hv.renderer.lanterns.over(id); return { far: Math.hypot(v.x - hv.rig.fx, v.y - hv.rig.fz), lamp: !!lamp }; }, old.id);
+    ok('the flag takes you there, and a lantern hangs over them', r.far < 4 && r.lamp, r);
+    await snap(pg, 'wish-asking');
+    // carried to the sea, by mouse
+    const shore = await S((id) => {
+      const hv = window.__hv, S = hv.sim().S, N = hv.N, v = S.vills.find((v) => v.id === id), h = (x, y) => S.h[((y + N) % N) * N + ((x + N) % N)], d = (a, b) => { const q = Math.abs(a - b); return Math.min(q, N - q); };
+      let best = null, bd = 1e9;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        if (!(h(x, y) > 0 && h(x + 1, y) > 0 && h(x, y + 1) > 0 && h(x + 1, y + 1) > 0) || S.tree[y * N + x] || S.rock[y * N + x]) continue;
+        let sea = 0; for (let i = 2; i < 5; i++) for (let j = -1; j < 3; j++) sea += h(x + i, y + j) === 0;
+        if (sea === 12 && d(x, v.x) + d(y, v.y) < bd) { bd = d(x, v.x) + d(y, v.y); best = [x + 0.5, y + 0.5]; }
+      }
+      return best;
+    }, old.id);
+    let held = 0;
+    for (let turn = 0; turn < 6 && held !== old.id; turn++) {
+      const p = await S(([id, turn]) => { const hv = window.__hv, v = hv.sim().S.vills.find((v) => v.id === id), r = hv.rig; r.still(); r.fx = v.x; r.fz = v.y; r.zoom = 0.06; r.yaw += turn ? 1.05 : 0; r.apply(); return [v.x, v.y]; }, [old.id, turn]);
+      await frames(pg, 3); await go(...p, 0.22);
+      await pg.mouse.down(); await pg.mouse.up(); await frames(pg, 3);
+      held = await S(() => window.__hv.sim().S.held?.v?.id ?? 0);
+      if (held && held !== old.id) { await pg.keyboard.press('Escape'); await pg.waitForTimeout(700); }
+    }
+    ok('they can be picked up', held === old.id, held);
+    await S(([x, y]) => { const r = window.__hv.rig; r.still(); r.fx = x; r.fz = y; r.zoom = 0.1; r.apply(); }, shore);
+    await frames(pg, 3); await go(...shore); await pg.waitForTimeout(600);
+    await pg.mouse.down(); await pg.mouse.up();
+    r = await pg.waitForFunction((id) => window.__hv.sim().S.vills.find((v) => v.id === id)?.wish?.got, old.id, { timeout: 30000 }).then((h) => h.jsonValue(), () => null);
+    ok('put down by the sea, the wish is kept', r === 'kept', [r, shore]);
+    await pg.waitForTimeout(500); await frames(pg, 10);
+    await snap(pg, 'wish-kept');
+    // their life ends there, and the grave tells of it when the hand rests on the stone
+    const grave = await S((id) => {
+      const hv = window.__hv, m = hv.sim(), S = m.S;
+      for (let i = 0; i < 9000 && !S.graves.some((g) => g.id === id); i++) { S.food = 900; m.tick(); }
+      const g = S.graves.find((g) => g.id === id);
+      if (!g) return null;
+      hv.setTime((Math.floor(S.t / 150) + 1.4) * 150); hv.ff(20);
+      const r = hv.rig; r.still(); r.fx = g.x; r.fz = g.y; r.zoom = 0.02; r.apply();
+      return { x: g.x, y: g.y, wish: g.wish };
+    }, old.id);
+    ok('the grave remembers it', grave?.wish?.got === 'kept', grave);
+    if (grave) {
+      let words = '';
+      for (let turn = 0; turn < 6 && !words; turn++) {
+        await S((t) => { const r = window.__hv.rig; r.yaw += t ? 1.05 : 0; r.apply(); }, turn);
+        await frames(pg, 3); await go(grave.x, grave.y, 0.16); await pg.waitForTimeout(900); await frames(pg, 6);
+        words = await S(() => { const e = document.getElementById('reading'); return e.classList.contains('show') ? e.innerText : ''; });
+      }
+      ok('the stone can be read', /sea/.test(words), words);
+      ok('with no box beside it', await S(() => !document.getElementById('tip').classList.contains('show')), null);
+      await snap(pg, 'wish-grave');
+      console.log('wish:', words.replace(/\n+/g, ' / '));
+    }
+    await pg.close();
+  },
+
   // ---------- a Well, a Spike, the Baths and the Pit ----------
   comfort: async () => {
     const pg = await newPage('comfort');

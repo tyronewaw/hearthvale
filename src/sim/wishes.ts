@@ -6,6 +6,7 @@
 import { BALANCE, RULES } from './balance';
 import { feeling, move } from './belief';
 import { knownOf } from './known';
+import { hasMiracle } from './miracles';
 import { nudgeNature } from './nature';
 import { familyOf, isChild, lastYear, nameOf, TODDLER, years } from './people';
 import { hash2 } from './rng';
@@ -58,7 +59,7 @@ const CAN: Record<WishId, (S: State, v: Vill, x: number, y: number) => boolean> 
   tree: (S, v, x, y) => v.home !== null && !treeNear(S, x, y),
   kin: (S, v) => !!missed(S, v),
   creature: (S, _v, x, y) => !!S.pet && tdist(S.pet.x, S.pet.y, x, y) > W.creature * 2,
-  dance: (S) => S.fest <= 0,
+  dance: (S) => S.fest <= 0 && hasMiracle(S, 'fest'),
   supper: (_S, v) => v.home !== null,
   peace: () => false,
 };
@@ -71,7 +72,7 @@ function choose(S: State, v: Vill): { k: WishId; who?: number } {
   if (feeling(v) < -0.15) return { k: 'peace' };
   const [x, y] = place(S, v), last = S.graves.filter((g) => g.wish).at(-1)?.wish?.k;
   const can = (Object.keys(CAN) as WishId[]).filter((k) => CAN[k](S, v, x, y)), fresh = can.filter((k) => k !== last && k !== v.wish?.k);
-  const from = fresh.length ? fresh : can, k = from[hash2(v.id, 71) % Math.max(1, from.length)] ?? 'dance';
+  const from = fresh.length ? fresh : can, k = from[hash2(v.id, 71) % Math.max(1, from.length)] ?? 'peace';
   return { k, ...(k === 'kin' && { who: missed(S, v)!.id }) };
 }
 

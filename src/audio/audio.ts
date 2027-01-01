@@ -407,6 +407,24 @@ export class Audio {
     }
   }
 
+  /** A last wish: a small bell as the lantern is lit, a tune that climbs away with it, the candle going out, or paper tearing. */
+  wish(what: 'asked' | 'kept' | 'late' | 'cruel', vol: number): void {
+    const ac = this.ready();
+    if (!ac) return;
+    const t = ac.currentTime, v = Math.max(0.45, vol);
+    if (what === 'asked') [587, 880].forEach((f, i) => this.note(f, t + i * 0.34, 2.6, 'sine', 0.07 * v));
+    else if (what === 'kept') {
+      [294, 440, 587, 740, 880, 1175].forEach((f, i) => this.note(f, t + i * 0.24, 2.8, 'sine', 0.065 * v));
+      this.note(147, t, 3.6, 'triangle', 0.06 * v);
+    } else if (what === 'late') {
+      [587, 440, 349].forEach((f, i) => this.note(f, t + i * 0.55, 2.6, 'sine', 0.05 * v));
+      this.noise(t + 1.2, 0.5, 2600, 0.03 * v);
+    } else {
+      for (let i = 0; i < 9; i++) this.noise(t + i * 0.035 + Math.random() * 0.02, 0.045, 2600 + i * 330, 0.17 * v); // paper, all the way down
+      [233, 220].forEach((f) => this.note(f, t + 0.25, 2.4, 'triangle', 0.05 * v));
+    }
+  }
+
   /** The whistle of something coming down out of the sky, or a rocket going up. */
   whistle(up: boolean, vol: number): void {
     const ac = this.ready();
