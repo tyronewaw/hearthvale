@@ -215,12 +215,16 @@ export function setDown(c: Ctx, v: Vill): boolean {
   const who = asker(S);
   if (who?.wish?.k === 'kin' && who !== v ? who.wish.who === v.id : w?.k === 'kin' && !w.got) {
     const a = who!, kid = S.vills.find((o) => o.id === a.wish!.who) ?? (v.id === a.wish!.who ? v : undefined);
-    if (kid && (a === v || S.vills.includes(a)) && tdist(a.x, a.y, kid.x, kid.y) <= W.kin) {
+    // (put down on the house they sit outside of, the child comes out to them by the door)
+    const b = kid === v ? homeById(S, a.home) : undefined, on = b && tdist(b.x + 0.5, b.y + 0.5, v.x, v.y) < 0.6 + HOME_GIRTH[b.lv]! && tdist(b.x + 0.5, b.y + 0.5, a.x, a.y) < 5;
+    if (kid && (a === v || S.vills.includes(a)) && (on || tdist(a.x, a.y, kid.x, kid.y) <= W.kin)) {
+      if (on) stepOut(kid, b);
       if (a === v) sitHere();
       keep(c, a);
       // face to face
       kid.face = Math.atan2(wd(kid.y, a.y), wd(kid.x, a.x));
       kid.st = 'sit';
+      return true;
     }
   }
   return !!w;

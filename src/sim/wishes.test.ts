@@ -226,6 +226,19 @@ describe('kept', () => {
       kept(sim, v);
     }
   });
+  it('a grandchild put down on the house they sit outside of comes out to them', () => {
+    const sim = village(), v = old(sim), S = sim.S, kid = mkV(sim, 'settler', 75, 75, { sex: 1, ma: v.id, born: bornAgo(S, 6) }), b = S.homes.find((h) => h.id === v.home)!;
+    b.lv = 5;
+    S.vills.push(kid);
+    stepWishes(sim);
+    Object.assign(v.wish!, { k: 'kin', who: kid.id });
+    run(sim, 8);
+    sim.drain();
+    carry(sim, kid, b.x + 0.2, b.y + 0.2);
+    kept(sim, v);
+    expect(kid.in).toBe(false);
+    expect(Math.hypot(kid.x - v.x, kid.y - v.y)).toBeLessThan(2);
+  });
   it('your creature comes and stands by them', () => {
     const { sim, v } = wishing('creature'), P = sim.S.pet!;
     expect(P).toBeTruthy();
