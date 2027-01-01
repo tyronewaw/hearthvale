@@ -10,7 +10,7 @@ import { surfaceY } from './scale';
 /** Seconds a flower stands, from first shoot to last petal. */
 export const FLOWER_LIFE = 30;
 /** The most at once, and how close two may stand. */
-const CAP = 420, APART = 0.1;
+const CAP = 700, APART = 0.1;
 
 export interface Bloom { x: number; z: number; t: number; hue: number; s: number; turn: number }
 
@@ -36,12 +36,12 @@ export class Treads {
 
   /** A foot of a creature `size` times life size came down: a few flowers round it, where `on` says one may stand. */
   plant(x: number, z: number, size: number, t: number, on: (x: number, z: number) => boolean): void {
-    for (let i = 0; i < 4 && this.flowers.length < CAP; i++) {
+    for (let i = 0; i < 9 && this.flowers.length < CAP; i++) {
       const h = hash2(++this.n, 77), a = (h % 6283) / 1000, r = (0.05 + 0.13 * Math.sqrt(((h >>> 13) % 1000) / 1000)) * size;
       const fx = wrap(x + Math.cos(a) * r), fz = wrap(z + Math.sin(a) * r);
       if (!on(fx, fz) || this.flowers.some((f) => Math.abs(wd(f.x, fx)) < APART && Math.abs(wd(f.z, fz)) < APART && Math.hypot(wd(f.x, fx), wd(f.z, fz)) < APART)) continue;
       const k = (h >>> 23) % 16;
-      this.flowers.push({ x: fx, z: fz, t: t + i * 0.13, hue: k < 8 ? 0 : k < 11 ? 1 : k < 14 ? 2 : 3, s: 0.62 + 0.4 * (((h >>> 5) % 97) / 97), turn: a * 3 });
+      this.flowers.push({ x: fx, z: fz, t: t + i * 0.09, hue: k < 8 ? 0 : k < 11 ? 1 : k < 14 ? 2 : 3, s: (0.72 + 0.4 * (((h >>> 5) % 97) / 97)) * (0.8 + 0.24 * size), turn: a * 3 });
     }
   }
 
