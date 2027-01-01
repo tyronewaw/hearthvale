@@ -1747,10 +1747,11 @@ const sections = {
     await Promise.all([pg.waitForEvent('load'), pg.click(`.worlds li[data-id="${first.id}"] [data-do=open]`)]);
     await ready();
     const back = await world();
-    // (a child may be born, or a family come ashore, in the moment it takes: what matters is that nobody is missing)
+    // (a child may be born, a family come ashore or a tent go up in the moment it takes: what matters is that nobody, and no home, is missing)
     const folk = JSON.parse(text).vills.map((v) => v.id), gone = await pg.evaluate((ids) => { const S = window.__hv.sim().S; return ids.filter((id) => !S.vills.some((v) => v.id === id)).length; }, folk);
+    const roofs = JSON.parse(text).homes.map((h) => h.id), razed = await pg.evaluate((ids) => { const S = window.__hv.sim().S; return ids.filter((id) => !S.homes.some((h) => h.id === id)).length; }, roofs);
     console.log('left', first, 'and came back to', back);
-    if (back.id !== first.id || back.homes !== first.homes || folk.length !== first.vills || gone || back.vills - first.vills > 6 || Math.abs(back.t - first.t) > 3 || Math.abs(back.food - first.food) > 20) bad('the first world did not come back as it was left');
+    if (back.id !== first.id || roofs.length !== first.homes || razed || back.homes - first.homes > 3 || folk.length !== first.vills || gone || back.vills - first.vills > 6 || Math.abs(back.t - first.t) > 3 || Math.abs(back.food - first.food) > 20) bad('the first world did not come back as it was left');
     // out to a file and in again as a world of its own; a broken file is turned down
     await pg.keyboard.press('Escape');
     await pg.click('#m-worlds');
