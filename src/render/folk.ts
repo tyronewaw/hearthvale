@@ -34,7 +34,7 @@ export const HAIRS = c(['#33211a', '#74421f', '#211d22', '#a56c33', '#523020', '
 /** The older villagers' hair and beards. */
 export const GREYS = [5, 6];
 /** Sashes: undyed for most, a colour of its own for each trade. */
-export const SASHES = c(['#9a7044', '#e2b84f', '#5fa046', '#3fb0aa', '#ea8338', '#f4eedc', '#c25638']);
+export const SASHES = c(['#9a7044', '#e2b84f', '#5fa046', '#3fb0aa', '#ea8338', '#f4eedc', '#c25638', '#ffe9a8']);
 
 const COMMON = /* glsl */ `
 attribute vec4 skinB;
@@ -122,6 +122,8 @@ void folkPose() {
       } else q.xz *= 1.0 - 0.225 * exp(-pow(abs(q.y - 0.52 - 0.10 * q.z) / 0.17, 2.0)); // only a band: drawn in under it
       p = uHead.xyz + q * uHead.w;
     }
+    // ... and a child's own headband is off while it wears something else there (drawn away inside the head)
+    if (hat > 0.5 && abs(made.x - 2.0) < 0.5 && abs(made.y - 3.0) < 0.5 && p.y > uHead.y - 0.7 * uHead.w) p = mix(uHead.xyz, p, 0.5);
     return p;
   }
 #endif`;
@@ -161,6 +163,10 @@ uniform vec3 uSkin[${SKINS.length}], uHair[${HAIRS.length}], uSash[${SASHES.leng
 flat varying float vKind;
 varying vec4 vTone;
 varying vec3 vOwn;
+#ifndef GEAR
+  varying vec3 vCloth;
+  flat varying vec2 vWorn;
+#endif
 #if defined(STRANDS) || defined(NEAR)
   centroid varying vec2 vAt;
 #endif
@@ -175,6 +181,13 @@ varying vec3 vOwn;
   vOwn = kind == 1 ? uSkin[int(aLook.y + 0.5)] : kind == 2 ? instanceColor.rgb : kind == 3 ? uHair[int(aLook.z + 0.5)] : kind == 4 ? uSash[int(mod(aLook.w + 0.01, 8.0))] : vec3(1.0);
   #ifdef GEAR
     if (kind == 1) vOwn = uSkin[int(aLook.y + 0.5) >> 3];
+  #endif
+  #ifndef GEAR
+    // cloth dyed dark with soot is smudged with it, and cloth the sun has bleached is stained with earth (see \`dress\` in faces.ts)
+    float strong = max(instanceColor.r, max(instanceColor.g, instanceColor.b)), pale = min(instanceColor.r, min(instanceColor.g, instanceColor.b)) / max(strong, 0.001);
+    float soot = 1.0 - smoothstep(0.17, 0.30, strong);
+    vWorn = kind == 2 ? vec2(soot, smoothstep(0.28, 0.45, pale) * (1.0 - soot)) : vec2(0.0);
+    vCloth = position * SCALE + vec3(aLook.z * 2.7, aLook.y * 1.9, aLook.z);
   #endif
   vTone = tone;
   #if defined(STRANDS) || defined(NEAR)
@@ -194,6 +207,7 @@ ${strands ? '#define STRANDS' : ''}
 flat varying float vKind;
 varying vec4 vTone;
 varying vec3 vOwn;
+${gear ? '' : 'varying vec3 vCloth;\nflat varying vec2 vWorn;'}
 #if defined(STRANDS) || defined(NEAR)
   centroid varying vec2 vAt;
 #endif
@@ -247,6 +261,13 @@ varying vec3 vOwn;
   #endif
   // the paint is kept at four fifths, to leave room for the lightest cloth
   diffuseColor.rgb = folkTone.rgb * 1.634 * mix(vec3(1.0), vOwn, folkTone.a);
+${gear ? '' : `  if (vWorn.x + vWorn.y > 0.01) {
+    vec3 q = vCloth * 9.0 + sin(vCloth.yzx * 21.0) * 0.45;
+    float blot = sin(q.x + 1.7 * sin(q.y)) * sin(q.y * 1.3 + sin(q.z * 1.1)) + 0.45 * sin(q.z * 2.9 + q.y * 2.3) * sin(q.x * 3.1 - q.y) + 0.25 * sin(q.y * 7.1) * sin(q.x * 6.7 + q.z * 5.3);
+    blot = smoothstep(0.12, 0.42, blot);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.30, 0.27, 0.26), blot * vWorn.x * 0.8);
+    diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.33)) * vec3(1.18, 0.92, 0.60), blot * vWorn.y * 0.34);
+  }`}
   #ifdef NEAR
     if (vKind > 4.5) {
       vec3 d = normalize(vEye), look = normalize(vec3(sin(vGaze.x) * cos(vGaze.y), sin(vGaze.y), cos(vGaze.x) * cos(vGaze.y)));
@@ -455,7 +476,7 @@ export interface Look {
 }
 
 /** Things worn on the head, held or carried (scripts/creatures/gear.py), and where each belongs. */
-export const GEAR = ['strawhat', 'cap', 'reedhat', 'headband', 'headdress', 'hoe', 'axe', 'rod', 'mallet', 'staff', 'planks', 'baby', 'basket', 'sheaf', 'sickle'] as const;
+export const GEAR = ['strawhat', 'cap', 'reedhat', 'headband', 'headdress', 'hoe', 'axe', 'rod', 'mallet', 'staff', 'planks', 'baby', 'basket', 'sheaf', 'sickle', 'crown'] as const;
 export const gearId = (g: (typeof GEAR)[number]): number => GEAR.indexOf(g);
 /** Added to a tool's number while it is slung across the back. */
 export const SLUNG = 64;

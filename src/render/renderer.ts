@@ -22,6 +22,7 @@ import type { CameraRig } from './camera-rig';
 import { Clouds } from './clouds';
 import { turnLeaves } from './particles';
 import { Flora, crownColour, rockColour } from './flora';
+import { Grace } from './grace';
 import { Grass } from './grass';
 import { GroundMaps, groundUniforms } from './ground';
 import { setClearView, hazeAt, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
@@ -117,6 +118,7 @@ export class GameRenderer {
   private maps: GroundMaps;
   private nap: Nap;
   private grass: Grass;
+  private grace: Grace;
   private water: Water;
   private flora: Flora;
   /** Just which tree stands on a tile, and how it's drawn. */
@@ -202,6 +204,7 @@ export class GameRenderer {
     this.water = new Water();
     this.scene.add(this.water.mesh);
     this.grass = new Grass(this.scene, q);
+    this.grace = new Grace(this.scene);
     this.flora = new Flora(S, this.scene, q, this.maps);
     this.border = new Border(this.scene, this.maps);
     this.clouds = new Clouds(this.scene, q.clouds);
@@ -656,7 +659,10 @@ export class GameRenderer {
     this.flora.update(fx, fz, this.near, cam);
     this.maps.update(time, view.dt, view.crops);
     setClearView(this.rig.dist < 24 ? this.rig.dist : 0, this.rig.camera);
-    this.grass.update(fx, fz, this.rig.dist, this.rig.yaw);
+    groundUniforms.uNight.value = this.sky.night;
+    const loved = this.maps.graced(fx, fz);
+    this.grass.update(fx, fz, this.rig.dist, this.rig.yaw, loved > 0);
+    this.grace.update(fx, fz, loved, this.sky.night, this.rig.dist);
     this.sweep(view.palm, view.dt);
     this.buildings.leap *= Math.exp(-view.dt * 1.7);
     this.water.update(fx, fz);

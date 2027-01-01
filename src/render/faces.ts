@@ -1,0 +1,27 @@
+import { hash2 } from '../sim/rng';
+
+/**
+ * Faces of belief: what somebody feels about their god shows on them, and how well a place loves its god shows there.
+ * Eight days of kindness bring people and land to about 0.45, so most of it has to be there by then.
+ */
+
+const ease = (x: number, from: number, to: number): number => {
+  const u = Math.min(1, Math.max(0, (x - from) / (to - from)));
+  return u * u * (3 - 2 * u);
+};
+
+/** How far a person goes in the old bleached cloth of somebody who doubts, the bright clean cloth of love, or in the soot of dread (shares of 1). `soul` is `feeling(v)`. */
+export function dress(soul: number): { doubt: number; love: number; dread: number } {
+  const love = ease(soul, 0.15, 0.48), dread = ease(-soul, 0.1, 0.4);
+  return { doubt: 1 - love - dread, love, dread };
+}
+
+/** Whether they wear a crown of flowers: each at a love of their own, and once it is on it stays through a little wavering. */
+export function crowned(soul: number, id: number, was: boolean): boolean {
+  return soul > 0.26 + 0.24 * ((hash2(id, 83) % 1000) / 1000) - (was ? 0.06 : 0);
+}
+
+/** How near to heaven a place has come, 0 to 1, from how its people feel (`S.land`, −100 to 100). The same sum is in `GRACE_GLSL`. */
+export const grace = (land: number): number => ease(land, GRACE[0] * 100, GRACE[1] * 100);
+const GRACE = [0.28, 0.62] as const;
+export const GRACE_GLSL = `float gGrace(float soul) { return smoothstep(${GRACE[0].toFixed(2)}, ${GRACE[1].toFixed(2)}, soul); }`;

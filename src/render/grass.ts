@@ -30,6 +30,29 @@ function tuft(blades: number, simple: boolean): { pos: Float32Array; blade: Floa
   return { pos: new Float32Array(pos), blade: new Float32Array(bl) };
 }
 
+/** Flowers standing among the tufts where a god is well loved: three heads on stalks. `blade`'s shade says what each point is: 1 and over petal, 2 the eye. */
+function posy(): { pos: Float32Array; blade: Float32Array } {
+  const pos: number[] = [], bl: number[] = [];
+  const put = (x: number, y: number, z: number, lean: number[], k: number) => void (pos.push(x, y, z), bl.push(lean[0]!, lean[1]!, y, k));
+  for (let f = 0; f < 3; f++) {
+    const h = hash2(f, 91), a = f * 2.2 + (h % 100) / 90, r = 0.05 + ((h >>> 8) % 100) / 1400, tall = 1 - f * 0.17, lean = [Math.cos(a) * 0.25, Math.sin(a) * 0.25], x = Math.cos(a) * r, z = Math.sin(a) * r, R = 0.034 - f * 0.005;
+    for (const s of [-0.007, 0.007]) put(x + s, 0, z, lean, 0.4);
+    put(x, tall, z, lean, 0.4);
+    // five petals, a little cupped, tipped outwards
+    for (let i = 0; i < 5; i++) {
+      const b = (i / 5) * Math.PI * 2 + f, w = 0.43;
+      put(x, tall - 0.02, z, lean, 1);
+      put(x + Math.cos(b + w) * R, tall + 0.03, z + Math.sin(b + w) * R, lean, 1.3);
+      put(x + Math.cos(b - w) * R, tall + 0.03, z + Math.sin(b - w) * R, lean, 1.3);
+    }
+    for (let i = 0; i < 2; i++) for (const c of [0, 1, 2]) put(x + Math.cos(i * 3.14 + c * 2.1) * R * 0.4, tall + 0.05, z + Math.sin(i * 3.14 + c * 2.1) * R * 0.33, lean, 2);
+  }
+  return { pos: new Float32Array(pos), blade: new Float32Array(bl) };
+}
+
+/** Their spacing: every other tuft, each way. */
+const POSY = 2;
+
 /**
  * Grass round the camera: tufts on a grid fixed to the planet, placed, coloured and bent by the
  * wind entirely in the vertex shader from the ground maps. They take the colour of the ground
@@ -39,6 +62,9 @@ export class Grass {
   /** Full blades near the camera, and single-triangle ones beyond. */
   private near: Mesh;
   private far: Mesh;
+  /** Flowers among it where the land loves you. */
+  private posies: Mesh;
+  private posyN: number[] = [];
   private nearN = 0;
   private counts: number[] = [];
   private u = { uBase: { value: [0, 0] }, uReach: { value: 10 }, uCam: { value: [0, 0] }, uWhirl: { value: [0, 0, 1, 0] as number[] } };
@@ -54,12 +80,12 @@ export class Grass {
     for (let r = 0; r <= R; r++) this.counts.push(cells.findIndex((c) => c[2] > r));
     this.nearN = Math.max(0, this.counts[Math.min(R, Math.round(NEAR / CELL))]!);
     const at = new Float32Array(cells.flatMap(([x, z]) => [x, z])), blades = q.tier === 'high' ? 6 : 4;
-    const make = (simple: boolean, from: number, to: number) => {
-      const g = new InstancedBufferGeometry(), { pos, blade } = tuft(blades, simple);
+    const make = (simple: boolean, from: number, to: number, own?: { pos: Float32Array; blade: Float32Array; at: Float32Array }) => {
+      const g = new InstancedBufferGeometry(), { pos, blade } = own ?? tuft(blades, simple);
       g.setAttribute('position', new BufferAttribute(pos, 3));
-      g.setAttribute('normal', new BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+      g.setAttribute('normal', new BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? (own ? 2 : 1) : 0)), 3));
       g.setAttribute('blade', new BufferAttribute(blade, 4));
-      g.setAttribute('cell', new InstancedBufferAttribute(at.slice(from * 2, to * 2), 2));
+      g.setAttribute('cell', new InstancedBufferAttribute(own?.at ?? at.slice(from * 2, to * 2), 2));
       const m = new Mesh(g, mat);
       m.frustumCulled = false;
       m.receiveShadow = true;
@@ -90,7 +116,9 @@ vec2 cellHash(vec2 c) {
   return fract((q.xx + q.yz) * q.zy);
 }`)
         .replace('#include <beginnormal_vertex>', /* glsl */ `
-  vec2 gCell = uBase + cell, gId = mod(gCell, GN / ${CELL.toFixed(2)});
+  // (the flowers' normals are two long; their wider grid keeps to the planet too)
+  bool gPosy = normal.y > 1.5;
+  vec2 gCell = (gPosy ? floor(uBase / ${POSY}.0) * ${POSY}.0 : uBase) + cell, gId = mod(gCell, GN / ${CELL.toFixed(2)});
   vec2 gRnd = cellHash(gId), gRnd2 = cellHash(gId + 91.7);
   vec2 gAt = (gCell + 0.15 + 0.7 * gRnd) * ${CELL.toFixed(2)};
   vec2 gHF = gHeight(gAt);
@@ -106,10 +134,20 @@ vec2 cellHash(vec2 c) {
   float gEdge = smoothstep(0.0, 0.3, gMask.x - gRnd2.y * 0.6 - 0.08);
   float gGrow = smoothstep(0.0, 0.18, 1.0 - gFar - gRnd2.x * 0.45) * gEdge;
   float gTall = (0.10 + 0.13 * gMid.r * gMid.r + 0.07 * gBig.g) * (0.75 + 0.5 * gRnd.y) * gGrow;
+  float gBloom = 0.0;
+  vec3 gHue = vec3(0.0);
+  if (gPosy) {
+    // a flower stands a little over the grass, here thick and there thin, and only where the land loves its god
+    float soul = gLand(gAt), grace = gGrace(soul), drift = gDrift(gBig, gMid, soul, grace);
+    gBloom = step(gRnd2.y, grace * (0.05 + 0.75 * drift)) * smoothstep(0.35, 0.6, gMask.x) * smoothstep(0.0, 0.18, 1.0 - gFar - gRnd2.x * 0.45);
+    gTall = (0.17 + 0.07 * gRnd.y) * gBloom;
+    gHue = gPetal(gBig, gRnd);
+  }
   float gA = gRnd.x * 6.2832, gS = sin(gA), gC = cos(gA);
   mat2 gRot = mat2(gC, gS, -gS, gC);
   vec3 transformed = vec3(gRot * position.xz * (0.8 + 0.5 * gRnd2.x) * (0.35 + 0.65 * gEdge) * step(0.012, gTall), 0.0).xzy;
   transformed.y = position.y * gTall;
+  if (gPosy) transformed.xz = gRot * position.xz * gBloom * (1.0 + 0.3 * gRnd.y);
   transformed.xz += gRot * blade.xy * blade.z * blade.z * gTall * 0.6;
   // gusts roll across the land, with a little flutter of its own on each blade
   float gust = textureLod(uNoise, gAt / 32.0 - vec2(uTime * 0.021, uTime * 0.013), 1.0).r;
@@ -141,9 +179,11 @@ vec2 cellHash(vec2 c) {
   transformed.y += gHF.r - 0.012;
   vGrass = gCol * mix(vec3(0.84, 0.9, 0.82), vec3(1.2, 1.28, 1.04), blade.z) * (0.9 + 0.2 * blade.w);
   vGrass *= 1.0 + (gust - 0.5) * 0.35 * blade.z;
+  if (gPosy && blade.w > 0.9) vGrass = blade.w > 1.9 ? mix(vec3(0.85, 0.50, 0.05), vec3(0.30, 0.16, 0.05), step(0.9, gHue.r - gHue.b)) : gHue * (blade.w > 1.2 ? 1.0 : 0.72);
   // a blessing's ring lights the blades as it lights the ground
   vLit = vec4(uCursorCol, cursorMark(transformed.xz, 0.05));
-  vWon = wonderLight(gAt, vGrass, gWonder(gAt), gMid, gFine);`);
+  vWon = wonderLight(gAt, vGrass, gWonder(gAt), gMid, gFine);
+  if (gPosy && blade.w > 0.9) vWon += gHue * GLIMMER * uNight;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;\nvarying vec4 vLit;\nvarying vec3 vWon;')
         // blades are lit like the ground under them, from both sides
@@ -154,6 +194,9 @@ vec2 cellHash(vec2 c) {
     mat.side = 2;
     this.near = make(false, 0, this.nearN);
     this.far = make(true, this.nearN, cells.length);
+    const sown = cells.filter(([x, z]) => x % POSY === 0 && z % POSY === 0);
+    for (let r = 0; r <= R; r++) this.posyN.push(sown.findIndex((c) => c[2] > r));
+    this.posies = make(false, 0, 0, { ...posy(), at: new Float32Array(sown.flatMap(([x, z]) => [x, z])) });
   }
 
   /** The wind round the hand: over a circle of radius r at (x, z), this strong. */
@@ -161,12 +204,13 @@ vec2 cellHash(vec2 c) {
     this.u.uWhirl.value = [x, z, r, power];
   }
 
-  /** Follow the camera: `dist` is how far it is from its focus, `yaw` which side it's on. */
-  update(fx: number, fz: number, dist: number, yaw: number): void {
+  /** Follow the camera (`loved`: some of the land in view may be in flower): `dist` is how far it is from its focus, `yaw` which side it's on. */
+  update(fx: number, fz: number, dist: number, yaw: number, loved = false): void {
     if (!this.q.grass) return;
     // full reach close in, gone by the time a blade is thinner than a pixel
     const fade = 1 - Math.min(1, Math.max(0, (dist - 22) / 16)), reach = this.q.grass * fade;
     this.near.visible = this.far.visible = reach > 1;
+    this.posies.visible = loved && reach > 1;
     if (reach <= 1) return;
     // centred a little beyond the focus, where most of the visible ground is
     const ahead = Math.min(reach * 0.35, 4), cx = fx - Math.sin(yaw) * ahead, cz = fz - Math.cos(yaw) * ahead;
@@ -178,5 +222,7 @@ vec2 cellHash(vec2 c) {
     const far = Math.max(0, Math.min(n - this.nearN, this.far.geometry.getAttribute('cell').count));
     (this.far.geometry as InstancedBufferGeometry).instanceCount = far;
     this.far.visible = far > 0;
+    const sown = this.posyN[Math.ceil(reach / CELL) + 1] ?? -1;
+    (this.posies.geometry as InstancedBufferGeometry).instanceCount = sown < 0 ? this.posies.geometry.getAttribute('cell').count : sown;
   }
 }
