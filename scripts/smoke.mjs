@@ -580,7 +580,7 @@ const sections = {
     ok('a banner stands by the Hearth, and nobody is called yet', r.foot && r.people > 12, r);
     const look = () => pg.evaluate(() => {
       const { S } = window.__hv.sim(), R = window.__hv.renderer, w = (id) => parseFloat(document.getElementById(id).style.width) || 0;
-      return { called: S.vills.filter((v) => v.vigil).length, kneeling: S.vills.filter((v) => v.vigil && v.st === 'pray').length, workers: S.vills.filter((v) => v.vigil && v.st === 'work').length, grown: S.vills.filter((v) => !v.tribe && S.t - v.born > 240).length, faith: S.faith, y: R.banner.y, fill: w('hfb'), soon: w('hfs'), toast: document.getElementById('toast').textContent };
+      return { called: S.vills.filter((v) => v.vigil).length, kneeling: S.vills.filter((v) => v.vigil && v.st === 'pray').length, workers: S.vills.filter((v) => v.vigil && v.st === 'work').length, grown: S.vills.filter((v) => !v.tribe && S.t - v.born > 240 && v.role !== 'priest' && !v.baby && !v.end && !(v.grief > 0)).length, faith: S.faith, y: R.banner.y, fill: w('hfb'), soon: w('hfs'), toast: document.getElementById('toast').textContent };
     });
     const before = await look();
     await pg.evaluate(() => { const hv = window.__hv, r = hv.rig, f = hv.renderer.banner.foot; r.still(); r.fx = f.x + 1; r.fz = f.z + 1; r.zoom = 0.08; r.yaw = 0.7; r.apply(); hv.sim().callToPrayer(2); });
@@ -588,7 +588,7 @@ const sections = {
     await pg.evaluate(() => window.__hv.ff(22));
     await frames(pg, 40);
     r = await look();
-    // (half of those who can: how many are grown by now varies a little from run to run, and mothers with babies stay)
+    // (half of those who can: how many that is varies a little from run to run, as mothers with babies, priests and mourners stay)
     ok('people come and kneel', r.called >= Math.max(2, r.grown * 0.35) && r.kneeling >= Math.min(3, r.called) && !r.workers, r);
     ok('power gathers, and the bar shows what is coming', r.faith > before.faith + 5 && r.soon > r.fill, { before, r });
     ok('the cloth climbs the pole', r.y > before.y + 0.5, { before: before.y, now: r.y });
