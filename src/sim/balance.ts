@@ -77,7 +77,7 @@ export const BALANCE = {
    * `busy` times as fast on its feet. Work makes it strong and rest soft, over about `train` and `rest` seconds.
    */
   raise: {
-    size: [[1, 1.6], [1.45, 2.5], [2.4, 3.2]],
+    size: [[1, 1.6], [1.45, 2.35], [2.6, 3.2]],
     full: 2,
     enough: 45, meal: 0.16, hungry: 20, starve: 900, fill: 420, burn: 2000, busy: 3,
     train: 600, rest: 2100,
