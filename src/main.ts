@@ -29,7 +29,7 @@ import { beyond, palmRadius, shore, stepGrip, type Knocked } from './sim/palm';
 import { beliefRate, rivalMood } from './sim/rival';
 import type { Plan } from './render/buildings';
 import { brought, facing, lacking, outlook, planRoad, plots, roadBit, whyNot } from './sim/building';
-import { NEW_SIZE, centreX, centreY, fields, girthOf, inInfluence, landFor, rivalHearth, sizeOf, startle, storeSpots, workersAt } from './sim/village';
+import { sizeFor, centreX, centreY, fields, girthOf, inInfluence, landFor, rivalHearth, sizeOf, startle, storeSpots, workersAt } from './sim/village';
 import { hAt, isWater } from './sim/terrain';
 import { nightF, DAY, N, TICK, aloft, idx, season, tdist, wd, wrap } from './sim/world';
 import { bendDrop } from './render/bend';
@@ -104,8 +104,6 @@ declare global {
 }
 
 const params = new URLSearchParams(location.search);
-/** Buildings are 2×2: anchor the footprint so its centre is the corner nearest the pointer. */
-const buildAnchor = (h: GroundHit): [number, number] => [wrap(h.vx - NEW_SIZE / 2), wrap(h.vz - NEW_SIZE / 2)];
 const newSeed = () => (Date.now() ^ (Math.random() * 0xffffff)) & 0xffffff;
 const sandbox = params.has('sandbox');
 /** What the page was opened again for (see `GO`): to play straight on, to begin a new world of this name, or to open a good copy of one on a planet of another size. */
@@ -1405,8 +1403,9 @@ function dropPlan(): void {
   site.pressed = false;
 }
 /** The tile a new building would start on, with the pointer over its middle. */
-const anchor = (h: GroundHit): [number, number] => (bsel === 'home' ? [h.tx, h.tz] : buildAnchor(h));
-const sizeNow = () => (bsel === 'home' ? 1 : NEW_SIZE);
+const sizeNow = () => (bsel === 'home' || bsel === 'road' || bsel === 'clear' ? 1 : sizeFor(bsel));
+/** The footprint under the pointer: one tile, or two by two with its middle on the corner nearest to it. */
+const anchor = (h: GroundHit): [number, number] => (sizeNow() === 1 ? [h.tx, h.tz] : [wrap(h.vx - 1), wrap(h.vz - 1)]);
 /** Our own building under a point, if the hand could put up another like it. */
 function copyable(h: GroundHit): Home | Struct | null {
   const b = sim.bmap[idx(h.tx, h.tz)];

@@ -2,11 +2,11 @@ import {
   AdditiveBlending, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   PlaneGeometry, PointLight, Quaternion, Vector3, Vector4, type Scene,
 } from 'three';
-import { STRUCT_KINDS, type StructKind } from '../sim/defs';
+import { STRUCT_KINDS, STRUCTS, type StructKind } from '../sim/defs';
 import { bloom } from '../sim/nature';
 import { hash2 } from '../sim/rng';
-import { NEW_SIZE, sizeOf, wayOf } from '../sim/village';
-import { SMALL, tdist, wd, wrap, type Home, type State } from '../sim/world';
+import { sizeFor, sizeOf, wayOf } from '../sim/village';
+import { SMALL, tdist, wd, wrap, type Home, type State, type Struct } from '../sim/world';
 import { bent } from './bend';
 import { ballOf, Casters, coloured, sent, sight } from './casters';
 import { Crops } from './crops';
@@ -18,7 +18,7 @@ import { flameGeo, flameMaterial } from './fire';
 import { snowy } from './foliage';
 import type { Particles } from './particles';
 import { surfaceY } from './scale';
-import { builtDepth, loadSurfaces, surfaced, uBloom, uLit } from './surfaces';
+import { builtDepth, loadSurfaces, surfaced, uBloom, uGift, uLit } from './surfaces';
 
 const m4 = new Matrix4(), l4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(), v3b = new Vector3(), up = new Vector3(0, 1, 0);
 const BLUE_CRYSTAL = new Color('#86dcff'), RED_CRYSTAL = new Color(1.5, 0.42, 0.2);
@@ -41,6 +41,7 @@ function crystalMaterial(): MeshBasicMaterial {
 const LAMPLIT: Partial<Record<StructKind, [x: number, z: number, wide: number, tint: Color]>> = {
   farm: [-0.1, 0.45, 2.3, new Color(0.85, 0.85, 0.85)], lumber: [-0.4, 0.35, 2.3, new Color(0.9, 0.9, 0.9)], fish: [0, 0.35, 2.7, new Color(1, 1, 1)],
   nursery: [-0.1, 0.1, 2.8, new Color(1, 1, 1)], pen: [0, 0.2, 2.8, new Color(1, 1, 1)], shrine: [0, 0.3, 3.4, new Color(0.16, 0.75, 1.7)],
+  well: [0, 0.1, 1.9, new Color(0.10, 0.55, 0.60)], spike: [0, 0, 2.4, new Color(1.0, 0.34, 0.10)], baths: [0, 0.3, 3.2, new Color(0.14, 0.75, 0.80)], pit: [0, 0, 3.4, new Color(1.25, 0.40, 0.10)],
 };
 const RED_LAMP = new Color(1, 0.55, 0.4), WARM = new Color(1, 1, 1);
 
@@ -126,8 +127,8 @@ const builtTo = (c: Color, h: number) => {
   return c;
 };
 
-/** Work buildings are modelled for a 2×2 footprint; the one-tile ones in older saves are drawn smaller. */
-export const scaleFor = (sz: number) => (sz >= 2 ? 1 : 1 / 1.55);
+/** Work buildings are modelled for the footprint they are given today; the one-tile ones in older saves are drawn smaller. */
+export const scaleFor = (s: Struct) => (sizeOf(s) >= 2 || STRUCTS[s.k].small ? 1 : 1 / 1.55);
 
 /**
  * World placement of a building whose footprint (side sz tiles) starts at tile (x, y), at
@@ -175,7 +176,7 @@ export class Buildings {
   private clayStructs: Partial<Record<StructKind, Kind>>;
   /** The bare poles under each thatched roof. */
   private homeRafters: (Kind | null)[];
-  private rafters: Record<StructKind, Kind>;
+  private rafters: Partial<Record<StructKind, Kind>>;
   /** Resolves once the models and their materials have arrived. */
   readonly ready: Promise<void>;
   /** Building sites: stakes and a wood pile, then a timber frame while the walls go up. */
@@ -244,7 +245,7 @@ export class Buildings {
     this.clayStructs = Object.fromEntries(Object.entries(CLAY_STRUCTS).map(([k, m]) => [k, kind(m, 8)]));
     this.structs = Object.fromEntries(STRUCT_KINDS.map((k) => [k, kind(STRUCT_MODELS[k], 256)])) as Record<StructKind, Kind>;
     this.homeRafters = HOME_RAFTERS.map((m) => m && kind(m, 120, true));
-    this.rafters = Object.fromEntries(STRUCT_KINDS.map((k) => [k, kind(RAFTERS[k], 16, true)])) as Record<StructKind, Kind>;
+    this.rafters = Object.fromEntries(STRUCT_KINDS.filter((k) => RAFTERS[k]).map((k) => [k, kind(RAFTERS[k]!, 16, true)])) as Partial<Record<StructKind, Kind>>;
     this.ready = Promise.all([loadHouses(), loadSurfaces()]).then(() => {});
     this.sites = kind(SITE, 400);
     this.frames = kind(SCAFFOLD, 400);
@@ -303,7 +304,7 @@ export class Buildings {
       this.ghostDepth.geometry = this.ghost.geometry = (kind === 'home' ? HOMES[0]! : STRUCT_MODELS[kind]).geo[0];
       this.ghostKind = kind;
     }
-    place(S, tile[0], tile[1], fx, fz, g.turn, this.ghost.matrix, kind === 'home' ? 1 : NEW_SIZE);
+    place(S, tile[0], tile[1], fx, fz, g.turn, this.ghost.matrix, kind === 'home' ? 1 : sizeFor(kind));
     tmpC.set(ok ? '#bfe6ff' : '#ff4a30');
     const beat = 0.85 + 0.15 * Math.sin(time * 4), later = g.later ?? 0;
     this.planCol.value.set(tmpC.r, tmpC.g, tmpC.b, beat);
@@ -333,6 +334,8 @@ export class Buildings {
     // what comes up at the Hearth follows the god's nature slowly, so nothing there ever jumps
     const due = bloom(S.nature);
     uBloom.value = this.of === S ? uBloom.value + Math.max(-dt / BLOOM, Math.min(dt / BLOOM, due - uBloom.value)) : due;
+    const side = Math.sign(S.tier);
+    uGift.value = this.of === S ? uGift.value + Math.max(-dt / 6, Math.min(dt / 6, side - uGift.value)) : side;
     this.of = S;
     const view = 70; // only emit smoke near the camera
     const smoke = (id: number, model: Model, base: Matrix4, x: number, y: number) => {
@@ -428,7 +431,7 @@ export class Buildings {
       const yaw = wayOf(s);
       // Sites go up in stages: stakes, rope and materials (from 0), a scaffold (from 15%), then
       // the building itself, course by course from the ground up (from 35%).
-      const up01 = building ? Math.min(1, Math.max(0, (s.prog - 0.35) / 0.63)) : 1, k = scaleFor(sz);
+      const up01 = building ? Math.min(1, Math.max(0, (s.prog - 0.35) / 0.63)) : 1, k = scaleFor(s);
       if (building) {
         const at = place(S, s.x, s.y, fx, fz, yaw, m4, sz).clone();
         l4.compose(v3.setFromMatrixPosition(at), q4.setFromAxisAngle(up, yaw), s3.set(model.r * k, 1, model.r * k));
@@ -446,7 +449,7 @@ export class Buildings {
       tmpC.copy(s.tribe === 1 ? RED_C : BLUE_C);
       ((s.clay && this.clayStructs[s.k]) || this.structs[s.k]).draw(base, lodAt(base.elements), building ? builtTo(tmpC, up01 * model.h) : tmpC);
       const poles = building && !s.clay ? polesTo(up01, model.h, RAFTERS[s.k]) : 0;
-      if (poles) this.rafters[s.k].draw(base, lodAt(base.elements), builtTo(tmpC.copy(BLUE_C), poles));
+      if (poles) this.rafters[s.k]!.draw(base, lodAt(base.elements), builtTo(tmpC.copy(BLUE_C), poles));
       if (building) continue;
       const lamp = LAMPLIT[s.k];
       if (night > 0.05 && lamp && np < this.pools.instanceMatrix.count) {

@@ -31,10 +31,10 @@ export const HOMES = LEVELS.map((lv) => model(`home${lv}`));
 /** What the Red tribe build: homes, a hearth and a shrine of clay. */
 export const CLAY_HOMES = LEVELS.map((lv) => model(`red${lv}`));
 export const CLAY_STRUCTS: Partial<Record<StructKind, Model>> = { hearth: model('redhearth'), shrine: model('redshrine') };
-export const STRUCT_MODELS = Object.fromEntries((['hearth', 'farm', 'lumber', 'fish', 'shrine', 'nursery', 'pen'] as const).map((k) => [k, model(k)])) as Record<StructKind, Model>;
+export const STRUCT_MODELS = Object.fromEntries((['hearth', 'farm', 'lumber', 'fish', 'shrine', 'nursery', 'pen', 'well', 'spike', 'baths', 'pit'] as const).map((k) => [k, model(k)])) as Record<StructKind, Model>;
 /** The bare poles under each thatched roof, seen while the straw goes on or comes off. */
 export const HOME_RAFTERS = LEVELS.map((lv) => (lv ? model(`rafthome${lv}`) : null));
-export const RAFTERS = Object.fromEntries((Object.keys(STRUCT_MODELS) as StructKind[]).map((k) => [k, model(`raft${k}`)])) as Record<StructKind, Model>;
+export const RAFTERS = Object.fromEntries((Object.keys(STRUCT_MODELS) as StructKind[]).filter((k) => `raft${k}` in meta).map((k) => [k, model(`raft${k}`)])) as Partial<Record<StructKind, Model>>;
 export const TOTEM = model('totem');
 /** What stands on the ground while something is built: pegs, rope and materials, then poles and planks (one unit across, stretched to fit). */
 export const SITE = model('site');

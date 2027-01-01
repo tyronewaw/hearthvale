@@ -22,6 +22,8 @@ FALL = 4.0
 MOSSY = 16.0
 #: K_GLASS's u: a spine has which of its faces and how far across it (its edges are the whole numbers); charred stone CHARRED + x, scorched ground SCORCHED + x.
 CHARRED, SCORCHED = 12.0, 20.0
+#: ... and the same again HOT further on, for glass and ground with a heat of their own.
+HOT = -28.0
 #: What stands inside the ring until the water comes (`Model.growing`).
 AWAY = 0.99
 
@@ -216,15 +218,16 @@ def spring(m, stones):
 
 # ---- a cruel god's ----
 
-def spine(m, b, r, h, w, lean, seed, side=0.0):
-    """One blade of black glass: few, wide, flat faces that run to a point, chipped here and there."""
+def spine(m, b, r, h, w, lean, seed, side=0.0, *, rows=None, hot=0.0):
+    """One blade of black glass: few, wide, flat faces that run to a point, chipped here and there.
+    `hot` (HOT) is glass that is always awake, whatever its god is like: a Spike's, or the Pit's."""
     R = np.random.default_rng(seed)
     n = seg(m, R.integers(5, 7), 4, 3)
     a = (np.arange(n) + R.uniform(-0.22, 0.22, n)) / n * TAU
     a = np.append(a, a[0] + TAU)
     q = R.uniform(0.75, 1.15, n)
     q = np.append(q, q[0])
-    rows = [(-0.10, 1.10), (0.05, 1.0), (0.42, 0.72), (0.80, 0.30), (1.0, 0.0)] if m.lod < 2 else [(-0.10, 1.1), (0.45, 0.66), (1.0, 0.0)]
+    rows = rows or [(-0.10, 1.10), (0.05, 1.0), (0.42, 0.72), (0.80, 0.30), (1.0, 0.0)] if m.lod < 2 else [(-0.10, 1.1), (0.45, 0.66), (1.0, 0.0)]
     P = []
     for j, (t, k) in enumerate(rows):
         # each step up is a little turned and shifted, as glass breaks
@@ -236,7 +239,7 @@ def spine(m, b, r, h, w, lean, seed, side=0.0):
         P[-1][:, 1] += P[-1][:, 0] * 1.1
         P.append(np.broadcast_to(P[-1][:-1].mean(0), (n + 1, 3)))
     P = A(P)
-    uv = np.stack(np.broadcast_arrays(np.arange(n + 1.0), (A([t for t, _ in rows]) * h)[:, None] + 0.5 + 4 * (seed % 4)), -1)  # (v tells how high up it is: see `grownGlass`)
+    uv = np.stack(np.broadcast_arrays(np.arange(n + 1.0) + hot, (A([t for t, _ in rows]) * h)[:, None] + 0.5 + 4 * (seed % 4)), -1)  # (v tells how high up it is: see `grownGlass`)
     with m.at((math.sin(b) * r, 0, math.cos(b) * r), b, lean, side):
         m.grid(P, uv, np.clip(rgb("#17161a") * R.uniform(0.8, 1.35), 0, 1), K_GLASS, 0, 14)
 

@@ -12,7 +12,7 @@ import { petSize } from '../sim/raise';
 import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
 import { hash2 } from '../sim/rng';
 import { isWater } from '../sim/terrain';
-import { centreX, centreY, hearth, sizeOf, wayOf } from '../sim/village';
+import { centreX, centreY, hearth, wayOf } from '../sim/village';
 import { CHUNK, CHUNKS, N, SMALL, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
@@ -294,7 +294,7 @@ export class GameRenderer {
     const S = this.S, near: { x: number; z: number; r: number }[] = [];
     const add = (bx: number, bz: number, r: number) => { const dx = wd(x, bx), dz = wd(z, bz), d = Math.hypot(dx, dz); if (d < reach + r && d > r * 0.9) near.push({ x: dx, z: dz, r }); };
     for (const h of S.homes) add(h.x + 0.5, h.y + 0.5, HOMES[h.lv]!.r * 0.85);
-    for (const s of S.structs) if (s.k !== 'pen') add(centreX(s), centreY(s), STRUCT_MODELS[s.k].r * scaleFor(sizeOf(s)) * 0.85);
+    for (const s of S.structs) if (s.k !== 'pen') add(centreX(s), centreY(s), STRUCT_MODELS[s.k].r * scaleFor(s) * 0.85);
     return near;
   }
 
@@ -306,7 +306,7 @@ export class GameRenderer {
       if (Math.hypot(dx, dz) < reach + r) near.push([at.x + dx, at.z + dz, r, base + h]);
     };
     for (const h of S.homes) add(h.x + 0.5, h.y + 0.5, HOMES[h.lv]!.r, HOMES[h.lv]!.h);
-    for (const s of S.structs) { const m = STRUCT_MODELS[s.k], k = scaleFor(sizeOf(s)); add(centreX(s), centreY(s), m.r * k, m.h * k * Math.min(1, s.prog)); }
+    for (const s of S.structs) { const m = STRUCT_MODELS[s.k], k = scaleFor(s); add(centreX(s), centreY(s), m.r * k, m.h * k * Math.min(1, s.prog)); }
     if (!touching) for (const t of this.pet.trunk()) add(t.at.x, t.at.z, t.r, t.at.y + t.r, 0);
     return {
       eye: this.rig.camera.position,
@@ -336,7 +336,7 @@ export class GameRenderer {
       if (d < 0.9) y = Math.max(y, surfaceY(S, cx, cz) + h * (d <= 0.15 ? 1 : 1 - ((d - 0.15) / 0.75) ** 2) - bendDrop(x, z));
     };
     for (const h of S.homes) over(h.x + 0.5, h.y + 0.5, HOMES[h.lv]!.r, HOMES[h.lv]!.h);
-    for (const s of S.structs) if (s.k !== 'hearth' && s.k !== 'pen') { const m = STRUCT_MODELS[s.k], k = scaleFor(sizeOf(s)); over(centreX(s), centreY(s), m.r * k, m.h * k * Math.min(1, s.prog)); }
+    for (const s of S.structs) if (s.k !== 'hearth' && s.k !== 'pen') { const m = STRUCT_MODELS[s.k], k = scaleFor(s); over(centreX(s), centreY(s), m.r * k, m.h * k * Math.min(1, s.prog)); }
     return y;
   }
 
@@ -371,7 +371,7 @@ export class GameRenderer {
       mesh.matrixWorld.compose(v3.set(wx, surfaceY(S, wrap(cx), wrap(cz)) - bendDrop(wx, wz), wz), q4.setFromAxisAngle(UPWARD, yaw), s3.setScalar(k));
       return this.sight.intersectObject(mesh, false).length > 0;
     };
-    return S.structs.some((s) => s.prog >= 1 && blocks(centreX(s), centreY(s), (s.clay && CLAY_STRUCTS[s.k]) || STRUCT_MODELS[s.k], wayOf(s), scaleFor(sizeOf(s)))) || S.homes.some((h) => h.up < 0.42 && blocks(h.x + 0.5, h.y + 0.5, (h.clay ? CLAY_HOMES : HOMES)[h.lv]!, homeYaw(h), 1)); // (one whose roof is off is no screen)
+    return S.structs.some((s) => s.prog >= 1 && blocks(centreX(s), centreY(s), (s.clay && CLAY_STRUCTS[s.k]) || STRUCT_MODELS[s.k], wayOf(s), scaleFor(s))) || S.homes.some((h) => h.up < 0.42 && blocks(h.x + 0.5, h.y + 0.5, (h.clay ? CLAY_HOMES : HOMES)[h.lv]!, homeYaw(h), 1)); // (one whose roof is off is no screen)
   }
 
   /** Light up what the hand would take hold of, and let it go out gently when the pointer moves off. */
