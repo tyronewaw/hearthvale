@@ -313,7 +313,7 @@ const CLIPS: Record<ClipId, Clip> = {
       walk(p, u, m, { arms: 0.3, sway: 0.6, turn: 0.5, lift: 0.8, drop: 0.02, lean: 0.12 });
       const b = 0.012 * cos(2 * u + 0.1);
       p.add('spiP', 0.10).add('cheP', 0.2 * (1 - 0.5 * m.old)).add('necP', 0.1).add('heaP', -0.02).add('heaY', 0.12 * sin(u)).shoulder('L', 0.2, 0.2).shoulder('R', 0.2, 0.2);
-      p.arm('L', 0.35, 0.02, 2.1, 0.15, 0.4).reach('L', 0.06, -0.24 + b, 0.34).arm('R', 0.35, 0.02, 2.0, 0.15, 0.4).reach('R', 0.07, -0.36 + b, 0.33).fingers('L', 1.1, 0.5).fingers('R', 1.1, 0.5);
+      p.arm('L', 0.35, 0.02, 2.1, 0.15, 0.4).reach('L', 0.06, -0.23 + b, 0.34).arm('R', 0.35, 0.02, 2.0, 0.15, 0.4).reach('R', 0.07, -0.33 + b, 0.33).fingers('L', 1.1, 0.5).fingers('R', 1.1, 0.5);
       p.face(-0.9, 0, 0.5, 0.6);
     },
   },

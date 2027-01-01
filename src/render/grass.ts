@@ -30,8 +30,8 @@ function tuft(blades: number, simple: boolean): { pos: Float32Array; blade: Floa
   return { pos: new Float32Array(pos), blade: new Float32Array(bl) };
 }
 
-/** Flowers standing among the tufts where a god is well loved: three heads on stalks (or two without, for slower computers). `blade`'s shade says what each point is: 1 and over petal, 2 the eye. */
-function posy(light: boolean): { pos: Float32Array; blade: Float32Array } {
+/** Flowers standing among the tufts where a god is well loved: three heads on stalks, `round` petalled close by and with plain wedges for petals further off (or two without stalks, for slower computers). `blade`'s shade says what each point is: 1 and over petal, 2 the eye. */
+function posy(light: boolean, round = false): { pos: Float32Array; blade: Float32Array } {
   const pos: number[] = [], bl: number[] = [];
   const put = (x: number, y: number, z: number, lean: number[], k: number) => void (pos.push(x, y, z), bl.push(lean[0]!, lean[1]!, y, k));
   for (let f = 0; f < (light ? 2 : 3); f++) {
@@ -40,13 +40,13 @@ function posy(light: boolean): { pos: Float32Array; blade: Float32Array } {
       for (const s of [-0.007, 0.007]) put(x + s, 0, z, lean, 0.4);
       put(x, tall, z, lean, 0.4);
     }
-    // five petals, a little cupped, tipped outwards: round ones, or plain wedges for slower computers
+    // five petals, a little cupped, tipped outwards: round ones, or plain wedges
     for (let i = 0; i < 5; i++) {
       const b = (i / 5) * Math.PI * 2 + f, edge = (w: number, out: number, up: number) => put(x + Math.cos(b + w) * R * out, tall + up, z + Math.sin(b + w) * R * out, lean, 1.3);
-      const wide = light ? 0.43 : 0.56, out = light ? 1 : 0.72;
+      const wide = round ? 0.56 : 0.45, out = round ? 0.72 : 0.96;
       put(x, tall - 0.02, z, lean, 1);
       edge(wide, out, 0.03); edge(-wide, out, 0.03);
-      if (light) continue;
+      if (!round) continue;
       edge(wide, out, 0.03); edge(0.24, 1, 0.045); edge(-0.24, 1, 0.045);
       edge(wide, out, 0.03); edge(-0.24, 1, 0.045); edge(-wide, out, 0.03);
     }
@@ -57,6 +57,8 @@ function posy(light: boolean): { pos: Float32Array; blade: Float32Array } {
 
 /** Their spacing: every other tuft, each way. */
 const POSY = 2;
+/** How many tiles round the middle of the view their petals are round. */
+const ROUND = 5;
 
 /**
  * Grass round the camera: tufts on a grid fixed to the planet, placed, coloured and bent by the
@@ -69,6 +71,8 @@ export class Grass {
   private far: Mesh;
   /** Flowers among it where the land loves you. */
   private posies: Mesh;
+  private round: Mesh | null = null;
+  private roundN = 0;
   private posyN: number[] = [];
   private nearN = 0;
   private counts: number[] = [];
@@ -201,7 +205,10 @@ vec2 cellHash(vec2 c) {
     this.far = make(true, this.nearN, cells.length);
     const sown = cells.filter(([x, z]) => x % POSY === 0 && z % POSY === 0);
     for (let r = 0; r <= R; r++) this.posyN.push(sown.findIndex((c) => c[2] > r));
-    this.posies = make(false, 0, 0, { ...posy(q.grass < 16), at: new Float32Array(sown.flatMap(([x, z]) => [x, z])) });
+    const spots = new Float32Array(sown.flatMap(([x, z]) => [x, z]));
+    this.roundN = q.grass < 16 ? 0 : Math.max(0, this.posyN[Math.round(ROUND / CELL)] ?? 0);
+    this.posies = make(false, 0, 0, { ...posy(q.grass < 16), at: spots.slice(this.roundN * 2) });
+    if (this.roundN) this.round = make(false, 0, 0, { ...posy(false, true), at: spots.slice(0, this.roundN * 2) });
   }
 
   /** The wind round the hand: over a circle of radius r at (x, z), this strong. */
@@ -216,6 +223,7 @@ vec2 cellHash(vec2 c) {
     const fade = 1 - Math.min(1, Math.max(0, (dist - 22) / 16)), reach = this.q.grass * fade;
     this.near.visible = this.far.visible = reach > 1;
     this.posies.visible = loved && reach > 1;
+    if (this.round) this.round.visible = this.posies.visible;
     if (reach <= 1) return;
     // centred a little beyond the focus, where most of the visible ground is
     const ahead = Math.min(reach * 0.35, 4), cx = fx - Math.sin(yaw) * ahead, cz = fz - Math.cos(yaw) * ahead;
@@ -228,6 +236,7 @@ vec2 cellHash(vec2 c) {
     (this.far.geometry as InstancedBufferGeometry).instanceCount = far;
     this.far.visible = far > 0;
     const sown = this.posyN[Math.ceil((reach * 0.94) / CELL)] ?? -1; // (none opens right at the rim)
-    (this.posies.geometry as InstancedBufferGeometry).instanceCount = sown < 0 ? this.posies.geometry.getAttribute('cell').count : sown;
+    (this.posies.geometry as InstancedBufferGeometry).instanceCount = sown < 0 ? this.posies.geometry.getAttribute('cell').count : Math.max(0, sown - this.roundN);
+    if (this.round) (this.round.geometry as InstancedBufferGeometry).instanceCount = sown < 0 ? this.roundN : Math.min(sown, this.roundN);
   }
 }
