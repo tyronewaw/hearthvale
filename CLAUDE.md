@@ -703,6 +703,8 @@ legacy/       the 2D prototype (design reference; do not edit)
     medium 2.3–3.2M (230–296), low 1.9–2.2M (193–284). A step of the game there: 4 ms at the most (99 in 100), it was 9.
   - phase 35: the probe's village now loves you dearly, which is the most there is to draw. High 0.92–1.90M (212–290 calls), medium 0.66–1.22M with the hand (185–271), low 0.64–1.09M (165–261).
   - phase 36: a Well, a Spike and the Baths stand in the village measured, so medium may now use 188 calls / 1.3M and low 153 / 1.1M (a big village on high 288 calls). High 0.95–1.97M with an armful (223–299 calls), medium 0.68–1.38M (193–279).
+  - phase 38: somebody asking and three graves with lanterns stand in the village measured. High 0.99–1.97M with an armful (231–299 calls), medium 0.71–1.37M, low 0.69–1.12M. With 973 people high reaches 4.59M of 4.6M close in:
+    the next thing to stand in the middle of a big village must be paid for. A lantern is 1,480 triangles, its staff 448.
   - live fixes (29 Dec, overlapping tree models): high 1.21–1.78M (172–221 calls); medium 0.76–1.04M (136–146); low 0.65–0.77M (95–129).
   - phase 22: high 1.05M–1.50M (174–201 calls) of 250 / 1.95M; medium 0.68–0.88M (131–139) of 180 / 1.2M; low 0.57–0.77M (84–129) of 145 / 1.1M. Trees take their light shape by true distance from the camera, height included.
     A village of 1,939 people (`--save`): high 3.2–4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.
