@@ -7,7 +7,7 @@ import { AT, KEYS, PARAMS } from './folk-rig';
 
 export type ClipId =
   | 'stand' | 'idle' | 'idleB' | 'hips' | 'talk' | 'listen' | 'laugh' | 'lean' | 'walk' | 'haul' | 'tote' | 'staff' | 'cradle' | 'rock' | 'sit' | 'warm' | 'till' | 'sow' | 'chop' | 'hammer' | 'fish'
-  | 'pray' | 'kneel' | 'bow' | 'wave' | 'cheer' | 'clap' | 'danceA' | 'danceB' | 'danceC' | 'court' | 'hug' | 'mourn' | 'last' | 'held' | 'fly' | 'swim' | 'dazed' | 'awe' | 'cower' | 'skip' | 'lug' | 'beg' | 'hungry' | 'spent' | 'reap' | 'vigil' | 'vigilB' | 'bowB' | 'glad' | 'creep' | 'soak';
+  | 'pray' | 'kneel' | 'bow' | 'wave' | 'cheer' | 'clap' | 'danceA' | 'danceB' | 'danceC' | 'court' | 'hug' | 'mourn' | 'last' | 'held' | 'fly' | 'swim' | 'dazed' | 'awe' | 'cower' | 'skip' | 'lug' | 'beg' | 'hungry' | 'spent' | 'reap' | 'vigil' | 'vigilB' | 'bowB' | 'glad' | 'creep' | 'soak' | 'wade';
 
 /** The one moving: how fast (body heights a second), and what kind of body. */
 export interface Mover { v: number; kid: number; old: number; fem: number;
@@ -453,6 +453,18 @@ const CLIPS: Record<ClipId, Clip> = {
       p.foot('L', 0.012, 0.01 + 0.055 * k(0), 0.245 + 0.085 * k(0), 0.35 - 0.3 * k(0), 0.10, 0.10).foot('R', 0.0, 0.01 + 0.055 * k(2.6), 0.235 + 0.085 * k(2.6), 0.35 - 0.3 * k(2.6), 0.10, 0.06);
       p.arm('L', -0.45, 0.28, 0.25, 0.1).reach('L', 0.56, -0.86, -0.20).arm('R', -0.45, 0.28, 0.25, 0.1).reach('R', 0.58, -0.86, -0.12).set('hang', 0);
       p.face(0.55, 0.1 * n, 0, 0, 0.2 + 0.75 * n);
+    },
+  },
+  // standing in warm water up to the chest: the hands drift about on top of it, a slow sway, and now and then the head goes back
+  wade: {
+    len: 12, ease: 0.9, pose: (p, u, m) => {
+      easy(p, m);
+      breathe(p, u * 3);
+      const l = LOOK_B(u), n = NODDING(u), s = sin(u * 2), c = cos(u * 2);
+      weigh(p, 0.5 * sin(u));
+      p.at(0.012 * sin(u), -0.01 + 0.006 * s, 0).turn('spine', -0.02 - 0.06 * n).turn('chest', -0.02, 0.07 * sin(u - 0.1), 0.03 * sin(u)).turn('neck', -0.02 - 0.10 * n, 0.3 * l).turn('head', -0.04 - 0.24 * n, 0.45 * LOOK_B(u + 0.008), 0.05 * sin(u));
+      p.arm('L', 0.7, 0.7, 0.3, 0.1).reach('L', 0.62 + 0.10 * s, -0.20 + 0.012 * c, 0.52 - 0.12 * s).arm('R', 0.7, 0.7, 0.3, 0.1).reach('R', 0.66 - 0.10 * c, -0.20 + 0.012 * s, 0.46 + 0.12 * c).set('hang', 0);
+      p.face(0.6, 0.1 * n, 0, 0, 0.15 + 0.8 * n);
     },
   },
   // cross-legged by the fire, palms out to it, nodding off and catching themselves

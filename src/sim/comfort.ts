@@ -131,16 +131,16 @@ export function stepBelow(c: Ctx, dt: number): void {
 export function poolside(c: Ctx, x: number, y: number): [number, number] | null {
   const S = c.S, s = nearest(S, x, y, BALANCE.visitRange, 'baths');
   if (!s || !running(S, s)) return null;
-  const k = c.rng.int(K.baths.seats);
-  for (let i = 0; i < K.baths.seats; i++) {
-    const [px, py] = seat(s, (k + i * 3) % K.baths.seats);
+  const seats = K.baths.round.length + K.baths.deep.length, k = c.rng.int(seats);
+  for (let i = 0; i < seats; i++) {
+    const [px, py] = seat(s, (k + i * 3) % seats);
     if (!S.vills.some((v) => v.spot && tdist(v.spot[0], v.spot[1], px, py) < 0.15)) return [px, py];
   }
   return null;
 }
-/** The seats go round the open front of the pool, on its rim. */
+/** Where they bathe: round the open front of the pool on its rim, clear of the steps and the posts, and four right in the water. */
 function seat(s: Struct, i: number): [number, number] {
-  const a = Math.PI / 2 - wayOf(s) + (i / (K.baths.seats - 1) - 0.5) * K.baths.round, r = K.baths.rim;
+  const B = K.baths, [off, r] = i < B.round.length ? [B.round[i]!, B.rim] : B.deep[i - B.round.length]!, a = Math.PI / 2 - wayOf(s) + off;
   return [wrap(centreX(s) + Math.cos(a) * r), wrap(centreY(s) + Math.sin(a) * r)];
 }
 /** Somebody has reached where they were going: if that is the edge of the Baths, in they go. */

@@ -13,6 +13,7 @@ import { petSize } from '../sim/raise';
 import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
 import { hash2 } from '../sim/rng';
 import { isWater } from '../sim/terrain';
+import { running } from '../sim/comfort';
 import { centreX, centreY, hearth, wayOf } from '../sim/village';
 import { CHUNK, CHUNKS, N, SMALL, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
@@ -656,6 +657,17 @@ export class GameRenderer {
     else this.gl.render(this.scene, this.rig.camera);
   }
 
+  /** After dark the heat of a Spike and of an open Pit lies on the ground, the grass and whatever else grows round them. */
+  private embers(S: State, fx: number, fz: number, time: number): void {
+    const k = Math.min(1, this.sky.night * 1.4);
+    if (k < 0.05) return;
+    for (const s of S.structs) {
+      if ((s.k !== 'spike' && s.k !== 'pit') || !running(S, s) || tdist(centreX(s), centreY(s), fx, fz) > 40) continue;
+      const beat = 0.92 + 0.08 * Math.sin(time * 1.9 + s.id) * Math.sin(time * 0.7), pit = s.k === 'pit';
+      this.wonders.scars.dab(Scar.glow, centreX(s), centreY(s), pit ? 2.7 : 2.0, k * beat * (pit ? 0.85 + 0.5 * uGulp.value : 0.72), 0.05);
+    }
+  }
+
   /** Off: everything moves but nothing is drawn. The smoke test draws only the frames it looks at. */
   draw = true;
 
@@ -690,6 +702,7 @@ export class GameRenderer {
     this.sky.update(S.t);
     const d = tod(S.t), dusk = Math.max(0, 1 - Math.abs(d - 0.25) / 0.05, 1 - Math.abs(d - 0.76) / 0.05);
     this.clouds.update(time, fx, fz, this.rig.dist, this.sky.night, dusk, this.sky.dir, cam, this.post);
+    this.embers(S, fx, fz, time);
     this.buildings.update(S, view.crops, fx, fz, time, view.dt, this.sky.night, se, cam.x, cam.z);
     this.buildings.setGhost(view.ghost, S, fx, fz, time);
     this.plan.show(S, view.plan, fx, fz, time);

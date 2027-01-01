@@ -2082,7 +2082,7 @@ function comfortNews(s: Struct): string {
   if (s.k === 'baths') {
     if (!running(S, s)) return 'Dry. The water will not come back until your people know you are kind';
     const n = S.vills.filter((v) => bathing(v) && nearest(S, v.x, v.y, 1.5, 'baths') === s).length;
-    return `${n ? `${n} of ${BALANCE.comfort.baths.seats} seats taken` : 'Warm, and waiting for the end of the day'}<br>Fear, grief and tired knees wash off here`;
+    return `${n ? `${n} of ${BALANCE.comfort.baths.round.length + BALANCE.comfort.baths.deep.length} seats taken` : 'Warm, and waiting for the end of the day'}<br>Fear, grief and tired knees wash off here`;
   }
   const down = S.below.filter((v) => v.pit?.at === s.id);
   if (down.length) return `It has ${down.map(nameOf).join(' and ')}, for ${Math.ceil(Math.max(...down.map((v) => v.pit!.t)))} seconds more`;

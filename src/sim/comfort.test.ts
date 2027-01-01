@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import { powerCap } from './belief';
 import { whyNot } from './building';
-import { comfortNear, earned, pitReady } from './comfort';
+import { bathing, comfortNear, earned, pitReady } from './comfort';
 import { stepFields } from './fields';
 import { landGoal } from './land';
 import { ADULT } from './people';
 import { deserialize, serialize } from './save';
 import { Sim, homeGrowth } from './sim';
-import { centreX, centreY, land, newHome, placeStruct, sizeOf, willing } from './village';
+import { centreX, centreY, land, newHome, placeStruct, sizeOf, wayOf, willing } from './village';
 import { DAY, idx, tdist, type Struct, type Vill } from './world';
 import { emptyState } from './worldgen';
 
@@ -220,6 +220,38 @@ describe('a busy pool', () => {
     expect(sim.S.vills.length).toBeGreaterThan(30);
     expect(s.prog).toBe(1);
     expect(seats / n).toBeGreaterThan(4);
+  });
+});
+
+describe('where they bathe', () => {
+  it('some sit round the rim, clear of the posts, and some go right in, none of them in each other\'s lap', () => {
+    const sim = village(14), s = placeStruct(sim, 'baths', 63, 62, 1), at: Vill[] = [];
+    sim.S.nature = 0.6;
+    sim.S.tier = 1;
+    const cx = centreX(s), cy = centreY(s), front = Math.PI / 2 - wayOf(s);
+    let inside = 0, rim = 0, near = 9;
+    run(sim, 70, () => {
+      at.length = 0;
+      at.push(...sim.S.vills.filter((v) => bathing(v)));
+      for (const v of at) {
+        const r = tdist(v.x, v.y, cx, cy), off = Math.atan2(v.y - cy, v.x - cx) - front;
+        if (r < 0.5) inside++;
+        else {
+          rim++;
+          expect(Math.abs(Math.atan2(Math.sin(off), Math.cos(off)))).toBeLessThan(1.6);
+        }
+        for (const o of at) if (o !== v) near = Math.min(near, tdist(v.x, v.y, o.x, o.y));
+      }
+    });
+    expect(inside).toBeGreaterThan(50);
+    expect(rim).toBeGreaterThan(inside);
+    expect(near).toBeGreaterThan(0.26);
+  });
+  it('flowers are cleared from where something is built', () => {
+    const sim = village(), t = idx(64, 64);
+    sim.S.flower[t] = 2;
+    placeStruct(sim, 'pit', 63, 63, 0);
+    expect(sim.S.flower[t]).toBe(0);
   });
 });
 

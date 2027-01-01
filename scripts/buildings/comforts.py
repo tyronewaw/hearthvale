@@ -84,7 +84,7 @@ def bucket(m, pos, s=1.0, seed=0):
 def well(lod):
     """A ring of old mossy stones with clear water in it, a winding roller on two roped posts, and a hat of straw over it all."""
     m = Model(lod)
-    R, top, level = 0.375, 0.235, 0.170
+    R, top, level = 0.375, 0.235, 0.120
     low = ring(m, R + 0.020, 12, (0.085, 0.060), -0.005, 3)
     open_ = 0.66  # the daub at the front, half its width in radians
     high = ring(m, R, 9, (0.082, 0.066), 0.105, 4, skip=open_ - 0.02)
@@ -126,6 +126,7 @@ def well(lod):
     # somewhere to sit
     m.rock((0.47, 0.030, 0.30), (0.085, 0.046, 0.070), 81, GREYS[1], ry=0.5, sub=seg(m, 2, 1, 0))
     m.rock((0.48, 0.095, 0.30), (0.125, 0.036, 0.100), 82, GREYS[2], ry=0.7, sub=seg(m, 2, 1, 0), flat=0.45)
+    lantern(m, (-0.30, 0.79, 0.235), 1.6, 0.06)
     meadow(m, 0.49, 22, 300, h=0.095, blooms=14)
     m.meta = dict(smoke=None, fire=None, r=0.56, h=1.28)
     return m
@@ -221,9 +222,9 @@ def spike(lod):
     # the blade, and the splinters round its root
     rows = [(0.0, 1.0), (0.22, 0.80), (0.50, 0.525), (0.78, 0.24), (1.0, 0.0)] if lod < 2 else [(0.0, 1.0), (0.5, 0.52), (1.0, 0.0)]
     with m.at((0, 0.40, 0)):
-        spine(m, 0.3, 0, 1.16, 0.142, 0, 402, rows=rows, hot=HOT)
-        for i, (b, hh) in enumerate(((0.95, 0.27), (-1.0, 0.25), (2.1, 0.33), (-2.2, 0.22), (3.1, 0.28), (-1.6, 0.15))[: seg(m, 6, 5, 3)]):
-            spine(m, b, 0.128, hh, 0.042, 0.10, 410 + i * 4, rows=rows, hot=HOT)
+        spine(m, 0.3, 0, 1.78, 0.168, 0, 402, rows=rows, hot=HOT)
+        for i, (b, hh) in enumerate(((0.95, 0.46), (-1.0, 0.36), (2.1, 0.58), (-2.2, 0.34), (3.1, 0.44), (-1.6, 0.22))[: seg(m, 6, 5, 3)]):
+            spine(m, b, 0.132, hh, 0.052, 0.10, 410 + i * 4, rows=rows, hot=HOT)
     # rope: one thick turn round its collar, two slung round the face
     if lod < 2:
         ring_ = lambda y, rr, dip, cord, s: m.tube([(math.sin(b) * rr, y - dip * (0.5 + 0.5 * math.cos(b)) + 0.006 * math.sin(b * 3 + s), math.cos(b) * (rr + dip * 0.9 * (0.5 + 0.5 * math.cos(b)))) for b in np.linspace(0, TAU, seg(m, 34, 17, 8))], cord, "#a98457", seg(m, 7, 5, 3), caps=None, seed=s, lump=0.10)
@@ -249,7 +250,7 @@ def spike(lod):
     for i in range(seg(m, 16, 7, 0)):  # chips of glass thrown about
         b, rr = R.random() * TAU, R.uniform(0.34, 0.56)
         m.rock((math.sin(b) * rr, 0.012, math.cos(b) * rr), (R.uniform(0.012, 0.034), 0.013, R.uniform(0.010, 0.020)), 700 + i, "#221f22", ry=b * 3, sub=0)
-    m.meta = dict(smoke=None, fire=None, r=0.56, h=1.56)
+    m.meta = dict(smoke=None, fire=None, r=0.56, h=2.18)
     return m
 
 
@@ -320,6 +321,7 @@ def baths(lod):
         for i in range(seg(m, 26, 10, 0)):
             b, r = rnd.random() * TAU, math.sqrt(rnd.random()) * 0.64
             m.rock((math.sin(b) * r, 0.034, math.cos(b) * r), (rnd.uniform(0.015, 0.035), 0.012, rnd.uniform(0.012, 0.028)), 960 + i, PALE[i % 5], ry=b * 3, sub=0)
+    disc(m, 0.40, 0.046, BATHS, K_WATER)  # what is left in the bottom when it runs dry
     with m.growing(0.97):
         disc(m, 0.775, level, BATHS, K_WATER)
         with m.at((0, level - LEVEL, 0)):

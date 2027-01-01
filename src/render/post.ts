@@ -163,7 +163,9 @@ void main() {
   g *= mix(1.0, l * (3.0 - 2.0 * l), 0.2);
   // moonlight: colours fade towards blue in the dark, but not round fires and lamps
   // (firelight on grass is amber, not lime: by night green has little of its own to give)
-  g.g = mix(g.g, min(g.g, max(g.r, g.b) * 0.8), uNight * 0.85);
+  g.g = mix(g.g, min(g.g, max(g.r * mix(0.8, 0.66, smoothstep(0.86, 0.98, g.g / max(g.r, 1e-3))), g.b * 0.8)), uNight * 0.85);
+  // (and it has no blue in it, or bare earth by a fire comes out pink)
+  g.b = mix(g.b, min(g.b, g.g * 0.72), uNight * smoothstep(0.03, 0.16, g.r - g.b));
   g = mix(g, vec3(0.62, 0.82, 1.28) * l, uNight * 0.68 * max(smoothstep(0.10, -0.02, g.r - g.b), 0.9 * smoothstep(0.22, 0.06, l)));
   g += mix(vec3(-0.010, -0.002, 0.016), vec3(0.014, 0.004, -0.012), smoothstep(0.1, 0.8, l));
   // a kind god's world is a touch warmer and richer; a mischievous one's is moodier

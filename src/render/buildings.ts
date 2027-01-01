@@ -41,7 +41,8 @@ function crystalMaterial(): MeshBasicMaterial {
 const LAMPLIT: Partial<Record<StructKind, [x: number, z: number, wide: number, tint: Color]>> = {
   farm: [-0.1, 0.45, 2.3, new Color(0.85, 0.85, 0.85)], lumber: [-0.4, 0.35, 2.3, new Color(0.9, 0.9, 0.9)], fish: [0, 0.35, 2.7, new Color(1, 1, 1)],
   nursery: [-0.1, 0.1, 2.8, new Color(1, 1, 1)], pen: [0, 0.2, 2.8, new Color(1, 1, 1)], shrine: [0, 0.3, 3.4, new Color(0.16, 0.75, 1.7)],
-  well: [0, 0.1, 1.9, new Color(0.10, 0.55, 0.60)], spike: [0, 0, 2.4, new Color(1.0, 0.34, 0.10)], baths: [0, 0.3, 3.2, new Color(0.14, 0.75, 0.80)], pit: [0, 0, 3.4, new Color(1.25, 0.40, 0.10)],
+  // (the heat of a Spike and a Pit lies on the ground itself, and on the grass: `embers` in renderer.ts)
+  well: [-0.2, 0.3, 2.1, new Color(0.9, 0.9, 0.9)], baths: [0, 0.3, 3.2, new Color(0.85, 0.85, 0.75)],
 };
 const RED_LAMP = new Color(1, 0.55, 0.4), WARM = new Color(1, 1, 1);
 
@@ -459,7 +460,7 @@ export class Buildings {
         if (t <= 0) {
           const h = hash2(s.id, Math.floor(time * 7)), a = (h % 628) / 100, r = Math.sqrt(((h >>> 10) % 100) / 100) * (s.k === 'baths' ? 0.62 : 0.34);
           v3.set(Math.sin(a) * r, s.k === 'baths' ? 0.17 : 0.05, Math.cos(a) * r).applyMatrix4(base);
-          this.particles.emit(s.k === 'baths' ? 'steam' : (h >>> 20) % 3 ? 'soot' : 'ember', v3.x, v3.y, v3.z, s.k === 'baths' ? 1 : 2);
+          this.particles.emit(s.k === 'baths' ? 'steam' : (h >>> 20) % 3 ? 'soot' : 'ember', v3.x, v3.y, v3.z, 1);
         }
         this.smokeT.set(s.id, t <= 0 ? (s.k === 'baths' ? 0.2 : 0.28) : t);
       }

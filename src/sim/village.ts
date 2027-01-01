@@ -1104,7 +1104,7 @@ export function placeStruct(c: Ctx, k: StructKind, x: number, y: number, prog: n
   S.structs.push(s);
   for (const [tx, ty] of footprint(s)) {
     c.bmap[idx(tx, ty)] = s;
-    S.tree[idx(tx, ty)] = 0;
+    S.tree[idx(tx, ty)] = S.flower[idx(tx, ty)] = 0;
   }
   return s;
 }
