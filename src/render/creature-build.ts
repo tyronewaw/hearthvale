@@ -22,6 +22,13 @@ const LIMBS: { from: string; to: string; mid: number; by: Record<Way, number> }[
   { from: 'shin', to: 'foot', mid: 0.35, by: { plump: 0.2, thin: -0.3, strong: 0.26, soft: -0.05 } },
 ];
 
+/** How finely the girth of the trunk is measured: rows to a length of it, rows in all, the lowest, and steps from back to front. */
+const FINE = 12, TALL = 30, LOW = -0.6, ROUND = 17;
+/** A fat belly: where its middle is between hips (0) and chest (1), and how far up and down it goes. */
+const EGG = { mid: 0.42, up: 1.15, down: 0.58 };
+/** What a creature needs to look fat: how much more of a belly to the side and in front, and how much lower it hangs (a bird's body goes on down past its hips). */
+export type Paunch = readonly [side: number, front: number, low: number];
+
 /** One mesh that follows the body: where its points are, and how far each way takes them. */
 interface Part {
   points: BufferAttribute[];
@@ -47,11 +54,7 @@ export class Build {
   /** Bones that ride on the body without changing: the tail, or a tuft of one. */
   private rides: boolean[];
 
-  /**
-   * `paunch`: how much more of a belly it takes before it looks fat, for a creature with no coat to fill out. Without one, its coat
-   * hangs like a skirt from the hips (fleece, feathers), and a wide belly has to be rounded off below.
-   */
-  constructor(bones: readonly BoneRow[], private paunch = 0) {
+  constructor(bones: readonly BoneRow[], private paunch: Paunch = [1, 1, 0]) {
     for (const [n, , x, y, z] of bones) this.at.set(n, [x, y, z]);
     this.trunk = bones.map(([n]) => (/^(hips|spine|chest)$/.test(n) ? 1 : n === 'neck' ? 0.45 : /^clav/.test(n) ? 1 : 0));
     this.limb = bones.map(([n]) => {
@@ -66,6 +69,47 @@ export class Build {
     return this.at.get(name)!;
   }
 
+  /** How far out the skin of the trunk lies, by height (from `LOW` under the hips, in lengths of the trunk) and all the way round from its side to its front or back. */
+  private girth: Float32Array | null = null;
+  private measure(P: ArrayLike<number>, I: ArrayLike<number>, W: ArrayLike<number>): void {
+    const H = this.p('hips'), C = this.p('chest'), long = C[1] - H[1];
+    let G = new Float32Array(TALL * ROUND);
+    for (let i = 0; i < P.length / 3; i++) {
+      let t = 0;
+      for (let k = 0; k < 4; k++) t += W[i * 4 + k]! * this.trunk[I[i * 4 + k]!]!;
+      const h = (P[i * 3 + 1]! - H[1]) / long, j = Math.round((h - LOW) * FINE);
+      if (t < 0.7 || j < 0 || j >= TALL) continue;
+      const x = Math.abs(P[i * 3]!), r = P[i * 3 + 2]! - H[2] - (C[2] - H[2]) * Math.max(0, Math.min(1, h)), k = j * ROUND + Math.round((Math.atan2(r, x) / Math.PI + 0.5) * (ROUND - 1));
+      G[k] = Math.max(G[k]!, Math.hypot(x, r));
+    }
+    // where the limbs leave no skin to measure, as far out as it is next to them; and smooth, or every hollow would show as a dent
+    const near = (j: number, a: number) => G[Math.max(0, Math.min(TALL - 1, j)) * ROUND + Math.max(0, Math.min(ROUND - 1, a))]!;
+    const pass = (fill: boolean) => {
+      G = G.map((v, k) => {
+        if (fill && v) return v;
+        const j = Math.floor(k / ROUND), a = k % ROUND, all = [v, near(j - 1, a), near(j + 1, a), near(j, a - 1), near(j, a + 1)].filter((q) => q > 0);
+        return all.length ? all.reduce((s, q) => s + q, 0) / all.length : 0;
+      });
+    };
+    while (G.some((v) => !v)) pass(true);
+    for (let n = 0; n < 4; n++) pass(false);
+    this.girth = G;
+  }
+
+  /** How much further out a point of a fat trunk lies: its skin goes out to an egg, and what grows on the skin goes with it. */
+  private swell(x: number, y: number, r: number, long: number): number {
+    const G = this.girth!, v = Math.max(0, Math.min(TALL - 1.001, ((y - this.p('hips')[1]) / long - LOW) * FINE)), turn = Math.atan2(r, Math.abs(x)), u = Math.min(ROUND - 1.001, (turn / Math.PI + 0.5) * (ROUND - 1));
+    const at = (j: number, a: number) => G[j * ROUND + a]!, j = Math.floor(v), a = Math.floor(u), fv = v - j, fu = u - a;
+    const skin = (at(j, a) * (1 - fu) + at(j, a + 1) * fu) * (1 - fv) + (at(j + 1, a) * (1 - fu) + at(j + 1, a + 1) * fu) * fv;
+    // the egg is as much bigger than the middle of the body as this creature needs to look fat
+    const low = this.paunch[2], mid = (EGG.mid - low - LOW) * FINE, m = Math.round(mid), h = (v - mid) / FINE, tall = h > 0 ? EGG.up + low / 2 : EGG.down + low, round = Math.max(0, 1 - (h / tall) ** 2) ** (h > 0 ? 0.75 : 0.5);
+    const side = at(m, (ROUND - 1) / 2) * 1.5 * this.paunch[0], deep = at(m, turn > 0 ? ROUND - 1 : 0) * (turn > 0 ? 1.45 * this.paunch[1] : 1.42);
+    const egg = (round * side * deep) / Math.hypot(deep * Math.cos(turn), side * Math.sin(turn));
+    // (the two run into one another softly)
+    const soft = 0.07 * side, out = soft * Math.log(1 + Math.exp((egg - skin) / soft)), d = Math.hypot(x, r);
+    return d ? (out * Math.min(1, d / skin)) / d : 0;
+  }
+
   /** How far a point of the trunk goes. */
   private torso(way: Way, x: number, y: number, z: number, out: number[]): void {
     const H = this.p('hips'), S = this.p('spine'), C = this.p('chest'), N = this.p('neck'), long = C[1] - H[1];
@@ -75,27 +119,20 @@ export class Build {
     const belly = bump(y, H[1] + long * (long < 0.2 ? 0.62 : 0.5), long * (long < 0.2 ? 1 : 0.62)), breast = bump(y, C[1] + (N[1] - C[1]) * 0.45, long * 0.58), waist = bump(y, S[1], long * 0.45), throat = smooth(C[1] + (N[1] - C[1]) * 0.55, N[1], y);
     let sx = 0, sz = 0, dy = 0, dz = 0;
     if (way === 'plump') {
-      // a paunch that hangs in front and rolls over the hips
-      const more = this.paunch || 1;
-      sx = 0.44 * more * belly + 0.06 * breast + 0.12 * throat;
-      sz = 0.3 * more * belly + 0.14 * throat;
-      // (less for one that has a good round belly already, or it comes to a point)
-      const lean = 1 - 0.8 * smooth(0.35, 0.95, r / long);
-      dz = 0.56 * more * long * belly * front * lean;
-      // (and it is round below: a fleece that only grew wider would end in a straight hem, like a skirt)
-      const under = this.paunch ? 0 : 1 - smooth(-0.5, 0.42, (y - H[1]) / long);
-      sx -= 0.46 * under;
-      sz -= 0.3 * under;
-      dy = (0.05 - 0.27 * lean) * long * belly * front;
+      // a belly as round as an egg, on the hips and behind as well as in front; a little softer about the chest and throat
+      const e = this.swell(x, y, r, long);
+      sx = e + 0.05 * breast + 0.12 * throat;
+      sz = e + 0.14 * throat;
+      dy = -0.05 * long * belly * front;
     } else if (way === 'thin') {
       // hollow under the ribs, and narrow all the way up
       sx = -0.18 * waist - 0.18 * belly - 0.22 * breast - 0.24 * throat;
       sz = -0.24 * waist * (0.3 + 0.7 * front) - 0.16 * belly - 0.14 * breast - 0.2 * throat;
     } else if (way === 'strong') {
       // a wedge: broad and deep above, drawn in below
-      sx = 0.3 * breast - 0.13 * waist + 0.24 * throat;
-      sz = 0.22 * breast - 0.08 * belly * front + 0.26 * throat;
-      dz = 0.13 * long * breast * front;
+      sx = 0.34 * breast - 0.15 * waist + 0.24 * throat;
+      sz = (0.1 + 0.16 * front) * breast - 0.08 * belly * front + (0.1 + 0.16 * front) * throat;
+      dz = 0.19 * long * breast * front;
       // (the shoulders slope, or they look like armour)
       dy = 0.07 * long * breast * (1 - 1.9 * Math.min(1, Math.abs(x) / this.p('armL')[0]));
     } else {
@@ -151,6 +188,7 @@ export class Build {
   /** The same, a few milliseconds at a time: growing up mustn't hold the game up. */
   *knead(g: BufferGeometry, points: readonly string[] = ['position'], fleece = false): Generator<void> {
     const I = g.getAttribute('skinIndex').array, W = g.getAttribute('skinWeight').array, attrs = points.map((k) => g.getAttribute(k) as BufferAttribute), rest = attrs.map((a) => (a.array as Float32Array).slice()), out = [0, 0, 0];
+    if (!this.girth) this.measure(rest[0]!, I, W);
     const ways: Float32Array[][] = [];
     for (const way of WAYS) {
       const to: Float32Array[] = [];

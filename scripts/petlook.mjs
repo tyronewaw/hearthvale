@@ -57,6 +57,7 @@ try {
         for (let i = 0; i < 200 && !R.pet.ready(kind, stage); i++) await new Promise((f) => setTimeout(f, 50));
       }
       Object.assign(S.pet, { fat: body[0], brawn: body[1] });
+      window.__hv.renderer.pet.felt = null; // (at once: in the game it takes a second or two to show)
       const P = S.pet, walk = act === 'walk' || act === 'run', cam = r.camera, top = R.pet.creature.rig.top * [1, 1.9, 3][stage];
       const upd = R.pet.update;
       if (window.__act !== act + at + stage + kind) { P.x = P.px = sx + 0.5; P.y = P.py = sy + 5.5; P.face = Math.PI / 2; } // each act starts from the same spot, facing us

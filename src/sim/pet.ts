@@ -659,7 +659,7 @@ export function stepPet(c: PetCtx, dt: number): void {
   P.px = P.x;
   P.py = P.y;
   P.age += dt;
-  stepBody(P, dt);
+  stepBody(P, dt, c.petting > 0);
   P.xp += dt * BALANCE.petAge;
   P.care = Math.min(BALANCE.petCareMost, (P.care ?? BALANCE.petCareMost) + dt * BALANCE.petCare);
   if (P.trickCD > 0) P.trickCD -= dt;
@@ -969,7 +969,7 @@ const arm = (P: Pet, { id, step, reach }: Pick<PetAct, 'id' | 'step' | 'reach'>)
   const k = petSize(P);
   if (reach) return reach;
   // an arm's length from the tree it pulls up, and from whoever it snatches; a snout's from what it nibbles
-  if (P.kind === 'monkey' && id === 'help' && !step && k > 1) return 0.3 * k;
+  if (P.kind === 'monkey' && id === 'help' && !step && petStage(P) > 0) return 0.3 * k;
   if (id === 'mischief') return 0.45 * k;
   if (id === 'eat' || (id === 'help' && P.kind === 'monkey' && !step)) return Math.max(0.35, 0.4 * k);
   return 0.35 + (id === 'follow' ? 0.9 * k : id === 'play' ? 0.25 * (k - 1) : 0);

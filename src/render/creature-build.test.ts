@@ -42,15 +42,40 @@ describe.each(NAMES)('the body of %s', (name) => {
     return { x, front };
   };
 
-  it('has a belly that is round below when it is fat, not cut off straight', () => {
-    build.set(1, 0);
+  /** How far out the trunk reaches at each tenth of the way from its hips to its chest: to the side, in front and behind. */
+  const outline = () => {
     const H = bones.find((b) => b[0] === 'hips')![3], long = bones.find((b) => b[0] === 'chest')![3] - H;
-    const wide = (from: number) => {
-      let w = 0;
-      for (let i = 0; i < n; i++) if (trunk(g, bones, i) > 0.8 && Math.abs((P()[i * 3 + 1]! - H) / long - from) < 0.09) w = Math.max(w, P()[i * 3]!);
-      return w;
-    };
-    expect(wide(-0.1) / wide(0.4)).toBeLessThan(0.8);
+    return Array.from({ length: 16 }, (_, j) => {
+      const h = -0.4 + j * 0.1, o = { h, side: 0, front: 0, back: 0 };
+      for (let i = 0; i < n; i++) {
+        if (Math.abs((P()[i * 3 + 1]! - H) / long - h) > 0.08 || trunk(g, bones, i) < 0.8) continue;
+        o.side = Math.max(o.side, P()[i * 3]!);
+        o.front = Math.max(o.front, P()[i * 3 + 2]!);
+        o.back = Math.max(o.back, -P()[i * 3 + 2]!);
+      }
+      return o;
+    });
+  };
+  it('is an egg when it is fat: widest in the middle of the belly, drawn in below and towards the chest', () => {
+    build.set(1, 0);
+    const o = outline();
+    for (const k of ['side', 'front'] as const) {
+      const most = Math.max(...o.map((q) => q[k])), at = o.find((q) => q[k] === most)!.h, of = (h: number) => o.find((q) => Math.abs(q.h - h) < 0.01)![k] / most;
+      expect(at).toBeGreaterThan(0);
+      expect(at).toBeLessThan(0.75);
+      // (a bird's body goes on down past its hips)
+      expect(of(name.startsWith('chicken') ? -0.4 : -0.1)).toBeLessThan(0.8);
+      expect(of(1)).toBeLessThan(0.9);
+    }
+    build.set(0, 0);
+  });
+  it('is fat from behind too', () => {
+    build.set(0, 0);
+    const a = outline()[8]!;
+    build.set(1, 0);
+    const b = outline()[8]!;
+    expect(b.side / a.side).toBeGreaterThan(1.3);
+    expect(b.back / a.back).toBeGreaterThan(1.15);
     build.set(0, 0);
   });
 

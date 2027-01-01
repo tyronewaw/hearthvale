@@ -38,6 +38,10 @@ describe('it grows a little all the time', () => {
     expect(at(BALANCE.petGrand * 2)).toBe(at(1e6));
     expect(at(1e6)).toBeGreaterThan(3);
   });
+  it('waits at the size of the age it still looks, until its new looks are here', () => {
+    expect(petSize({ xp: BALANCE.petYoung + 5 }, 0)).toBeCloseTo(at(BALANCE.petYoung - 1e-6), 5);
+    expect(petSize({ xp: BALANCE.petGrand + 5 }, 1)).toBeCloseTo(at(BALANCE.petGrand - 1e-6), 5);
+  });
   it('says how far its age has come, and is not done at the start of the last one', () => {
     expect([0, BALANCE.petYoung / 2, BALANCE.petYoung].map((xp) => grown({ xp }))).toEqual([0, 0.5, BALANCE.petYoung / BALANCE.petGrand]);
     expect(grown({ xp: BALANCE.petGrand })).toBeLessThan(1);
@@ -112,6 +116,13 @@ describe('its body shows how it is worked', () => {
     expect(tied.S.pet!.brawn).toBeLessThan(-0.3);
     expect(bodyWord(walked.S.pet!)).toMatch(/strong/i);
     expect(bodyWord(tied.S.pet!)).toMatch(/soft/i);
+  });
+  it('does not get strong from being stroked in the middle of a dance', () => {
+    const sim = sims(), P = sim.S.pet!;
+    P.act = { id: 'dance', tx: P.x, ty: P.y, go: 0, ph: 'do', t: 5 } as Pet['act'];
+    run(sim, 60, () => { sim.petting = 0.35; });
+    expect(P.act?.id).toBe('dance');
+    expect(P.brawn ?? 0).toBeLessThanOrEqual(0);
   });
   it('left to itself it stays much as it was', () => {
     const ends = (['sheep', 'monkey', 'chicken'] as const).map((kind, i) => {

@@ -9,9 +9,9 @@ const R = BALANCE.raise;
 /** How many times life size a creature of each age is, on average (each age has a model of its own, and a taller one). */
 export const PET_STAGE_SCALE = [1, 1.9, 3] as const;
 
-/** How big it is now: a little more every day, up to its full size. */
-export function petSize(P: Pick<Pet, 'xp'>): number {
-  const ends = [0, BALANCE.petYoung, BALANCE.petGrand, BALANCE.petGrand * R.full], st = P.xp >= ends[2]! ? 2 : P.xp >= ends[1]! ? 1 : 0, [a, b] = R.size[st]!;
+/** How big it is now: a little more every day, up to its full size. `looks`: the age whose body it still has, if the next one isn't here yet. */
+export function petSize(P: Pick<Pet, 'xp'>, looks = 2): number {
+  const ends = [0, BALANCE.petYoung, BALANCE.petGrand, BALANCE.petGrand * R.full], st = Math.min(looks, P.xp >= ends[2]! ? 2 : P.xp >= ends[1]! ? 1 : 0), [a, b] = R.size[st]!;
   return a! + (b! - a!) * clamp((P.xp - ends[st]!) / (ends[st + 1]! - ends[st]!), 0, 1);
 }
 
@@ -28,9 +28,9 @@ const WORK: readonly string[] = ['help', 'plant', 'dance', 'play', 'mischief', '
 /** On its feet and doing something. */
 const busy = (P: Pet): boolean => P.mv || (P.act?.ph === 'do' && !P.act.step && WORK.includes(P.act.id));
 
-/** Its body follows how it lives, too slowly to see. */
-export function stepBody(P: Pet, dt: number): void {
-  const at = busy(P), food = P.need.food;
+/** Its body follows how it lives, too slowly to see. Under the hand (`held`) it stands still, whatever it was doing. */
+export function stepBody(P: Pet, dt: number, held = false): void {
+  const at = !held && busy(P), food = P.need.food;
   let fat = P.fat ?? 0;
   if (food < R.hungry) fat -= (dt / R.starve) * (1 - food / R.hungry);
   if (fat > 0) fat = Math.max(0, fat - (dt / R.burn) * (at ? R.busy : 1));

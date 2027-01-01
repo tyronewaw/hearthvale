@@ -6,7 +6,7 @@ import type { PetKind } from '../sim/pet';
 import rigFile from '../assets/creatures/rig.json';
 import { bent } from './bend';
 import { groundUniforms } from './ground';
-import { Build } from './creature-build';
+import { Build, type Paunch } from './creature-build';
 import { IRIS, lockDetail, lockMaterial, lockUniforms, unpackLocks } from './locks';
 import { extendShader, worldMat } from './materials';
 
@@ -52,8 +52,8 @@ export interface Rig {
   plume?: number;
 }
 const RIGS = rigFile as unknown as Record<string, Rig>;
-/** The apes have no fleece or feathers to fill out, so a fat one needs more of a belly; the old one hides his behind a beard (see `Build`). */
-export const PAUNCH: Record<string, number> = { monkey0: 1.12, monkey1: 1.5, monkey2: 2.1 };
+/** What makes a creature look fat though its fur lies close, or a beard hides its belly (see `Build`). */
+export const PAUNCH: Record<string, Paunch> = { monkey1: [1.1, 1.45, 0], monkey2: [1.25, 1.3, 0], chicken0: [0.95, 1, 0.2], chicken1: [1.05, 1, 0.2], chicken2: [1, 1, 0.2] };
 const FILES = import.meta.glob<string>('../assets/creatures/*.bin', { query: '?url', import: 'default', eager: true });
 
 /** Colour painted by the sculptor (sRGB bytes) to linear floats. */

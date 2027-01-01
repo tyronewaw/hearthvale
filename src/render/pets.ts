@@ -1,6 +1,7 @@
 import {
   BufferAttribute, CanvasTexture, CatmullRomCurve3, Group, IcosahedronGeometry, Mesh, Quaternion, SRGBColorSpace, Sphere, Sprite, SpriteMaterial,
   TubeGeometry, Vector3, type Bone, type Object3D, type Ray, type Scene,
+  type Material,
 } from 'three';
 import { alignment, lesson, lessonLeft, petHolds, petStage, type Pet, type PetKind } from '../sim/pet';
 import { petSize } from '../sim/raise';
@@ -250,7 +251,10 @@ export class PetView {
   /** A loop of rope round its neck while it's on the leash, and how far out it lies all the way round. */
   private noose: { mesh: Mesh; out: number[]; mid: Vector3; turn: Quaternion } | null = null;
   leashed = false;
+  private hemp: Material | null = null;
 
+  /** How fat and how strong it looks: a moment behind what it is. */
+  private body = { fat: 0, brawn: 0 };
   /** How fat and how strong it was when its lumps were last measured. */
   private felt: [number, number] | null = null;
   /** Its body follows how it is fed and worked, a hair's breadth at a time; the hand and the rope feel for it again when it has changed enough. */
@@ -284,7 +288,7 @@ export class PetView {
   /** Lay the loop snugly round the neck: outside the skin and most of the coat, all the way round. */
   private tieNeck(c: Creature): void {
     this.noose?.mesh.removeFromParent();
-    this.noose?.mesh.geometry.dispose();
+    this.noose?.mesh.traverse((o) => (o as Mesh).geometry?.dispose());
     const neck = c.rest.neck!, up = c.rest.head!.clone().sub(neck), long = up.length(), turn = new Quaternion().setFromUnitVectors(UP, up.normalize()), back = turn.clone().invert();
     const mid = up.clone().multiplyScalar(long * 0.3), P = c.skin.geometry.getAttribute('position'), p = new Vector3(), N = 24, near = Array.from({ length: N }, () => [] as number[]);
     for (let i = 0; i < P.count; i++) {
@@ -304,7 +308,7 @@ export class PetView {
       return new Vector3(Math.cos(a) * r, 0, Math.sin(a) * r).applyQuaternion(turn).add(mid);
     });
     const thick = 0.011, tube = new TubeGeometry(new CatmullRomCurve3(at, true), 72, thick, 7, true), knot = new IcosahedronGeometry(thick * 1.9, 2);
-    const mesh = new Mesh(tube, ropeMaterial());
+    const mesh = new Mesh(tube, (this.hemp ??= ropeMaterial()));
     const uv = tube.getAttribute('uv'), along = new Float32Array(uv.count * 2);
     for (let i = 0; i < uv.count; i++) along.set([uv.getX(i) * mean * 6.3 / thick, uv.getY(i)], i * 2);
     tube.setAttribute('along', new BufferAttribute(along, 2));
@@ -414,8 +418,10 @@ export class PetView {
       this.holds = null;
       return;
     }
-    const st = petStage(P), sc = petSize(P), A = P.act;
+    const st = petStage(P), A = P.act;
     this.build(P.kind, st);
+    // (until the looks of its next age are here it keeps the size of this one, or it would shrink just as it has grown)
+    const sc = petSize(P, this.have === P.kind + (st - 1) ? st - 1 : st);
     const x = P.px + wd(P.px, P.x) * alpha, z = P.py + wd(P.py, P.y) * alpha;
     const wx = fx + wd(fx, x), wz = fz + wd(fz, z), wet = isWater(S, Math.floor(x), Math.floor(z));
     const top = (this.creature?.rig.top ?? 0.95) * sc, y = wet ? WATER_Y - top * 0.42 : surfaceY(S, x, z);
@@ -451,7 +457,11 @@ export class PetView {
     this.group.updateMatrixWorld();
     const c = this.creature;
     if (c && this.anim) {
-      this.shape(c, (this.anim.fat = P.fat ?? 0), (this.anim.brawn = P.brawn ?? 0));
+      // (a big meal shows over a second or two, not in one frame)
+      const ease = jump || !this.felt ? 1 : 1 - Math.exp(-dt * 1.5), b = this.body;
+      b.fat += ((P.fat ?? 0) - b.fat) * ease;
+      b.brawn += ((P.brawn ?? 0) - b.brawn) * ease;
+      this.shape(c, (this.anim.fat = b.fat), (this.anim.brawn = b.brawn));
       const T = this.touch, s = Math.sin(this.group.rotation.y), cs = Math.cos(this.group.rotation.y);
       const look = T.hand && T.hand.distanceTo(this.group.position) < 5 * sc + 3 ? this.group.worldToLocal(T.hand.clone()) : null;
       this.anim.calm = this.calm;
