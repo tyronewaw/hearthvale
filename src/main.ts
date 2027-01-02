@@ -55,6 +55,7 @@ import type { HandPose } from './render/hand';
 import { better, meets, NEARBY, tilesUnder, type GroundHit, type Meet } from './input/picking';
 import { Ui, type BuildPick } from './ui/hud';
 import { Conscience } from './ui/conscience';
+import { alarm, badge, redMood, redPerson } from './ui/redtalk';
 import { Menu, esc } from './ui/menu';
 import { ON_OFF } from './ui/settings';
 import { recall, remember } from './prefs';
@@ -319,6 +320,10 @@ const ui = new Ui({
     rig.flyTo(RH.x + 0.5, RH.y + 0.5, Math.min(rig.zoom, 0.35));
     sim.metRival();
   },
+  findRaid: () => {
+    const v = nearestRaider(badge(sim.S));
+    if (v) rig.flyTo(v.x, v.y, Math.min(rig.zoom, 0.16));
+  },
   goHome: () => goHome(),
   visit: (id) => visit(id),
   called: (id) => { const o = whoIs(id) ?? sim.S.graves.find((g) => g.id === id); return o ? nameOf(o) : ''; },
@@ -365,7 +370,7 @@ const ndc = (cx: number, cy: number) => {
   const r = canvas.getBoundingClientRect();
   return { x: ((cx - r.left) / r.width) * 2 - 1, y: -((cy - r.top) / r.height) * 2 + 1, w: r.width, h: r.height };
 };
-const pv = new Vector3();
+const pv = new Vector3(), v3right = new Vector3();
 /** The pointer's ray. */
 function rayAt(cx: number, cy: number): Ray {
   const p = ndc(cx, cy);
@@ -1745,6 +1750,23 @@ function underPanel(x: number, y: number): boolean {
   return panels.some((b) => b.width > 0 && x > b.left - 20 && x < b.right + 20 && y > b.top && y - 18 < b.bottom);
 }
 /** The names of the people you know stand over their heads, where they were just drawn (which is not quite where the game has them: nobody is drawn inside a wall). */
+const nearestRaider = (of: Vill[]) => of.sort((p, q) => Math.hypot(wd(rig.fx, p.x), wd(rig.fz, p.y)) - Math.hypot(wd(rig.fx, q.x), wd(rig.fz, q.y)))[0];
+/** The horn on the screen points the way to the nearest raider, while they are out of the picture. */
+function showAlarm(): void {
+  const b = menu.mode || stash ? null : nearestRaider(alarm(sim.S));
+  if (!b) return ui.alarm(null);
+  const wx = rig.fx + wd(rig.fx, b.x), wz = rig.fz + wd(rig.fz, b.y), w = innerWidth, h = innerHeight, cam = rig.camera;
+  pv.set(wx, standY(sim.S, b.x, b.y) + 0.5 - bendDrop(wx, wz), wz);
+  const ahead = pv.distanceTo(cam.position) < 46;
+  pv.project(cam);
+  if (ahead && pv.z < 1 && Math.abs(pv.x) < 0.94 && Math.abs(pv.y) < 0.9) return ui.alarm(null);
+  // (by the lie of the land, not by the picture: they may be behind us, or round the planet's side)
+  const r = v3right.setFromMatrixColumn(cam.matrixWorld, 0), dx = wd(rig.fx, b.x), dz = wd(rig.fz, b.y), a = Math.atan2(-(dx * r.z - dz * r.x), dx * r.x + dz * r.z);
+  // (clear of the panels down both sides, and of the bar)
+  const wide = Math.max(90, w / 2 - 340);
+  ui.alarm({ x: w / 2 + Math.max(-wide, Math.min(wide, Math.cos(a) * w * 0.36)), y: h / 2 - 20 + Math.sin(a) * h * 0.33, way: a });
+}
+
 function nameThem(rdt: number): void {
   if (!naming || stash || menu.mode) return people.float([]);
   const W = innerWidth, H = innerHeight, S = sim.S; // (the canvas fills the window; asking it where it is would lay the page out every frame)
@@ -2216,7 +2238,7 @@ function tooltip(): string | null {
     const { v, store: s, flora: f, grain } = aimed;
     if (v) {
       if (v.tribe === 1)
-        return `<b>Red tribe ${v.type === 'resident' ? 'villager' : 'wanderer'}</b><br>` +
+        return redPerson(v, inInfluence(S, v.x, v.y)) ?? `<b>Red tribe ${v.type === 'resident' ? 'villager' : 'wanderer'}</b><br>` +
           (inInfluence(S, v.x, v.y) ? 'Grab them and put them down in your land: they will join you' : 'Outside your land. Build homes nearer to win them over');
       return aboutVill(v) + (S.stat.drops + S.stat.throws < 6 ? '<br>Grab to carry, or hold still to gather a handful. Drop on a building to give a job, or beside somebody to make a match' : '');
     }
@@ -2270,7 +2292,7 @@ function tooltip(): string | null {
     return b.k === 'shrine'
       ? `<b>The Red tribe's shrine</b>${b.prog < 1 ? `<br>Building: ${Math.floor(b.prog * 100)}%` : ''}<br>Homes near it are more loyal to their own ways`
       : `<b>The Red tribe's Hearth</b><br>${S.rival ? S.rival.joined : 0} of them have joined you so far` +
-        (S.rival && S.rival.fest > 0 ? '<br>They are celebrating! Kindness counts double' : '');
+        (S.rival && S.rival.fest > 0 ? '<br>They are celebrating! Kindness counts double' : '') + (S.rival ? `<br><i>${redMood(S)}</i>` : '');
   if (b?.kind === 'struct') {
     const D = STRUCTS[b.k], n = workersAt(S, b), building = b.prog < 1 ? `<br>Building: ${Math.floor(b.prog * 100)}%${lacking(b) > 0 ? `<br>${Math.floor(brought(b))} of ${D.wood} wood brought${S.wood < 1 ? '. The store is empty' : ''}` : ''}` : '';
     if (b.k === 'pen')
@@ -2367,6 +2389,10 @@ function frame(now: number): void {
     if (e.k === 'wish') {
       conscience.note(e.ev === 'asked' ? 'wish' : `wish${e.ev}`, true);
       audio.wish(e.ev, nearness(e.x, e.y));
+    }
+    if (e.k === 'raid') {
+      if (!stash) audio.raid(e.ev, nearness(e.x, e.y));
+      if (e.ev !== 'drop') conscience.note(e.ev === 'horn' ? 'horn' : e.ev === 'gift' ? 'guests' : e.n > 0 ? 'robbed' : 'foiled', true);
     }
     if (e.k === 'life' && e.ev === 'died') conscience.note('died');
     if (e.k === 'built' && (e.what === 'well' || e.what === 'spike' || e.what === 'baths')) conscience.note(e.what, true);
@@ -2485,6 +2511,7 @@ function frame(now: number): void {
   for (const q of R.wonders.quake.splice(0)) rig.shake(q.k * nearness(q.x, q.z));
   ui.hud(sim.S, rdt);
   nameThem(rdt);
+  showAlarm();
   if (frameNo % 15 === 0) people.draw(sim.S);
   showLesson(rdt);
   if (!stash) {

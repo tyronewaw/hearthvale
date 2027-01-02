@@ -61,7 +61,7 @@ const CLEAR = new Color(1.0, 1.08, 1.22), SULLEN = new Color(0.80, 0.50, 0.42);
 const RISE = 1.4;
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
-function poolTexture(): CanvasTexture {
+export function poolTexture(): CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const x = c.getContext('2d')!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32);

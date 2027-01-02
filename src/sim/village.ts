@@ -21,11 +21,13 @@ import { TODDLER, familyOf, grownUp, household, isChild, isGrown, match, moveIn,
 import { freeTile } from './gather';
 import { bringIn, stepFarmer } from './fields';
 import { stepCall, stepHerd, underPalm, type HandOnLand } from './palm';
+import { distract, feedRaiders, flee, scatterRaid, setLoose, spill, stepTrip } from './raids';
+import { envious, feels, lose, regard, sway, win } from './temper';
 import { hash2, type Rng } from './rng';
 import { isWater, tileFlat } from './terrain';
 import {
   D8, N, aloft, idx, season, tdist, wd, wrap,
-  type Held, type Home, type State, type Struct, type Tribe, type Vill, type VillType,
+  type Held, type Home, type Reason, type State, type Struct, type Tribe, type Vill, type VillType,
 } from './world';
 
 /** What village code needs from the Sim (kept as an interface to avoid an import cycle). */
@@ -420,7 +422,7 @@ export const doorstep = (b: Home): [number, number] => {
 const ROCK_GIRTH = 0.44, TRUNK_GIRTH = 0.17;
 
 /** Step round a building, boulder or tree that is in the way instead of through its walls (unless they're going inside). */
-function roundabout(c: Ctx, w: Vill, nx: number, ny: number, step: number): [number, number] {
+export function roundabout(c: Ctx, w: Vill, nx: number, ny: number, step: number): [number, number] {
   const X = Math.floor(nx), Y = Math.floor(ny);
   let hit: Home | Struct | null = null, cx = 0, cy = 0, r = 0;
   for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
@@ -960,9 +962,15 @@ function greet(c: Ctx, v: Vill, dt: number): boolean {
     if (at) v.face = Math.atan2(wd(v.y, at[1]), wd(v.x, at[0]));
     return true;
   }
-  if (!at || v.hail < 0 || v.tribe !== 0 || v.type === 'worker' || v.st === 'pray' || v.st === 'work' || v.grief > 0 || v.rush || v.carry || v.love > 0 || c.S.fest > 0) return false;
-  // (those you know by name greet you from further off, whatever they think of you)
+  if (!at || v.hail < 0 || v.type === 'worker' || v.st === 'pray' || v.st === 'work' || v.grief > 0 || v.rush || v.carry || v.love > 0 || c.S.fest > 0) return false;
   const d = tdist(v.x, v.y, at[0], at[1]);
+  // the Red tribe's own stop to shake a fist at you, or to wave, once they have made up their minds about you
+  if (v.tribe !== 0) {
+    if (v.trip || d > B.near + 0.6 || feels(c.S) === 'wary' || envious(c.S)) return false;
+    v.hail = B.seconds * 1.6;
+    return true;
+  }
+  // (those you know by name greet you from further off, whatever they think of you)
   if (d > BALANCE.known.near || ((d > B.near || Math.abs(feeling(v)) < 0.12) && !knownOf(c.S, v.id))) return false;
   v.hail = feeling(v) < 0 ? B.bow : B.seconds;
   return true;
@@ -1012,6 +1020,7 @@ export function stepV(c: Ctx, v: Vill, dt: number, night: number): void {
     v.mv = false;
     return;
   }
+  if (v.trip && !v.herd && stepTrip(c, v, dt)) return;
   const cx = Math.floor(v.x), cy = Math.floor(v.y);
   if (isWater(c.S, cx, cy)) {
     if ((v.think -= dt) <= 0) {
@@ -1060,7 +1069,7 @@ export function goOut(c: Ctx, night: number): void {
       v.t = c.rng.next() * 2;
     } else if (night <= 0.35 && !party && home.length && (have > want || c.rng.next() < 0.06)) {
       // someone by the door goes in, and before long somebody else comes out
-      const v = folk.find((o) => !o.in && !o.spot && !o.vigil && !o.wish && o.hail <= 0 && o.dizzy <= 0 && tdist(o.x, o.y, b.x + 0.5, b.y + 0.5) < HOME_GIRTH[b.lv]! + 0.4);
+      const v = folk.find((o) => !o.in && !o.trip && !o.spot && !o.vigil && !o.wish && o.hail <= 0 && o.dizzy <= 0 && tdist(o.x, o.y, b.x + 0.5, b.y + 0.5) < HOME_GIRTH[b.lv]! + 0.4);
       if (v) v.in = true;
     }
   }
@@ -1134,6 +1143,7 @@ export function nearStruct(S: State, x: number, y: number, r: number, tribe?: Tr
 /** Off the ground, and whatever they were doing forgotten. */
 export function lift(S: State, v: Vill): void {
   letGo(S, v);
+  if (v.trip) spill({ S }, v);
   S.vills.splice(S.vills.indexOf(v), 1);
   v.goal = v.spot = v.chop = null;
   v.st = '';
@@ -1155,6 +1165,7 @@ export function grabVillager(c: Ctx, v: Vill): boolean {
     sfx(c, 'no');
     return false;
   }
+  if (v.trip) spill(c, v);
   lift(S, v);
   S.held = { k: 'v', v };
   spoil(c, v, 'held');
@@ -1287,6 +1298,11 @@ function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number):
     return c.emit({ k: 'gift', to: 'site' });
   }
   if (k === 'food') {
+    const fed = feedRaiders(c, x, y, n);
+    if (fed) {
+      S.food = Math.min(999, S.food + Math.round(n - fed));
+      return nudgeNature(S, 'gift', 1, share);
+    }
     let home: Home | null = b?.kind === 'home' ? b : null, bd = 1.3;
     if (!home) for (const h of S.homes) {
       const d = tdist(h.x + 0.5, h.y + 0.5, x, y);
@@ -1297,7 +1313,7 @@ function landGoods(c: Ctx, k: 'food' | 'wood', n: number, x: number, y: number):
     }
     if (home) {
       const red = home.tribe === 1;
-      if (red) impress(c, home.x + 0.5, home.y + 0.5, 0.3, n * BALANCE.foodBelief);
+      if (red) impress(c, home.x + 0.5, home.y + 0.5, 0.3, n * BALANCE.foodBelief, 'food', share);
       else {
         home.grow = Math.min(3, home.grow + n * BALANCE.foodGrow);
         home.fed = Math.max(home.fed ?? 0, S.t) + BALANCE.hunger.fed * share;
@@ -1374,6 +1390,7 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
   v.dizzy = thrown ? 2.2 : 0.4;
   v.think = 0;
   if (obj.roll) {
+    if (v.trip) flee(c, v, true);
     // only bowled over: up again in a moment, and back to what they were doing
     v.dizzy = 1.2 + (v.id % 4) * 0.13;
     spark(c, x, y, isWater(S, tx, ty) ? 'splash' : 'star', 1);
@@ -1393,9 +1410,19 @@ export function land(c: Ctx, obj: Held, x: number, y: number, thrown: boolean, q
     spark(c, x, y, 'splash', 6);
     voice(c, 'splash', x, y, v.id);
   } else voice(c, thrown ? 'land' : 'drop', x, y, v.id);
-  // a Red villager put down inside our land joins us
+  // a Red villager put down inside our land joins us, unless they came on an errand of their own, or want nothing to do with you
   if (v.tribe === 1) {
-    if (inInfluence(S, x, y)) convertVill(c, v);
+    if (thrown && !quiet) regard(c, 'thrown', share);
+    if (v.trip || (inInfluence(S, x, y) && (feels(S) === 'hate' || v.id === S.rival?.speaker))) {
+      if (!v.trip && !some) toast(c, v.id === S.rival?.speaker ? 'Their elder gets up, straightens the headdress and walks home' : 'They want nothing from a god they hate, and walk home');
+      setLoose(c, v, thrown, quiet);
+      S.vills.push(v);
+      return;
+    }
+    if (inInfluence(S, x, y)) {
+      regard(c, 'taken');
+      convertVill(c, v);
+    }
     else if (!quiet && !S.hinted.redDrop) {
       S.hinted.redDrop = 1;
       toast(c, 'Put Red villagers down inside your own land to win them over');
@@ -1541,8 +1568,10 @@ export function convertHome(c: Ctx, b: Home): void {
     v.bel = Math.max(v.bel, 60); // you have just won them over
     if ((b.fear ?? 0) > 50) v.lean = Math.min(v.lean, -0.6); // (by frightening them)
   }
+  regard(c, (b.fear ?? 0) > 50 ? 'dread' : 'won');
   delete b.fear;
   delete b.hurt;
+  delete b.by;
   const n = Math.max(1, Math.floor(b.pop));
   if (S.rival) S.rival.joined += n;
   if (b.lv > S.maxLv) S.maxLv = b.lv;
@@ -1559,24 +1588,28 @@ export function convertHome(c: Ctx, b: Home): void {
  */
 export function terrify(c: Ctx, x: number, y: number, r: number, what: string, share = 1): void {
   const S = c.S, key = 'red:' + what, was = S.stale[key] ?? 0, B = BALANCE, gain = (B.dreadAwe * share) / (1 + was * B.redStale);
-  let n = 0;
+  let n = 0, struck = 0;
   for (const b of S.homes.slice()) {
     if (b.tribe !== 1) continue;
     const d = tdist(b.x + 0.5, b.y + 0.5, x, y);
     if (d > r + B.dreadSee) continue;
     n++;
     if (d <= r) {
-      b.bel = Math.max(0, b.bel - B.dreadHurt * share);
+      struck++;
+      lose(b, B.dreadHurt * share);
       b.fear = Math.min(b.bel, b.fear ?? 0);
       b.hurt = S.t;
       spark(c, b.x + 0.5, b.y + 0.5, 'puff', 1);
     } else {
-      b.bel = Math.min(100, b.bel + gain);
-      b.fear = Math.min(b.bel, (b.fear ?? 0) + gain);
+      // (dread works on them whatever they think of you)
+      b.fear = Math.min(100, (b.fear ?? 0) + win(b, what as Reason, gain));
       if (b.bel >= 100) convertHome(c, b);
     }
   }
   if (n) S.stale[key] = was + share;
+  if (struck) regard(c, 'blast', share);
+  scatterRaid(c, x, y, Math.max(r, 0) + 3);
+  distract(c, x, y, Math.max(r, 0) + 6);
 }
 
 /**
@@ -1586,19 +1619,22 @@ export function terrify(c: Ctx, x: number, y: number, r: number, what: string, s
  */
 export function impress(c: Ctx, x: number, y: number, r: number, amount: number, what?: string, share = 1): number {
   let n = 0;
-  const key = 'red:' + what, was = (what && c.S.stale[key]) || 0;
-  if (amount > 0) amount /= 1 + was * BALANCE.redStale;
+  const key = 'red:' + what, tires = !!what && what !== 'food', was = (tires && c.S.stale[key]) || 0, why = (what?.startsWith('pet') ? 'pet' : what === 'fireworks' ? 'fest' : (what ?? 'old')) as Reason;
+  if (amount > 0) amount *= sway(c.S) / (1 + was * BALANCE.redStale);
   // during their festival they're in a good mood: kindness counts double
   if (amount > 0 && c.S.rival && c.S.rival.fest > 0) amount *= BALANCE.rivalFestJoy;
   if (amount > 0) amount *= 1 + Math.max(0, c.S.nature) * BALANCE.kindImpress; // a kind god's name goes before them
   for (const b of c.S.homes.slice()) {
     if (b.tribe !== 1 || tdist(b.x + 0.5, b.y + 0.5, x, y) > r) continue;
     n++;
-    b.bel = Math.max(0, Math.min(100, b.bel + amount));
+    if (amount > 0) win(b, why, amount);
+    else lose(b, -amount);
     if (amount > 0) spark(c, b.x + 0.5, b.y + 0.5, 'heart', 1);
     if (amount > 0 && b.fear) b.fear = Math.max(0, b.fear - amount);
     if (b.bel >= 100) convertHome(c, b);
   }
-  if (n && what && amount > 0) c.S.stale[key] = was + share;
+  if (n && tires && amount > 0) c.S.stale[key] = was + share;
+  if (n) regard(c, amount < 0 ? 'mischief' : why === 'pet' || why === 'fest' || why === 'heal' || why === 'food' ? why : 'wonder', share);
+  if (amount > 0) distract(c, x, y, r + 2);
   return n;
 }

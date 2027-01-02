@@ -51,13 +51,21 @@ await Promise.all(only.map(async (q) => {
       window.__settle(20);
       window.__step(16);
       // at three zooms with an empty hand, then with an armful of every kind of tree
-      for (const [zoom, load] of [[0.2], [0.45], [1], ...(hv.N > 128 ? [[r.top]] : []), [0.2, 24], [1, 24]]) {
+      // (and last a raid: after dark, when nobody prays, with torches and full baskets round the store)
+      for (const [zoom, load, raid] of [[0.2], [0.45], [1], ...(hv.N > 128 ? [[r.top]] : []), [0.2, 24], [1, 24], [0.2, 0, true], [0.45, 0, true]]) {
+        if (raid && !S.vills.some((v) => v.id >= 990100)) {
+          hv.sim().callToPrayer(0);
+          hv.setTime(Math.floor(S.t / 150) * 150 + 0.9 * 150);
+          hv.ff(10);
+          const red = S.vills.find((v) => v.tribe === 1);
+          if (red) for (let i = 0; i < 8; i++) { const x = S.start[0] + 2 + (i % 4) * 0.5, y = S.start[1] + 2 + (i >> 2) * 0.6; S.vills.push({ ...red, id: 990100 + i, type: 'settler', home: null, in: false, x, y, px: x, py: y, tx: x, ty: y, trip: { why: 'raid', st: i < 6 ? 'stay' : 'home', way: [[x, y + 9]], leg: 0, t: -60, got: i < 6 ? 0 : 9, off: 0 } }); }
+        }
         S.held = load ? { k: 'tree', tree: 1, more: Array.from({ length: load - 1 }, (_, i) => ({ v: 1 + ((i + 1) % 4) })) } : null;
         r.fx = S.start[0]; r.fz = S.start[1]; r.zoom = zoom; r.apply();
         window.__settle(20);
         window.__step(16);
         if (!hv.renderer.hand.root.visible || (load && hv.renderer.whirl.pieces.length !== load)) throw new Error('the hand, or what it holds, is not on screen');
-        const i = hv.info(), row = { zoom, load, wide: hv.N > 128, calls: i.calls, tris: i.triangles };
+        const i = hv.info(), row = { zoom, load, raid, wide: hv.N > 128, calls: i.calls, tris: i.triangles };
         if (parts) {
           const by = {};
           hv.renderer.scene.traverseVisible((o) => {
@@ -83,7 +91,7 @@ await Promise.all(only.map(async (q) => {
     for (const w of rows.out) {
       const most = BUDGET[q].map((b, i) => b + HAND[i] + (w.wide ? WIDE[q][i] : 0) + (w.load ? ARMFUL[i] : 0)), bad = w.calls > most[0] || w.tris / 1000 > most[1];
       over ||= bad;
-      console.log(`${q} zoom ${w.zoom.toFixed(2)}${w.load ? `, ${w.load} trees in hand` : ''}: ${w.calls} calls, ${(w.tris / 1000).toFixed(0)}k triangles${bad ? '  OVER BUDGET ' + most.join(' / ') + 'k' : ''}${w.by ? '\n   ' + w.by : ''}`);
+      console.log(`${q} zoom ${w.zoom.toFixed(2)}${w.load ? `, ${w.load} trees in hand` : ''}${w.raid ? ', a raid at night' : ''}: ${w.calls} calls, ${(w.tris / 1000).toFixed(0)}k triangles${bad ? '  OVER BUDGET ' + most.join(' / ') + 'k' : ''}${w.by ? '\n   ' + w.by : ''}`);
     }
     console.log(`  ${q}: ${rows.pop} villagers, ${rows.praying} praying`);
   } finally {

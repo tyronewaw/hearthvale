@@ -134,7 +134,7 @@ export const BALANCE = {
   redForget: 150,
   /** Those a cruel miracle strikes think this much less of you; those who watch it within `dreadSee` tiles more are won over by dread, a little. */
   dreadHurt: 20,
-  dreadAwe: 7,
+  dreadAwe: 11,
   dreadSee: 10,
   /** Seconds they go on talking about being hurt. */
   dreadTalk: 150,
@@ -153,6 +153,21 @@ export const BALANCE = {
   rivalShrinePop: 40,
   rivalShrineR: 8,
   belRedShrine: 0.12,
+  /**
+   * The Red tribe as rivals (sim/temper.ts, sim/raids.ts). A reason carries a Red home only to `cap` of 100 (our homes nearby to `capNear`);
+   * all they are won by is × (1 + temper / sway). Temper rests at `rest`, drifts back `drift` a minute, and below or above the others is hatred,
+   * anger or friendship. Deeds count half as much each time again within a day. The elder goes to a home above `from` every so many seconds, and
+   * `takes` belief a second for as long as they `talk`. Raiders come from this day, to this many people and this much food, every `gap` days,
+   * `men` at least and at most, and take a `share` of the store, `each` no more than so much. Friends bring `each` every `gap` days.
+   */
+  rivals: {
+    cap: 30, capNear: 45, sway: 200,
+    temper: { rest: -5, envy: 20, full: 150, drift: 2, hate: -60, cross: -32, angry: -10, friend: 30 },
+    deeds: { food: 5, heal: 6, wonder: 3, fest: 5, pet: 2, spared: 4, fed: 6, blast: -10, thrown: -6, taken: -6, dread: -5, mischief: -3, won: -1 },
+    elder: { every: 45, from: 45, talk: 15, takes: 1, pace: 0.95 },
+    raid: { day: 4, people: 40, food: 30, gap: [1.5, 3], men: [3, 8], per: 15, menPer: 400, part: 0.2, share: 0.33, each: 10, eachPer: 50, eachMost: 30, fill: 4, pace: 1.25, run: 1.9, sail: 0.9, see: 9, stand: 8, creature: 3, apart: 0.7, dusk: 0.92 },
+    envoys: { gap: 2, men: 3, each: 8, stay: 14, people: 12 },
+  },
   /**
    * Miracles (sim/miracles.ts). `share` of the most power you can hold for the whole of one, `pour` seconds to pour it all out, of which
    * `least` is paid at once; seconds it must `rest`; and `spur`, how long those it touched work `will` times as fast.

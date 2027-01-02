@@ -4,8 +4,8 @@
  * The models are made by scripts/creatures/folk.py (people.py, wardrobe.py, tresses.py, gear.py).
  */
 import {
-  BufferAttribute, BufferGeometry, Color, DataTexture, FloatType, InstancedBufferAttribute, InstancedMesh, LinearMipmapLinearFilter, MeshDepthMaterial, MeshLambertMaterial, NearestFilter,
-  DoubleSide, FrontSide, RGBAFormat, SRGBColorSpace, Texture, UnsignedByteType, Vector4, type Matrix4, type Scene, type WebGLProgramParametersWithUniforms,
+  BufferAttribute, BufferGeometry, Color, DataTexture, DataUtils, FloatType, InstancedBufferAttribute, InstancedMesh, LinearMipmapLinearFilter, MeshDepthMaterial, MeshLambertMaterial, NearestFilter,
+  DoubleSide, FrontSide, RGBAFormat, SRGBColorSpace, Texture, UnsignedByteType, Vector3, Vector4, type Matrix4, type Scene, type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bent } from './bend';
@@ -14,6 +14,7 @@ import { bakeAll, rowWidth, type Baked, type BakedId } from './folk-bake';
 import type { Mover } from './folk-clips';
 import { Rig, type FolkBone, type HandShape } from './folk-rig';
 import { extendShader, glows, worldMat } from './materials';
+import { TORCHLIGHT } from './torches';
 
 export const BODIES = ['man', 'woman', 'elder', 'granny', 'child'] as const;
 export const MAN = 0, WOMAN = 1, ELDER = 2, GRANNY = 3, CHILD = 4;
@@ -157,7 +158,9 @@ function folkMaterial(S: Shared, body: number, lod: Lod, gear = false, paint?: P
   return extendShader(glows(worldMat(new MeshLambertMaterial({ side: strands ? DoubleSide : FrontSide, alphaToCoverage: strands }))), `folk-${gear ? 'gear' : lod}${paint ? '-painted' : ''}`, (sh) => {
     rigged(sh, S, body, lod, gear, paint);
     Object.assign(sh.uniforms, { uSkin: { value: SKINS }, uHair: { value: HAIRS }, uSash: { value: SASHES } });
-    if (paint) Object.assign(sh.uniforms, { uMap: { value: paint.map }, uBump: { value: paint.bump }, uEyes: { value: S.rigs[body]!.eyes.map((e) => new Vector4(...e)) } });
+    if (!gear) sh.uniforms.uTorch = TORCHLIGHT;
+    if (!gear) sh.uniforms.uEyes = { value: S.rigs[body]!.eyes.map((e) => new Vector4(...e)) };
+    if (paint) Object.assign(sh.uniforms, { uMap: { value: paint.map }, uBump: { value: paint.bump } });
     sh.vertexShader = sh.vertexShader.replace('//FOLK', `
 uniform vec3 uSkin[${SKINS.length}], uHair[${HAIRS.length}], uSash[${SASHES.length}];
 flat varying float vKind;
@@ -166,12 +169,14 @@ varying vec3 vOwn;
 #ifndef GEAR
   varying vec3 vCloth;
   flat varying vec2 vWorn;
+  varying vec3 vWar;
+  varying float vTorch;
+  uniform vec4 uEyes[2];
 #endif
 #if defined(STRANDS) || defined(NEAR)
   centroid varying vec2 vAt;
 #endif
 #ifdef NEAR
-  uniform vec4 uEyes[2];
   varying vec3 vEye;
   flat varying vec2 vGaze;
 #endif`)
@@ -188,6 +193,12 @@ varying vec3 vOwn;
     float soot = 1.0 - smoothstep(0.17, 0.30, strong);
     vWorn = kind == 2 ? vec2(soot, smoothstep(0.28, 0.45, pale) * (1.0 - soot)) : vec2(0.0);
     vCloth = position * SCALE + vec3(aLook.z * 2.7, aLook.y * 1.9, aLook.z);
+    // where this is from the line of the eyes, in eyes' breadths: across, up, and how far out it has been painted
+    vWar = vec3(position.x * SCALE / uEyes[0].w, (position.y * SCALE - uEyes[0].y) / uEyes[0].w, step(0.5, fract(aLook.w)) * step(0.5, made.x) * step(made.x, 1.5) * smoothstep(-5.5, -4.0, (position.z * SCALE - uEyes[0].z) / uEyes[0].w));
+    // a torch held up in the right hand, before the face: how much of it falls here (near enough, whatever the pose)
+    vec3 flame = vec3(-0.30, 1.22, 0.42) * uEyes[0].y - position * SCALE;
+    float away = length(flame);
+    vTorch = step(0.2, mod(aLook.w, 0.5)) * max(0.0, 0.2 + 0.8 * dot(normalize(normal), flame / away)) / (1.0 + pow(away / (0.55 * uEyes[0].y), 2.0));
   #endif
   vTone = tone;
   #if defined(STRANDS) || defined(NEAR)
@@ -207,7 +218,7 @@ ${strands ? '#define STRANDS' : ''}
 flat varying float vKind;
 varying vec4 vTone;
 varying vec3 vOwn;
-${gear ? '' : 'varying vec3 vCloth;\nflat varying vec2 vWorn;'}
+${gear ? '' : 'varying vec3 vCloth;\nflat varying vec2 vWorn;\nvarying vec3 vWar;\nvarying float vTorch;\nuniform float uTorch;'}
 #if defined(STRANDS) || defined(NEAR)
   centroid varying vec2 vAt;
 #endif
@@ -267,6 +278,12 @@ ${gear ? '' : `  if (vWorn.x + vWorn.y > 0.01) {
     blot = smoothstep(0.12, 0.42, blot);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.30, 0.27, 0.26), blot * vWorn.x * 0.8);
     diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.33)) * vec3(1.18, 0.92, 0.60), blot * vWorn.y * 0.34);
+  }
+  if (vWar.z > 0.01) {
+    // a band dragged across with two fingers: uneven at its edges, thin where the bone is, and a stroke of it down each cheek
+    float smear = 0.16 * sin(vWar.x * 5.0) + 0.10 * sin(vWar.x * 13.0 + 1.0), band = smoothstep(1.55, 1.30, abs(vWar.y + 0.05 + smear * 0.6)), run = smoothstep(0.09, -0.05, abs(abs(vWar.x) - 2.5 + 0.06 * vWar.y + 0.05 * sin(vWar.y * 4.0)) - 0.24 - 0.05 * vWar.y) * step(vWar.y, 0.0);
+    float thin = 0.84 + 0.05 * sin(vWar.y * 15.0 + 3.0 * sin(vWar.x * 1.7)) + 0.09 * sin(vWar.x * 3.1 + vWar.y * 2.0) * sin(vWar.y * 4.3 - vWar.x);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33, 0.022, 0.018) * (0.55 + 0.6 * folkTone.g), max(band, run) * thin * vWar.z);
   }`}
   #ifdef NEAR
     if (vKind > 4.5) {
@@ -323,6 +340,7 @@ ${gear ? '' : `  if (vWorn.x + vWorn.y > 0.01) {
       // light through skin: the shadow's edge glows warm
       outgoingLight += folkSkin * diffuseColor.rgb * vec3(0.34, 0.10, 0.04) * directionalLights[0].color * 0.2 * smoothstep(-0.35, 0.1, dot(normal, sun)) * (1.0 - smoothstep(0.05, 0.5, lit));
     #endif
+    ${gear ? '' : 'outgoingLight += diffuseColor.rgb * vec3(1.5, 0.62, 0.22) * max(vTorch, 0.0) * uTorch;'}
     #ifdef NEAR
       if (vKind > 4.5) outgoingLight += vec3(0.85) * smoothstep(0.978, 0.988, dot(normal, normalize(vec3(-0.34, 0.42, 0.84)))) + 0.10 * smoothstep(0.93, 0.98, dot(normal, normalize(vec3(0.40, -0.30, 0.86))));
     #endif
@@ -460,7 +478,7 @@ export class Crowd {
     const i = this.n++;
     at.toArray(this.mesh.instanceMatrix.array, i * 16);
     this.anim.setXYZW(i, f.rowA, f.rowB, f.mix, f.seed);
-    this.look.setXYZW(i, x, y, f.hair, f.sash + 8 * f.hat);
+    this.look.setXYZW(i, x, y, f.hair, f.sash + 8 * f.hat + (f.war ? 0.5 : 0) + (f.torch ? 0.25 : 0));
     f.dye.toArray(this.mesh.instanceColor!.array, i * 3);
   }
 
@@ -495,12 +513,16 @@ export interface Look {
   dye: Color;
   /** Whether a hat presses the hair down (1), or a band draws it in (2). */
   hat: number;
+  /** A band of red paint across the eyes: out on a raid. */
+  war?: boolean;
+  /** A burning torch in their own fist, which lights them. */
+  torch?: boolean;
   /** Indices into GEAR: hat, tool, load, bundle. */
   gear: number[];
 }
 
 /** Things worn on the head, held or carried (scripts/creatures/gear.py), and where each belongs. */
-export const GEAR = ['strawhat', 'cap', 'reedhat', 'headband', 'headdress', 'hoe', 'axe', 'rod', 'mallet', 'staff', 'planks', 'baby', 'basket', 'sheaf', 'sickle', 'crown', 'lifted'] as const;
+export const GEAR = ['strawhat', 'cap', 'reedhat', 'headband', 'headdress', 'hoe', 'axe', 'rod', 'mallet', 'staff', 'planks', 'baby', 'basket', 'sheaf', 'sickle', 'crown', 'torch', 'pole', 'laden', 'lifted'] as const;
 export const gearId = (g: (typeof GEAR)[number]): number => GEAR.indexOf(g);
 /** Added to a tool's number while it is slung across the back. */
 export const SLUNG = 64;
@@ -567,6 +589,14 @@ export class Folk {
 
   row(clip: BakedId, u: number): number {
     return this.baked.row(clip, u);
+  }
+
+  /** Where a point `up` along the tool in somebody's fist is, in their own frame (model units), as `row` has them. */
+  tip(body: number, row: number, up: number, out: Vector3): Vector3 {
+    const n = this.rigs[body]!.n, y = (up * this.rigs[body]!.hip) / 0.509;
+    const from = (row < 0 ? (-1 - row) * this.width : Math.round(row) * this.width * this.rigs.length + body * this.width) * 4 + n * 12;
+    const at = (k: number): number => (row < 0 ? this.rows[from + k]! : DataUtils.fromHalfFloat((this.baked.map.image.data as unknown as Uint16Array)[from + k]!));
+    return out.set(at(1) * y + at(3), at(5) * y + at(7), at(9) * y + at(11));
   }
 
   /** The numbers of live row `i`, to be written by folk-live.ts; its row to draw with is −1 − i. */

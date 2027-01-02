@@ -9,13 +9,19 @@ import { snowy } from './foliage';
 import { HOMES, LOG, PANNIER, STRUCT_MODELS } from './housemodels';
 import { coloured, shadeWhere } from './casters';
 import { extendShader, castsShadow, glows, worldMat } from './materials';
-import { surfaceY } from './scale';
+import { WATER_Y, surfaceY } from './scale';
 import { surfaced } from './surfaces';
 
 const m4 = new Matrix4(), q4 = new Quaternion(), q2 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3();
-const Y = new Vector3(0, 1, 0), GOLD = new Color('#dcae58'), col = new Color();
+const Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1), GOLD = new Color('#dcae58'), col = new Color();
 /** Most of each that can be drawn at once: the piles, the hand and the air. */
 const CAP = 420;
+
+/** The middle of a raft's logs as it rides the swell, and how far above that people stand on it. */
+export const afloat = (id: number, time: number): number => WATER_Y + 0.012 + Math.sin(time * 1.7 + id) * 0.014;
+export const RAFT = 0.045;
+/** The lamp post at a raft's head: how far forward of whoever stands on it, and how far over their feet the fire is. */
+export const BOW = 0.27, BOW_UP = 0.33;
 
 /** Where each log of the pile lies: rows of 5, 4, 3… then a second stack behind it. */
 const LOGS = Array.from({ length: 30 }, (_, i) => {
@@ -156,6 +162,22 @@ export class Goods {
       this.stack(S, b.x + 0.5, b.y + 0.5, fx, fz, b.next ?? b.turn ?? ((hash2(b.id, 3) % 4) * Math.PI) / 2, HOMES[b.lv + 1]!.r, (1.5 + b.lv * 1.5) * Math.min(1, b.up * 8) * (1 - Math.max(0, b.up - 0.35) / 0.45));
   }
 
+  /** A raft under everybody who is crossing the water: four logs, and two sticks lashed across them. */
+  rafts(S: State, fx: number, fz: number, alpha: number, time: number): void {
+    for (const v of S.vills) if (v.trip?.raft) {
+      const x = fx + wd(fx, v.px + wd(v.px, v.x) * alpha), z = fz + wd(fz, v.py + wd(v.py, v.y) * alpha), y = afloat(v.id, time), a = -v.face;
+      if (Math.hypot(x - fx, z - fz) > 40) continue;
+      q2.setFromAxisAngle(Y, a).multiply(q4.setFromAxisAngle(Z, Math.sin(time * 1.3 + v.id * 2) * 0.05));
+      for (let i = 0; i < 4; i++) {
+        const c = (i - 1.5) * 0.082, l = ((hash2(v.id, i) % 9) - 4) * 0.007;
+        this.log(x + Math.sin(a) * c + Math.cos(a) * l, y, z + Math.cos(a) * c - Math.sin(a) * l, q2, 0.62);
+      }
+      this.log(x + Math.cos(a) * BOW, y + 0.2, z - Math.sin(a) * BOW, q4.setFromAxisAngle(Z, Math.PI / 2), 0.44, 0.2);
+      q4.setFromAxisAngle(Y, a + Math.PI / 2);
+      for (const l of [-0.13, 0.13]) this.log(x + Math.cos(a) * l, y + 0.045, z - Math.sin(a) * l, q4, 0.5, 0.17);
+    }
+  }
+
   /** `n` logs on the clear corner of a site of radius r. */
   private stack(S: State, x: number, y: number, fx: number, fz: number, turn: number, r: number, n: number): void {
     if (n <= 0 || tdist(x, y, fx, fz) > 34) return;
@@ -170,8 +192,8 @@ export class Goods {
     }
   }
 
-  private log(x: number, y: number, z: number, q: Quaternion, k = 1): void {
-    if (this.nl < CAP) this.logs.setMatrixAt(this.nl++, m4.compose(v3.set(x, y, z), q, s3.setScalar(k)));
+  private log(x: number, y: number, z: number, q: Quaternion, k = 1, thick = k): void {
+    if (this.nl < CAP) this.logs.setMatrixAt(this.nl++, m4.compose(v3.set(x, y, z), q, s3.set(k, thick, thick)));
   }
 
   private basket(x: number, y: number, z: number, q: Quaternion, k = 1): void {

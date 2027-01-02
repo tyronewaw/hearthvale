@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crowned, dress, grace, gait, flock } from './faces';
+import { crowned, dress, grace, gait, flock, redGreets } from './faces';
 
 describe('what people feel shows on them', () => {
   it('doubt, love and dread share a person out between them', () => {
@@ -55,5 +55,21 @@ describe('the birds over a village', () => {
     expect(flock(45)).toBeGreaterThan(0.3);
     expect(flock(90)).toBe(1);
     expect(flock(-90)).toBe(-1);
+  });
+});
+
+describe('how the Red tribe greets your hand', () => {
+  const turns = Array.from({ length: 20 }, (_, i) => i / 20), all = (feel: 'hate' | 'angry' | 'wary' | 'friend', kid = false) => turns.map((t) => redGreets(feel, t, kid));
+  it('fists from those who hate you, waves from friends, and never the other way round', () => {
+    expect(all('hate').filter((g) => g.clip === 'fist').length).toBeGreaterThan(8);
+    expect(all('hate').some((g) => g.back)).toBe(true);
+    expect(all('angry').filter((g) => g.clip === 'fist').length).toBeLessThan(all('hate').filter((g) => g.clip === 'fist').length);
+    expect(all('friend').filter((g) => g.clip === 'wave').length).toBeGreaterThan(6);
+    for (const feel of ['wary', 'friend'] as const) expect(all(feel).some((g) => g.clip === 'fist')).toBe(false);
+    for (const feel of ['hate', 'angry'] as const) expect(all(feel).some((g) => g.clip === 'wave' || g.clip === 'cheer')).toBe(false);
+  });
+  it('their children shrink from a god their parents hate, and shake no fists', () => {
+    expect(all('hate', true).some((g) => g.clip === 'fist')).toBe(false);
+    expect(all('hate', true).some((g) => g.clip === 'cower')).toBe(true);
   });
 });

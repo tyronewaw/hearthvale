@@ -4,17 +4,17 @@
 //   views r0 … r359 and l0 … l359 go round the right or left hand (degrees from straight ahead, towards their left); --at 0.2,0.6 stops the act there
 //   --seq N draws N frames in a row of one view (for judging motion), --gap ms between them; --level 0..3 forces a level of detail
 //   --soul 0.45,0,-0.4 is how each of them feels about you (round and round the list): bright and crowned, bleached or sooty
-//   --far 3 stands back by that much, --tod 0.42, --grass, --red, --q high
+//   --far 3 stands back by that much, --tod 0.42, --grass, --red, --war (paint across the eyes), --q high
 import { writeFileSync } from 'node:fs';
 import { openStage } from './stage.mjs';
 
-const argv = process.argv.slice(2), flags = ['--grass', '--red'], opt = (k, d) => (argv.includes('--' + k) ? argv[argv.indexOf('--' + k) + 1] : d);
+const argv = process.argv.slice(2), flags = ['--grass', '--red', '--war'], opt = (k, d) => (argv.includes('--' + k) ? argv[argv.indexOf('--' + k) + 1] : d);
 const names = argv.filter((a, i) => !a.startsWith('--') && (!argv[i - 1]?.startsWith('--') || flags.includes(argv[i - 1])));
 const [w, h] = opt('size', '420x640').split('x').map(Number), views = opt('view', 'front,side,back,face').split(','), seq = +opt('seq', 0), stops = opt('at', '').split(',').filter(Boolean).map(Number), gap = +opt('gap', 80), across = +opt('cols', 0), souls = opt('soul', '').split(',').filter(Boolean).map(Number);
 const BODIES = ['man', 'woman', 'elder', 'granny', 'child'], TRADES = ['farmer', 'forester', 'fisher', 'builder', 'priest', 'planks'], WORN = { man: 'aceg', woman: 'acg', elder: 'ace', granny: 'acg', child: 'ac' };
 const cast = names.map((n, i) => {
   const [, body, worn, trade, act, spec] = /^([a-z]+)(?::([a-g]*))?(?::([a-z]+))?(?:@([A-Za-z]+))?(?:\/([\d.,]+))?$/.exec(n), s = (spec ?? '').split(',').map(Number), old = body === 'elder' || body === 'granny';
-  return { body: BODIES.indexOf(body), parts: [...(worn || WORN[body])].reduce((p, c) => p | (2 << 'abcdefg'.indexOf(c)), 0), trade: TRADES.indexOf(trade ?? ''), act: act ?? opt('act', 'stand'), skin: spec ? s[0] : [0, 1, 4, 2, 3, 5][i % 6], hair: s[1] ?? (old ? 5 : [1, 0, 3, 4, 2][i % 5]), dye: s[2] ?? i, ...(souls.length ? { soul: souls[i % souls.length] } : { sash: s[3] ?? TRADES.indexOf(trade ?? '') + 1 }) };
+  return { body: BODIES.indexOf(body), parts: [...(worn || WORN[body])].reduce((p, c) => p | (2 << 'abcdefg'.indexOf(c)), 0), trade: TRADES.indexOf(trade ?? ''), act: act ?? opt('act', 'stand'), skin: spec ? s[0] : [0, 1, 4, 2, 3, 5][i % 6], hair: s[1] ?? (old ? 5 : [1, 0, 3, 4, 2][i % 5]), dye: s[2] ?? i, ...(souls.length ? { soul: souls[i % souls.length] } : { war: argv.includes('--war'), sash: s[3] ?? TRADES.indexOf(trade ?? '') + 1 }) };
 });
 const { page, finish } = await openStage({ width: w, height: h, query: '&seed=42&q=' + opt('q', 'high') });
 try {
@@ -33,7 +33,7 @@ try {
     });
     V.force = (v) => { const a = cast[v.id - 101]?.act; return a === 'run' ? 'walk' : a; };
     V.cast = (v) => { const { act, dye, trade, soul, ...c } = cast[v.id - 101]; void act; void soul; void trade; return c; };
-    const gait = ['walk', 'haul', 'tote', 'staff', 'cradle', 'skip', 'run', 'lug', 'glad', 'creep'];
+    const gait = ['walk', 'haul', 'tote', 'staff', 'cradle', 'skip', 'run', 'lug', 'glad', 'creep', 'torch'];
     let march = 0;
     sim.tick = () => { for (const v of S.vills) { const c = cast[v.id - 101]; if (gait.includes(c.act)) { v.px = v.x; v.py = v.y; v.y += o.pace * 0.06 * (c.act === 'run' ? 2.2 : 1); v.mv = true; } } march++; };
     hv.rig.fx = x0 + 0.5; hv.rig.fz = y0 + 0.5; hv.rig.yaw = 0; hv.rig.zoom = 0; hv.rig.apply();

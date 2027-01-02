@@ -40,6 +40,8 @@ export type SimEvent =
   /** The prayer banner went to another height (sim/prayer.ts): by your hand, or by the elders of a village that decides for itself. */
   | { k: 'call'; level: 0 | 1 | 2; was: 0 | 1 | 2; elders?: true }
   /** Somebody went into the Pit, or climbed `out` of it. */
+  /** Raiders from the Red tribe: the horn as they set out, one of them losing their basket, the last of them leaving with what they have, or friends arriving with baskets. */
+  | { k: 'raid'; ev: 'horn' | 'drop' | 'away' | 'gift'; x: number; y: number; n: number }
   /** One of our work buildings is finished. */
   | { k: 'built'; what: StructKind }
   | { k: 'pit'; id: number; x: number; y: number; out: boolean }

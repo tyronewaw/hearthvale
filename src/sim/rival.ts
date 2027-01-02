@@ -12,8 +12,10 @@ import { isWater, setVertices, tileFlat } from './terrain';
 import {
   convertHome, convertVill, findTile, inInfluence, newHome, placeStruct, recheck, rivalHearth, spark, tribePop, type Ctx,
 } from './village';
+import { stepRaids } from './raids';
+import { calm, capOf, feels, lose, reasons, regard, sway, win } from './temper';
 import { waterDist } from './worldgen';
-import { N, SMALL, aloft, clamp, idx, tdist, wrap, type Home, type Rival, type State, type Struct, type Vill } from './world';
+import { DAY, N, SMALL, aloft, clamp, idx, tdist, wrap, type Home, type Reason, type Rival, type State, type Struct, type Vill } from './world';
 import { centreX, centreY, mkV, validSite, voice } from './village';
 
 /** Saves from before the Red tribe: everything already in the world is ours. What stands in their name, they built. */
@@ -33,8 +35,17 @@ export function fixTribes(S: State): void {
     const R = S.rival as Partial<Rival>;
     R.fest ??= 0;
     R.festIn ??= BALANCE.rivalFestEvery;
+    // (and a world from before they had a temper gets a day or two to see what is new)
+    R.raidIn ??= DAY * 2;
+    S.rival = newRival(S.rival);
   }
 }
+
+/** The Red tribe as they begin: wary of you, and busy with themselves. */
+export const newRival = (o: Partial<Rival> = {}): Rival => ({
+  joined: 0, united: false, elder: BALANCE.rivalElderEvery, fest: 0, festIn: BALANCE.rivalFestEvery,
+  temper: BALANCE.rivals.temper.rest, told: {}, raidIn: 0, giftIn: 0, talkIn: BALANCE.rivals.elder.every, speaker: 0, raid: null, took: 0, ...o,
+});
 
 /** Every tile you could walk to from here with dry feet. */
 function landOf(S: State, x: number, y: number): Set<number> {
@@ -88,7 +99,7 @@ export function spawnRival(c: PetCtx, announce: boolean): boolean {
   for (const [dx, dy] of [[3, 0], [-3, 1], [0, 3], [1, -3]] as const) newHome(c, wrap(sx + dx), wrap(sy + dy), 3, 1);
   for (let i = 0; i < 4; i++) S.vills.push(mkV(c, 'settler', sx + 0.5 + Math.cos(i * 1.6) * 1.8, sy + 0.5 + Math.sin(i * 1.6) * 1.8, { tribe: 1 }));
   recheck(c);
-  S.rival = { joined: 0, united: false, elder: BALANCE.rivalElderEvery, fest: 0, festIn: BALANCE.rivalFestEvery };
+  S.rival = newRival();
   if (announce) c.emit({ k: 'toast', msg: 'A Red tribe has settled on a far shore. Win them over!' });
   return true;
 }
@@ -115,33 +126,40 @@ export function festivalImpress(c: Ctx): void {
   // (they tire of festivals as of any other wonder)
   const key = 'red:fest', was = S.stale[key] ?? 0;
   let n = 0;
-  const amount = (BALANCE.impressBless / (1 + was * BALANCE.redStale)) * (S.rival && S.rival.fest > 0 ? BALANCE.rivalFestJoy : 1);
+  const amount = sway(S) * (BALANCE.impressBless / (1 + was * BALANCE.redStale)) * (S.rival && S.rival.fest > 0 ? BALANCE.rivalFestJoy : 1);
   for (const b of S.homes.slice())
     if (b.tribe === 1 && blue.some((o) => tdist(o.x, o.y, b.x, b.y) < 20)) {
       n++;
-      b.bel = Math.min(100, b.bel + amount);
+      win(b, 'fest', amount);
       spark(c, b.x + 0.5, b.y + 0.5, 'heart', 1);
       if (b.bel >= 100) convertHome(c, b);
     }
-  if (n) S.stale[key] = was + 1;
+  if (n) S.stale[key] = was + 1, regard(c, 'fest');
 }
 
-/** Belief (per second) a Red home gains from what it can see of us. */
-export function beliefRate(S: State, b: Home): number {
-  const B = BALANCE, RH = rivalHearth(S);
-  let rate = -B.belDecay, seen = false;
+/** What could still win over a home that has seen one thing to the full. */
+const WAYS: [Reason, string][] = [['food', 'food from your own hand'], ['fest', 'a festival in sight of them'], ['pet', 'your creature dancing'], ['water', 'rain on their fields'], ['shrine', 'a Shrine nearby'], ['heal', 'a healing'], ['near', 'homes of yours close by']];
+const SHOWN: Partial<Record<Reason, string>> = { near: 'Homes alone have', shrine: 'Your Shrine has', pet: 'Your creature has', food: 'Your gifts of food have', fest: 'Your festivals have' };
+/** What a Red home sees of us, second by second (each reason with what it still has to give), and what it forgets. */
+function pulls(S: State, b: Home): { near: number; shrine: number; fest: number; lose: number } {
+  const B = BALANCE, RH = rivalHearth(S), RS = rivalShrine(S), k = sway(S);
+  let near = 0, shrine = 0, forget = B.belDecay, seen = false;
   for (const o of S.homes) {
     if (o.tribe !== 0) continue;
     const d = tdist(o.x, o.y, b.x, b.y);
     if (d < 20) seen = true;
-    if (d < B.belNear) rate += B.belHome * Math.max(0.5, o.lv) * (1 - d / B.belNear);
+    if (d < B.belNear) near += B.belHome * Math.max(0.5, o.lv) * (1 - d / B.belNear);
   }
-  for (const s of S.structs) if (s.tribe === 0 && s.k === 'shrine' && s.prog >= 1 && tdist(s.x, s.y, b.x, b.y) < B.belNear) rate += B.belShrine;
-  if (S.fest > 0 && seen) rate += B.belFest;
-  if (RH && tdist(RH.x, RH.y, b.x, b.y) < 6) rate -= B.belCore;
-  const RS = rivalShrine(S);
-  if (RS && RS.prog >= 1 && tdist(RS.x, RS.y, b.x, b.y) < B.rivalShrineR) rate -= B.belRedShrine;
-  return rate;
+  for (const s of S.structs) if (s.tribe === 0 && s.k === 'shrine' && s.prog >= 1 && tdist(s.x, s.y, b.x, b.y) < B.belNear) shrine += B.belShrine;
+  if (RH && tdist(RH.x, RH.y, b.x, b.y) < 6) forget += B.belCore;
+  if (RS && RS.prog >= 1 && tdist(RS.x, RS.y, b.x, b.y) < B.rivalShrineR) forget += B.belRedShrine;
+  return { near: near * k, shrine: shrine * k, fest: S.fest > 0 && seen ? B.belFest * k : 0, lose: forget };
+}
+const SEEN = ['near', 'shrine', 'fest'] as const;
+/** Belief (per second) a Red home gains, or loses, from what it can see of us. */
+export function beliefRate(S: State, b: Home): number {
+  const p = pulls(S, b), by = reasons(b);
+  return SEEN.reduce((n, why) => n + Math.min(p[why], Math.max(0, capOf(why) - (by[why] ?? 0) * (1 - p.lose / Math.max(1, b.bel)))), -p.lose);
 }
 
 export const rivalShrine = (S: State): Struct | undefined => S.structs.find((s) => s.k === 'shrine' && s.tribe === 1);
@@ -153,6 +171,11 @@ export function rivalMood(S: State, b: Home): string {
   if (P && P.w.mischief >= 2 && tdist(P.x, P.y, b.x, b.y) < 20) return "Your creature's mischief worries them. Scold it when it misbehaves";
   if (b.hurt !== undefined && S.t - b.hurt < B.dreadTalk) return 'You have hurt them, and they think less of you for it';
   if ((b.fear ?? 0) > b.bel / 2 && b.bel > 10) return 'They bow because they are afraid of you. If they join you now, they will not love you';
+  const by = b.by ?? {}, full = (Object.keys(by) as Reason[]).filter((why) => why !== 'old' && by[why]! > capOf(why) - 1).sort((p, q) => by[q]! - by[p]!)[0];
+  if (full) {
+    const left = WAYS.filter(([why]) => (by[why] ?? 0) < 8).slice(0, 2).map(([, name]) => name);
+    return `${SHOWN[full] ?? 'That miracle has'} won them as far as it can. Show them something new${left.length ? `: ${left.join(', or ')}` : ''}`;
+  }
   let near = 0, big = 0;
   for (const o of S.homes)
     if (o.tribe === 0 && tdist(o.x, o.y, b.x, b.y) < B.belNear) {
@@ -174,10 +197,15 @@ export function stepRival(c: PetCtx, dt: number): void {
   if (!Rv || Rv.united) return;
   for (const b of S.homes.slice()) {
     if (b.tribe !== 1) continue;
-    b.bel = clamp(b.bel + beliefRate(S, b) * dt, 0, 100);
+    const p = pulls(S, b);
+    lose(b, p.lose * dt);
+    for (const why of SEEN) win(b, why, p[why] * dt);
     if (b.bel >= 100) convertHome(c, b);
   }
-  for (const v of S.vills) if (v.tribe === 1 && v.type === 'settler' && c.rng.next() < B.rivalWanderJoin * dt && inInfluence(S, v.x, v.y)) convertVill(c, v);
+  for (const v of S.vills) if (v.tribe === 1 && v.type === 'settler' && !v.trip && v.id !== Rv.speaker && feels(S) !== 'hate' && c.rng.next() < B.rivalWanderJoin * dt && inInfluence(S, v.x, v.y)) convertVill(c, v);
+
+  calm(S, dt);
+  stepRaids(c, dt);
 
   const RH = rivalHearth(S);
   // their own festivals

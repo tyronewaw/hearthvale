@@ -15,9 +15,12 @@ import { bendDrop, bent } from './bend';
 import { sight } from './casters';
 import { CHILD, ELDER, Folk, GEAR, gearId, GRANNY, GREYS, HAIRS, LIVE, MAN, MOVERS, PART, SKINS, SLUNG, WOMAN, type Look } from './folk';
 import type { BakedId } from './folk-bake';
+import { BOW, BOW_UP, RAFT, afloat } from './goods';
+import type { Brand } from './torches';
 import { clipLen, GAITS, strideAt, type ClipId } from './folk-clips';
 import { Living, type Stand } from './folk-live';
-import { crowned, dress, gait } from './faces';
+import { crowned, dress, gait, redGreets } from './faces';
+import { envious, feels } from '../sim/temper';
 import { WATER_Y, surfaceY } from './scale';
 import { uWade } from './surfaces';
 import { beatOf, inDread, WAVE } from './prayers';
@@ -72,6 +75,10 @@ export interface Presence {
 
 /** One villager's movements from frame to frame. */
 interface Act {
+  /** Onto a raft, or into the water and out of it: which of these they are at, and how far they still have to rise or sink to it. */
+  at: number;
+  hop: number;
+  y: number;
   /** How far up from the ground they sit (the stones round the Baths). */
   up: number;
   clip: ClipId;
@@ -145,6 +152,9 @@ const Y = new Vector3(0, 1, 0), one = new Vector3(1, 1, 1);
 const turn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /** The way to look from one torus point towards another, as a turn about y. */
 const towards = (x: number, z: number, tx: number, tz: number): number => Math.atan2(wd(x, tx), wd(z, tz));
+const TORCH = gearId('torch');
+/** At the sea's edge nobody goes in deeper than this, however the beach falls away under them: up to the thighs. */
+const WADE = WATER_Y - 0.17;
 const BESIDE = [0, -1, 1], NOBODY: Seen[] = [];
 /** A steady random number for a villager: 0..1. */
 const pick01 = (id: number, salt: number): number => {
@@ -171,6 +181,8 @@ export class Villagers {
   private lively: number;
   /** Last drawn villagers with their world positions (for picking). */
   drawn: { v: Vill; p: Vector3 }[] = [];
+  /** Burning torches, and where the top of each is (torches.ts draws their fire). */
+  brands: Brand[] = [];
   /** Settles once the models are in. */
   readonly ready: Promise<void>;
   /** The face of their god, as far as they know. */
@@ -227,10 +239,16 @@ export class Villagers {
     if (!trade && v.st === 'work' && body !== CHILD) gear.push(gearId('mallet') + (clip === 'hammer' ? 0 : SLUNG)); // working on their own house
     if (clip === 'reap') gear.push(gearId('sickle'));
     if (d < 55 && (clip === 'lug' || clip === 'beg' || clip === 'hungry' || clip === 'spent')) gear.push(gearId('basket')); // (further off it is smaller than a pixel)
+    // on the road between the tribes: a torch and an empty basket out, a full one home
+    if (clip === 'torch' || clip === 'lookout') gear.push(TORCH, ...(v.tribe === 1 ? [gearId(v.trip?.got ? 'laden' : 'basket') + SLUNG] : []));
+    if (clip === 'fill') gear.push(gearId(v.trip && v.trip.t > BALANCE.rivals.raid.fill * 0.55 ? 'laden' : 'basket'));
+    if (v.trip?.got && clip === 'lug') gear[gear.length - 1] = gearId('laden');
+    if (clip === 'punt') gear.push(gearId('pole'));
+    if (v.trip?.why === 'talk') gear.push(gearId('headdress'), gearId('staff') + (clip === 'staff' ? 0 : SLUNG));
     if (clip === 'haul') gear.push(gearId(v.sheaf ? 'sheaf' : 'planks'));
     if (clip === 'cradle' || clip === 'rock') gear.push(gearId('baby'));
     if (clip === 'show') gear.push(gearId('lifted'));
-    return { gear, hat: !trade ? 0 : trade[0] === 'headband' || trade[0] === 'headdress' ? 2 : 1 };
+    return { gear, hat: v.trip?.why === 'talk' ? 2 : !trade ? 0 : trade[0] === 'headband' || trade[0] === 'headdress' ? 2 : 1 };
   }
 
   /** What a villager is doing, which way they face while doing it (undefined = as the game has them) and what they look at. */
@@ -255,7 +273,17 @@ export class Villagers {
       return { clip: r(33) < 0.42 ? 'sit' : b < 0.24 ? 'wave' : b < 0.42 ? 'laugh' : b < 0.62 ? 'awe' : b < 0.8 ? 'idle' : 'hips', yaw, look };
     }
     if (f.pose) return { clip: f.pose === 'fly' ? 'fly' : 'held' };
-    if (wet) return { clip: 'swim' };
+    if (wet) return { clip: v.trip?.raft ? 'punt' : 'swim' };
+    if (v.trip && (v.trip.why !== 'back' || v.trip.got > 0) && v.dizzy <= 0.4 && !v.herd) {
+      const g = v.trip, glad = g.glad && !v.mv;
+      if (v.call?.why === 'fear') return { clip: 'cower', yaw: god ? towards(x, z, god.x, god.z) : undefined };
+      if (glad) return { clip: (['danceA', 'danceB', 'danceC', 'clap'] as const)[v.id % 4]! };
+      if (v.mv) return { clip: g.why === 'talk' ? 'staff' : g.got > 0 && !(g.why !== 'gift' && !g.run && v.id % 2 === 0) ? 'lug' : g.why === 'raid' || g.why === 'back' ? (g.run ? 'walk' : 'torch') : 'walk' };
+      if (g.why === 'raid') return { clip: g.st === 'stay' ? (v.id % 3 === 0 ? 'lookout' : 'fill') : g.held ? 'fist' : 'lookout' };
+      if (g.why === 'talk') return { clip: r(61, 9) < 0.82 ? 'talk' : 'listen' };
+      if (g.st === 'stay') return { clip: g.got > 0 ? 'beg' : 'warm' };
+    }
+    if (v.call?.why === 'guard') return { clip: v.mv ? (v.id % 3 === 0 ? 'torch' : 'walk') : v.id % 3 === 0 ? 'lookout' : 'bar', yaw: v.call.to ? towards(x, z, ...v.call.to) : undefined };
     const hand = god && god.near > 0 ? eye.set(god.x, god.y, god.z) : null, gd = hand ? Math.hypot(wd(god!.x, x), wd(god!.z, z)) : 99, P = S.pet, pd = P ? Math.hypot(wd(P.x, x), wd(P.y, z)) : 99;
     const soul = v.tribe === 0 ? feeling(v) : 0;
     // walking, they glance at whatever is worth a glance
@@ -288,7 +316,7 @@ export class Villagers {
     // their god's hand passes: the loving wave and cheer or go down on their knees, the fearful bow to the ground or shrink from it
     // you came to see the newborn
     if ((v.lift ?? 0) > S.t && v.arms) return { clip: 'show', yaw: towards(x, z, this.cam.x, this.cam.z), look: eye.copy(this.cam) };
-    if (v.hail > 0) return { clip: soul > 0 ? (v.arms ? 'rock' : soul > 0.55 && r(27) < 0.4 ? 'kneel' : r(28) < 0.5 ? 'wave' : 'cheer') : v.arms ? 'cradle' : soul < -0.3 && r(27) < 0.65 ? 'bow' : 'cower', yaw: hand ? towards(x, z, god!.x, god!.z) : towards(x, z, this.cam.x, this.cam.z), look: soul > 0 ? (sight ?? eye.copy(this.cam)) : undefined };
+    if (v.hail > 0 && v.tribe === 0) return { clip: soul > 0 ? (v.arms ? 'rock' : soul > 0.55 && r(27) < 0.4 ? 'kneel' : r(28) < 0.5 ? 'wave' : 'cheer') : v.arms ? 'cradle' : soul < -0.3 && r(27) < 0.65 ? 'bow' : 'cower', yaw: hand ? towards(x, z, god!.x, god!.z) : towards(x, z, this.cam.x, this.cam.z), look: soul > 0 ? (sight ?? eye.copy(this.cam)) : undefined };
     if (v.st === 'work') {
       if (v.chop) return { clip: v.role === 'farmer' ? 'reap' : 'chop', yaw: towards(x, z, v.chop[0] + 0.5, v.chop[1] + 0.5) };
       if (v.role === 'forester') return { clip: 'till', yaw: v.plant ? towards(x, z, v.plant[0] + 0.5, v.plant[1] + 0.5) : undefined };
@@ -316,9 +344,13 @@ export class Villagers {
     // the hand of their god, close enough to touch
     if (hand) {
       const bold = r(6);
-      if (gd < (god!.miracle ? 5 : soul < -0.25 ? 6 : soul > 0.25 ? 4 : 2.6) * (0.7 + 0.6 * bold)) {
+      if (gd < (god!.miracle ? 5 : soul < -0.25 ? 6 : v.tribe === 1 ? (v.hail > 0 ? 9 : 4) : soul > 0.25 ? 4 : 2.6) * (0.7 + 0.6 * bold)) {
         const yaw = towards(x, z, god!.x, god!.z), look = hand;
         if (god!.miracle) return { clip: bold < 0.45 && !v.arms ? 'bow' : 'awe', yaw, look };
+        if (v.tribe === 1 && !v.arms) {
+          const how = redGreets(envious(S) ? 'wary' : feels(S), r(62, 7), kid);
+          return { clip: how.clip, yaw: how.back ? yaw + Math.PI : yaw, look: how.back ? undefined : look };
+        }
         if (soul < -0.15) return { clip: v.arms ? 'cradle' : bold < 0.45 ? 'cower' : bold < 0.8 && soul < -0.3 ? 'bow' : 'awe', yaw, look: bold > 0.8 ? look : undefined };
         // (their turns come round, so a crowd isn't all doing one thing)
         const turn = soul > 0.25 ? r(29, 5) : bold;
@@ -440,6 +472,7 @@ export class Villagers {
     this.baths = S.structs.filter((s) => s.k === 'baths' && running(S, s));
     const drawn = [0, 0, 0, 0];
     this.drawn = [];
+    this.brands = [];
     for (const f of figs) {
       const at = f.y ?? surfaceY(S, f.x, f.z), seen = sight.sees(f.wx, at + 0.3, f.wz, 0.9), slices = f.d < SHADED ? sight.shades(f.wx, at + 0.3, f.wz, 0.9) : 0;
       if (!seen && !slices && !this.cast) continue; // out of sight, out of mind
@@ -449,7 +482,7 @@ export class Villagers {
       if (f.d < CROWDED) for (const i of BESIDE) for (const j of BESIDE) for (const o of tiles.get(tile(f.wx + i, f.wz + j)) ?? NOBODY) near.push(o);
       const set = this.force?.(v), now: Doing = set ? { clip: set } : this.doing(S, f, time, wet, god, near, body), clip = now.clip;
       let a = this.acts.get(v.id);
-      if (!a) this.acts.set(v.id, (a = { clip, since: time - 9, from: 0, row: 0, steps: pick01(v.id, 7), pace: 0, x: f.x, z: f.z, yaw: Math.PI / 2 - v.face, px: 0, pz: 0, seen: time, live: null, lively: -9, crown: false, up: clip === 'soak' ? SEAT : clip === 'wade' ? -CHEST : 0 }));
+      if (!a) this.acts.set(v.id, (a = { clip, since: time - 9, from: 0, row: 0, steps: pick01(v.id, 7), pace: 0, x: f.x, z: f.z, yaw: Math.PI / 2 - v.face, px: 0, pz: 0, seen: time, live: null, lively: -9, crown: false, at: -1, hop: 0, y: 0, up: clip === 'soak' ? SEAT : clip === 'wade' ? -CHEST : 0 }));
       // nobody stands inside anybody else, and nobody hugs at arm's length
       let px = 0, pz = 0;
       if (!f.pose) for (const o of near) {
@@ -481,7 +514,14 @@ export class Villagers {
       const under = clip === 'wade' || v.mv ? this.depth(v.x, v.y) : 0;
       if (under > 0.3 && waders < uWade.value.length) uWade.value[waders++]!.set(wx, wz, under);
       a.up += ((clip === 'soak' ? SEAT : -CHEST * under) - a.up) * (back ? 1 : 1 - Math.exp(-dt * 6));
-      let y = f.y ?? (wet ? WATER_Y - 0.3 + Math.sin(time * 3 + v.id) * 0.02 : ground + a.up);
+      let y = f.y ?? (wet ? v.trip?.raft ? afloat(v.id, time) + RAFT : WATER_Y - 0.3 + Math.sin(time * 3 + v.id) * 0.02 : Math.max(ground, WADE) + a.up);
+      if (f.y === undefined) {
+        const on = wet ? (v.trip?.raft ? 2 : 1) : 0;
+        if (on !== a.at) a.hop = back || a.at < 0 ? 0 : a.y - y;
+        else a.hop *= Math.exp(-dt * 8);
+        a.at = on;
+        a.y = y += a.hop;
+      } else a.at = -1;
       if (!f.pose) {
         const want = now.yaw !== undefined && !v.mv ? now.yaw : Math.PI / 2 - v.face;
         a.yaw += turn(want - a.yaw) * (back ? 1 : 1 - Math.exp(-dt * (v.mv ? 9 : 5)));
@@ -507,7 +547,7 @@ export class Villagers {
           worn.sash = GILT;
         }
         const look: Look = {
-          body, rowA: 0, rowB: 0, mix: 1, seed: pick01(v.id, 8), dye: cloth, ...worn, ...things, ...as,
+          body, rowA: 0, rowB: 0, mix: 1, seed: pick01(v.id, 8), dye: cloth, war: v.trip?.why === 'raid' || (v.trip?.why === 'back' && v.trip.got > 0), ...worn, ...things, ...as, torch: things.gear?.includes(TORCH),
         };
         if (live) {
           // close by: worked out afresh
@@ -530,6 +570,12 @@ export class Villagers {
           look.rowB = a.from;
           look.mix = t * t * (3 - 2 * t);
         }
+        if (look.gear.includes(TORCH) && a.row < 1e9) {
+          const t = this.folk.tip(body, look.rowA, 0.30, v3).applyMatrix4(B);
+          this.brands.push({ x: t.x, y: t.y, z: t.z, ground, id: v.id });
+        }
+        // (and one stands at the head of every raft)
+        if (clip === 'punt') this.brands.push({ x: wx + Math.cos(v.face) * BOW, y: y + BOW_UP, z: wz + Math.sin(v.face) * BOW, ground: WATER_Y, id: v.id });
         let level = d < LOD[0]! ? 0 : d < LOD[1]! ? 1 : d < LOD[2]! ? 2 : 3;
         while (level < 3 && drawn[level]! >= this.caps[level]!) level++;
         if (seen) drawn[level]!++;
@@ -537,7 +583,7 @@ export class Villagers {
       }
       // a soft shadow where they touch the ground, for as long as there is anything of it to see
       const shade = Math.min(1, (BLOB_FAR - f.d) / 25);
-      if (wet || a.up < -0.05 || shade <= 0) continue;
+      if (wet || ground < WATER_Y || a.up < -0.05 || shade <= 0) continue;
       L.compose(v3.set(wx, ground + 0.02, wz), qa.identity(), s3.setScalar(shade * (f.pose ? 0.7 * (f.s ?? 1) : clip === 'sit' || clip === 'warm' || clip.startsWith('bow') || clip.startsWith('vigil') || clip === 'kneel' || clip === 'spent' ? 1.25 : 1)));
       this.blobs.setMatrixAt(n++, L);
     }

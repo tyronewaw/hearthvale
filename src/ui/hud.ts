@@ -1,3 +1,4 @@
+import { redCount, redLabel } from './redtalk';
 import { BALANCE } from '../sim/balance';
 import { STRUCTS, STRUCT_KINDS, TOOL, inPlay, isMiracle, type StructKind, type ToolId } from '../sim/defs';
 import { DAY, HANDS, SEASONS, season, tod, type Hands, type State } from '../sim/world';
@@ -9,7 +10,7 @@ import { glyph, picture } from './icons';
 import { News, same } from './news';
 import { panelScale } from './scale';
 import { recall } from '../prefs';
-import { blueHomes, tribePop } from '../sim/village';
+import { blueHomes } from '../sim/village';
 import { QUESTS, questsDone } from '../sim/quests';
 import wishes from '../assets/ui/wishes.webp?url';
 import { nameOf } from '../sim/people';
@@ -60,6 +61,8 @@ export interface UiHandlers {
   toggleSound(): boolean;
   toggleVoices(): boolean;
   /** Look at the Red tribe's village. */
+  /** Fly to the nearest raider. */
+  findRaid(): void;
   findRival(): void;
 }
 
@@ -101,6 +104,9 @@ export class Ui {
     $('bVoices').onclick = () => this.setVoices(this.h.toggleVoices(), true);
     $('bKeep').onclick = () => $('win').classList.remove('show');
     $('hrr').onclick = () => this.h.findRival();
+    $('alarm').onclick = () => this.h.findRaid();
+    $('alarm').innerHTML = glyph('horn');
+    $('alarm').setAttribute('aria-label', 'Raiders. Go and look at them');
     // Offer to install the game as an app when the browser allows it (Chrome/Edge on desktop).
     let deferred: (Event & { prompt(): Promise<void> }) | null = null;
     addEventListener('beforeinstallprompt', (e) => {
@@ -337,6 +343,15 @@ export class Ui {
     });
   }
 
+  /** Where the horn stands on the screen, pointing at raiders who are out of the picture; null puts it away. */
+  alarm(at: { x: number; y: number; way: number } | null): void {
+    const el = $('alarm');
+    if (el.hidden === !!at) el.hidden = !at;
+    if (!at) return;
+    el.style.transform = `translate(${at.x.toFixed(1)}px,${at.y.toFixed(1)}px)`;
+    el.style.setProperty('--way', `${at.way.toFixed(3)}rad`);
+  }
+
   /** While something is being laid or placed, the menu keeps out of the way. */
   aside(on: boolean): void {
     $('dock').classList.toggle('aside', on);
@@ -384,8 +399,11 @@ export class Ui {
     const rv = S.rival && !S.rival.united;
     $('hrr').hidden = !rv;
     if (rv) {
-      $('hr').textContent = String(tribePop(S, 1));
-      $('hrl').textContent = S.rival!.fest > 0 ? 'Red tribe, celebrating' : 'Red tribe';
+      $('hr').textContent = String(redCount(S));
+      const says = redLabel(S);
+      $('hrl').textContent = says;
+      $('hrr').classList.toggle('raid', says.startsWith('Raiders'));
+      $('hrr').classList.toggle('friend', says.endsWith('friends'));
     }
     const t = tod(S.t);
     $('dial').style.setProperty('--turn', `${(t - 0.5) * 360}deg`);

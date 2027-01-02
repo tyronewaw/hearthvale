@@ -2,7 +2,7 @@
  * Balance probe: a scripted, reasonably diligent player on a fresh planet. Every few
  * seconds it flattens land around homes (when reshaping is in play), feeds trees to the Hearth, builds farms and
  * lumber camps, and staffs them. Prints one row per in-game day.
- *   npm run balance            (DAYS=40 SEED=42 to change; STYLE=kind|wicked|mixed|cruel also acts like that sort of god every 15 s, and STYLE=idle never does; COMFORT=well|spike|baths|pit puts one of those up for every 25 people, and feeds the Pits; HANDS=you|both|them says who builds: with `them` the robot leaves the village alone, with `you` it puts the homes down too; FLAT=0 never levels land; SAVE=file writes the village as a save, for `npm run perf -- --save file`; LOAD=file carries on from one; STYLE=busy uses whatever miracle is ready, dearest first, every 12 s (or EVERY=n), with all the gifts of a kind god, or a cruel one with TIER=-2; TRICKLE=n counts that many believers through the day (9999 is how it was before prayer was a choice); PRAY=1|2 leaves the prayer banner at that height, PRAY=use pulls it up when power is low and down when it is full; SIZE=128 is a planet as they were before they grew)
+ *   npm run balance            (DAYS=40 SEED=42 to change; STYLE=kind|wicked|mixed|cruel also acts like that sort of god every 15 s, and STYLE=idle never does; COMFORT=well|spike|baths|pit puts one of those up for every 25 people, and feeds the Pits; HANDS=you|both|them says who builds: with `them` the robot leaves the village alone, with `you` it puts the homes down too; FLAT=0 never levels land; SAVE=file writes the village as a save, for `npm run perf -- --save file`; LOAD=file carries on from one; STYLE=busy uses whatever miracle is ready, dearest first, every 12 s (or EVERY=n), with all the gifts of a kind god, or a cruel one with TIER=-2; TRICKLE=n counts that many believers through the day (9999 is how it was before prayer was a choice); PRAY=1|2 leaves the prayer banner at that height, PRAY=use pulls it up when power is low and down when it is full; RED=rain|gifts|woo|dread also works on the Red tribe, from day FROM (5): the same rain over and over, nothing but food, a bit of everything, or fire and stones, with TIER=n; RICH=1 never lets power or the store run low; SIZE=128 is a planet as they were before they grew)
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';
@@ -20,7 +20,7 @@ import { deserialize, serialize } from '../src/sim/save';
 import { whyNot } from '../src/sim/building';
 import { QUESTS } from '../src/sim/quests';
 import { hearth, startle, tribePop, workersAt } from '../src/sim/village';
-import { BIG, DAY, TICK, idx, tdist, wrap, setSize, type Hands } from '../src/sim/world';
+import { BIG, DAY, TICK, idx, tdist, wd, wrap, setSize, type Hands } from '../src/sim/world';
 
 const DAYS = Number(process.env.DAYS ?? 30), SEED = Number(process.env.SEED ?? 42), STYLE = process.env.STYLE ?? '', WHO = (process.env.HANDS ?? 'both') as Hands, FLAT = process.env.FLAT !== '0';
 
@@ -29,13 +29,28 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
   setSize(kept ? JSON.parse(kept).n : Number(process.env.SIZE ?? BIG));
   const sim = kept ? new Sim(deserialize(kept)!) : Sim.newWorld(SEED), S = sim.S, R = sim.rng;
   sim.setHands(WHO);
-  const rows: string[] = ['day   pop homes  sett maxLv   food   wood  power    cap belief  bel%  pray  farms  work   red joined  kid% old%  couples nurs shrn love% dread% nature  mood  want   homes by size   road hearth lumber sites'];
+  const rows: string[] = ['day   pop homes  sett maxLv   food   wood  power    cap belief  bel%  pray  farms  work   red joined tempr  best  kid% old%  couples nurs shrn love% dread% nature  mood  want   homes by size   road hearth lumber sites'];
   const PRAY = process.env.PRAY ?? '0', bar = { day: 0, full: 0, low: 0, knelt: 0, off: 0, wait: 0, longest: 0 };
   const want = { n: 0, got: 0, spent: 0 };
   const met: Record<string, number> = {}, show = { q: 0, t: 0, most: 0, of: '' };
   let won = 0;
+  if (process.env.AWE) Object.assign(BALANCE, { dreadAwe: Number(process.env.AWE) });
   if (process.env.TRICKLE) Object.assign(BALANCE.prayer, { trickle: Number(process.env.TRICKLE) });
   let next = 0, prayed = 0, act = 5, turn = 0;
+  // what comes of it with the Red tribe
+  const RED = process.env.RED ?? '', red = { raids: 0, food: 0, gifts: 0, low: 0, high: 0, all: 0, on: false };
+  const suit = (n: number) => {
+    const theirs = S.homes.filter((o) => o.tribe === 1).sort((p, q) => q.bel - p.bel || p.id - q.id), b = theirs[0];
+    if (!b || sim.pour) return;
+    const x = b.x + 0.5, y = b.y + 0.5, pour = (id: 'water' | 'fest' | 'heal' | 'shield') => void (!sim.may(id) && sim.pourFrom(id, x, y)), feed = () => void (S.food >= 45 && sim.scoop('food') && sim.drop(x, y));
+    if (RED === 'rain') pour('water');
+    else if (RED === 'gifts') feed();
+    else if (RED === 'woo') [() => pour('water'), feed, () => pour('fest'), () => pour(S.tier > 0 ? 'heal' : 'water'), () => pour(S.tier > 0 ? 'shield' : 'fest')][n % 5]!();
+    else if (RED === 'dread') {
+      const id = (['bolt', 'fire', 'meteor'] as const).filter((o) => !sim.may(o))[0];
+      if (id && sim.hurl(id)) { const H = S.structs.find((o) => o.k === 'hearth' && o.tribe === 1)!, e = theirs.reduce((m, o) => (tdist(o.x, o.y, H.x, H.y) > tdist(m.x, m.y, H.x, H.y) ? o : m), b), a = Math.atan2(wd(H.y, e.y), wd(H.x, e.x)); sim.burst(id, e.x + Math.cos(a) * 7, e.y + Math.sin(a) * 7, 3, 1); } // (just outside the town, for all to see);
+    }
+  };
   /** One deed of the sort this god does, near one of their homes. */
   const deed = (style: string) => {
     if (sim.pour) return;
@@ -110,6 +125,16 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
       else if (PRAY === 'use') sim.callToPrayer(full > 0.9 ? 0 : full < 0.4 ? 2 : S.call);
     }
     const t = i * TICK;
+    if (process.env.RICH) (S.faith = Math.max(S.faith, powerCap(S) * 0.8)), (S.food = Math.max(S.food, 120)), process.env.TIER && (S.tier = Number(process.env.TIER));
+    if (RED && i % Math.round(25 / TICK) === 0 && i > Number(process.env.FROM ?? 5) * TPD) suit(i / Math.round(25 / TICK));
+    for (const e of sim.drain()) if (e.k === 'raid') {
+      if (e.ev === 'horn') red.raids++;
+      if (e.ev === 'away') red.food += e.n;
+      if (e.ev === 'gift') red.gifts += e.n;
+    }
+    if (S.rival?.united) red.all ||= (i * TICK) / DAY;
+    red.low = Math.min(red.low, S.rival?.temper ?? 0);
+    red.high = Math.max(red.high, S.rival?.temper ?? 0);
     if (i % 10 === 0) {
       for (const id of S.qd) met[id] ??= Math.round(t / 60);
       if (S.won) won ||= t / 60;
@@ -186,7 +211,7 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
       const ours = S.vills.filter((v) => v.tribe === 0), pc = (n: number) => Math.round((n / Math.max(1, ours.length)) * 100), built = (k: string) => S.structs.filter((s) => s.k === k && s.tribe === 0).length;
       rows.push([d, S.popNow, S.homes.filter((b) => b.tribe === 0).length, ours.filter((v) => v.type === 'settler').length, S.maxLv,
         Math.round(S.food), Math.round(S.wood), Math.round(S.faith), powerCap(S), Math.round(S.belief), Math.round(ours.reduce((n, v) => n + v.bel, 0) / Math.max(1, ours.length)), prayed, built('farm'),
-        ours.filter((v) => v.type === 'worker').length, tribePop(S, 1), S.rival?.joined ?? 0, pc(ours.filter((v) => years(S, v) < ADULT).length), pc(ours.filter((v) => years(S, v) >= ELDER).length),
+        ours.filter((v) => v.type === 'worker').length, tribePop(S, 1), S.rival?.joined ?? 0, Math.round(S.rival?.temper ?? 0), Math.round(S.homes.reduce((n, b) => (b.tribe === 1 ? Math.max(n, b.bel) : n), 0)), pc(ours.filter((v) => years(S, v) < ADULT).length), pc(ours.filter((v) => years(S, v) >= ELDER).length),
         ours.filter((v) => v.mate && v.sex).length, built('nursery'), built('shrine'), pc(ours.filter((v) => feeling(v) > 0.2).length), pc(ours.filter((v) => feeling(v) < -0.2).length), S.nature.toFixed(2), S.mood.toFixed(2), wants(S)[0]!.v > 0.3 ? wants(S)[0]!.id : '', '  ' + BMAX.map((_, l) => S.homes.filter((b) => b.tribe === 0 && b.lv === l).length).join(' ') + '   ' + Math.round(sim.net.length), S.structs.filter((s) => s.tribe === 0 && s.k === 'hearth').reduce((n, s) => n + workersAt(S, s), 0), built('lumber'), S.structs.filter((s) => s.tribe === 0 && s.prog < 1).length].map((x, j) => String(x).padStart(j ? 6 : 3)).join(' '));
       prayed = 0;
     }
@@ -195,6 +220,7 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
   const pct = (n: number) => `${Math.round((n / Math.max(1, bar.day)) * 100)}%`;
   rows.push(`past 100 people the bar was full ${pct(bar.full)} of the time and too low for the dearest miracle ${pct(bar.low)}, ${bar.longest} s at the longest; ${pct(bar.knelt)} of them were on their knees` + (want.n ? `; ${want.got} of ${want.n} tries were more than Water, ${((want.spent / bar.day) * 60).toFixed(2)} bars spent a minute` : ''));
   rows.push(`goal ${won ? `reached at minute ${won.toFixed(0)}` : 'not reached'}; ${S.qd.length} of ${QUESTS.length} quests done, still open: ${QUESTS.filter((q) => !S.qd.includes(q.id)).map((q) => q.id).join(', ') || 'none'}; longest on show ${Math.round(show.most)} s (${show.of})`);
+  rows.push(`Red tribe: ${red.raids} raids carried off ${Math.round(red.food)} food, ${Math.round(red.gifts)} came as gifts; temper from ${Math.round(red.low)} to ${Math.round(red.high)}; ${red.all ? `all one people on day ${red.all.toFixed(1)}` : 'still a people of their own'}`);
   rows.push(`quests by minute: ${Object.entries(met).map(([k, m]) => `${k} ${m}`).join(', ')}`);
   rows.push(`home capacity ${cap}, best pop ${S.best}`);
   mkdirSync('shots', { recursive: true });

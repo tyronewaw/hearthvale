@@ -70,6 +70,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   - phase 36: buildings that comfort or frighten (road map 13): a Well and a Spike for anyone, Baths for a kind god, the Pit for a cruel one. See *Buildings that comfort or frighten*.
   - phase 37: people you know (road map 21): the first six for life and the six you met last, by name, with their family's news and what you once did for them. See *People you know*.
   - phase 38: one last wish (road map 22): somebody you know asks one thing of you before the end, and their grave remembers what you did. See *One last wish*.
+  - phase 39: Reds who are real rivals (road map 9): a tribe with feelings about you, that raids your store after dark, sends food if it likes you, and isn't won by one miracle over and over. See *Real rivals*.
 
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
@@ -78,7 +79,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, raise, rival, tiers, pwa, update, slips, prayer, hearth, faces, comfort, known, wish, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, raise, rival, tiers, pwa, update, slips, raid, prayer, hearth, faces, comfort, known, wish, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow. Each section has a browser of its own: in one, they share one software graphics card and a page can wait two minutes for another's pictures.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
@@ -95,6 +96,7 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   step, `villagers.ts`, `casters.ts` or anything drawn in numbers.
 - `npm run wonderlook -- fire bolt [--how pour,throw] [--tod 0.93] [--zoom 0.2] [--every 5] [--save village.json] [--at open|fields|village|wood]` films miracles used with a
   real mouse, a contact sheet each: `shots/wonder-<name>-<pour|throw>.jpg`. Look at day *and* night after any change.
+- `npm run raidcheck -- [--only horn,point,lift,feed,basket,guest] [--save village.json] [--tag x]` plays a raid with a real mouse, under two minutes; smoke runs it as `raid`.
 - `npm run handcheck -- [--only feed,guest,seam,horizon,follow,wall,ground,crowd,flick,rest,creature,small,house,touch,banner]` plays the places where the hand, the mouse and the view once disagreed, in under two minutes, and says how each went (smoke section `slips`).
   Run it after any change to `controls.ts`, `camera-rig.ts`, `hand.ts`, `physics.ts` or `throw.ts`.
 - `npm run buildshots` renders every building (home levels, work buildings, a site at three stages, Red homes) into `shots/buildings.png`, for reviewing building art.
@@ -171,6 +173,9 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   rival.ts    the Red tribe: spawnRival (far shore), beliefRate/stepRival (winning homes over, the
               Red elder levelling land, their festivals and shrine, unity), festivalImpress,
               rivalMood (tooltip advice), fixTribes (pre-tribe saves)
+  temper.ts   what the Red tribe feels about you (`regard`, `feels`, `envious`), and why each of their homes believes (`win`, `lose`, `capOf`)
+  raids.ts    their errands: raiders, guests with food, their elder's talks, and everything that stops a raider (`stepTrip`, `flee`, `feedRaiders`)
+  way.ts      `findWay`: one search over the whole round world, round buildings, rocks and trees, along the dry side of a beach (`shore`), by raft where the sea is wide
   sim.ts      Sim class: tick() = the prototype's update(); commands useTool, build, grab,
               grabTree/Rock, drop, release/landed; events queue (drain() each frame)
 src/render/   three.js only, and it reads sim state
@@ -226,6 +231,7 @@ src/render/   three.js only, and it reads sim state
   pet-props.ts what it holds: its meal, sticks, seeds, a watering can
   pets.ts     PetView: which creature, where, how big, what it is feeling; footprints, nature, thought bubble, pick()
   hand.ts     the god hand: sculpted, skinned, eight blended poses, a painted sun, leans with motion, casts a shadow
+  torches.ts  the fire of the torches people carry, and two real lights for the two groups nearest the middle of the picture (none on low)
   miracle.ts  miracles as balls of light: held, thrown
   wonders.ts  what each miracle looks like when it pours, flies and lands, driven by the sim's `strike` events, `S.zones` and `S.strikes`
   scars.ts    a map of what miracles leave on the ground (soot, wet, glow, holy light) and the rings that run out over it, read by the ground, grass and water shaders
@@ -723,7 +729,7 @@ legacy/       the 2D prototype (design reference; do not edit)
   - phase 18 (Blender huts, villagers, hand, trees): high 324k / 363k / 328k triangles (118 / 126 / 144 calls); medium 188k–212k (81–108 calls).
     Shadows multiply caster triangles (three CSM cascades), so detail on huts and trees costs about 3×.
 - **WebGPU is deferred.** The bend uses `onBeforeCompile`, which WebGPURenderer doesn't support (it needs TSL).
-- **The Red tribe** (phase 10, the user's design choice: "win them over"). Nobody fights.
+- **The Red tribe** (phase 10, the user's design choice: "win them over"). Nobody fights, but since phase 39 they can be angry with you: see *Real rivals*.
   - Every home, struct and villager has `tribe` (0 ours, 1 Red). Red homes also have `bel` (0..100, how won over they are). `fixTribes` gives pre-tribe saves tribe 0.
   - **Where they live.** New worlds spawn them at least `rivalMinDist` (40) tiles from our start, inland, in a flattened clearing with a Hearth, four homes and wanderers. Older saves meet them on load (`ensureRival`); a planet with no room never gets them (`hinted.noRival`).
   - **How they live.** They grow without hunger (`rivalGrowth`), only settle within `rivalRange` (14) of their Hearth, never join our homes, and have no jobs. They stop having children while
@@ -751,6 +757,21 @@ legacy/       the 2D prototype (design reference; do not edit)
   - **Mood.** `rivalMood(S, home)` puts one line of advice in a Red home's tooltip: celebrating, pet mischief, no homes nearby, homes too small, no Shrine nearby, loyal core, or warming.
   - **Balance probe.** With families (phase 22): about 600 people on day 11, 1,300 on day 14 and 3,800 by day 23 (seeds vary). The Red tribe reaches about 110 by day 6 and 170 to 220 by day 12, and a player who just expands wins them over around day 23. In worlds left alone for forty days they carry on (three seeds).
     - The probe's scripted player only acts for our tribe, never digs under its own buildings, and searches outwards from the Hearth for the nearest valid site (40 random tries rarely found a free 2×2 in a crowded village).
+- **Real rivals** (phase 39, `sim/temper.ts`, `raids.ts`, `way.ts`, `BALANCE.rivals`, `ui/redtalk.ts`; design in the project's `plan/brief/rivals.md`; drawn on `design/sheets/torch.webp` and `raider.webp`).
+  The user: "enemy villagers are enemies". A god of their own, three named ways to win a home, soldiers and taking towns are *not* built: they wait for the user's yes.
+  - **Temper** (-100 to 100) is the whole tribe's. They start wary and grow *envious* as your village does (`restOf`), never worse than that by themselves: real anger and hate come only from what you do.
+    The same deed again within a day counts half as much each time (`told`). Food, healing, festivals and mercy to raiders raise it; blasts, throws and carrying people off lower it.
+  - **Reasons.** `Home.by` says why a Red home believes. One reason goes only so far (`cap` 30, homes nearby 45), so one miracle repeated wins nobody. Always change `bel` through `win` and `lose`, never by hand.
+  - **Raids:** day 4 on, 40 people, 30 food, temper under `angry`. They leave in the afternoon to be there at dusk, take at most a third of the store and never the last 30 food, and carry more the bigger you are (`basket`).
+    People who love you stand before the store, each pair turns one raider away, and the rest must go round the end of the line. Nobody is hurt by any of it.
+  - **What stops them:** the creature near them, anything that blasts, a dreaded hand held over them, a festival (they come and dance), a Shield, being lifted (the basket drops), or food at their feet (then it is theirs: `why: 'back'`).
+  - Walking: `stride` sets `tx, ty` to the next point *before* `roundabout`, or people turn on the spot beside a boulder for ever. `near` measures progress, not movement. They wade a brook and take a raft where there are 3 tiles of water.
+  - **On screen:** the horn badge (`#alarm`) shows for 15 s as they set out and again within 24 tiles of your Hearth (`alarm()`); a click flies there. The Red row and their Hearth's note say how they feel. `redGreets` is how they meet your hand.
+  - A torch is carried by every second one home as well, held up over the head, or it reads as a burning hat. Two lights are all there are: more would cost every material in the game.
+    The glow under each of the others is a little cloth laid over the ground (`lay`); a flat card cuts into every slope.
+    Whoever holds a torch is lit by it in their own shader (`torch` in a `Look`, `TORCHLIGHT`), or they walk as black shapes under a flame.
+  - A tile with one corner in the sea is dry to the rules but drawn partly under water: trips keep off it, and nobody is drawn deeper than their thighs (`WADE`).
+  - Robots: `RED=rain|gifts|woo|dread FROM=5 RICH=1 npm run balance` (about a minute and a half for 22 days). Rain alone must win nobody; gifts must end the raids.
 - **Our tribe is blue (user's choice).** Villagers wear tribe-blue clothing, from the prototype's `TRIBE` blues (#3f6fc4, #3566b0, #4a7fd6, #2f5ea8) and faded shades of them, under a hide mantle. Jobs show as accents on top of the blue: farmer straw hat, forester green cap, fisher teal hat, builder orange headband and tool, priest white robe trim with a feather headdress. That way the whole tribe reads as one blue people from afar, and jobs are still clear up close. Blue also tints tribe flags and festival bunting. A future rival tribe gets a different colour.
 
 ## Conventions
