@@ -3,13 +3,17 @@
  * and Pocket, a magpie who hopes you won't. They speak now and then, one at a time, and never nag.
  */
 export type Voice = 'glim' | 'pocket';
-export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'wish' | 'wishkept' | 'wishlate' | 'wishcruel' | 'stone' | 'stonekept' | 'stonelate' | 'stonecruel' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm' | 'kindwork' | 'cruelwork' | 'kindgift' | 'cruelgift' | 'called' | 'dreaded' | 'allcalled' | 'letgo' | 'brimful' | 'spring' | 'spines' | 'fat' | 'thin' | 'strong' | 'well' | 'spike' | 'baths' | 'pit' | 'pitout';
+export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'horn' | 'robbed' | 'foiled' | 'guests' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'wish' | 'wishkept' | 'wishlate' | 'wishcruel' | 'stone' | 'stonekept' | 'stonelate' | 'stonecruel' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm' | 'kindwork' | 'cruelwork' | 'kindgift' | 'cruelgift' | 'called' | 'dreaded' | 'allcalled' | 'letgo' | 'brimful' | 'spring' | 'spines' | 'fat' | 'thin' | 'strong' | 'well' | 'spike' | 'baths' | 'pit' | 'pitout';
 
 const LINES: Record<Moment, [Voice, string][]> = {
   throw: [['pocket', 'Ha! Look at them go. Further next time.'], ['glim', 'Oh! They landed softly… but do ask first.'], ['pocket', 'Mine would have cleared the roof.'], ['glim', 'I shut my eyes for that one.']],
   rock: [['pocket', 'Boom. Lovely. Do we have a bigger one?'], ['glim', 'Mind the flowers! And the people!']],
   gift: [['glim', 'That was kindly done. They will remember it.'], ['pocket', 'Free supper? You will spoil them.'], ['glim', 'Look at their faces.']],
   redgift: [['glim', 'A gift for a stranger. That is how friends begin.'], ['pocket', 'Bribery. I approve.']],
+  horn: [['glim', 'That horn is not ours. Call the children in.'], ['pocket', 'Visitors. Rude ones. How long have we got?'], ['glim', 'They are only hungry and cross. Could we not meet them with a basket?'], ['pocket', 'Something wants our bread. I say we drop something on it.']],
+  robbed: [['glim', 'It is only bread. Nobody was hurt. I keep telling myself that.'], ['pocket', 'They took OUR supper. I had plans for that supper.']],
+  foiled: [['glim', 'All that way in the dark, and home with nothing. I hope they had a light.'], ['pocket', 'Empty baskets! Oh, that is a beautiful sight.']],
+  guests: [['glim', 'They walked all this way to share their supper. Look at them, they are shy.'], ['pocket', 'A present? From them? Check it for beetles.']],
   bless: [['glim', 'Look how they stop to watch you.'], ['pocket', 'Showing off again. Good.'], ['glim', 'I never tire of that one.']],
   unfair: [['glim', 'It did nothing wrong. Give it a stroke, quickly.'], ['pocket', 'What was that for? Not that I mind.']],
   praisebad: [['pocket', 'Yes! Reward the mischief. I knew I liked you.'], ['glim', 'Oh dear. It will do that again now.']],

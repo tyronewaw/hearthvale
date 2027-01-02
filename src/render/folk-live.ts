@@ -9,7 +9,7 @@ import { clipEase, GAITS, Pose, poseOf, type ClipId, type Mover } from './folk-c
 import { writeFace } from './folk-bake';
 
 /** Acts done standing in one place: the feet stay put. */
-const PLANTED: ReadonlySet<ClipId> = new Set<ClipId>(['stand', 'idle', 'idleB', 'hips', 'talk', 'listen', 'laugh', 'lean', 'rock', 'till', 'sow', 'chop', 'hammer', 'fish', 'pray', 'wave', 'clap', 'court', 'hug', 'mourn', 'awe', 'cower', 'beg', 'hungry', 'reap', 'show']);
+const PLANTED: ReadonlySet<ClipId> = new Set<ClipId>(['stand', 'idle', 'idleB', 'hips', 'talk', 'listen', 'laugh', 'lean', 'rock', 'till', 'sow', 'chop', 'hammer', 'fish', 'pray', 'wave', 'clap', 'court', 'hug', 'mourn', 'awe', 'cower', 'beg', 'hungry', 'reap', 'show', 'fill', 'bar', 'fist', 'lookout']);
 /** How much of a glance each act allows (1 unless named). */
 const GLANCE: Partial<Record<ClipId, number>> = {
   till: 0.15, sow: 0.3, chop: 0, hammer: 0.1, fish: 0.4, pray: 0, kneel: 0, bow: 0, bowB: 0, vigil: 0, vigilB: 0, last: 0, mourn: 0, swim: 0, fly: 0, held: 0.4, dazed: 0, cower: 0.2, hug: 0, danceA: 0.4, danceB: 0, danceC: 0.5, cradle: 0.4, rock: 0.35, warm: 0.3,

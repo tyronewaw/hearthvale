@@ -38,3 +38,12 @@ export const GRACE_GLSL = `float gGrace(float soul) { return smoothstep(${GRACE[
 
 /** The birds that circle over a village: how big a flock, of white doves (up to 1) or of crows (down to −1). */
 export const flock = (land: number): number => (land > 0 ? grace(land) : -ease(-land, 30, 70) || 0);
+
+/** How one of the Red tribe meets your hand when it comes close: by what the tribe makes of you, and a share (0 to 1) that is their own for a while. `back`: they turn away. */
+export function redGreets(feel: 'hate' | 'angry' | 'wary' | 'friend', turn: number, kid: boolean): { clip: 'fist' | 'hips' | 'awe' | 'wave' | 'cheer' | 'cower' | 'idle'; back?: true } {
+  if (feel === 'friend') return { clip: turn < 0.5 ? 'wave' : turn < 0.7 ? 'cheer' : 'awe' };
+  if (feel === 'wary') return { clip: kid || turn > 0.35 ? 'awe' : 'hips' };
+  if (kid) return turn < 0.6 ? { clip: 'cower' } : { clip: 'idle', back: true };
+  const cross = feel === 'hate' ? 0.6 : 0.3;
+  return turn < cross ? { clip: 'fist' } : turn < cross + 0.25 ? { clip: 'hips' } : { clip: 'idle', back: true };
+}

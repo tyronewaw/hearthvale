@@ -425,6 +425,51 @@ export class Audio {
     }
   }
 
+  /** The Red tribe on the move: their horn, a basket going over, them leaving, and a friend at the gate. */
+  raid(ev: 'horn' | 'drop' | 'away' | 'gift', vol: number): void {
+    const ac = this.ready();
+    if (!ac) return;
+    const t = ac.currentTime, v = Math.max(ev === 'drop' ? 0 : 0.5, vol);
+    if (ev === 'horn') this.blow([[131, 1.1], [196, 1.9]], t, 0.2 * v);
+    else if (ev === 'away') this.blow([[196, 0.5], [147, 1.3]], t, 0.09 * v);
+    else if (ev === 'gift') {
+      this.blow([[196, 0.3], [247, 0.3], [294, 0.9]], t, 0.07 * v);
+      [587, 740, 880].forEach((f, i) => this.note(f, t + 0.7 + i * 0.12, 1.4, 'triangle', 0.04 * v));
+    } else {
+      this.slide(170, 90, t, 0.12, 'sine', 0.25 * v); // the basket
+      for (let i = 0; i < 16; i++) this.noise(t + 0.05 + i * 0.028 + Math.random() * 0.02, 0.03, 2400 + Math.random() * 1800, 0.07 * v * (1 - i / 20)); // the grain
+    }
+  }
+  /** A great horn: breath first, then the note swelling and sagging, a little out of tune with its own echo. */
+  private blow(notes: [number, number][], t0: number, vol: number): void {
+    const ac = this.ac!;
+    let t = t0;
+    for (const [f, d] of notes) {
+      for (const [k, much, late] of [[1, 1, 0], [1.007, 0.6, 0.03], [0.997, 0.22, 0.34], [1.004, 0.1, 0.7]] as const) {
+        const o = ac.createOscillator(), b = ac.createBiquadFilter(), g = ac.createGain(), s = t + late, e = s + d;
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(f * k * 0.94, s);
+        o.frequency.exponentialRampToValueAtTime(f * k, s + 0.09);
+        o.frequency.setValueAtTime(f * k, e - 0.12);
+        o.frequency.exponentialRampToValueAtTime(f * k * 0.965, e + 0.12);
+        b.type = 'lowpass';
+        b.Q.value = 1.1;
+        b.frequency.setValueAtTime(f * 1.4, s);
+        b.frequency.linearRampToValueAtTime(f * 5.2, s + Math.min(0.35, d * 0.5));
+        b.frequency.linearRampToValueAtTime(f * 2, e);
+        g.gain.setValueAtTime(0.0001, s);
+        g.gain.exponentialRampToValueAtTime(vol * much, s + 0.1);
+        g.gain.setValueAtTime(vol * much * 0.85, Math.max(s + 0.11, e - 0.14));
+        g.gain.exponentialRampToValueAtTime(0.0001, e + 0.16);
+        o.connect(b).connect(g).connect(this.master!);
+        o.start(s);
+        o.stop(e + 0.2);
+      }
+      this.noise(t, 0.12, f * 6, vol * 0.25);
+      t += d * 0.96;
+    }
+  }
+
   /** The whistle of something coming down out of the sky, or a rocket going up. */
   whistle(up: boolean, vol: number): void {
     const ac = this.ready();

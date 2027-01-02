@@ -1,13 +1,13 @@
 // Looks for broken pixels: sums a real graphics card answers with "not a number", which the glow turns into sparks that cling to faces.
 // Software GL hides them, so this makes every such sum come out infinite (strict.mjs) and counts them in the picture before the glow.
 // Usage: npm run sparks -- [creature or view …] [--q high|medium] [--fn pow]   (low has no glow, so nothing to spark)
-//   creatures: sheep0 … chicken2   views: near mid far globe sea festival prayer spring spines loved glimmer feared well spike baths pit wish   (all of them if none is named; three at a time)
+//   creatures: sheep0 … chicken2   views: near mid far globe sea festival prayer spring spines loved glimmer feared well spike baths pit wish raid raft   (all of them if none is named; three at a time)
 //   The hand, blessings and the rest of play: npm run playlook -- hand miracles --strict
 import { spawn } from 'node:child_process';
 import { openStage } from './stage.mjs';
 import { strict } from './strict.mjs';
 
-const CREATURES = ['sheep', 'monkey', 'chicken'].flatMap((k) => [0, 1, 2].map((s) => k + s)), VIEWS = ['near', 'mid', 'far', 'globe', 'sea', 'festival', 'prayer', 'spring', 'spines', 'loved', 'glimmer', 'feared', 'well', 'spike', 'baths', 'pit', 'wish'];
+const CREATURES = ['sheep', 'monkey', 'chicken'].flatMap((k) => [0, 1, 2].map((s) => k + s)), VIEWS = ['near', 'mid', 'far', 'globe', 'sea', 'festival', 'prayer', 'spring', 'spines', 'loved', 'glimmer', 'feared', 'well', 'spike', 'baths', 'pit', 'wish', 'raid', 'raft'];
 const argv = process.argv.slice(2), opts = {}, names = [];
 for (let i = 0; i < argv.length; i++) argv[i].startsWith('--') ? (opts[argv[i].slice(2)] = argv[++i]) : names.push(argv[i]);
 const jobs = names.length ? names : [...CREATURES, ...VIEWS];
@@ -80,6 +80,12 @@ try {
       hv.setTime(150 * (Math.floor(S.t / 150) + 1.9));
       v.wish = { k: 'kin', t: S.t, at: [v.x, v.y] };
       S.graves = ['kept', 'late', 'cruel'].map((got, i) => ({ id: 900 + i, x: v.x + 0.9 + i * 0.5, y: v.y + 0.7, t: S.t - 100, sex: 0, age: 80, kids: 2, tribe: 0, wish: { k: 'sea', got } }));
+    }
+    if (name === 'raid' || name === 'raft') { // raiders close to, with torches, full baskets and painted faces; on land, and out at sea with a lamp
+      sim.tick = () => {};
+      if (name === 'raft') find: for (let r = 6; r < 90; r++) for (let a = 0; a < 40; a++) { const X = (Math.round(sx + Math.cos(a / 6.3) * r) + hv.N) % hv.N, Y = (Math.round(sy + Math.sin(a / 6.3) * r) + hv.N) % hv.N; let sea = true; for (let i = -3; i <= 4; i++) for (let j = -3; j <= 4; j++) if (S.h[((Y + j + hv.N) % hv.N) * hv.N + ((X + i + hv.N) % hv.N)] > 0) sea = false; if (sea) { at = [X + 0.5, Y + 0.5]; break find; } }
+      else at = [sx + 0.5, sy + 4.5];
+      for (let i = 0; i < 6; i++) { const X = at[0] - 1 + (i % 3) * (name === 'raft' ? 1.6 : 0.7), Y = at[1] + (i > 2 ? 1.1 : 0), got = i % 3 === 1 ? 9 : 0; S.vills.push({ ...v, tribe: 1, id: 990100 + i, type: 'settler', home: null, job: null, in: false, x: X, y: Y, px: X, py: Y, tx: X, ty: Y, face: 0.4 + i, mv: name === 'raft' || i < 4, call: undefined, trip: { why: 'raid', st: got ? 'home' : 'go', way: [[sx, sy]], leg: 0, t: 0, got, off: 0, ...(name === 'raft' && { raft: true }) } }); }
     }
     if (['well', 'spike', 'baths', 'pit'].includes(name)) {
       S.nature = name === 'pit' ? -0.8 : 0.8; S.tier = Math.sign(S.nature); R.buildings.of = null;

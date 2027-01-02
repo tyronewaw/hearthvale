@@ -3,7 +3,7 @@ import { freeTile } from './gather';
 import { fixQuests } from './quests';
 import { isWater } from './terrain';
 import { BLANK, footprint } from './village';
-import { DAY, N, SMALL, aloft, ofSize, idx, type Held, type State, type Vill } from './world';
+import { DAY, N, SMALL, aloft, ofSize, idx, type Held, type State, type Trip, type Vill } from './world';
 import { emptyState } from './worldgen';
 import { firstSix } from './known';
 import { christen } from './people';
@@ -172,10 +172,13 @@ export function serialize(S: State): string {
   return ofSize(Math.sqrt(S.h.length), () => write(S));
 }
 
+/** Whoever was in the hand, or in the air, has had enough of their errand. */
+const homeward = (g: Trip): Trip => ({ why: g.why === 'talk' ? 'back' : g.why, st: 'home', way: [], leg: 0, t: 0, got: g.got, off: g.off });
+
 function write(S: State): string {
   const vills = S.vills.slice();
   // (and so does everyone gathered up with them, and anyone mid-air)
-  for (const v of aloft(S)) vills.push({ ...v });
+  for (const v of aloft(S)) vills.push({ ...v, ...(v.trip && { trip: homeward(v.trip) }) });
   // Food and wood in the hand or the air go back in the store.
   const hand = [S.held, ...S.flying], loose = (k: Held['k']) => hand.reduce((n, o) => n + (o?.k === k && 'n' in o ? o.n : 0), 0);
   const { h, tree, flower, rock, held, flying, below, land, ...rest } = S;

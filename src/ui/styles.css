@@ -97,6 +97,7 @@ b{font-weight:700}
 #toast.go{cursor:pointer}
 #toast.go::after{display:block;content:'Go and see \203A';position:static;border:0;margin-top:4px;font:600 18px/1 var(--head);color:var(--ochre)}
 #hrr:hover{background:rgba(217,100,74,.36)}
+#hrr.raid{animation:raid 1.5s ease-in-out infinite}#hrr.friend{background:rgba(120,170,96,.2);box-shadow:inset 3px 0 0 #8fbf6a}@keyframes raid{50%{background:rgba(235,96,58,.6)}}@media (prefers-reduced-motion:reduce){#hrr.raid{animation:none}}
 #quest{padding:14px 17px 15px;cursor:pointer}
 #quest small{font-size:14px;color:var(--mist);display:block}
 #quest b{display:block;font:600 22px/1.05 var(--head);margin:2px 0 5px;color:#ffd58a}
@@ -201,6 +202,13 @@ b{font-weight:700}
 #desc span{display:block}
 .g[class]{overflow:visible}
 
+/* the horn at the edge of the picture: which way the raiders are. Click it to look */
+#alarm{position:fixed;left:0;top:0;width:58px;height:58px;margin:-29px;border-radius:50%;display:grid;place-items:center;z-index:4;background:radial-gradient(circle at 40% 34%,#a8412c,#6d2016 72%);box-shadow:0 0 0 2px #e6c48f,0 0 0 4px rgba(24,12,8,.6),0 5px 16px rgba(0,0,0,.45);animation:horn 1.5s ease-in-out infinite}
+#alarm .g{font-size:33px;--g1:#f4e3be;--g2:#e9b04b}
+#alarm::before,#alarm::after{content:'';position:absolute;inset:-26px;transform:rotate(var(--way,0rad));background:#2a0f08;clip-path:polygon(100% 50%,81% 34%,84.500% 50%,81% 66%)}#alarm::after{inset:-23px;background:#ffd98f;clip-path:polygon(99% 50%,83% 37%,86.500% 50%,83% 63%)}
+#alarm:hover{filter:brightness(1.15)}
+@keyframes horn{50%{box-shadow:0 0 0 2px #ffe2a8,0 0 0 4px rgba(24,12,8,.6),0 0 26px 6px rgba(235,96,58,.6)}}
+@media (prefers-reduced-motion:reduce){#alarm{animation:none}}
 #tip{position:fixed;pointer-events:none;padding:10px 14px 11px;font-size:15px;line-height:1.3;display:none;max-width:280px;z-index:5}
 #tip b:first-child{font:600 18px/1.1 var(--head);color:#ffd58a}
 #tip i{color:var(--mist)}

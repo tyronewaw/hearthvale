@@ -92,6 +92,9 @@ export function clamp(v: number, a: number, b: number): number {
 /** 0 is our (blue) tribe, 1 the Red tribe, who are won over rather than fought. */
 export type Tribe = 0 | 1;
 
+/** Why a Red home believes in you: your homes nearby, a Shrine, a festival, your creature, food from your hand, a miracle it saw; `old`: from before reasons were kept. */
+export type Reason = 'near' | 'shrine' | 'pet' | 'food' | 'old' | MiracleId;
+
 /** A home: built up by its people from a tent for one (0) to a great lodge (6), as far as the flat land around it allows. */
 export interface Home {
   kind: 'home';
@@ -112,6 +115,8 @@ export interface Home {
   tribe: Tribe;
   /** How won over a Red home is (0..100); it joins us at 100. */
   bel: number;
+  /** What won it that much: each reason carries it only so far (sim/temper.ts). */
+  by?: Partial<Record<Reason, number>>;
   /** How much of that is dread, and when a miracle of yours last struck them (sim seconds). */
   fear?: number;
   hurt?: number;
@@ -146,6 +151,32 @@ export interface Struct {
   fed?: number;
   /** Built by the Red tribe, their way: in clay. */
   clay?: true;
+}
+
+/** An errand of the Red tribe's: a raid on your store, baskets for a friend, their elder's talk at a door, or only the way back home. */
+export interface Trip {
+  why: 'raid' | 'gift' | 'talk' | 'back';
+  st: 'go' | 'stay' | 'home';
+  /** The way, as points to go by, and the next of them. Empty: still to be looked for. */
+  way: [number, number][];
+  leg: number;
+  /** Seconds at what they are doing now. */
+  t: number;
+  /** Food in the basket. */
+  got: number;
+  /** How far to the side of the way they keep, so they don't walk in one line. */
+  off: number;
+  /** The home the elder is talking to. */
+  to?: number;
+  /** On a raft; running; dancing with us; out in front of a dome, or under a dreaded hand, this long; and up against something. */
+  raft?: true;
+  run?: true;
+  glad?: true;
+  held?: number;
+  stuck?: number;
+  /** The nearest they have been to the next point, and whether they have been past your people in front of the store. */
+  near?: number;
+  past?: true;
 }
 
 export type VillType = 'settler' | 'resident' | 'worker';
@@ -234,8 +265,10 @@ export interface Vill {
   spur: number;
   /** Hurrying ahead of the hand laid on the land: where to, seconds left, and how long they have been stuck. */
   herd?: { x: number; y: number; t: number; w: number };
-  /** Called by a knock (to the fire, or out of the door), or frozen with fright: where, and seconds left. */
-  call?: { x: number; y: number; t: number; why: 'fire' | 'door' | 'fear' | 'show' | 'kin'; to?: [number, number] };
+  /** Called by a knock (to the fire, or out of the door), or frozen with fright: where, and seconds left. `guard`: standing in front of the store. */
+  call?: { x: number; y: number; t: number; why: 'fire' | 'door' | 'fear' | 'show' | 'kin' | 'guard'; to?: [number, number] };
+  /** One of the Red tribe, out on an errand (sim/raids.ts). */
+  trip?: Trip;
   /** Called to prayer by the banner (sim/prayer.ts): their place, what they face, seconds of it left, and seconds spent on the way. */
   vigil?: { x: number; y: number; to: [number, number]; t: number; way: number };
   /** Until when they are too tired to be called to prayer again (world seconds). */
@@ -483,6 +516,19 @@ export interface Rival {
   /** Seconds left of their festival (0 when none), and until the next one. */
   fest: number;
   festIn: number;
+  /** What they feel about you, from hatred (-100) to friendship (100), and what they have seen of you lately: how often, and since when (sim/temper.ts). */
+  temper: number;
+  told: Record<string, [number, number]>;
+  /** Seconds until they would send raiders, or friends with baskets, again; and until their elder next goes to talk somebody round. */
+  raidIn: number;
+  giftIn: number;
+  talkIn: number;
+  /** Their elder's id (0: nobody yet). */
+  speaker: number;
+  /** The raid that is under way: how many came, what was in the store when they got there, how many your people will turn away, how many went home fed, and when the next may leave the store. */
+  raid: { t: number; n: number; from: number; turned: number; said: boolean; fed?: number; next?: number } | null;
+  /** Food the last raid took. */
+  took: number;
 }
 
 /** Everyone in the hand and in the air. */

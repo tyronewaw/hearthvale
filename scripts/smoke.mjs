@@ -89,6 +89,18 @@ const shot = async (page, name, fn, arg) => {
 };
 const newPage = (label, ctx = browser) => ctx.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }).then((p) => (watch(p, label), p));
 
+/** A check that is a script of its own, with its own browser. */
+async function apart(name, ...script) {
+  const said = [];
+  const code = await new Promise((done) => {
+    const p = spawn(process.execPath, script);
+    for (const s of [p.stdout, p.stderr]) s.on('data', (d) => said.push(String(d)));
+    p.on('close', done);
+  });
+  console.log(said.join('').trimEnd());
+  if (code) errors.push(`${name}: ${said.join('').split('\n').filter((l) => l.startsWith('FAULT')).join('; ') || `the check stopped (${code})`}`);
+}
+
 const sections = {
   // ---------- desktop ----------
   input: async () => {
@@ -2226,16 +2238,9 @@ const sections = {
 
   // ---------- legacy prototype ----------
   // ---------- where the hand, the mouse and the view once disagreed (a script of its own, with the clock stepped by hand) ----------
-  slips: async () => {
-    const said = [];
-    const code = await new Promise((done) => {
-      const p = spawn(process.execPath, ['scripts/handcheck.mjs']);
-      for (const s of [p.stdout, p.stderr]) s.on('data', (d) => said.push(String(d)));
-      p.on('close', done);
-    });
-    console.log(said.join('').trimEnd());
-    if (code) errors.push(`slips: ${said.join('').split('\n').filter((l) => l.startsWith('FAULT')).join('; ') || `the check stopped (${code})`}`);
-  },
+  slips: () => apart('slips', 'scripts/handcheck.mjs'),
+  // ---------- a raid by the Red tribe, and guests, played with a real mouse ----------
+  raid: () => apart('raid', 'scripts/raidcheck.mjs', '--tag', 'smoke'),
 
   legacy: async () => {
     const leg = await browser.newPage({ viewport: { width: 1280, height: 800 } });

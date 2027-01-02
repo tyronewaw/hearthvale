@@ -32,6 +32,7 @@ import { Grass } from './grass';
 import { GroundMaps, groundUniforms } from './ground';
 import { setClearView, hazeAt, boulderGeo, castsLeafShadow, foliageMaterials, snowy, treeShapes } from './foliage';
 import { Banner } from './banner';
+import { Torches } from './torches';
 import { Goods } from './goods';
 import { Prayers } from './prayers';
 import { Graves } from './graves';
@@ -152,6 +153,7 @@ export class GameRenderer {
   /** A paving stone goes down here. */
   onStone: ((x: number, z: number) => void) | null = null;
   private goods: Goods;
+  private torches: Torches;
   /** The prayer banner by the Hearth. */
   banner: Banner;
   private prayers: Prayers;
@@ -262,6 +264,7 @@ export class GameRenderer {
     this.whirl = new Whirl(this.scene);
     this.whirl.seat = (i, n, out) => this.hand.seat(i, n, out);
     this.goods = new Goods(this.scene);
+    this.torches = new Torches(this.scene, q.tier !== 'low');
     this.banner = new Banner(this.scene);
     this.prayers = new Prayers(this.scene);
     this.plan = new RoadPlan(this.scene);
@@ -751,6 +754,7 @@ export class GameRenderer {
     this.goods.begin(S, fx, fz);
     this.goods.sites(S, fx, fz, this.rig.dist);
     this.goods.harvest(S, fx, fz, view.dt);
+    this.goods.rafts(S, fx, fz, view.alpha, time);
     this.graves.update(S, fx, fz, this.rig.dist);
     this.treads.update(S, fx, fz, this.rig.dist);
     const h = S.held, load = isLoad(h) ? h : null, heap = load && (load.k === 'v' || loadSize(load) > (load.k === 'food' || load.k === 'wood' ? 20 : load.k === 'grain' ? 0 : 1) || !!view.whirl) ? load : null;
@@ -893,6 +897,7 @@ export class GameRenderer {
       if (s && t < 0.5) extra.push({ v, x: centreX(s), z: centreY(s), y: surfaceY(S, centreX(s), centreY(s)) + 0.3 - 5 * t * t, pose: 'fly', q: new Quaternion().setFromAxisAngle(ACROSS, 0.7 + t * 5) });
     }
     this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god, view.speed);
+    this.torches.update(this.villagers.brands, time, this.sky.night, view.dt, fx, fz);
     this.wishing(time, view.dt, fx, fz);
     this.light(view, time);
     const lead = view.leash, P = S.pet, tied = !!lead && !!P && this.pet.centre.visible;

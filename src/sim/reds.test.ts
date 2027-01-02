@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import type { MiracleId } from './defs';
 import { costOf } from './miracles';
-import { festivalImpress, rivalMood, stepRival } from './rival';
+import { festivalImpress, newRival, rivalMood, stepRival } from './rival';
 import { Sim } from './sim';
 import { mkV, newHome, placeStruct } from './village';
 import { emptyState } from './worldgen';
@@ -17,7 +17,7 @@ function reds(): Sim {
   placeStruct(sim, 'hearth', 10, 10, 1);
   placeStruct(sim, 'hearth', 60, 60, 1, 1);
   for (const [x, y] of [[66, 60], [66, 65], [60, 67], [77, 60]] as const) newHome(sim, x, y, 4, 1);
-  S.rival = { joined: 0, united: false, elder: 999, fest: 0, festIn: 9999 };
+  S.rival = newRival({ elder: 999, festIn: 9999, temper: 0 });
   S.best = 999;
   sim.sandbox = true;
   sim.drain();

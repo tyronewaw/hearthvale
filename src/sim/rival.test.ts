@@ -3,7 +3,7 @@ import { BALANCE } from './balance';
 import { finishAct, type PetAct } from './pet';
 import { bornAgo } from './people';
 import { QUESTS } from './quests';
-import { beliefRate, festivalImpress, fixTribes, rivalMood, rivalShrine, stepRival } from './rival';
+import { beliefRate, festivalImpress, fixTribes, newRival, rivalMood, rivalShrine, stepRival } from './rival';
 import { deserialize, serialize } from './save';
 import { Sim } from './sim';
 import { convertHome, convertVill, inInfluence, influenceField, mkV, newHome, placeStruct, popCount, rivalHearth, tribePop } from './village';
@@ -23,7 +23,7 @@ function redSim(): Sim {
   placeStruct(sim, 'hearth', 10, 10, 1);
   placeStruct(sim, 'hearth', 60, 60, 1, 1);
   newHome(sim, 70, 60, 4, 1);
-  sim.S.rival = { joined: 0, united: false, elder: 999, fest: 0, festIn: 9999 };
+  sim.S.rival = newRival({ elder: 999, festIn: 9999, temper: 0 });
   sim.drain();
   return sim;
 }
@@ -123,6 +123,7 @@ describe('winning them over', () => {
     sim.burst('water', 70, 62, 0, 0);
     expect(red.bel).toBeCloseTo(BALANCE.impressBless);
     S.nature = 0; // (a kind god impresses them more: feel.test.ts)
+    S.rival!.temper = 0; // (and so does one they have come to like: temper.test.ts)
     sim.choosePet('monkey', 'Pip', 70.5, 61.5);
     const P = S.pet!, act = (id: PetAct['id']): PetAct => ({ id, ph: 'do', tx: P.x, ty: P.y, t: 0, go: 0, tile: [70, 61] });
     finishAct(sim, act('dance'));

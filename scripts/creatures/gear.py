@@ -650,7 +650,85 @@ def sickle():
     return g.add(v, f, np.where(inner[:, None], rgb("#dfe7ec"), rgb("#4d5760")), far=0.5)
 
 
-ALL = dict(strawhat=strawhat, cap=cap, reedhat=reedhat, headband=headband, headdress=headdress, hoe=hoe, axe=axe, rod=rod, mallet=mallet, staff=staff, planks=planks, baby=baby, basket=basket, sheaf=sheaf, sickle=sickle, crown=crown)
+def torch():
+    """A raider's torch (design/sheets/torch.webp): a crooked stick, a fat bundle of scorched cloth tied on with rope, and under it a strip of
+    red with two broad ends. Its fire is drawn by src/render/torches.ts, at the top of it (0.31 up)."""
+    g = Gear(FIST)
+    t = np.linspace(0, 1, 10)
+    at = lambda y: np.array([0.006 * np.sin(y * 17 + 1), y, 0.008 * np.sin(y * 11)])
+    p = np.stack([at(y) for y in -0.15 + 0.40 * t])
+    g.add(*tube(p, np.interp(t, [0, 0.1, 0.45, 1], [0.0115, 0.0125, 0.0105, 0.0135]), 8), wood("#6b442a", "#3d2415"), far=0.35)
+    for y, w in ((0.06, 1.1), (-0.07, -0.6)):  # where side shoots were cut off
+        k = at(y)
+        g.add(*tube([k, k + np.array([np.sin(w) * 0.021, 0.014, np.cos(w) * 0.021])], [0.0075, 0.0055], 6), wood("#7a5233", "#4b2e1a"), far=0.0)
+    # the head: a fat bundle of cloth gathered in by rope, its top burnt open in a ragged hem
+    top = at(0.25)
+    n = 26
+    prof = [(0.200, 0.0150), (0.210, 0.0300), (0.225, 0.0440), (0.245, 0.0530), (0.268, 0.0560), (0.292, 0.0540), (0.311, 0.0485), (0.308, 0.0410), (0.296, 0.0330), (0.288, 0.0)]
+    a = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    rows = []
+    for k, (y, r) in enumerate(prof):
+        pleat = 0.11 * np.cos(a * 8 + 0.7 * np.sin(a * 2)) * np.interp(y, [0.20, 0.228, 0.272], [1, 0.9, 0.0]) if k < 6 else 0
+        lump = 0.05 * np.sin(a * 3 + 1) + 0.03 * np.sin(a * 5 + k * 0.4)
+        torn = (0.0065 * np.sin(a * 7 + 1) + 0.0045 * np.sin(a * 13)) if k in (6, 7) else 0
+        R = r * (1 + pleat + lump)
+        rows.append(np.stack([top[0] + np.sin(a) * R, y + torn + 0 * a, top[2] + np.cos(a) * R], 1))
+    v = np.concatenate(rows)
+    f = np.array([t for k in range(len(prof) - 1) for q in range(n) for t in ([k * n + q, k * n + (q + 1) % n, (k + 1) * n + (q + 1) % n], [k * n + q, (k + 1) * n + (q + 1) % n, (k + 1) * n + q])])
+    def rag(q):
+        turned = np.arctan2(q[:, 0] - top[0], q[:, 2] - top[2])
+        char = smooth(q[:, 1] + 0.020 * np.sin(turned * 3 + 0.5) + 0.016 * noise(q, 45, 3), 0.266, 0.306)[:, None]
+        inside = (np.hypot(q[:, 0] - top[0], q[:, 2] - top[2]) < 0.043)[:, None] & (q[:, 1] > 0.28)[:, None]
+        c = rgb("#b08c5c") * (1 - char) + rgb("#1b1310") * char
+        return np.where(inside, rgb("#5a2410"), c) * (0.74 + 0.34 * noise(q, 60, 3))[:, None]
+    g.add(v, f, rag, far=0.3)
+    g.add(*lashing(0.204, 0.0190, 4), flat("#a8834f", 0.35), far=0.15)
+    dyed = lambda p: rgb("#f6efe2") * (0.8 + 0.3 * noise(p, 60, 2))[:, None]
+    g.add(*tube([at(0.158), at(0.172), at(0.186)], [0.0165, 0.0185, 0.0170], 12), dyed, 1.0, DYED, far=0.35)
+    for s, ln in ((-1, 0.125), (1, 0.100)):  # the strip's two ends, broad and torn, hanging and curling
+        q = np.linspace(0, 1, 8)
+        c = np.stack([s * (0.014 + 0.036 * q + 0.006 * np.sin(q * 5)), 0.176 - ln * q, 0.010 + 0.016 * np.sin(q * 3.6 + s)], 1)
+        wide = np.array([0.85, 0.25 * s, 0.55]) * 0.0165 * np.interp(q, [0, 1], [0.55, 1.15])[:, None]
+        v = np.concatenate([c - wide, c + wide])
+        v[7, 1] -= 0.014
+        v[15, 1] += 0.008
+        f = np.array([t for i in range(7) for t in ([i, i + 8, i + 9], [i, i + 9, i + 1])])
+        g.add(np.concatenate([v, v]), np.concatenate([f, f[:, ::-1] + 16]), dyed, 1.0, DYED, far=0.4)
+    v, f = tube([(0, -0.15, 0), (0, 0.20, 0), (top[0], 0.24, top[2]), (top[0], 0.305, top[2])], [0.011, 0.012, 0.052, 0.048], 5)
+    return g.afar(v, f, lambda q: np.where((q[:, 1] > 0.28)[:, None], rgb("#2a1d16"), np.where((q[:, 1] > 0.21)[:, None], rgb("#a07e52"), rgb("#6b442a"))))
+
+
+def pole():
+    """For pushing a raft along."""
+    g = Gear(FIST)
+    return g.add(*handle(-0.62, 0.52, 0.0110, 0.0085, 0.005, 12), wood("#8f6a40", "#5e4022"))
+
+
+def laden():
+    """The harvest basket heaped with what the store holds: loaves, apples, ears of wheat. Held as the empty one is."""
+    g = basket()
+    g.bits = [b for b in g.bits if not b["afar"]]
+    rand = np.random.default_rng(9)
+    crust = lambda p: (rgb("#c98a45") * 0.9 + rgb("#3a2008") * 0.0) * (0.72 + 0.5 * noise(p, 45, 3))[:, None]
+    v, f = F.ball((0, -0.030, 0), 0.098, 16, (1, 0.42, 1))[:2]
+    g.add(v, f, flat("#c9a04e", 0.3, 50), far=0.4)
+    for i, (x, z, a) in enumerate([(-0.040, 0.030, 0.5), (0.046, -0.022, 1.9), (0.006, -0.052, 3.0)]):  # loaves, slashed across
+        d = np.array([np.cos(a), 0.10, np.sin(a)])
+        v, f = tube([np.array([x, 0.030 + 0.007 * i, z]) + d * s for s in np.linspace(-0.047, 0.047, 9)], 0.028 * np.sqrt(np.clip(1 - np.linspace(-0.97, 0.97, 9) ** 2, 0.03, 1)), 10)
+        g.add(v, f, lambda p, d=d, o=np.array([x, 0, z]): np.where((np.abs(np.sin(((p - o) @ d) * 105)) < 0.30)[:, None] & (p[:, 1] > 0.045)[:, None], rgb("#f0d29a"), crust(p)), far=0.35)
+    for i in range(8):  # apples in the gaps
+        q, r = i * 0.785 + 0.3, 0.066 + 0.018 * (i % 2)
+        v, f = F.ball((np.sin(q) * r, 0.018 + 0.010 * (i % 3), np.cos(q) * r), 0.0185, 9, (1, 0.92, 1))[:2]
+        red = rgb(("#c33a24", "#d9a032", "#a8b23e")[i % 3])
+        g.add(v, f, lambda p, red=red: red * (0.75 + 0.45 * noise(p, 60, 2))[:, None], far=0.3)
+    for q in (0.9, 2.7, 4.6):
+        way = np.array([np.sin(q) * 0.8, 0.75, np.cos(q) * 0.8])
+        g.add(*ear((np.sin(q) * 0.062, 0.022, np.cos(q) * 0.062), way, 0.085, 0.0125), flat("#e8c05c", 0.25), far=0.15)
+    v, f = lathe([0.076, 0.128, 0.085, 0.001], [-0.082, 0.008, 0.045, 0.060], 6)
+    return g.afar(v, f, lambda p: np.where((p[:, 1] > 0.02)[:, None], rgb("#c98a45"), rgb("#b98a50")))
+
+
+ALL = dict(torch=torch, pole=pole, laden=laden, strawhat=strawhat, cap=cap, reedhat=reedhat, headband=headband, headdress=headdress, hoe=hoe, axe=axe, rod=rod, mallet=mallet, staff=staff, planks=planks, baby=baby, basket=basket, sheaf=sheaf, sickle=sickle, crown=crown)
 
 
 def write(name):
