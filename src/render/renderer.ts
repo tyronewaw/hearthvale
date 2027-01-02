@@ -897,7 +897,7 @@ export class GameRenderer {
       if (s && t < 0.5) extra.push({ v, x: centreX(s), z: centreY(s), y: surfaceY(S, centreX(s), centreY(s)) + 0.3 - 5 * t * t, pose: 'fly', q: new Quaternion().setFromAxisAngle(ACROSS, 0.7 + t * 5) });
     }
     this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god, view.speed);
-    this.torches.update(this.villagers.brands, time, this.sky.night, view.dt, fx, fz);
+    this.torches.update(S, this.villagers.brands, time, this.sky.night, view.dt, fx, fz);
     this.wishing(time, view.dt, fx, fz);
     this.light(view, time);
     const lead = view.leash, P = S.pet, tied = !!lead && !!P && this.pet.centre.visible;

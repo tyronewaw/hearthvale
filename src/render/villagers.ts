@@ -153,6 +153,8 @@ const turn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /** The way to look from one torus point towards another, as a turn about y. */
 const towards = (x: number, z: number, tx: number, tz: number): number => Math.atan2(wd(x, tx), wd(z, tz));
 const TORCH = gearId('torch');
+/** At the sea's edge nobody goes in deeper than this, however the beach falls away under them: up to the thighs. */
+const WADE = WATER_Y - 0.17;
 const BESIDE = [0, -1, 1], NOBODY: Seen[] = [];
 /** A steady random number for a villager: 0..1. */
 const pick01 = (id: number, salt: number): number => {
@@ -512,7 +514,7 @@ export class Villagers {
       const under = clip === 'wade' || v.mv ? this.depth(v.x, v.y) : 0;
       if (under > 0.3 && waders < uWade.value.length) uWade.value[waders++]!.set(wx, wz, under);
       a.up += ((clip === 'soak' ? SEAT : -CHEST * under) - a.up) * (back ? 1 : 1 - Math.exp(-dt * 6));
-      let y = f.y ?? (wet ? v.trip?.raft ? afloat(v.id, time) + RAFT : WATER_Y - 0.3 + Math.sin(time * 3 + v.id) * 0.02 : ground + a.up);
+      let y = f.y ?? (wet ? v.trip?.raft ? afloat(v.id, time) + RAFT : WATER_Y - 0.3 + Math.sin(time * 3 + v.id) * 0.02 : Math.max(ground, WADE) + a.up);
       if (f.y === undefined) {
         const on = wet ? (v.trip?.raft ? 2 : 1) : 0;
         if (on !== a.at) a.hop = back || a.at < 0 ? 0 : a.y - y;
@@ -581,7 +583,7 @@ export class Villagers {
       }
       // a soft shadow where they touch the ground, for as long as there is anything of it to see
       const shade = Math.min(1, (BLOB_FAR - f.d) / 25);
-      if (wet || a.up < -0.05 || shade <= 0) continue;
+      if (wet || ground < WATER_Y || a.up < -0.05 || shade <= 0) continue;
       L.compose(v3.set(wx, ground + 0.02, wz), qa.identity(), s3.setScalar(shade * (f.pose ? 0.7 * (f.s ?? 1) : clip === 'sit' || clip === 'warm' || clip.startsWith('bow') || clip.startsWith('vigil') || clip === 'kneel' || clip === 'spent' ? 1.25 : 1)));
       this.blobs.setMatrixAt(n++, L);
     }

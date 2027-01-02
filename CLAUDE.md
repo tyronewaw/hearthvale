@@ -175,7 +175,7 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
               rivalMood (tooltip advice), fixTribes (pre-tribe saves)
   temper.ts   what the Red tribe feels about you (`regard`, `feels`, `envious`), and why each of their homes believes (`win`, `lose`, `capOf`)
   raids.ts    their errands: raiders, guests with food, their elder's talks, and everything that stops a raider (`stepTrip`, `flee`, `feedRaiders`)
-  way.ts      `findWay`: one search over the whole round world, round buildings, rocks and trees, by raft where the sea is wide
+  way.ts      `findWay`: one search over the whole round world, round buildings, rocks and trees, along the dry side of a beach (`shore`), by raft where the sea is wide
   sim.ts      Sim class: tick() = the prototype's update(); commands useTool, build, grab,
               grabTree/Rock, drop, release/landed; events queue (drain() each frame)
 src/render/   three.js only, and it reads sim state
@@ -768,6 +768,8 @@ legacy/       the 2D prototype (design reference; do not edit)
   - Walking: `stride` sets `tx, ty` to the next point *before* `roundabout`, or people turn on the spot beside a boulder for ever. `near` measures progress, not movement. They wade a brook and take a raft where there are 3 tiles of water.
   - **On screen:** the horn badge (`#alarm`) shows for 15 s as they set out and again within 24 tiles of your Hearth (`alarm()`); a click flies there. The Red row and their Hearth's note say how they feel. `redGreets` is how they meet your hand.
   - A torch is carried by every second one home as well, held up over the head, or it reads as a burning hat. Two lights are all there are: more would cost every material in the game.
+    The glow under each of the others is a little cloth laid over the ground (`lay`); a flat card cuts into every slope.
+  - A tile with one corner in the sea is dry to the rules but drawn partly under water: trips keep off it, and nobody is drawn deeper than their thighs (`WADE`).
   - Robots: `RED=rain|gifts|woo|dread FROM=5 RICH=1 npm run balance` (about a minute and a half for 22 days). Rain alone must win nobody; gifts must end the raids.
 - **Our tribe is blue (user's choice).** Villagers wear tribe-blue clothing, from the prototype's `TRIBE` blues (#3f6fc4, #3566b0, #4a7fd6, #2f5ea8) and faded shades of them, under a hide mantle. Jobs show as accents on top of the blue: farmer straw hat, forester green cap, fisher teal hat, builder orange headband and tool, priest white robe trim with a feather headdress. That way the whole tribe reads as one blue people from afar, and jobs are still clear up close. Blue also tints tribe flags and festival bunting. A future rival tribe gets a different colour.
 

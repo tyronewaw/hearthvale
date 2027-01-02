@@ -11,7 +11,7 @@ import { isChild, isGrown, years } from './people';
 import { feels, lose, regard } from './temper';
 import { isWater } from './terrain';
 import { centreX, centreY, doorOf, hearth, homeById, moveTo, rivalHearth, roundabout, sfx, spark, stepOut, storeSpots, toast, voice, HOME_GIRTH, type Ctx } from './village';
-import { findWay } from './way';
+import { findWay, shore } from './way';
 import { DAY, aloft, clamp, idx, tdist, tod, wd, wrap, type Home, type State, type Trip, type Vill } from './world';
 
 const R = BALANCE.rivals, K = R.raid, E = R.envoys, T = R.temper;
@@ -300,7 +300,7 @@ export function stepTrip(c: Ctx, v: Vill, dt: number): boolean {
   // (at your store they come up against whoever stands in front of it first)
   const line = g.why === 'raid' && g.st === 'go' && !g.past && S.vills.some((o) => o.call?.why === 'guard'), ring = g.st === 'home' ? 4.5 : line ? 2.3 : 0.9 + own(v, 7) * 0.5;
   if (last && tdist(v.x, v.y, px, py) < ring) return arrive(c, v, g), true;
-  const ox = wrap(px - Math.sin(a) * g.off), oy = wrap(py + Math.cos(a) * g.off), o = idx(Math.floor(ox), Math.floor(oy)), side = !last && g.leg > 0 && !wet(S, ox, oy) && !c.bmap[o] && !S.tree[o] && !S.rock[o];
+  const ox = wrap(px - Math.sin(a) * g.off), oy = wrap(py + Math.cos(a) * g.off), o = idx(Math.floor(ox), Math.floor(oy)), side = !last && g.leg > 0 && !wet(S, ox, oy) && !shore(S, Math.floor(ox), Math.floor(oy)) && !c.bmap[o] && !S.tree[o] && !S.rock[o];
   stride(c, v, g, side ? ox : px, side ? oy : py, dt);
   return true;
 }

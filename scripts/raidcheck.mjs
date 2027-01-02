@@ -18,6 +18,8 @@ await ev((grow) => {
     look: (x, z, zoom, yaw = 0.7) => { r.still(); r.fx = x; r.fz = z; r.zoom = zoom; r.yaw = yaw; r.tilt = 0; r.apply(); window.__settle(12); },
     px: (x, z, up = 0) => { const wx = r.fx + T.wd(r.fx, x), wz = r.fz + T.wd(r.fz, z), v = r.camera.position.clone().set(wx, hv.groundAt(x, z) + up - hv.bendDrop(wx, wz), wz).project(r.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; },
     out: () => S.vills.filter((v) => v.trip?.why === 'raid'),
+    /** Well away from the store's piles. */
+    clear: (v) => hv.stores().every((s) => Math.hypot(T.wd(s.x, v.x), T.wd(s.y, v.y)) > 3),
     /** One of them with room round them, so the hand cannot take the wrong person. */
     /** Trees close by, which the pointer would find first. */
     woods: (v) => [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => S.tree[((Math.floor(v.y) + j + N) % N) * N + ((Math.floor(v.x) + i + N) % N)])),
@@ -83,7 +85,8 @@ await part('feed', async () => {
   const held = await ev(() => window.__hv.sim().S.held?.k ?? 'nothing');
   const near = "() => T.out().filter((v) => v.trip.st === 'go' && T.ours(window.__hv.sim().S, v.x, v.y) && !T.woods(v))";
   await ev((who) => T.run(() => T.lone(eval(who)()), 900), near);
-  const p = await aim(near);
+  let p = await aim(near);
+  if (!p) { await ev(() => T.raid()); await ev((who) => T.run(() => T.lone(eval(who)()), 2400), near); p = await aim(near); }
   if (!p) return say('Food poured out at a raider\'s feet sends them home content', false, 'none to feed');
   await over(p); await shot('feed');
   await page.mouse.down(); await step(2); await page.mouse.up(); await step(120, 33);
@@ -93,7 +96,8 @@ await part('feed', async () => {
 });
 await part('basket', async () => {
   // (now and then all of them are turned away, or the only ones with full baskets go by way of a wood)
-  const laden = "() => T.out().filter((v) => v.trip.st === 'home' && v.trip.got > 0 && T.ours(window.__hv.sim().S, v.x, v.y) && !T.woods(v))";
+  // (and beside the store it's the piles you point at, not the people)
+  const laden = "() => T.out().filter((v) => v.trip.st === 'home' && v.trip.got > 0 && T.clear(v) && T.ours(window.__hv.sim().S, v.x, v.y) && !T.woods(v))";
   let p = null;
   for (let k = 0; k < 3 && !p; k++) { if (k || !only) await ev(() => T.raid()); await ev((who) => T.run(() => T.lone(eval(who)()), 1500), laden); p = await aim(laden); }
   if (!p) return say('They get away with some of your food', false, 'never');

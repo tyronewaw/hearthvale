@@ -18,12 +18,16 @@ const steep = (S: State, t: number, x: number, y: number): number => {
   const a = S.h[t]!, b = S.h[idx(x + 1, y)]!, c = S.h[idx(x, y + 1)]!, d = S.h[idx(x + 1, y + 1)]!;
   return Math.max(a, b, c, d) - Math.min(a, b, c, d);
 };
+/** The water's edge: a tile that is part sea, where the ground is too low to walk on dry. */
+export function shore(S: State, x: number, y: number): boolean {
+  return !(S.h[idx(x, y)]! && S.h[idx(x + 1, y)]! && S.h[idx(x, y + 1)]! && S.h[idx(x + 1, y + 1)]!);
+}
 /** What it costs to cross a tile on foot (nothing at all goes through a building). */
 function toll(c: Ctx, x: number, y: number): number {
   const S = c.S, t = idx(x, y);
   if (c.bmap[t]) return Infinity;
   if (isWater(S, x, y)) return SEA;
-  return (c.net.dist[t]! < 0.5 ? ROAD_COST : 1) + steep(S, t, x, y) * 0.6 + (S.tree[t] ? 1.4 : 0) + (S.rock[t] ? 3 : 0);
+  return (c.net.dist[t]! < 0.5 ? ROAD_COST : 1) + steep(S, t, x, y) * 0.6 + (S.tree[t] ? 1.4 : 0) + (S.rock[t] ? 3 : 0) + (shore(S, x, y) ? 1.5 : 0);
 }
 
 /** Whether people could go straight from one point to another: no building, boulder or tree in the way, and dry (or wet) all along. */
@@ -31,7 +35,7 @@ export function straight(c: Ctx, a: readonly [number, number], b: readonly [numb
   const dx = wd(a[0], b[0]), dy = wd(a[1], b[1]), n = Math.ceil(Math.hypot(dx, dy) * 3), wet = isWater(c.S, Math.floor(wrap(a[0] + dx / 2)), Math.floor(wrap(a[1] + dy / 2)));
   for (let i = 0; i <= n; i++) {
     const x = Math.floor(wrap(a[0] + (dx * i) / n)), y = Math.floor(wrap(a[1] + (dy * i) / n)), t = idx(x, y);
-    if (c.bmap[t] || c.S.rock[t] || c.S.tree[t] || isWater(c.S, x, y) !== wet || (!wet && steep(c.S, t, x, y) > 1)) return false;
+    if (c.bmap[t] || c.S.rock[t] || c.S.tree[t] || isWater(c.S, x, y) !== wet || (!wet && (steep(c.S, t, x, y) > 1 || shore(c.S, x, y)))) return false;
   }
   return true;
 }

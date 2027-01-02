@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from './sim';
-import { isWater } from './terrain';
+import { hAt, isWater } from './terrain';
 import { hearth, rivalHearth, centreX, centreY } from './village';
 import { findWay, straight } from './way';
 import { N, idx, tdist } from './world';
@@ -33,6 +33,26 @@ describe('the way of an army', () => {
     expect(wet(findWay(c, [50.5, 64.5], [75.5, 64.5])!)).toBe(0);
     for (let y = 0; y < N; y++) for (let x = 60; x <= 64; x++) S.h[idx(x, y)] = S.h[idx(x + 60, y)] = 0;
     expect(wet(findWay(c, [50.5, 64.5], [75.5, 64.5])!)).toBeGreaterThan(0);
+  });
+  it('follows a bay along the beach, not through the water at its edge', () => {
+    const c = flat(), H = c.S.h.fill(1);
+    // a shore that wanders, one step up from the sea
+    const edge = (x: number) => 50 + Math.round(Math.sin(x / 2.5) * 2.4);
+    for (let x = 20; x < 100; x++) for (let y = edge(x); y < 70; y++) H[idx(x, y)] = 0;
+    const w = findWay(c, [30.5, 46.5], [90.5, 46.5])!, v = findWay(c, [30.5, 52.5], [90.5, 52.5])!;
+    for (const way of [w, v]) {
+      let low = 0, all = 0;
+      for (const [i, p] of way.slice(1).entries()) {
+        const q = way[i]!, d = tdist(...q, ...p), n = Math.ceil(d * 4);
+        for (let k = 0; k <= n; k++) {
+          const x = q[0] + ((p[0] - q[0]) * k) / n, y = q[1] + ((p[1] - q[1]) * k) / n;
+          if (isWater(c.S, Math.floor(x), Math.floor(y))) continue;
+          all++;
+          low += +(hAt(c.S, x, y) < 0.35);
+        }
+      }
+      expect(low / all).toBeLessThan(0.03);
+    }
   });
   it('never leads through a home, though it may end at one', () => {
     const c = flat();
