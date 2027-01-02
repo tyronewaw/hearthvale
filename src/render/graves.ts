@@ -1,8 +1,10 @@
-import { BufferAttribute, Color, InstancedMesh, Matrix4, Quaternion, Vector3, type BufferGeometry, type Scene } from 'three';
+import { BufferAttribute, Color, InstancedMesh, Matrix4, Quaternion, Vector3, type BufferGeometry, type PerspectiveCamera, type Ray, type Scene } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { better, meets, type Meet } from '../input/picking';
 import { BALANCE } from '../sim/balance';
 import { hash2, Rng } from '../sim/rng';
-import { tdist, wd, type Grave, type State } from '../sim/world';
+import { wd, type Grave, type State } from '../sim/world';
+import { bendDrop } from './bend';
 import { ballOf, Casters, sent, sight } from './casters';
 import { flowerGeo, foliageMaterials } from './foliage';
 import { bentDepth } from './materials';
@@ -36,6 +38,14 @@ function cairn(far = false): BufferGeometry {
   return g;
 }
 
+const GOLDS = ['#ffcf3a', '#ffb02e', '#f58a3c'].map((c) => new Color(c));
+
+/** Where a grave is drawn: which way it is turned, and how far it has sunk back into the grass. */
+export function graveAt(S: State, g: Grave, fx: number, fz: number): { x: number; z: number; turn: number; sink: number } {
+  const age = Math.max(0, S.t - g.t);
+  return { x: fx + wd(fx, g.x), z: fz + wd(fz, g.y), turn: (((hash2(g.id, 41) % 100) / 100) - 0.5) * 0.35, sink: Math.max(0, (age - BALANCE.graveSeconds + 60) / 60) * 0.34 };
+}
+
 /** Where the old lie: a cairn for each, with flowers while the family still come. */
 export class Graves {
   /** Close by, and further off. */
@@ -47,7 +57,7 @@ export class Graves {
     const M = foliageMaterials(), far = cairn(true);
     this.stones = [new InstancedMesh(cairn(), M.rock, SHOWN), new InstancedMesh(far, M.rock, SHOWN)];
     this.cast = new Casters(scene, far, far, SHOWN, bentDepth);
-    this.flowers = new InstancedMesh(flowerGeo(), M.flower, SHOWN * 6);
+    this.flowers = new InstancedMesh(flowerGeo(), M.flower, SHOWN * 14);
     this.flowers.setColorAt(0, PETALS[0]![0]!);
     for (const m of [...this.stones, this.flowers]) {
       m.frustumCulled = false;
@@ -64,12 +74,12 @@ export class Graves {
     for (const g of S.graves) {
       const dx = wd(fx, g.x), dz = wd(fz, g.y);
       if (dx * dx + dz * dz > near * near) continue;
-      const h = hash2(g.id, 41), age = Math.max(0, S.t - g.t), turn = ((h % 100) / 100 - 0.5) * 0.35, y = surfaceY(S, g.x, g.y);
+      const h = hash2(g.id, 41), age = Math.max(0, S.t - g.t), P = graveAt(S, g, fx, fz), y = surfaceY(S, g.x, g.y);
       const x = fx + dx, z = fz + dz, slices = sight.shades(x, y + ball.y, z, ball.r), seen = sight.sees(x, y + ball.y, z, ball.r);
       if (!seen && !slices) continue;
       // laid stone by stone as the family leave, and at the very end it sinks back into the grass
-      const up = Math.min(1, 0.25 + age / 4), sink = Math.max(0, (age - BALANCE.graveSeconds + 60) / 60);
-      m4.compose(v3.set(fx + dx, y - sink * 0.34 - (1 - up) * 0.2, fz + dz), q4.setFromAxisAngle(Y, turn), s3.setScalar(0.92 + ((h >>> 8) % 20) / 100));
+      const up = Math.min(1, 0.25 + age / 4);
+      m4.compose(v3.set(fx + dx, y - P.sink - (1 - up) * 0.2, fz + dz), q4.setFromAxisAngle(Y, P.turn), s3.setScalar(0.92 + ((h >>> 8) % 20) / 100));
       this.cast.add(m4, slices);
       if (!seen) continue;
       const l = Math.hypot(x - sight.eye.x, y - sight.eye.y, z - sight.eye.z) < NEAR ? 0 : 1;
@@ -81,6 +91,16 @@ export class Graves {
           this.flowers.setMatrixAt(f, m4.compose(v3.set(fx + dx + px, y + 0.01, fz + dz + pz), q4.setFromAxisAngle(Y, a % 7), s3.set(1, wilt, 1).multiplyScalar(Math.min(1, age / 6) * (0.8 + (a % 5) * 0.08))));
           this.flowers.setColorAt(f++, PETALS[g.tribe]![(a >>> 4) % 3]!);
         }
+      // under the lantern of a wish you made come true, gold ones that never wilt
+      if (dist < 34 && g.wish?.got === 'kept') {
+        const side = g.id % 2 ? 1 : -1, c = Math.cos(P.turn), s = Math.sin(P.turn);
+        for (let i = 0; i < 8; i++) {
+          const a = hash2(g.id * 11 + i, 17), ox = (0.12 + ((a % 97) / 97) * 0.17) * side, oz = -0.14 + (((a >>> 8) % 89) / 89) * 0.22;
+          const px = ox * c + oz * s, pz = oz * c - ox * s;
+          this.flowers.setMatrixAt(f, m4.compose(v3.set(fx + dx + px, surfaceY(S, g.x + px, g.y + pz) - P.sink, fz + dz + pz), q4.setFromAxisAngle(Y, a % 7), s3.setScalar(Math.min(1, age / 6) * (0.75 + ((a >>> 3) % 5) * 0.1))));
+          this.flowers.setColorAt(f++, GOLDS[(a >>> 4) % 3]!);
+        }
+      }
     }
     this.cast.flush();
     for (const [m, k] of [[this.stones[0], n[0]!], [this.stones[1], n[1]!], [this.flowers, f]] as const) {
@@ -91,5 +111,13 @@ export class Graves {
   }
 }
 
-/** The grave lying at a spot on the ground, if any. */
-export const graveAt = (S: State, x: number, y: number): Grave | null => S.graves.find((g) => tdist(g.x, g.y, x, y) < 0.36) ?? null;
+/** The grave under the pointer: its stone as it is drawn, not only the ground it stands on (the view rests on `fx`, `fz`; the ray meets the land after `end`). */
+export function graveUnder(S: State, ray: Ray, cam: PerspectiveCamera, fx: number, fz: number, end = Infinity): Grave | null {
+  let best: Grave | null = null, at: Meet | null = null;
+  for (const g of S.graves) {
+    const x = fx + wd(fx, g.x), z = fz + wd(fz, g.y), y = surfaceY(S, g.x, g.y) - bendDrop(x, z);
+    const m = meets(ray, cam, x, y, y + 0.16, z, 0.24, 0.008);
+    if (m && m.t < end + 0.5 && (!at || better(m, at))) [best, at] = [g, m];
+  }
+  return best;
+}

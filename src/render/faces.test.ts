@@ -42,6 +42,9 @@ describe('how somebody walks', () => {
     expect(share(-0.4, 'creep')).toBeGreaterThan(60);
     expect(share(0.95, 'creep') + share(-0.95, 'glad')).toBe(0);
   });
+  it('is a creep for everybody in the shadow of a Spike, however they feel about you', () => {
+    for (const soul of [-0.5, 0, 0.9]) for (let i = 0; i < 10; i++) expect(gait(soul, i / 10, true)).toBe('creep');
+  });
 });
 
 describe('the birds over a village', () => {

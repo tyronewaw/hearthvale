@@ -381,6 +381,30 @@ function unpack(buf: ArrayBuffer, scale = 0, id = 0, bones?: number[]): Model {
   return { levels, morph, morphs: { x: k, y: scale, z: h } };
 }
 
+/** The baby in its mother's arms lies against her breast; lifted, the same model sits up between her hands, its face to you, in a shawl as pale as it was woven (in her own blue it read as a hat). */
+function held(buf: ArrayBuffer): ArrayBuffer {
+  const out = buf.slice(0), D = new DataView(out);
+  let at = 4;
+  for (let l = D.getUint32(0, true); l > 0; l--) {
+    const nv = D.getUint32(at, true), ni = D.getUint32(at + 4, true), mapped = D.getUint32(at + 8, true), pos = new Int16Array(out, at + 12, nv * 4), nor = new Int8Array(out, at + 12 + nv * 8, nv * 4), tone = new Uint8Array(out, at + 12 + nv * 12, nv * 4), r = Math.SQRT1_2;
+    // (its head lies towards +x, its face up and out)
+    const sit = (A: Int16Array | Int8Array, i: number, x: number, y: number, z: number, k: number) => {
+      const a = A[i]! - x, b = A[i + 1]! - y, c = A[i + 2]! - z;
+      A[i] = Math.round((c - b) * r * k);
+      A[i + 1] = Math.round(a * k);
+      A[i + 2] = Math.round((b + c) * r * k);
+    };
+    for (let i = 0; i < nv; i++) {
+      sit(pos, i * 4, 0.05 * 24000, -0.012 * 24000, 0.135 * 24000, 1.12);
+      sit(nor, i * 4, 0, 0, 0, 1);
+      if ((pos[i * 4 + 3]! & 7) === 2) tone[i * 4 + 3] = tone[i * 4 + 3]! * 0.12;
+      pos[i * 4 + 3] = (pos[i * 4 + 3]! & 7) | 8; // (held, not worn on the breast)
+    }
+    at += 12 + nv * 24 + (mapped ? nv * 4 : 0) + (ni + (ni % 2)) * 2;
+  }
+  return out;
+}
+
 /** A picture whose see-through channel carries a number of its own, so it mustn't be multiplied in. */
 async function picture(name: string, colour: boolean): Promise<Texture> {
   const blob = await (await fetch(SKIN[`../assets/folk/${name}.webp`]!)).blob(), t = new Texture(await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
@@ -476,7 +500,7 @@ export interface Look {
 }
 
 /** Things worn on the head, held or carried (scripts/creatures/gear.py), and where each belongs. */
-export const GEAR = ['strawhat', 'cap', 'reedhat', 'headband', 'headdress', 'hoe', 'axe', 'rod', 'mallet', 'staff', 'planks', 'baby', 'basket', 'sheaf', 'sickle', 'crown'] as const;
+export const GEAR = ['strawhat', 'cap', 'reedhat', 'headband', 'headdress', 'hoe', 'axe', 'rod', 'mallet', 'staff', 'planks', 'baby', 'basket', 'sheaf', 'sickle', 'crown', 'lifted'] as const;
 export const gearId = (g: (typeof GEAR)[number]): number => GEAR.indexOf(g);
 /** Added to a tool's number while it is slung across the back. */
 export const SLUNG = 64;
@@ -506,9 +530,9 @@ export class Folk {
     const get = async (n: string) => (await fetch(BINS[`../assets/folk/${n}.bin`]!)).arrayBuffer();
     const rigs = BODIES.map((b) => RIGS[`../assets/folk/${b}.rig.json`]!);
     const [bodies, gear, maps, bumps, fars] = await Promise.all([
-      Promise.all(BODIES.map(get)), Promise.all(GEAR.map(get)), Promise.all(BODIES.map((b) => picture(b, true))), Promise.all(BODIES.map((b) => picture(b + '-n', false))), Promise.all(BODIES.map((b) => picture(b + '-far', true))),
+      Promise.all(BODIES.map(get)), Promise.all(GEAR.map((g) => get(g === 'lifted' ? 'baby' : g))), Promise.all(BODIES.map((b) => picture(b, true))), Promise.all(BODIES.map((b) => picture(b + '-n', false))), Promise.all(BODIES.map((b) => picture(b + '-far', true))),
     ]);
-    return new Folk(scene, rigs, bodies.map((b, i) => unpack(b, rigs[i]!.morph)), gear.map((b, i) => unpack(b, 0, i, ['head', 'tool', 'clavR', 'chest'].map((n) => (n === 'tool' ? rigs[0]!.bones.length : rigs[0]!.bones.findIndex((q) => q[0] === n))))), maps, bumps, fars, caps, shadows);
+    return new Folk(scene, rigs, bodies.map((b, i) => unpack(b, rigs[i]!.morph)), gear.map((b, i) => unpack(i === gearId('lifted') ? held(b) : b, 0, i, ['head', 'tool', 'clavR', 'chest'].map((n) => (n === 'tool' ? rigs[0]!.bones.length : rigs[0]!.bones.findIndex((q) => q[0] === n))))), maps, bumps, fars, caps, shadows);
   }
 
   private constructor(scene: Scene, files: RigFile[], bodies: Model[], gear: Model[], maps: Texture[], bumps: Texture[], fars: Texture[], caps: number[], shadows: boolean) {

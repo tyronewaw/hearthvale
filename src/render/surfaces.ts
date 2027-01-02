@@ -139,9 +139,26 @@ const CUT_VERTEX = 'varying float vCut;';
 
 /** What has come up round our Hearth by itself, -1 (all the glass a cruel god gets) to 1 (all the water of a kind one): `bloom` in sim/nature.ts, a little behind. */
 export const uBloom = { value: 0 };
+/** Which side our god's gifts are on, eased: above nothing the Baths are full, and below it the Pit is open. */
+export const uGift = { value: 0 };
+/** A Pit that has just been fed flares up: 1 at once, and back to 0 in a second or two. */
+export const uGulp = { value: 0 };
+/** Those right in the water of the Baths nearest the eye: where (x, z), and how much of them is under (0 to 1). */
+export const uWade = { value: Array.from({ length: 6 }, () => new Vector3()) };
 /** Parts made with `Model.growing` (scripts/buildings/carpentry.py) lie under the ground until their time, and only at a Hearth of ours. */
-const SPROUT_PARS = 'attribute float grow;\nuniform float uBloom;', SPROUT = /* glsl */ `
-if (grow != 0.0) {
+const SPROUT_PARS = 'attribute float grow;\nuniform float uBloom, uGift;', SPROUT = /* glsl */ `
+if (grow < -0.975) {
+  // what hangs from the crane over the Pit, once the crane stands
+#ifdef USE_INSTANCING_COLOR
+  float up = floor(instanceColor.r * 0.5);
+  if (up > 0.5 && up < 106.0) transformed = vec3(0.0, -1.0, 0.0);
+#endif
+} else if (grow < -0.9 || (grow > 0.96 && grow < 0.98)) {
+  // the lid of the Pit, there unless its god is cruel, and the water of the Baths, there while theirs is kind
+  float here = grow < 0.0 ? smoothstep(-0.9, -0.1, uGift) : smoothstep(0.1, 0.9, uGift);
+  if (here <= 0.0) transformed = vec3(0.0, -1.0, 0.0);
+  else if (grow > 0.0) transformed.y -= (1.0 - here) * 0.10;
+} else if (grow != 0.0) {
   bool away = grow > 0.97; // (what makes way for the spring)
   float due = away ? 1.0 : 0.0;
 #ifdef USE_INSTANCING_COLOR
@@ -154,6 +171,7 @@ if (grow != 0.0) {
 /** The shadow of something still being built stops where the building does (see `builtTo` in buildings.ts). */
 export const builtDepth = extendShader(bent(new MeshDepthMaterial()), 'built', (sh) => {
   sh.uniforms.uBloom = uBloom;
+  sh.uniforms.uGift = uGift;
   sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${CUT_VERTEX}\n${SPROUT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>${SPROUT}
 vCut = -9.0;
 #ifdef USE_INSTANCING_COLOR
@@ -167,7 +185,8 @@ vCut = -9.0;
 const GROWN_GLSL = /* glsl */ `
 uniform sampler2D uNoise;
 uniform vec3 uSkyTop, uSkyRim, uSun, uSunCol;
-uniform float uBloom;
+uniform float uBloom, uGift, uGulp;
+uniform vec3 uWade[6];
 // the sky as still water or glass gives it back: rim, zenith and the sun's own blink
 vec3 grownSky(vec3 r, float tight) {
   return mix(uSkyRim, uSkyTop, smoothstep(0.0, 0.65, r.y)) * smoothstep(-0.5, 0.05, r.y) + uSunCol * min(pow(max(dot(r, uSun), 0.0), tight), 1.0) * step(0.0, uSun.y) * 1.3;
@@ -190,8 +209,50 @@ void grownMoss(vec2 p, inout vec3 col) {
   float shade = max(col.g, 0.0) / 0.52;
   col = mix(vec3(0.050, 0.085, 0.014), vec3(0.235, 0.330, 0.058), smoothstep(0.30, 0.72, fine * 0.65 + tuft * 0.45)) * mix(vec3(0.74, 0.66, 0.60), vec3(1.0), smoothstep(0.0, 0.16, up)) * shade;
 }
+// which way the eye is, in the model's own frame (p are its x and z, and how they run across the picture says how it is turned)
+vec3 ownEye(vec2 p, vec3 at, vec3 toEye) {
+  vec3 wx = (vec4(dFdx(at), 0.0) * viewMatrix).xyz, wy = (vec4(dFdy(at), 0.0) * viewMatrix).xyz;
+  vec2 px = dFdx(p), py = dFdy(p), turn = vec2(dot(px, wx.xz), px.x * wx.z - px.y * wx.x) + vec2(dot(py, wy.xz), py.x * wy.z - py.y * wy.x);
+  turn /= max(length(turn), 1e-9);
+  return vec3(turn.x * toEye.x + turn.y * toEye.z, toEye.y, turn.x * toEye.z - turn.y * toEye.x);
+}
+// a round of still water R across its half, lit from under by its own pale floor: a Well's, where drops fall, and the Baths', which breathe
+float basinRipple(vec2 p, float drops) {
+  float h = (texture2D(uNoise, p * 0.9 + uTimeC * vec2(0.024, 0.015)).r + texture2D(uNoise, p.yx * 1.6 - uTimeC * vec2(0.031, 0.019)).g - 1.0) * 0.0035;
+  for (int i = 0; i < 2; i++) {
+    float t = uTimeC * 0.31 + float(i) * 0.5, n = floor(t), f = t - n, d = distance(p, (fract(sin(vec2(n + 3.1, n * 1.7 + float(i))) * 437.58) - 0.5) * drops);
+    h += sin(clamp((d - f * 0.42) * 60.0, -6.283, 6.283)) * 0.0045 * (1.0 - f) * smoothstep(0.0, 0.1, f);
+  }
+  return h;
+}
+void basin(vec2 p, float R, vec3 at, vec3 toEye, inout vec3 col, inout vec3 glow) {
+  const float e = 0.01;
+  float h = basinRipple(p, R), px = length(fwidth(p)), shore = R - length(p), deep = smoothstep(0.0, R * 0.55, shore);
+  vec2 slope = vec2(basinRipple(p + vec2(e, 0.0), R) - h, basinRipple(p + vec2(0.0, e), R) - h) / e * smoothstep(0.05, 0.008, px);
+  bool well = R < 0.5;
+  // rings run out from whoever stands in it
+  vec2 here = (cameraPosition - toEye * length(at)).xz;
+  float ring = 0.0;
+  if (!well) for (int i = 0; i < 6; i++) if (uWade[i].z > 0.0) {
+    vec2 o = here - uWade[i].xy;
+    float d = length(o), w = sin(clamp(d * 52.0 - uTimeC * 4.2, -1e4, 1e4)) * exp(-max(d - 0.08, 0.0) * 8.0) * uWade[i].z;
+    ring += smoothstep(0.35, 1.0, w * 1.3) * 0.30 + smoothstep(0.100, 0.075, d + 0.012 * sin(atan(o.y, o.x + 1e-5) * 5.0 + uTimeC)) * 0.35 * uWade[i].z;
+  }
+  col = well ? mix(vec3(0.15, 0.36, 0.30), vec3(0.030, 0.17, 0.175), deep) : mix(vec3(0.36, 0.66, 0.56), vec3(0.10, 0.46, 0.44), deep);
+  float net = 1.0 - abs(texture2D(uNoise, p * 1.3 + slope * 0.12 + uTimeC * 0.022).r - texture2D(uNoise, p.yx * 1.3 - uTimeC * 0.018 + 0.3).r) * 5.5;
+  col += vec3(0.16, 0.24, 0.19) * pow(max(net, 0.0), 3.0) * (0.4 + 0.6 * (1.0 - deep)) * (well ? 0.35 : 1.0);
+  float lace = smoothstep(0.022, 0.0, shore + (texture2D(uNoise, p * 2.1 + uTimeC * 0.014).g - 0.5) * 0.05);
+  col = mix(col, vec3(0.90, 0.97, 0.95), min(lace * 0.35 + ring * 0.6, 0.8));
+  vec3 wn = normalize(vec3(-slope.x, 1.0, -slope.y));
+  float fres = 0.03 + 0.97 * pow(max(1.0 - max(dot(wn, toEye), 0.0), 0.0), 4.0);
+  glow = grownSky(reflect(-toEye, wn), 240.0) * fres;
+  glow += col * (1.0 - fres) * (0.16 + 0.10 * deep) * (1.0 - uLit); // the light that gets into it from all round, under a roof too
+  col *= 1.0 - fres * 0.8;
+  glow += vec3(0.03, 0.34, 0.30) * uLit * (0.30 + 0.5 * (1.0 - deep) + 0.6 * pow(max(net, 0.0), 3.0) + ring * 0.7) * (well ? 0.16 : 1.0); // never quite dark
+}
 void grownWater(vec2 p, vec3 at, inout vec3 col, inout vec3 glow) {
   vec3 toEye = normalize((vec4(-at, 0.0) * viewMatrix).xyz);
+  if (p.x < -4.0) { bool baths = p.x < -12.0; basin(p + vec2(baths ? 16.0 : 8.0, 0.0), baths ? 0.74 : 0.29, at, toEye, col, glow); return; }
   if (p.x > 12.0) { grownMoss(p, col); return; }
   if (p.x > 3.0) {
     // falling: a clear thread, streaked white as it goes
@@ -261,22 +322,66 @@ vec2 grownVeins(vec2 p, float w) {
   // (from afar a crack is thinner than a pixel, and only the heat of it is left)
   return vec2(smoothstep(wide + soft, wide - soft * 0.5, d) * smoothstep(0.0, 0.25, open) * smoothstep(5.0, 1.2, soft / max(wide, 1e-3)), exp(-d * 9.0) * open);
 }
+// the Pit itself: there is no hole in the ground, so the eye's ray is followed down one
+void hole(vec2 p, vec3 at, inout vec3 col, inout vec3 glow) {
+  const float R = 0.60, D = 1.5;
+  vec3 toEye = normalize((vec4(-at, 0.0) * viewMatrix).xyz), e = ownEye(p, at, toEye);
+  float y = max(e.y, 0.04);
+  vec2 run = -e.xz / y; // how far across it goes for each step down
+  float a = dot(run, run) + 1e-6, b = dot(p, run), c = min(dot(p, p) - R * R, 0.0), down = (-b + sqrt(max(b * b - a * c, 0.0))) / a;
+  vec2 q = p + run * min(down, D);
+  float deep = clamp(down / D, 0.0, 1.0), open = smoothstep(0.1, 0.8, -uGift), beat = 0.85 + 0.15 * sin(uTimeC * 1.1) * sin(uTimeC * 0.37 + 1.0) + 1.5 * uGulp;
+  vec3 ember = vec3(1.0, 0.27, 0.03), heart = vec3(1.25, 0.66, 0.18);
+  if (down < D) {
+    // its wall: ragged rock that catches the glow from below, with veins in it
+    vec2 w = vec2(atan(q.x, q.y) * 1.3, down * 1.6);
+    float rough = texture2D(uNoise, w * vec2(0.55, 0.8)).r * 0.6 + texture2D(uNoise, w * vec2(1.7, 2.1) + 0.3).g * 0.4;
+    vec2 v = grownVeins(w * vec2(3.0, 2.2), 0.03);
+    // (ledges run round it, closer and closer together the further down they are)
+    float step_ = down * 5.2 + (texture2D(uNoise, w * vec2(0.9, 0.12) + 0.6).g - 0.5) * 0.9, ledge = fract(step_), lip = smoothstep(0.0, 0.06, ledge) * smoothstep(0.26, 0.08, ledge), under = smoothstep(0.55, 1.0, ledge);
+    col = mix(vec3(0.085, 0.064, 0.052), vec3(0.003, 0.002, 0.002), smoothstep(0.0, 0.30, deep)) * (0.2 + 1.4 * rough) * (0.55 + 1.1 * lip);
+    glow = ember * (pow(deep, 2.3) * (0.10 + 1.6 * rough) * (0.45 + 1.3 * under + 0.9 * lip) * 1.55 + (v.x * 0.8 + v.y * 0.05) * smoothstep(0.30, 0.85, deep)) * beat * open;
+  } else {
+    float flow = texture2D(uNoise, q * 0.8 + uTimeC * vec2(0.010, 0.014)).r * 0.55 + texture2D(uNoise, q.yx * 1.9 - uTimeC * 0.017).g * 0.45;
+    float crust = smoothstep(0.44, 0.60, flow);
+    col = vec3(0.02, 0.012, 0.010);
+    glow = mix(heart, ember * 0.35, crust) * beat * open * 0.95;
+  }
+  col *= mix(0.25, 1.0, open);
+}
 void grownGlass(vec2 p, vec3 at, inout vec3 col, inout vec3 glow) {
+  if (p.x < -29.5) { hole(p + vec2(31.0, 0.0), at, col, glow); return; }
+  // (a Spike, and the teeth round the Pit, have a heat of their own, and their own round of scorched ground)
+  bool own = p.x < -2.0;
+  float wide = 0.50;
+  if (own) {
+    p.x += 28.0;
+    if (p.x > 18.0 && p.y > 5.0) { p.y -= 10.0; wide = 1.06; }
+  }
+  if (own && p.x < -0.4) { // the eyes of the face on a Spike, that follow nobody and never shut
+    float burn = 0.85 + 0.15 * sin(uTimeC * 2.1) * sin(uTimeC * 0.73);
+    glow = mix(vec3(1.0, 0.34, 0.05), vec3(1.30, 0.80, 0.30), 0.35) * 0.66 * burn;
+    return;
+  }
   float beat = 0.82 + 0.18 * sin(uTimeC * 1.3 + p.x * 7.0 + p.y * 5.0);
   vec3 ember = vec3(1.0, 0.30, 0.035), heart = vec3(1.35, 0.72, 0.20);
-  float woken = smoothstep(0.06, 0.45, -uBloom); // it is black and cold at first
+  float woken = own ? 1.0 : smoothstep(0.06, 0.45, -uBloom); // it is black and cold at first
   if (p.x > 10.0) {
     // charred stone, and the scorched ground between
     bool ground = p.x > 18.0;
     // the scorch creeps outwards from the fire
-    if (ground && length(p - vec2(21.5, 0.40)) + (texture2D(uNoise, p * 0.8).r - 0.5) * 0.5 > -uBloom * 3.2) discard;
+    float left = (own ? wide : -uBloom * 3.2) - length(p - vec2(21.5, 0.40)) - (texture2D(uNoise, p * 0.8).r - 0.5) * (own ? 0.34 : 0.5) - (own ? (texture2D(uNoise, p * 3.1 + 0.2).g - 0.5) * 0.16 : 0.0);
+    if (ground && left < 0.0) discard;
     vec2 v = grownVeins(p * (ground ? 3.1 : 3.6), ground ? 0.024 : 0.021);
     float ash = texture2D(uNoise, p * 1.3).g;
     col *= 0.45 + 1.1 * ash;
     // grey ash has drifted over it in places
     col = mix(col, vec3(0.115, 0.100, 0.092), smoothstep(0.52, 0.70, texture2D(uNoise, p * 0.55 + 0.7).r) * (ground ? 0.6 : 0.35));
     col = mix(col, vec3(0.012, 0.009, 0.008), v.x);
-    glow = (mix(ember, heart, v.x * 0.22) * v.x * 0.95 + ember * v.y * 0.09) * beat * woken;
+    // (at its edge it thins out into the beaten earth)
+    float burnt = own && ground ? smoothstep(0.0, 0.15, left) : 1.0;
+    col = mix(vec3(0.150, 0.088, 0.046) * (0.7 + 0.6 * ash), col, burnt);
+    glow = (mix(ember, heart, v.x * 0.22) * v.x * 0.95 + ember * v.y * 0.09) * beat * woken * burnt;
     return;
   }
   vec3 n = normalize(cross(dFdx(at), dFdy(at))), wn = normalize((vec4(n, 0.0) * viewMatrix).xyz), toEye = normalize((vec4(-at, 0.0) * viewMatrix).xyz);
@@ -289,12 +394,13 @@ void grownGlass(vec2 p, vec3 at, inout vec3 col, inout vec3 glow) {
   // violet where the light gets a little way in, at the thin edges
   col = mix(col, vec3(0.060, 0.052, 0.070), pow(max(1.0 - facing, 0.0), 2.0) * 0.8);
   float low = smoothstep(0.85, 0.10, fract(p.y / 4.0) * 4.0 - 0.5 + (shell - 0.5) * 0.7); // hot at its root, cold at its tip
+  if (own) low = max(low, 0.72);
   // its edges are where the light catches: hard, thin and pale
-  float across = fract(p.x), rim = min(across, 1.0 - across), edge = smoothstep(max(0.055, fwidth(p.x) * 0.9), 0.0, rim);
+  float across = fract(p.x), rim = min(across, 1.0 - across), edge = smoothstep(max(0.02 + 0.07 * shell, fwidth(p.x) * 0.9), 0.0, rim) * (own ? 0.15 + 0.85 * smoothstep(0.44, 0.62, texture2D(uNoise, vec2(floor(p.x + 0.5) * 0.37, p.y * 0.55)).r) : 1.0);
   glow *= vec3(1.08, 1.0, 0.86);
   col *= vec3(1.05, 1.0, 0.80);
   glow += (vec3(0.045, 0.043, 0.040) + (dot(uSunCol, vec3(0.10)) * vec3(1.0, 0.95, 0.86) * smoothstep(0.0, 0.9, dot(wn, uSun)) + dot(uSkyTop, vec3(0.16))) * smoothstep(0.40, 0.66, shell)) * edge * smoothstep(0.6, 0.2, fwidth(p.x));
-  vec2 v = grownVeins(vec2(p.x * 0.72, p.y * 2.6), 0.034);
+  vec2 v = own ? grownVeins(vec2(p.x * 0.62, p.y * 2.3), 0.013) : grownVeins(vec2(p.x * 0.72, p.y * 2.6), 0.034);
   glow += (mix(ember, heart, v.x * 0.26) * v.x * 1.05 + ember * v.y * 0.13) * beat * low * woken;
 }`;
 
@@ -308,7 +414,7 @@ export function surfaced<T extends Material>(m: T, tribe = false): T {
     sh.uniforms.uTimeC = groundUniforms.uTime;
     sh.uniforms.uSurf = uSurf;
     sh.uniforms.uLit = uLit;
-    if (tribe) Object.assign(sh.uniforms, { uBloom, uNoise: groundUniforms.uNoise, uSkyTop: skyUniforms.uTop, uSkyRim: skyUniforms.uHorizon, uSun: skyUniforms.uSun, uSunCol: skyUniforms.uSunCol });
+    if (tribe) Object.assign(sh.uniforms, { uBloom, uGift, uGulp, uWade, uNoise: groundUniforms.uNoise, uSkyTop: skyUniforms.uTop, uSkyRim: skyUniforms.uHorizon, uSun: skyUniforms.uSun, uSunCol: skyUniforms.uSunCol });
     sh.uniforms.uLand = groundUniforms.uLand;
     sh.uniforms.uCursor = markUniforms.uCursor;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
@@ -450,6 +556,12 @@ ${tribe ? `    // under a well loved one the walls are freshly limewashed, the p
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(petal, vec3(0.88, 0.55, 0.06), smoothstep(0.09 + soft, 0.07, r)), here * smoothstep(wide + soft, wide - soft, r) * min(1.0, 0.35 / soft));
       }
     }` : ''}
+    if (k == 4 && vSurfUv.x > 25.0) {
+      // the wall behind the Baths, in the light of its four lanterns (baths() in comforts.py)
+      vec4 off = (vec4(-1.16, -0.28, 0.34, 1.18) + 28.0 - vSurfUv.x) * 1.7, near = exp(-(off * off + (vSurfUv.y - 0.74) * (vSurfUv.y - 0.74) * 3.4) * 4.0);
+      float flick = 0.94 + 0.06 * sin(uTimeC * 6.1 + vHouse * 40.0) * sin(uTimeC * 2.3);
+      surfGlow += diffuseColor.rgb * vec3(1.0, 0.50, 0.17) * (0.06 + 0.85 * min(1.0, dot(near, vec4(1.0)))) * uLit * flick;
+    }
     // under a feared god everything is sooty and faded, worst down by the ground; what is about to fall is lit red
     float soot = clamp(-vSoul.x * 1.25 - 0.1, 0.0, 1.0);
     diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.32, 0.5, 0.18)) * vec3(0.66, 0.60, 0.57), soot * (k == 5 || k == 6 ? 0.62 : 0.42));

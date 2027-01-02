@@ -219,7 +219,8 @@ export function stepCall(c: Ctx, v: Vill, dt: number): void {
   [v.tx, v.ty] = [e.x, e.y];
   if (!moveTo(c, v, dt, (years(S, v) >= 60 ? 0.75 : isChild(S, v) ? 1.4 : 1.2) * (night ? 0.8 : 1), false)) return;
   v.mv = false;
-  const H = e.why === 'fire' ? hearth(S) : null, at = H ? [centreX(H), centreY(H)] : c.handGround;
+  if (e.why === 'kin') v.st = 'sit';
+  const H = e.why === 'fire' ? hearth(S) : null, at = H ? [centreX(H), centreY(H)] : (e.to ?? c.handGround);
   if (at) v.face = Math.atan2(wd(v.y, at[1]!), wd(v.x, at[0]!));
 }
 

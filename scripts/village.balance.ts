@@ -2,13 +2,14 @@
  * Balance probe: a scripted, reasonably diligent player on a fresh planet. Every few
  * seconds it flattens land around homes (when reshaping is in play), feeds trees to the Hearth, builds farms and
  * lumber camps, and staffs them. Prints one row per in-game day.
- *   npm run balance            (DAYS=40 SEED=42 to change; STYLE=kind|wicked|mixed|cruel also acts like that sort of god every 15 s, and STYLE=idle never does; HANDS=you|both|them says who builds: with `them` the robot leaves the village alone, with `you` it puts the homes down too; FLAT=0 never levels land; SAVE=file writes the village as a save, for `npm run perf -- --save file`; LOAD=file carries on from one; STYLE=busy uses whatever miracle is ready, dearest first, every 12 s (or EVERY=n), with all the gifts of a kind god, or a cruel one with TIER=-2; TRICKLE=n counts that many believers through the day (9999 is how it was before prayer was a choice); PRAY=1|2 leaves the prayer banner at that height, PRAY=use pulls it up when power is low and down when it is full; SIZE=128 is a planet as they were before they grew)
+ *   npm run balance            (DAYS=40 SEED=42 to change; STYLE=kind|wicked|mixed|cruel also acts like that sort of god every 15 s, and STYLE=idle never does; COMFORT=well|spike|baths|pit puts one of those up for every 25 people, and feeds the Pits; HANDS=you|both|them says who builds: with `them` the robot leaves the village alone, with `you` it puts the homes down too; FLAT=0 never levels land; SAVE=file writes the village as a save, for `npm run perf -- --save file`; LOAD=file carries on from one; STYLE=busy uses whatever miracle is ready, dearest first, every 12 s (or EVERY=n), with all the gifts of a kind god, or a cruel one with TIER=-2; TRICKLE=n counts that many believers through the day (9999 is how it was before prayer was a choice); PRAY=1|2 leaves the prayer banner at that height, PRAY=use pulls it up when power is low and down when it is full; SIZE=128 is a planet as they were before they grew)
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';
 import { BALANCE, RULES } from '../src/sim/balance';
 import { feeling } from '../src/sim/belief';
-import { BMAX, STRUCTS } from '../src/sim/defs';
+import { BMAX, STRUCTS, type StructKind } from '../src/sim/defs';
+import { pitReady } from '../src/sim/comfort';
 import { costOf } from '../src/sim/miracles';
 import { validPlot } from '../src/sim/building';
 import { Sim } from '../src/sim/sim';
@@ -78,6 +79,12 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
         return;
       }
     }
+  };
+  // for COMFORT: how far a home is from the nearest of them, and the nearest free spot to a home
+  const gap = (b: { x: number; y: number }) => S.structs.reduce((n, o) => (o.k === process.env.COMFORT ? Math.min(n, tdist(o.x, o.y, b.x, b.y)) : n), 99);
+  const spots = (x: number, y: number, k: StructKind): [number, number] | null => {
+    for (let r = 1; r < 8; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (Math.max(Math.abs(i), Math.abs(j)) === r && !whyNot(sim, k, wrap(x + i), wrap(y + j))) return [wrap(x + i), wrap(y + j)];
+    return null;
   };
   // whoever is free and grown up: wanderers first, then people off work
   const settler = () => {
@@ -149,6 +156,16 @@ it(`balance: ${DAYS} days, seed ${SEED}`, () => {
             }
           }
         if (site) sim.build(lack, ...site);
+      }
+      const more = process.env.COMFORT as StructKind | undefined, side = more && STRUCTS[more].side;
+      if (side && S.best > 30) S.nature = Math.max(0.5, S.nature * side) * side; // (this god has earned them)
+      if (H && more && S.popNow > 20 && S.wood > 20 && S.structs.filter((o) => o.k === more).length < Math.min(side ? 3 : 20, S.popNow / 25)) {
+        const b = S.homes.filter((o) => o.tribe === 0).sort((p, q) => gap(p) - gap(q)).pop(), far = b ? spots(b.x, b.y, more) : null;
+        if (far) sim.build(more, ...far);
+      }
+      for (const o of S.structs) if (o.k === 'pit' && pitReady(S, o)) {
+        const v = settler();
+        if (v && sim.grab(v.id)) sim.drop(o.x + 1, o.y + 1);
       }
       // a blessing now and then, when there's power to spare
       if (!STYLE && S.faith > 60 && R.next() < 0.05) {

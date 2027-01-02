@@ -1,17 +1,20 @@
 import { facing, layRoad, liftRoad, placeHome, reroad, stepElders, stepSites, takeDown, whyNot } from './building';
 import { ROAD, emptyNet, type RoadNet } from './roads';
 import { BALANCE } from './balance';
-import { BMAX, TOOL, TOOLS, STRUCTS, isMiracle, type MiracleId, type StructKind, type ToolId } from './defs';
+import { BMAX, TOOL, TOOLS, STRUCTS, STRUCT_KINDS, isMiracle, type MiracleId, type StructKind, type ToolId } from './defs';
 import type { SimEvent } from './events';
 import { awe, dailyPower, harm, gainPower, givePower, prayerPower, stepBelief } from './belief';
 import { burst, costOf, toPour, domeAt, endPour, hasMiracle, loosed, rested, startPour, stepMiracles, stepPour, wetAt, type Pour } from './miracles';
+import { shadowed, stepBelow, stepComfort } from './comfort';
+import { stepWishes } from './wishes';
 import { stepPrayer, bannerSpot } from './prayer';
 import { nudgeNature, stepNature, stepTier } from './nature';
 import { spreadTrees } from './flora';
 import { plenty, stepFields } from './fields';
 import { mark, stepLand } from './land';
+import { firstSix, visited } from './known';
 import { stepHomes } from './homes';
-import { ADULT, bornAgo, fixPeople, nameOf, stepPeople, years } from './people';
+import { ADULT, bornAgo, christen, fixPeople, nameOf, stepPeople, years } from './people';
 import { allFrom, gatherNext, grabGrain, isLoad, takeFrom, type Taken } from './gather';
 import { HandOnLand, flyTossed, knock, stepPalm, type Knocked } from './palm';
 import { stepQuests } from './quests';
@@ -103,6 +106,8 @@ export class Sim implements Ctx, PetCtx {
     // (so there is one goodbye in the first session, with a family to say it)
     const [son, , , girl, pa, ma] = sim.S.vills as [Vill, Vill, Vill, Vill, Vill, Vill];
     for (const k of [son, girl]) [k.pa, k.ma] = [pa.id, ma.id];
+    for (const [i, v] of sim.S.vills.entries()) christen(v, sim.S.vills.slice(0, i));
+    sim.S.known = firstSix(sim.S);
     recheck(sim);
     spawnRival(sim, false);
     stepPeople(sim, 0);
@@ -172,7 +177,7 @@ export class Sim implements Ctx, PetCtx {
     this.beat++;
     const turn = (k: number) => this.beat === 0 || (this.beat >= SECOND && this.beat % SECOND === k);
     if (turn(0)) goOut(this, night);
-    if (turn(1)) stepPeople(this, 1);
+    if (turn(1)) stepPeople(this, 1), stepWishes(this);
     if (turn(2)) {
       stepSites(this, night);
       stepHomes(this, 1, night);
@@ -185,6 +190,8 @@ export class Sim implements Ctx, PetCtx {
       stepNature(S, 1);
       this.gifts();
     }
+
+    if (turn(9)) stepComfort(this, 1);
 
     // Homes with a couple and room to spare grow: every so often one has a baby on the way (people.ts).
     const sm = growthMultiplier(S);
@@ -212,6 +219,7 @@ export class Sim implements Ctx, PetCtx {
     // Villagers
     stepPalm(this, dt);
     for (const v of S.vills) stepV(this, v, dt, night);
+    stepBelow(this, dt);
     flyTossed(this);
     if (this.gone.length) {
       for (const v of this.gone) {
@@ -268,6 +276,8 @@ export class Sim implements Ctx, PetCtx {
     if (now === was) return;
     const more = Math.abs(now) > Math.abs(was) || now * was < 0;
     const names = TOOLS.filter((t) => t.side && t.side * now > 0 && (more ? t.tier! <= Math.abs(now) && (now * was < 0 || t.tier! > Math.abs(was)) : false)).map((t) => t.name);
+    // (and somewhere new to build comes with the first of them)
+    if (more && (!was || now * was < 0)) names.push(...STRUCT_KINDS.filter((k) => STRUCTS[k].side && STRUCTS[k].side! * now > 0).map((k) => `the ${STRUCTS[k].name.replace(/^The /, '')} to build`));
     const gone = Math.abs(was) - Math.abs(now);
     this.emit({ k: 'toast', big: true, msg: more ? `${now > 0 ? 'A gift for a kind god' : 'A gift for a cruel god'}: ${names.join(' and ')}` : 'Your people are no longer sure what kind of god you are. ' + (gone > 1 ? 'Two gifts have left you' : 'A gift has left you') });
     this.emit({ k: 'sfx', id: more ? 'gift' : 'fizzle' });
@@ -431,7 +441,7 @@ export class Sim implements Ctx, PetCtx {
       this.emit({ k: 'sfx', id: 'no' });
       return false;
     }
-    const s = placeStruct(this, k, x, y, k === 'hearth' ? 1 : 0), t = turn ?? facing(this, x + 1, y + 1, 2);
+    const s = placeStruct(this, k, x, y, k === 'hearth' ? 1 : 0), t = turn ?? facing(this, centreX(s), centreY(s), sizeOf(s));
     if (t !== null) s.turn = t;
     // the timber is still in the store: somebody has to carry it here
     if (s.prog < 1 && !this.sandbox) s.got = 0;
@@ -488,6 +498,11 @@ export class Sim implements Ctx, PetCtx {
   grab(id: number): boolean {
     const v = this.S.vills.find((o) => o.id === id);
     return !!v && grabVillager(this, v);
+  }
+
+  /** The player goes to see somebody they know. */
+  visit(id: number): void {
+    visited(this, id);
   }
 
   /** Knock on a home, a building or the Hearth, or on the ground at (x, y). */
@@ -689,5 +704,5 @@ export function homeGrowth(S: State, b: Home, sm: number): number {
   if (season(S.t) === 3 && domeAt(S, b.x + 0.5, b.y + 0.5)) m *= B.growSeason[0]! / B.growSeason[3]!;
   if (S.structs.some((s) => s.k === 'nursery' && s.tribe === b.tribe && s.prog >= 1 && tdist(b.x + 0.5, b.y + 0.5, centreX(s), centreY(s)) < B.nurseryR)) m *= B.nurseryGrowth;
   if (S.cheers.some((c) => tdist(b.x, b.y, c.x, c.y) < 4)) m *= B.cheerGrowth;
-  return m;
+  return b.tribe === 0 ? m * shadowed(S, b.x + 0.5, b.y + 0.5) : m;
 }

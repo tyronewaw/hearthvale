@@ -198,14 +198,15 @@ function half(p: Part, base: Vector3, out: Vector3, side: Vector3, len: number, 
 /** A conifer: boughs that hang under their own weight and lift at the tips, one above another up a dark stem, shorter towards the top. */
 export function pineCrown(tiers: number, boughs: number, radius: number, y0: number, y1: number, seed: number): BufferGeometry {
   const p = part(), R = new Rng(seed), H = y1 - y0;
-  const cone = new CylinderGeometry(0.01, radius * 0.3, H * 0.92, 7, 1, true).translate(0, y0 + H * 0.47, 0);
+  // (right up into the leader: a stem that ends lower leaves the tip floating against the sky)
+  const foot = y0 + H * 0.01, tall = y1 - 0.02 - foot, cone = new CylinderGeometry(0.003, radius * 0.3, tall, 7, 1, true).translate(0, foot + tall / 2, 0);
   core(p, cone, (y) => 0.2 + 0.16 * ((y - y0) / H));
   const near = boughs > 6;
   for (let t = 0; t < tiers; t++) {
     const f = t / (tiers - 1), y = y0 + H * (0.04 + f * 0.88), r = radius * Math.pow(1 - f, 0.86) + 0.05, n = Math.max(4, Math.round(boughs * (1 - f * 0.5))), turn = R.next() * 6.28;
     for (let i = 0; i < n; i++) {
       const a = turn + ((i + (R.next() - 0.5) * 0.6) / n) * Math.PI * 2, droop = 0.62 - f * 0.8 + (R.next() - 0.5) * 0.3, len = r * (0.8 + R.next() * 0.42), off = (R.next() - 0.5) * (H / tiers) * 1.1;
-      const out = v().set(Math.cos(a) * Math.cos(droop), -Math.sin(droop), Math.sin(a) * Math.cos(droop)), base = v().set(0, y + H * 0.05 + off, 0);
+      const out = v().set(Math.cos(a) * Math.cos(droop), -Math.sin(droop), Math.sin(a) * Math.cos(droop)), base = v().set(0, Math.min(y + H * 0.05 + off, y1 - 0.03), 0);
       const lift = droop - 0.35 - R.next() * 0.25, tip = v().set(Math.cos(a) * Math.cos(lift), -Math.sin(lift), Math.sin(a) * Math.cos(lift)), bent = base.clone().addScaledVector(out, len * 1.06 * 0.58);
       const nrm = (e: Vector3) => v().set(e.x, 0.5 * radius + (e.y - y) * 0.4, e.z).normalize(), shade = (e: Vector3) => (near ? 0.44 : 0.52) + 0.34 * f + 0.5 * Math.min(1, Math.hypot(e.x, e.z) / r) ** 1.4;
       // two halves folded down along the spine, so a bough has body from every side

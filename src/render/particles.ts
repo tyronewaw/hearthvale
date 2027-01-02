@@ -4,7 +4,7 @@ import { Rng } from '../sim/rng';
 import { wd, wrap } from '../sim/world';
 import { CELL, Sprites } from './sprites';
 
-export type ParticleKind = SparkKind | 'smoke' | 'soot' | 'ember' | 'dirt' | 'crumb' | 'chaff';
+export type ParticleKind = SparkKind | 'smoke' | 'soot' | 'steam' | 'gout' | 'ember' | 'dirt' | 'crumb' | 'chaff';
 
 interface P {
   kind: ParticleKind;
@@ -27,6 +27,8 @@ interface P {
 const LOOK: Record<ParticleKind, { cell: number; col: Color; alpha: number; lit: boolean; glow: number }> = {
   smoke: { cell: CELL.puff, col: new Color('#d3d0cc'), alpha: 0.42, lit: true, glow: 1 },
   soot: { cell: CELL.puff, col: new Color('#2c2523'), alpha: 0.5, lit: true, glow: 1 },
+  steam: { cell: CELL.puff, col: new Color('#f4f8f7'), alpha: 0.34, lit: true, glow: 1 },
+  gout: { cell: CELL.puff, col: new Color('#ff6a1c'), alpha: 0.85, lit: false, glow: 1.25 },
   puff: { cell: CELL.puff, col: new Color('#cdb592'), alpha: 0.7, lit: true, glow: 1 },
   leaf: { cell: CELL.leaf, col: new Color('#7fa844'), alpha: 1, lit: true, glow: 1 },
   chaff: { cell: CELL.leaf, col: new Color('#e8c65e'), alpha: 1, lit: true, glow: 1 },
@@ -47,6 +49,8 @@ const BASE = { life: 1.4, size: 0.1, grow: 0, grav: 0, up: 0.8, out: 0.15, burst
 const BORN: Partial<Record<ParticleKind, Partial<typeof BASE>>> = {
   smoke: { life: 3.6, size: 0.07, grow: 0.1, up: 0.36, out: 0.02 },
   soot: { life: 3.4, size: 0.08, grow: 0.12, up: 0.42, out: 0.03 },
+  steam: { life: 3.0, size: 0.10, grow: 0.16, up: 0.20, out: 0.04 },
+  gout: { life: 0.62, size: 0.13, grow: 0.30, up: 1.5, burst: 1.7, out: 0.22, grav: 1.2 },
   puff: { life: 1.1, size: 0.14, grow: 0.3, up: 0.3, out: 0.55 },
   leaf: { up: 0.7, out: 0.7, grav: 1.2, size: 0.05 },
   chaff: { up: 0.9, out: 0.8, grav: 1.4, size: 0.022 },
@@ -89,7 +93,7 @@ export class Particles {
       this.ps.push({
         kind, x: wrap(x + (R.next() - 0.5) * wide), y, z: wrap(z + (R.next() - 0.5) * wide), vx: Math.cos(a) * b.out * r, vy: b.up + b.burst * r, vz: Math.sin(a) * b.out * r,
         life, max: life, size: b.size * (0.85 + R.next() * 0.3), grow: b.grow, grav: b.grav,
-        spin: kind === 'smoke' || kind === 'soot' || kind === 'puff' || kind === 'leaf' || kind === 'chaff' ? a : (R.next() - 0.5) * 0.4, turn: kind === 'leaf' || kind === 'chaff' ? (R.next() - 0.5) * 8 : (R.next() - 0.5) * 0.5,
+        spin: kind === 'steam' || kind === 'gout' || kind === 'smoke' || kind === 'soot' || kind === 'puff' || kind === 'leaf' || kind === 'chaff' ? a : (R.next() - 0.5) * 0.4, turn: kind === 'leaf' || kind === 'chaff' ? (R.next() - 0.5) * 8 : (R.next() - 0.5) * 0.5,
       });
     }
   }
@@ -111,7 +115,7 @@ export class Particles {
       p.life -= dt;
       if (p.life <= 0) continue;
       p.vy -= p.grav * dt;
-      if (p.kind === 'smoke' || p.kind === 'soot') {
+      if (p.kind === 'smoke' || p.kind === 'soot' || p.kind === 'steam') {
         // rises, slows and leans away on the breeze
         p.vx += (0.2 - p.vx) * dt * 0.5;
         p.vz += (0.13 - p.vz) * dt * 0.5;

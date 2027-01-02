@@ -142,6 +142,8 @@ export interface Struct {
   got?: number;
   /** Side of its square footprint in tiles, from (x, y): 2 since phase 14; absent (1) in older saves. */
   sz?: number;
+  /** When the Pit last took somebody (world seconds). */
+  fed?: number;
   /** Built by the Red tribe, their way: in clay. */
   clay?: true;
 }
@@ -151,6 +153,8 @@ export type VillType = 'settler' | 'resident' | 'worker';
 /** A walking villager. Settlers look for land, residents potter round home, workers work. */
 export interface Vill {
   id: number;
+  /** Another name than their own number would give them, because somebody near already had it (people.ts nameOf). */
+  alias?: number;
   type: VillType;
   role: RoleId;
   /** Struct id of the job, or null. */
@@ -172,7 +176,7 @@ export interface Vill {
   sk: number;
   /** Heading in radians (atan2 of movement in x/y). */
   face: number;
-  st: '' | 'sit' | 'work' | 'rest' | 'pray' | 'mourn' | 'beg';
+  st: '' | 'sit' | 'work' | 'rest' | 'pray' | 'mourn' | 'beg' | 'bathe';
   t: number;
   dizzy: number;
   wave: number;
@@ -195,6 +199,8 @@ export interface Vill {
   ma: number;
   pa: number;
   mate: number;
+  /** Until when she holds her newborn up to you (somebody you know, and you came to see them). */
+  lift?: number;
   /** Seconds until the baby she is expecting arrives (0: none), and whether she has a little one in her arms. */
   baby: number;
   arms: boolean;
@@ -207,6 +213,8 @@ export interface Vill {
   lives: number;
   /** Seconds left of mourning somebody. */
   grief: number;
+  /** The last thing they ask of you (sim/wishes.ts). */
+  wish?: Wish;
   /** Children she has had (in this life). */
   kids: number;
   /** How much they believe in you (0..100). */
@@ -227,11 +235,16 @@ export interface Vill {
   /** Hurrying ahead of the hand laid on the land: where to, seconds left, and how long they have been stuck. */
   herd?: { x: number; y: number; t: number; w: number };
   /** Called by a knock (to the fire, or out of the door), or frozen with fright: where, and seconds left. */
-  call?: { x: number; y: number; t: number; why: 'fire' | 'door' | 'fear' | 'show' };
+  call?: { x: number; y: number; t: number; why: 'fire' | 'door' | 'fear' | 'show' | 'kin'; to?: [number, number] };
   /** Called to prayer by the banner (sim/prayer.ts): their place, what they face, seconds of it left, and seconds spent on the way. */
   vigil?: { x: number; y: number; to: [number, number]; t: number; way: number };
   /** Until when they are too tired to be called to prayer again (world seconds). */
   tired: number;
+  /** What they feel close by, looked at once a second, and until when a Spike by their work drives them on (sim/comfort.ts). */
+  by?: 'well' | 'spike';
+  goad?: number;
+  /** Down in the Pit: which, and seconds left. */
+  pit?: { at: number; t: number };
 }
 
 /** Who builds: you alone; you the workplaces and roads and they their own homes; or they do all of it. */
@@ -275,8 +288,24 @@ export interface Stats {
 }
 
 /** Where somebody was laid to rest: who, how old they lived to be, their living children, and when (world seconds). */
+/** Something you did for (or to) somebody you know (sim/known.ts), and when: beside whom you put them, or the trade you gave them. */
+export interface Deed {
+  k: 'match' | 'pit' | 'heal' | 'thrown' | 'fed' | 'work' | 'home' | 'carried';
+  t: number;
+  who?: number;
+  role?: RoleId;
+}
+/** Somebody you know: one of the `first` six, or somebody you have had in your hand, last at `t`. */
+export interface Known {
+  id: number;
+  first?: true;
+  t: number;
+  did: Deed[];
+}
+
 export interface Grave {
   id: number;
+  alias?: number;
   x: number;
   y: number;
   t: number;
@@ -288,6 +317,33 @@ export interface Grave {
   job?: RoleId;
   /** What they felt for you at the end: -1 dread to 1 love (older graves don't say). */
   soul?: number;
+  /** What you once did for them, if you knew them. */
+  did?: Deed[];
+  /** What they asked of you at the end, and how it went. */
+  wish?: LastWish;
+}
+
+export type WishId = 'sea' | 'tree' | 'kin' | 'creature' | 'dance' | 'supper' | 'peace';
+export type WishEnd = 'kept' | 'late' | 'cruel';
+/** What you did instead. */
+export type WishHarm = 'thrown' | 'struck' | 'pit' | 'wreck' | 'held';
+/** One last wish: what, asked when, where they sit and wait, and how it ended. `who`: the child they would like to see. */
+export interface Wish {
+  k: WishId;
+  t: number;
+  at: [number, number];
+  who?: number;
+  got?: WishEnd;
+  by?: WishHarm;
+}
+/** What is remembered of it. `name`: of the child, or of your creature. */
+export interface LastWish {
+  k: WishId;
+  got: WishEnd;
+  by?: WishHarm;
+  name?: string;
+  /** Whether that child was still little. */
+  small?: boolean;
 }
 
 export interface Zone {
@@ -338,6 +394,8 @@ export interface State {
   grown: Record<number, number>;
   /** Things the hand threw or dropped that are still in the air (physics owns their motion). */
   flying: Held[];
+  /** Those down in the Pit (sim/comfort.ts). */
+  below: Vill[];
   totem: [number, number] | null;
   /** Highest population reached (unlocks blessings). */
   best: number;
@@ -408,6 +466,8 @@ export interface State {
   hands: Hands;
   /** Seconds until the next family comes to live here. */
   newIn: number;
+  /** The people you know, twelve at the most (sim/known.ts). */
+  known: Known[];
   /** Graves, oldest first, and each tribe's burial ground (chosen when it is first needed). */
   graves: Grave[];
   yard: ([number, number] | null)[];
@@ -426,7 +486,7 @@ export interface Rival {
 }
 
 /** Everyone in the hand and in the air. */
-export const aloft = (S: State): Vill[] => [S.held, ...S.flying].flatMap((o) => (o?.k === 'v' ? [o.v, ...(o.more ?? [])] : []));
+export const aloft = (S: State): Vill[] => [...[S.held, ...S.flying].flatMap((o) => (o?.k === 'v' ? [o.v, ...(o.more ?? [])] : [])), ...S.below];
 
 export const season = (t: number): number => Math.floor(t / DAY / 3) % 4;
 /** Time of day in [0, 1): 0 is midnight, 0.5 is noon. */

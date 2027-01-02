@@ -4,12 +4,16 @@ import { DAY, HANDS, SEASONS, season, tod, type Hands, type State } from '../sim
 import { CALLS, SHAPES, shapeOf, shapeSvg, type Shape } from '../input/gesture';
 import { costOf, toPour, rested } from '../sim/miracles';
 import { lately } from '../sim/nature';
+import { earned } from '../sim/comfort';
 import { glyph, picture } from './icons';
 import { News, same } from './news';
 import { panelScale } from './scale';
 import { recall } from '../prefs';
 import { blueHomes, tribePop } from '../sim/village';
 import { QUESTS, questsDone } from '../sim/quests';
+import wishes from '../assets/ui/wishes.webp?url';
+import { nameOf } from '../sim/people';
+import { asker, PICTURES, wishHow, wishOf } from '../sim/wishes';
 import { WANTS, askFor, dailyPower, might, powerCap, prayerPower, wants } from '../sim/belief';
 import { ADULT, ELDER, years } from '../sim/people';
 
@@ -47,6 +51,10 @@ export interface UiHandlers {
   helpClosed(): void;
   /** Fly back to our own village. */
   goHome(): void;
+  /** Fly to somebody you know. */
+  visit(id: number): void;
+  /** What somebody is called. */
+  called(id: number): string;
   /** Keep the world in a file (there is no room to save it). */
   toFile(): void;
   toggleSound(): boolean;
@@ -69,6 +77,7 @@ export class Ui {
   private toastOn = false;
   private toastT: ReturnType<typeof setTimeout> | undefined;
   private toastAt = 0;
+  private toastWho: number | undefined;
   private hudT = 0;
 
   private descT = 0;
@@ -108,6 +117,7 @@ export class Ui {
     $('quest').onclick = () => $('quest').classList.toggle('open');
     $('bStart').onclick = () => this.toggleHelp(false);
     $('folk').onclick = () => this.h.goHome();
+    $('toast').onclick = () => this.toastWho && this.h.visit(this.toastWho);
     $('bUnsaved').onclick = () => this.h.toFile();
     // a round button pressed with the mouse gives the keyboard back to the game, or Space would press it again
     for (const id of ['left', 'right', 'dock', 'unsaved']) $(id).addEventListener('click', (e) => e.detail > 0 && (document.activeElement as HTMLElement | null)?.blur());
@@ -273,7 +283,8 @@ export class Ui {
     this.freshen(S);
     sub.classList.toggle('show', tool === 'build');
     // (there is only ever one Hearth, so it needs no card once it stands)
-    const picks = PICKS.filter((k) => k !== 'hearth' || !have.includes(k));
+    const may = (k: BuildPick) => k === 'home' || k === 'road' || k === 'clear' || all || earned(S, k); // (the Baths and the Pit come with a god's nature)
+    const picks = PICKS.filter((k) => may(k) && (k !== 'hearth' || !have.includes(k)));
     const card = (k: BuildPick) => {
       const plain = k === 'home' || k === 'road' || k === 'clear', name = plain ? PLAIN[k].name : STRUCTS[k].name, wood = plain ? 0 : STRUCTS[k].wood;
       return `<button class="bcard${k === bsel ? ' on' : ''}" id="s-${k}" aria-pressed="${k === bsel}">${k === 'clear' ? `<i class="pic">${glyph('clear')}</i>` : `<img alt="" src="${picture(k)}">`}<span class="nm">${name}</span>` +
@@ -384,16 +395,19 @@ export class Ui {
 
   /** What the village is asking for, as flags that fill up the more they want it. Click one to hear what would help. */
   private asks(S: State): void {
-    const top = wants(S).filter((w) => w.v > 0.3).slice(0, 3), key = top.map((w) => w.id).join();
-    $('wants').hidden = !top.length;
+    // (an old person's last wish comes before what everybody wants)
+    const old = asker(S), W = old?.wish, top = wants(S).filter((w) => w.v > 0.3).slice(0, old ? 2 : 3), key = top.map((w) => w.id).join() + (old ? `|${old.id}${W!.k}` : '');
+    $('wants').hidden = !top.length && !old;
     if (key !== this.wantKey) {
       this.wantKey = key;
-      $('wantl').innerHTML = top.map((w) => `<button class="want" id="w-${w.id}">${glyph(w.id === 'play' ? 'games' : w.id)}<span>${WANTS[w.id].name}</span></button>`).join('');
+      $('wantl').innerHTML = (old ? `<button class="want" id="w-wish"><em style="background-image:url(${wishes});--c:${PICTURES.indexOf(W!.k) % 4};--r:${Math.floor(PICTURES.indexOf(W!.k) / 4)}"></em><span>${nameOf(old)}</span></button>` : '') + top.map((w) => `<button class="want" id="w-${w.id}">${glyph(w.id === 'play' ? 'games' : w.id)}<span>${WANTS[w.id].name}</span></button>`).join('');
+      if (old) $('w-wish').onclick = () => this.h.visit(old.id);
       for (const w of top) {
         const el = $('w-' + w.id);
         el.onclick = () => this.toast(el.title);
       }
     }
+    if (old) $('w-wish').title = `${nameOf(old)}'s last wish: ${wishOf(S, old, W!)}. ${wishHow(S, old, W!)}`;
     for (const w of top) {
       const el = $('w-' + w.id);
       const ask = askFor(S, w.id);
@@ -417,17 +431,18 @@ export class Ui {
     el.style.top = Math.max(8, y / z - 80) + 'px';
   }
 
-  toast(m: string, big = false): void {
+  /** `who`: somebody it is about; a click on the line goes to them. */
+  toast(m: string, big = false, who?: number): void {
     // the same news with new numbers replaces the old, so pouring an armful doesn't queue up a dozen lines
     if (this.toastOn && $('toast').classList.contains('show') && same($('toast').textContent, m)) return void ($('toast').textContent = m);
-    this.news.add(m, big);
+    this.news.add(m, big, who);
     if (!this.toastOn) this.nextToast();
   }
 
   /** Say why something the player just did can't be done. It doesn't wait for the news to finish: an answer that comes ten seconds later is none. */
   answer(m: string): void {
     const el = $('toast'), was = el.textContent;
-    if (this.toastOn && el.classList.contains('show') && was && was !== m && performance.now() - this.toastAt < 1300) this.news.first(was); // (hardly read yet)
+    if (this.toastOn && el.classList.contains('show') && was && was !== m && performance.now() - this.toastAt < 1300) this.news.first(was, this.toastWho); // (hardly read yet)
     this.news.first(m);
     clearTimeout(this.toastT);
     this.nextToast();
@@ -435,20 +450,25 @@ export class Ui {
 
   private nextToast(): void {
     const el = $('toast');
-    const m = this.news.next();
+    const line = this.news.next(), m = line?.m;
+    this.toastWho = line?.who;
+    el.classList.toggle('go', !!line?.who);
     if (m === undefined) {
       this.toastOn = false;
       el.classList.remove('show');
       return;
     }
     this.toastOn = true;
-    el.textContent = m;
+    // (whoever it is about stands out, so a glance tells you)
+    const name = line?.who ? this.h.called(line.who) : '', at = name ? m.indexOf(name) : -1, b = document.createElement('b');
+    b.textContent = name;
+    el.replaceChildren(...(at < 0 ? [m] : [m.slice(0, at), b, m.slice(at + name.length)]));
     el.classList.add('show');
     this.toastAt = performance.now();
     this.toastT = setTimeout(() => {
       el.classList.remove('show');
       this.toastT = setTimeout(() => this.nextToast(), 380);
-    }, 2600);
+    }, line?.who && this.news.waiting < 3 ? 5200 : 2600);
   }
 
   /**

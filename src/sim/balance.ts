@@ -291,10 +291,33 @@ export const BALANCE = {
   variety: { each: 3, most: 15, seconds: 420 },
   /** Belief lost by someone thrown and those who see it, and by a family whose home you break and those who see that. */
   harm: { thrown: 15, thrownR: 5, thrownSee: 5, wreck: 30, wreckR: 8, wreckSee: 10 },
+  /**
+   * Buildings that comfort or frighten (sim/comfort.ts). Whoever is within `near` tiles of a Well or a Spike goes `pull` of the way
+   * towards `to` every second (-1 dread, 1 love; faster in the Baths), and their belief rests `rest` higher.
+   * Wheat within `farm` of a Well grows at least this well in `winter`. Within `work` of a Spike people work `will` times as fast, and
+   * have `births` times as many children. Baths: seats on their `rim`, so far `round` from the front, and `deep` in the water (round, and from the middle); each second there `mend`s so many of tiredness and grief.
+   * The Pit: the share of all the `power` you can hold that one person brings, seconds they are `down`, and it must `rest`; belief lost by
+   * their `family` and by those who have `seen` it; and how long they work with a will afterwards.
+   */
+  comfort: {
+    near: 7, pull: 0.005, rest: 6,
+    well: { to: 0.6, farm: 6, winter: 0.8, visit: 10 },
+    spike: { to: -0.7, work: 6, will: 1.25, births: 0.7 },
+    baths: { to: 0.9, pull: 0.025, mend: 3, rim: 0.78, round: [-1.52, -1.0, -0.5, 0.5, 1.0, 1.52], deep: [[0.05, 0.40], [-1.15, 0.36], [1.25, 0.34], [3.0, 0.38]] as const, visit: 0.32, stay: 2.2 },
+    pit: { power: 0.25, down: 40, rest: 180, family: 20, seen: 6, seenR: 8, spur: 120 },
+  },
   /** What the land shows of it (sim/land.ts): points a second it moves, a deed's mark, and how long that takes to lose a point. */
   land: { grow: 1, mark: 30, fade: 10 },
   /** People stop and greet the hand from this near, for so long (longer to bow to the ground), and then not again for a while. */
   hail: { near: 2.6, seconds: 2.2, bow: 4.2, every: 20 },
+  /** People you know: the first family, and how many you have met last. They greet you from further off, and again sooner. */
+  known: { first: 6, met: 6, near: 4, every: 7, greet: 7.5 },
+  /**
+   * One last wish: how long before the end it is asked (seconds), and the least that must be left. How near is near enough (tiles) to the sea, for
+   * a tree by the door, a child and the creature, and how far off a thing must be to be worth asking for. What keeping it, or the opposite, does
+   * to the person and to their family.
+   */
+  wish: { before: 200, room: 60, sea: 3.2, tree: 2.7, kin: 2, sit: 45, creature: 2.4, far: 6, seek: 46, love: 40, family: 14, dread: 14, late: 4 },
   /** Belief everyone gains when something they wanted is put right. */
   thanks: 14,
   /** Prayer power a second from each person at prayer (a priest gives priestFaith). */

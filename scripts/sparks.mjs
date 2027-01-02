@@ -1,13 +1,13 @@
 // Looks for broken pixels: sums a real graphics card answers with "not a number", which the glow turns into sparks that cling to faces.
 // Software GL hides them, so this makes every such sum come out infinite (strict.mjs) and counts them in the picture before the glow.
 // Usage: npm run sparks -- [creature or view …] [--q high|medium] [--fn pow]   (low has no glow, so nothing to spark)
-//   creatures: sheep0 … chicken2   views: near mid far globe sea festival prayer spring spines loved glimmer feared   (all of them if none is named; three at a time)
+//   creatures: sheep0 … chicken2   views: near mid far globe sea festival prayer spring spines loved glimmer feared well spike baths pit wish   (all of them if none is named; three at a time)
 //   The hand, blessings and the rest of play: npm run playlook -- hand miracles --strict
 import { spawn } from 'node:child_process';
 import { openStage } from './stage.mjs';
 import { strict } from './strict.mjs';
 
-const CREATURES = ['sheep', 'monkey', 'chicken'].flatMap((k) => [0, 1, 2].map((s) => k + s)), VIEWS = ['near', 'mid', 'far', 'globe', 'sea', 'festival', 'prayer', 'spring', 'spines', 'loved', 'glimmer', 'feared'];
+const CREATURES = ['sheep', 'monkey', 'chicken'].flatMap((k) => [0, 1, 2].map((s) => k + s)), VIEWS = ['near', 'mid', 'far', 'globe', 'sea', 'festival', 'prayer', 'spring', 'spines', 'loved', 'glimmer', 'feared', 'well', 'spike', 'baths', 'pit', 'wish'];
 const argv = process.argv.slice(2), opts = {}, names = [];
 for (let i = 0; i < argv.length; i++) argv[i].startsWith('--') ? (opts[argv[i].slice(2)] = argv[++i]) : names.push(argv[i]);
 const jobs = names.length ? names : [...CREATURES, ...VIEWS];
@@ -74,7 +74,22 @@ try {
     // the Hearth of a kind god and of a cruel one, with all that comes up round it
     if (name === 'spring' || name === 'spines') { S.nature = name === 'spring' ? 1 : -1; R.buildings.of = null; }
     const v = S.vills.find((v) => !v.tribe && !v.in) ?? S.vills[0], [sx, sy] = S.start;
-    const [x, z, zoom] = { near: [v.x, v.y, 0], mid: [sx, sy, 0.18], far: [sx, sy, 0.6], globe: [sx, sy, 1], sea: [sx, sy + 14, 0.1], festival: [sx, sy, 0.1], prayer: [sx, sy, 0.08], spring: [sx + 1, sy + 1, 0], spines: [sx + 1, sy + 1, 0], loved: [v.x, v.y, 0.04], glimmer: [sx, sy, 0.06], feared: [v.x, v.y, 0.04] }[name];
+    // one of the four that comfort or frighten, built, with its god's gift open
+    let at = [sx, sy];
+    if (name === 'wish') { // somebody asking, and three graves: lit, dark and torn
+      hv.setTime(150 * (Math.floor(S.t / 150) + 1.9));
+      v.wish = { k: 'kin', t: S.t, at: [v.x, v.y] };
+      S.graves = ['kept', 'late', 'cruel'].map((got, i) => ({ id: 900 + i, x: v.x + 0.9 + i * 0.5, y: v.y + 0.7, t: S.t - 100, sex: 0, age: 80, kids: 2, tribe: 0, wish: { k: 'sea', got } }));
+    }
+    if (['well', 'spike', 'baths', 'pit'].includes(name)) {
+      S.nature = name === 'pit' ? -0.8 : 0.8; S.tier = Math.sign(S.nature); R.buildings.of = null;
+      for (let r = 3, built = false; r < 14 && !built; r++) for (let a = 0; a < 40 && !built; a++) built = sim.build(name, (Math.round(sx + Math.cos(a * 0.157) * r) + hv.N) % hv.N, (Math.round(sy + Math.sin(a * 0.157) * r) + hv.N) % hv.N);
+      const s = S.structs.find((s) => s.k === name);
+      if (!s) throw new Error('nowhere to put the ' + name);
+      s.prog = 1; at = [s.x + s.sz / 2, s.y + s.sz / 2];
+      if (name === 'pit') sim.emit({ k: 'pit', id: s.id, x: at[0], y: at[1], out: false });
+    }
+    const [x, z, zoom] = { near: [v.x, v.y, 0], mid: [sx, sy, 0.18], far: [sx, sy, 0.6], globe: [sx, sy, 1], sea: [sx, sy + 14, 0.1], festival: [sx, sy, 0.1], prayer: [sx, sy, 0.08], spring: [sx + 1, sy + 1, 0], spines: [sx + 1, sy + 1, 0], loved: [v.x, v.y, 0.04], glimmer: [sx, sy, 0.06], feared: [v.x, v.y, 0.04], wish: [v.x + 0.6, v.y + 0.4, 0] }[name] ?? [...at, 0];
     window.__settle(20);
     for (const tod of [0.35, 0.77, 0.93]) for (const yaw of [0.4, 2.6]) {
       if (name !== 'festival') day(tod); else S.t = Math.floor(S.t / 150) * 150 + tod * 150;

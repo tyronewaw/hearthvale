@@ -21,8 +21,12 @@ export function crowned(soul: number, id: number, was: boolean): boolean {
   return soul > 0.26 + 0.24 * ((hash2(id, 83) % 1000) / 1000) - (was ? 0.06 : 0);
 }
 
-/** How they walk when nothing is in their hands: `share` (0 to 1) is their own, so a crowd never changes all at once, and a few always walk plainly. */
-export function gait(soul: number, share: number): 'walk' | 'glad' | 'creep' {
+/**
+ * How they walk when nothing is in their hands: `share` (0 to 1) is their own, so a crowd never changes all at once, and a few always
+ * walk plainly. In the `shadow` of a Spike nobody does.
+ */
+export function gait(soul: number, share: number, shadow = false): 'walk' | 'glad' | 'creep' {
+  if (shadow) return 'creep';
   const { love, dread } = dress(soul);
   return share > 0.85 ? 'walk' : love > 0.3 + 0.6 * share ? 'glad' : dread > 0.3 + 0.6 * share ? 'creep' : 'walk';
 }

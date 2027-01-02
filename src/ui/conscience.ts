@@ -3,7 +3,7 @@
  * and Pocket, a magpie who hopes you won't. They speak now and then, one at a time, and never nag.
  */
 export type Voice = 'glim' | 'pocket';
-export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm' | 'kindwork' | 'cruelwork' | 'kindgift' | 'cruelgift' | 'called' | 'dreaded' | 'allcalled' | 'letgo' | 'brimful' | 'spring' | 'spines' | 'fat' | 'thin' | 'strong';
+export type Moment = 'throw' | 'gift' | 'bless' | 'unfair' | 'praisebad' | 'teach' | 'rock' | 'kindly' | 'cheekily' | 'hungry' | 'redgift' | 'night' | 'build' | 'draw' | 'scrawl' | 'died' | 'wish' | 'wishkept' | 'wishlate' | 'wishcruel' | 'stone' | 'stonekept' | 'stonelate' | 'stonecruel' | 'armful' | 'full' | 'crowd' | 'herd' | 'tumble' | 'knock' | 'nightknock' | 'drum' | 'faraway' | 'wreck' | 'storm' | 'kindwork' | 'cruelwork' | 'kindgift' | 'cruelgift' | 'called' | 'dreaded' | 'allcalled' | 'letgo' | 'brimful' | 'spring' | 'spines' | 'fat' | 'thin' | 'strong' | 'well' | 'spike' | 'baths' | 'pit' | 'pitout';
 
 const LINES: Record<Moment, [Voice, string][]> = {
   throw: [['pocket', 'Ha! Look at them go. Further next time.'], ['glim', 'Oh! They landed softly… but do ask first.'], ['pocket', 'Mine would have cleared the roof.'], ['glim', 'I shut my eyes for that one.']],
@@ -45,6 +45,19 @@ const LINES: Record<Moment, [Voice, string][]> = {
   fat: [['glim', 'It has had enough, I think. Look at that tummy.'], ['pocket', 'One more basket. I want to see it roll.']],
   thin: [['glim', 'It is wasting away. Please, bring it something to eat.'], ['pocket', 'You can count its ribs. I did. Twice.']],
   strong: [['glim', 'All that work has made it strong. It carries so much more now.'], ['pocket', 'Look at those arms. Imagine what it could throw.']],
+  well: [['glim', 'They come for the water. They stay for the talking.'], ['pocket', 'A hole with water in it. Be still, my heart.']],
+  spike: [['pocket', 'It doesn\'t do anything. That is the part they can\'t stand.'], ['glim', 'They have started going the long way round to the fields.']],
+  baths: [['glim', 'Warm water, and nobody in a hurry. I think I made a noise.'], ['pocket', 'They went in sad and came out pink. Disgusting.']],
+  pit: [['pocket', 'Nobody asks what is down there. They only ask who is next.'], ['glim', 'Somebody was waiting at home for them.'], ['pocket', 'It says thank you. I speak a little Pit.']],
+  pitout: [['glim', 'They are out. They won\'t say what they saw.'], ['pocket', 'Back already? It must not have liked the taste.']],
+  wish: [['glim', 'One of them has a last wish. Go and listen. It won\'t take you long.'], ['pocket', 'One wish? At that age I\'d ask for two.'], ['glim', 'A lantern by the door. Somebody is hoping you will see it.'], ['pocket', 'They want something. They always want something. Shall we look?']],
+  wishkept: [['glim', 'You did it in time. Look at that face.'], ['pocket', 'I\'m not crying. It\'s a beetle. It flew in.'], ['glim', 'Such a little thing, and it was everything.'], ['pocket', 'Fine. That was nice. Don\'t make a habit of it.']],
+  wishlate: [['glim', 'We were too late. Stay with them a minute.'], ['pocket', 'I thought there was longer. I\'m usually good at counting.'], ['glim', 'The lantern went out by itself. Nobody was unkind. Nobody came, either.']],
+  wishcruel: [['glim', 'They only asked for one thing.'], ['pocket', 'Oh. I laughed, and then I stopped. Did you notice that?'], ['glim', 'Please. Not that again. They only had a little while left.'], ['pocket', 'Well. That\'s one way to answer a letter.']],
+  stone: [['glim', 'I like to read them slowly.'], ['pocket', 'I don\'t come here. I just happened to be passing. Every day.'], ['glim', 'Somebody has been sweeping.'], ['pocket', 'They never write down the good jokes.']],
+  stonekept: [['glim', 'You remembered. So do they.'], ['pocket', 'You left the light on. Soft.'], ['glim', 'The lantern is for you to find the way back by.']],
+  stonelate: [['glim', 'It would have taken us a minute. I think about that.'], ['pocket', 'Don\'t look at me. I can\'t carry anything.']],
+  stonecruel: [['glim', 'I don\'t want to read this one aloud.'], ['pocket', 'Funny. It was funnier when it happened.']],
   died: [['glim', 'A long life, well lived. Listen, they are telling stories about it.'], ['pocket', 'I… was fond of that one. Do not tell anybody.']],
   night: [['glim', 'They leave the fires lit for you.'], ['pocket', 'Everyone asleep. So… what shall we move?']],
 };
@@ -67,10 +80,10 @@ export class Conscience {
   private el = document.getElementById('voice')!;
 
   /** Something happened. Speaks only if nobody has for a while (sooner for things that matter). */
-  note(m: Moment, matters = false): void {
-    if (this.cool > (matters ? 22 : 0)) return;
+  note(m: Moment, matters = false): boolean {
+    if (this.cool > (matters ? 22 : 0)) return false;
     const pool = LINES[m], least = Math.min(...pool.map(([, s]) => this.used.get(s) ?? 0));
-    if (least >= (pool.length > 1 ? 2 : 1)) return; // heard it all before
+    if (least >= (pool.length > 1 ? 2 : 1)) return true; // heard it all before
     const [who, text] = pool.find(([, s]) => (this.used.get(s) ?? 0) === least)!;
     this.used.set(text, least + 1);
     this.cool = 34;
@@ -78,6 +91,12 @@ export class Conscience {
     this.el.className = `cloth show ${who}`;
     this.el.innerHTML = `${FACE[who]}<p><b>${NAME[who]}</b></p>`;
     this.el.querySelector('p')!.append(text);
+    return true;
+  }
+
+  /** What was being said no longer fits. */
+  enough(): void {
+    this.hide = Math.min(this.hide, 0.01);
   }
 
   update(rdt: number): void {

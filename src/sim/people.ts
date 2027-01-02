@@ -13,6 +13,8 @@ import { BALANCE, RULES } from './balance';
 import { BMAX } from './defs';
 import { canGrow } from './homes';
 import { hunger, joy } from './hunger';
+import { meet, note, toldAgain, toldBirth, toldDeath, toldFading, toldWed } from './known';
+import { closeWish } from './wishes';
 import { hash2 } from './rng';
 import { isWater } from './terrain';
 import { BLANK, findTile, foundNear, hearth, homeById, mkV, rivalHearth, spark, stepOut, voice, type Ctx } from './village';
@@ -47,10 +49,18 @@ const MEN = ('Abel Adair Alby Arlo Asa Baird Barra Bram Bron Cael Calder Col Cor
 const WOMEN = ('Ada Aila Alma Anwen Asta Aven Bea Bree Briar Bryn Cala Cora Dalla Della Dove Edda Elin Elka Esme Etta Fara Fern Freya Gale Greta Hanna ' +
   'Hazel Heath Hilda Ida Ilsa Inga Isla Ivy Juno Kaia Kara Lark Lena Lilja Linnet Lora Maeve Maren Mira Moira Myrtle Nell Nessa Nora Oda Olwen Orla ' +
   'Petra Poppy Raya Romy Rosa Runa Sage Selma Signe Sunna Tansy Thea Tilda Una Vera Wren Yara Ylva Zinnia').split(' ');
-export function nameOf(v: { id: number; sex: 0 | 1 }): string {
+export function nameOf(v: { id: number; sex: 0 | 1; alias?: number }): string {
   const list = v.sex ? WOMEN : MEN;
-  return list[hash2(v.id, 77) % list.length]!;
+  return list[hash2(v.id, 77 + (v.alias ?? 0)) % list.length]!;
 }
+/** Give somebody new another name while theirs is already taken by one of these. */
+export function christen(v: Vill, others: Iterable<Vill>): void {
+  const taken = new Set<string>();
+  for (const o of others) if (o !== v) taken.add(nameOf(o));
+  for (let i = 1; i < 40 && taken.has(nameOf(v)); i++) v.alias = i * 101;
+}
+/** Everyone you know who is still about. */
+const acquaintances = (c: Ctx): Vill[] => c.S.known.map((k) => c.who.get(k.id)).filter((v): v is Vill => !!v);
 
 /** Someone new and grown up: their sex, and an age between 18 and 34, always the same for an id. */
 export const grownUp = (S: State, id: number): Pick<Vill, 'sex' | 'born'> => ({ sex: (hash2(id, 5) % 2) as 0 | 1, born: bornAgo(S, 18 + (hash2(id, 6) % 160) / 10) });
@@ -171,8 +181,8 @@ export function household(c: Ctx, b: Home, n: number): Vill[] {
 
 // ---------------------------------------------------------------- love
 
-/** Two people become a couple. */
-export function wed(c: Ctx, a: Vill, b: Vill): void {
+/** Two people become a couple, by themselves or because the hand brought them together. */
+export function wed(c: Ctx, a: Vill, b: Vill, byHand = false): void {
   const S = c.S;
   a.mate = b.id;
   b.mate = a.id;
@@ -180,7 +190,7 @@ export function wed(c: Ctx, a: Vill, b: Vill): void {
   if (a.tribe !== 0) return;
   S.stat.weds++;
   for (const v of [a, b]) if (!v.in) joy(c, v.x, v.y, 3);
-  if (S.stat.weds <= 3) c.emit({ k: 'toast', msg: `${nameOf(a)} and ${nameOf(b)} have fallen in love` });
+  if (!toldWed(c, a, b, byHand) && S.stat.weds <= 3) c.emit({ k: 'toast', msg: `${nameOf(a)} and ${nameOf(b)} have fallen in love` });
   c.emit({ k: 'life', ev: 'wed', id: a.id, x: a.x, y: a.y });
 }
 
@@ -212,11 +222,12 @@ export function match(c: Ctx, v: Vill): Vill | null {
   if (!best && close && v.tribe === 0 && !S.hinted.match) c.emit({ k: 'toast', msg: `A little closer: put ${nameOf(v)} down right beside ${nameOf(close)}` });
   if (!best) return null;
   const fresh = best.id !== v.mate;
-  if (fresh) wed(c, v, best);
+  if (v.tribe === 0) for (const [p, q] of [[v, best], [best, v]] as const) fresh ? meet(c, p, 'match', q.id) : note(S, p, 'match', { who: q.id });
+  if (fresh) wed(c, v, best, true);
   v.keen = best.keen = S.t + B.keenSeconds;
   S.hinted.match = 1;
   v.love = best.love = B.courtSeconds;
-  if (!fresh || S.stat.weds > 3) c.emit({ k: 'toast', msg: fresh ? `${nameOf(v)} and ${nameOf(best)} have fallen in love` : `${nameOf(v)} and ${nameOf(best)} are hoping for a baby` });
+  if (!fresh) c.emit({ k: 'toast', msg: `${nameOf(v)} and ${nameOf(best)} are hoping for a baby` });
   spark(c, v.x, v.y, 'heart', 6);
   return best;
 }
@@ -226,6 +237,7 @@ export function match(c: Ctx, v: Vill): Vill | null {
 function birth(c: Ctx, ma: Vill, b: Home): void {
   const S = c.S, pa = ma.mate, kid = mkV(c, 'resident', b.x + 0.5, b.y + 0.5, { ma: ma.id, pa, born: S.t, tribe: b.tribe, home: b.id, in: true, bel: ma.bel * 0.9, lean: ma.lean });
   kid.sk = c.rng.next() < 0.5 ? ma.sk : (c.who.get(pa)?.sk ?? ma.sk);
+  christen(kid, [ma, ...S.vills.filter((o) => o.home === b.id || o.ma === ma.id || o.id === pa), ...acquaintances(c)]);
   b.pop++;
   ma.kids++;
   S.vills.push(kid);
@@ -233,7 +245,7 @@ function birth(c: Ctx, ma: Vill, b: Home): void {
   if (b.tribe !== 0) return;
   S.stat.born++;
   joy(c, b.x + 0.5, b.y + 0.5, 4);
-  if (S.stat.born <= 3) c.emit({ k: 'toast', msg: `A baby! ${nameOf(ma)} has a little ${kid.sex ? 'girl' : 'boy'} called ${nameOf(kid)}` });
+  if (!toldBirth(c, kid, ma, c.who.get(pa)) && S.stat.born <= 3) c.emit({ k: 'toast', msg: `A baby! ${nameOf(ma)} has a little ${kid.sex ? 'girl' : 'boy'} called ${nameOf(kid)}` });
   voice(c, 'grow', b.x + 0.5, b.y + 0.5, ma.id);
   c.emit({ k: 'life', ev: 'born', id: kid.id, x: b.x + 0.5, y: b.y + 0.5 });
 }
@@ -257,6 +269,17 @@ function passOn(c: Ctx, v: Vill): void {
 }
 
 // ---------------------------------------------------------------- the end of a life
+
+/** Whoever you carried to the sea would like to stay there: a clear place close to where they sit. */
+export function byTheSea(c: Ctx, v: Vill): [number, number] | null {
+  const S = c.S, w = v.wish;
+  if (w?.k !== 'sea' || w.got !== 'kept') return null;
+  for (let i = 0; i < 90; i++) {
+    const a = i * 2.39996, r = 0.45 + 0.24 * Math.sqrt(i), x = wrap(w.at[0] + Math.cos(a) * r), y = wrap(w.at[1] + Math.sin(a) * r), t = idx(Math.floor(x), Math.floor(y));
+    if (!isWater(S, Math.floor(x), Math.floor(y)) && !c.bmap[t] && !S.tree[t] && !S.rock[t] && !c.crops.has(t) && !S.graves.some((g) => tdist(g.x, g.y, x, y) < 0.7)) return [x, y];
+  }
+  return null;
+}
 
 /** A place in their people's burial ground: the next clear one in a slow spiral out from its middle. */
 export function restingPlace(c: Ctx, v: Vill): [number, number] | null {
@@ -298,19 +321,20 @@ function mourn(c: Ctx, v: Vill): void {
 
 /** A long life ends. The trade goes to someone younger, and a grave stays in the burial ground. */
 export function passAway(c: Ctx, v: Vill): void {
-  const S = c.S, name = nameOf(v), age = Math.floor(years(S, v)), at = v.st === 'pray' && v.spot ? v.spot : (restingPlace(c, v) ?? [v.x, v.y]);
+  const S = c.S, name = nameOf(v), age = Math.floor(years(S, v)), at = v.st === 'pray' && v.spot ? v.spot : (byTheSea(c, v) ?? restingPlace(c, v) ?? [v.x, v.y]);
   const was = v.role;
   passOn(c, v);
-  const mate = c.who.get(v.mate), kids = familyOf(S, v).kids.length;
+  const wish = closeWish(c, v), mate = c.who.get(v.mate), kids = familyOf(S, v).kids.length, told = v.tribe === 0 && toldDeath(c, v, wish), did = S.known.find((k) => k.id === v.id)?.did;
+  S.known = S.known.filter((k) => k.id !== v.id);
   if (mate) mate.mate = 0;
   moveOut(c, v);
   c.gone.push(v);
-  S.graves.push({ id: v.id, x: at[0], y: at[1], t: S.t, sex: v.sex, age, kids, tribe: v.tribe, ...(was !== 'settler' && { job: was }), soul: Math.round(feeling(v) * 100) / 100 });
+  S.graves.push({ id: v.id, ...(v.alias && { alias: v.alias }), x: at[0], y: at[1], t: S.t, sex: v.sex, age, kids, tribe: v.tribe, ...(was !== 'settler' && { job: was }), soul: Math.round(feeling(v) * 100) / 100, ...(did?.length && { did }), ...(wish && { wish }) });
   while (S.graves.length > B.mostGraves) S.graves.shift();
   if (v.tribe !== 0) return;
   S.stat.died++;
   spark(c, v.x, v.y, 'faith', 8);
-  if (S.stat.died <= 3) c.emit({ k: 'toast', msg: `Old ${name} has died, aged ${age}${kids ? `, leaving ${kids} ${kids > 1 ? 'children' : 'child'}` : ''}` });
+  if (!told && S.stat.died <= 3) c.emit({ k: 'toast', msg: `Old ${name} has died, aged ${age}${kids ? `, leaving ${kids} ${kids > 1 ? 'children' : 'child'}` : ''}` });
   c.emit({ k: 'life', ev: 'died', id: v.id, x: v.x, y: v.y });
 }
 
@@ -330,6 +354,7 @@ export function reborn(c: Ctx, v: Vill): void {
       ma = o;
     }
   }
+  delete v.wish;
   Object.assign(v, { type: v.home === null ? 'settler' : 'resident', role: 'settler', job: null, mate: 0, ma: ma?.id ?? 0, pa: ma?.mate ?? 0, born: S.t, baby: 0, end: 0, more: 0, love: 0, carry: 0, spot: null, goal: null, st: '', lives: v.lives + 1, kids: 0 });
   const b = homeById(S, ma?.home ?? null) ?? old;
   if (b) {
@@ -340,7 +365,7 @@ export function reborn(c: Ctx, v: Vill): void {
   if (v.tribe !== 0) return;
   S.stat.again++;
   spark(c, at[0], at[1], 'spark', 12);
-  if (S.stat.again <= 3) c.emit({ k: 'toast', msg: `Old ${was} has begun again, a baby once more${ma ? ` in ${nameOf(ma)}'s arms` : ''}` });
+  if (!toldAgain(c, v, was, ma) && S.stat.again <= 3) c.emit({ k: 'toast', msg: `Old ${was} has begun again, a baby once more${ma ? ` in ${nameOf(ma)}'s arms` : ''}` });
   c.emit({ k: 'life', ev: 'again', id: v.id, x: at[0], y: at[1] });
 }
 
@@ -359,6 +384,7 @@ function newcomers(c: Ctx): void {
   pa.mate = ma.id;
   ma.mate = pa.id;
   for (const k of all.slice(2)) [k.ma, k.pa] = [ma.id, pa.id];
+  for (const [i, v] of all.entries()) christen(v, [...all.slice(0, i), ...acquaintances(c)]);
   S.vills.push(...all);
   c.emit({ k: 'toast', msg: `${nameOf(ma)}, ${nameOf(pa)} ${n > 2 ? 'and their children have' : 'have'} heard of you and come to live here` });
   c.emit({ k: 'life', ev: 'arrive', id: ma.id, x: at[0] + 0.5, y: at[1] + 0.5 });
@@ -412,6 +438,7 @@ export function stepPeople(c: Ctx, dt: number): void {
     if (v.type === 'settler') wand[v.tribe]!++;
   }
   for (const v of aloft(S)) c.who.set(v.id, v);
+  S.known = S.known.filter((k) => c.who.has(k.id));
   for (const b of S.homes) b.pop = at.get(b.id)!.length;
 
   for (const v of S.vills.slice()) {
@@ -446,7 +473,10 @@ export function stepPeople(c: Ctx, dt: number): void {
     if (y >= lastYear(v) && !v.end && v.dizzy <= 0 && S.vills.includes(v)) {
       v.end = B.endSeconds;
       v.spot = v.goal = null;
-      if (RULES.death) c.emit({ k: 'life', ev: 'fading', id: v.id, x: v.x, y: v.y });
+      if (RULES.death) {
+        c.emit({ k: 'life', ev: 'fading', id: v.id, x: v.x, y: v.y });
+        toldFading(c, v);
+      }
       // old couples begin again together
       else if (mate && years(S, mate) >= ELDER + 12) mate.end = v.end;
     }
@@ -489,7 +519,7 @@ export function stepPeople(c: Ctx, dt: number): void {
       w.baby = 0;
       birth(c, w, b);
     }
-    for (const w of folk) w.arms = w.sex === 1 && w.type === 'resident' && folk.some((k) => k.ma === w.id && years(S, k) < TODDLER);
+    for (const w of folk) w.arms = w.sex === 1 && (w.type === 'resident' || (w.lift ?? 0) > S.t) && folk.some((k) => k.ma === w.id && years(S, k) < TODDLER);
     if (b.pop >= BMAX[b.lv]! && !canGrow(b) && wand[b.tribe]! < cap[b.tribe]!) leaveHome(c, b, folk, cap[b.tribe]! - wand[b.tribe]!);
   }
 

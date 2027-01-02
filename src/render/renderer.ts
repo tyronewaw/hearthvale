@@ -5,6 +5,7 @@ import {
 import type { FlyerPose } from '../physics/physics';
 import { Hand, type HandPose, type Under } from './hand';
 import { CLAY_HOMES, CLAY_STRUCTS, HOMES, STRUCT_MODELS, type Model } from './housemodels';
+import { BALANCE } from '../sim/balance';
 import type { ToolId } from '../sim/defs';
 import type { SimEvent } from '../sim/events';
 import { alignment, petPulls } from '../sim/pet';
@@ -12,12 +13,14 @@ import { petSize } from '../sim/raise';
 import { isLoad, loadSize, type LoadKind, type Taken } from '../sim/gather';
 import { hash2 } from '../sim/rng';
 import { isWater } from '../sim/terrain';
-import { centreX, centreY, hearth, sizeOf, wayOf } from '../sim/village';
+import { running } from '../sim/comfort';
+import { centreX, centreY, hearth, homeById, wayOf } from '../sim/village';
+import { asker } from '../sim/wishes';
 import { CHUNK, CHUNKS, N, SMALL, chunksRound, idx, season, tdist, tod, wd, wrap, type State } from '../sim/world';
 import type { GroundHit } from '../input/picking';
 import { bend, bendDrop, bent } from './bend';
 import { Buildings, homeYaw, scaleFor, type Plan } from './buildings';
-import { uBloom } from './surfaces';
+import { uBloom, uGulp } from './surfaces';
 import type { CameraRig } from './camera-rig';
 import { Clouds } from './clouds';
 import { turnLeaves } from './particles';
@@ -32,6 +35,7 @@ import { Banner } from './banner';
 import { Goods } from './goods';
 import { Prayers } from './prayers';
 import { Graves } from './graves';
+import { Lanterns } from './lanterns';
 import { Scar } from './scars';
 import { leaves, Treads } from './treads';
 import { Leash } from './leash';
@@ -102,7 +106,7 @@ export interface ViewState {
   warn: { x: number; z: number; r: number } | null;
 }
 
-const UPWARD = new Vector3(0, 1, 0);
+const UPWARD = new Vector3(0, 1, 0), ACROSS = new Vector3(1, 0, 0);
 const m4 = new Matrix4(), q4 = new Quaternion(), v3 = new Vector3(), s3 = new Vector3(1, 1, 1);
 
 const heldFrom = new Vector3(), heldTurn = new Quaternion(), q4a = new Vector3(), rope = new Vector3(), LAMP = new Color('#ffd9a0');
@@ -156,6 +160,7 @@ export class GameRenderer {
   private screen = new Mesh(undefined, new MeshBasicMaterial({ side: DoubleSide }));
   private plan: RoadPlan;
   private graves: Graves;
+  readonly lanterns: Lanterns;
   private treads = new Treads();
   private leash: Leash;
   private stake: Mesh;
@@ -265,6 +270,7 @@ export class GameRenderer {
       this.onStone?.(x, z);
     };
     this.graves = new Graves(this.scene);
+    this.lanterns = new Lanterns(this.scene, q.tier !== 'low');
     this.treads.show(this.scene);
     this.leash = new Leash(this.scene);
     rig.shifted = (dx, dz) => this.shift(dx, dz);
@@ -294,7 +300,7 @@ export class GameRenderer {
     const S = this.S, near: { x: number; z: number; r: number }[] = [];
     const add = (bx: number, bz: number, r: number) => { const dx = wd(x, bx), dz = wd(z, bz), d = Math.hypot(dx, dz); if (d < reach + r && d > r * 0.9) near.push({ x: dx, z: dz, r }); };
     for (const h of S.homes) add(h.x + 0.5, h.y + 0.5, HOMES[h.lv]!.r * 0.85);
-    for (const s of S.structs) if (s.k !== 'pen') add(centreX(s), centreY(s), STRUCT_MODELS[s.k].r * scaleFor(sizeOf(s)) * 0.85);
+    for (const s of S.structs) if (s.k !== 'pen') add(centreX(s), centreY(s), STRUCT_MODELS[s.k].r * scaleFor(s) * 0.85);
     return near;
   }
 
@@ -306,7 +312,7 @@ export class GameRenderer {
       if (Math.hypot(dx, dz) < reach + r) near.push([at.x + dx, at.z + dz, r, base + h]);
     };
     for (const h of S.homes) add(h.x + 0.5, h.y + 0.5, HOMES[h.lv]!.r, HOMES[h.lv]!.h);
-    for (const s of S.structs) { const m = STRUCT_MODELS[s.k], k = scaleFor(sizeOf(s)); add(centreX(s), centreY(s), m.r * k, m.h * k * Math.min(1, s.prog)); }
+    for (const s of S.structs) { const m = STRUCT_MODELS[s.k], k = scaleFor(s); add(centreX(s), centreY(s), m.r * k, m.h * k * Math.min(1, s.prog)); }
     if (!touching) for (const t of this.pet.trunk()) add(t.at.x, t.at.z, t.r, t.at.y + t.r, 0);
     return {
       eye: this.rig.camera.position,
@@ -336,7 +342,7 @@ export class GameRenderer {
       if (d < 0.9) y = Math.max(y, surfaceY(S, cx, cz) + h * (d <= 0.15 ? 1 : 1 - ((d - 0.15) / 0.75) ** 2) - bendDrop(x, z));
     };
     for (const h of S.homes) over(h.x + 0.5, h.y + 0.5, HOMES[h.lv]!.r, HOMES[h.lv]!.h);
-    for (const s of S.structs) if (s.k !== 'hearth' && s.k !== 'pen') { const m = STRUCT_MODELS[s.k], k = scaleFor(sizeOf(s)); over(centreX(s), centreY(s), m.r * k, m.h * k * Math.min(1, s.prog)); }
+    for (const s of S.structs) if (s.k !== 'hearth' && s.k !== 'pen') { const m = STRUCT_MODELS[s.k], k = scaleFor(s); over(centreX(s), centreY(s), m.r * k, m.h * k * Math.min(1, s.prog)); }
     return y;
   }
 
@@ -371,7 +377,7 @@ export class GameRenderer {
       mesh.matrixWorld.compose(v3.set(wx, surfaceY(S, wrap(cx), wrap(cz)) - bendDrop(wx, wz), wz), q4.setFromAxisAngle(UPWARD, yaw), s3.setScalar(k));
       return this.sight.intersectObject(mesh, false).length > 0;
     };
-    return S.structs.some((s) => s.prog >= 1 && blocks(centreX(s), centreY(s), (s.clay && CLAY_STRUCTS[s.k]) || STRUCT_MODELS[s.k], wayOf(s), scaleFor(sizeOf(s)))) || S.homes.some((h) => h.up < 0.42 && blocks(h.x + 0.5, h.y + 0.5, (h.clay ? CLAY_HOMES : HOMES)[h.lv]!, homeYaw(h), 1)); // (one whose roof is off is no screen)
+    return S.structs.some((s) => s.prog >= 1 && blocks(centreX(s), centreY(s), (s.clay && CLAY_STRUCTS[s.k]) || STRUCT_MODELS[s.k], wayOf(s), scaleFor(s))) || S.homes.some((h) => h.up < 0.42 && blocks(h.x + 0.5, h.y + 0.5, (h.clay ? CLAY_HOMES : HOMES)[h.lv]!, homeYaw(h), 1)); // (one whose roof is off is no screen)
   }
 
   /** Light up what the hand would take hold of, and let it go out gently when the pointer moves off. */
@@ -528,6 +534,7 @@ export class GameRenderer {
       if (e.from) this.wonders.scars.sprout(this.flora.sprung(e.tiles), ...e.from, groundUniforms.uTime.value);
       this.flora.markDirty(e.tiles);
     } else if (e.k === 'strike') this.wonders.event(e, this.S);
+    else if (e.k === 'wish') this.lanterns.event(e, this.S);
     else if (e.k === 'road') {
       this.maps.roadsChanged(e.still);
       this.flora.markDirty(e.tiles);
@@ -541,6 +548,17 @@ export class GameRenderer {
       const y = standY(this.S, e.x, e.y);
       for (let i = 0; i < 5; i++) this.particles.emit('puff', e.x + Math.cos(i * 1.26) * 0.4, y + 0.15 + (i % 2) * 0.3, e.y + Math.sin(i * 1.26) * 0.4, 7);
       this.particles.emit('chaff', e.x, y + 0.7, e.y, 22);
+    } else if (e.k === 'pit') {
+      // it takes them with a gout of fire and ash, and gives them back in a puff of soot
+      const y = standY(this.S, e.x, e.y);
+      const n = e.out ? 3 : 11;
+      for (let i = 0; i < n; i++) {
+        const a = i * 2.4, r = 0.42 * Math.sqrt((i + 0.5) / n), x = e.x + Math.cos(a) * r, z = e.y + Math.sin(a) * r;
+        this.particles.emit('soot', x, y + 0.1, z, 2);
+        if (!e.out) this.particles.emit('gout', x, y, z, 5);
+        if (!e.out) this.particles.emit('ember', x, y + 0.1, z, 3);
+      }
+      if (!e.out) uGulp.value = 1;
     } else if (e.k === 'spark') this.particles.emit(e.kind, e.x, standY(this.S, e.x, e.y) + (e.kind === 'splash' ? 0.05 : 0.55), e.y, e.n);
   }
 
@@ -644,6 +662,26 @@ export class GameRenderer {
     else this.gl.render(this.scene, this.rig.camera);
   }
 
+  /** After dark the heat of a Spike and of an open Pit lies on the ground, the grass and whatever else grows round them. */
+  private embers(S: State, fx: number, fz: number, time: number): void {
+    const k = Math.min(1, this.sky.night * 1.4);
+    if (k < 0.05) return;
+    for (const s of S.structs) {
+      if ((s.k !== 'spike' && s.k !== 'pit') || !running(S, s) || tdist(centreX(s), centreY(s), fx, fz) > 40) continue;
+      const beat = 0.92 + 0.08 * Math.sin(time * 1.9 + s.id) * Math.sin(time * 0.7), pit = s.k === 'pit';
+      this.wonders.scars.dab(Scar.glow, centreX(s), centreY(s), pit ? 2.7 : 2.0, k * beat * (pit ? 0.85 + 0.5 * uGulp.value : 0.72), 0.05);
+    }
+  }
+
+  /** The lantern of whoever has one last wish, over their head wherever they are, and those by the graves. */
+  private wishing(time: number, dt: number, fx: number, fz: number): void {
+    const S = this.S, v = asker(S), cam = this.rig.camera, p = v && this.villagers.drawn.find((o) => o.v === v)?.p;
+    const x = p?.x ?? (v && fx + wd(fx, v.x)) ?? 0, z = p?.z ?? (v && fz + wd(fz, v.y)) ?? 0, y = p ? p.y + bendDrop(x, z) : v ? surfaceY(S, x, z) + 0.3 : 0;
+    // (from further off it stands over their roof, or the house would hide it from half the village)
+    const b = v && homeById(S, v.home), by = !!b && tdist(b.x + 0.5, b.y + 0.5, x, z) < 3, high = Math.min(1, Math.max(0, (this.rig.dist - 9) / 9)), roof = by ? high * Math.max(0, HOMES[b!.lv]!.h - 0.35) : 0;
+    this.lanterns.update(S, fx, fz, time, dt, this.sky.night, cam, v ? { id: v.id, k: v.wish!.k, x, y, z, roof, held: S.held?.k === 'v' && S.held.v === v } : null, (X, Z, r, k) => this.wonders.scars.dab(Scar.holy, X, Z, r, k, 0.05));
+  }
+
   /** Off: everything moves but nothing is drawn. The smoke test draws only the frames it looks at. */
   draw = true;
 
@@ -678,6 +716,7 @@ export class GameRenderer {
     this.sky.update(S.t);
     const d = tod(S.t), dusk = Math.max(0, 1 - Math.abs(d - 0.25) / 0.05, 1 - Math.abs(d - 0.76) / 0.05);
     this.clouds.update(time, fx, fz, this.rig.dist, this.sky.night, dusk, this.sky.dir, cam, this.post);
+    this.embers(S, fx, fz, time);
     this.buildings.update(S, view.crops, fx, fz, time, view.dt, this.sky.night, se, cam.x, cam.z);
     this.buildings.setGhost(view.ghost, S, fx, fz, time);
     this.plan.show(S, view.plan, fx, fz, time);
@@ -848,7 +887,13 @@ export class GameRenderer {
       const p = v3.set(0, -this.pet.grasp, 0).applyQuaternion(this.pet.held).add(this.pet.handAt);
       extra.push({ v: caught, x: wrap(p.x), z: wrap(p.z), y: p.y, pose: 'held', q: this.pet.held });
     }
+    // whoever has just been given to the Pit goes down into the dark before your eyes
+    for (const v of S.below) {
+      const s = S.structs.find((o) => o.id === v.pit?.at), t = BALANCE.comfort.pit.down - (v.pit?.t ?? 0);
+      if (s && t < 0.5) extra.push({ v, x: centreX(s), z: centreY(s), y: surfaceY(S, centreX(s), centreY(s)) + 0.3 - 5 * t * t, pose: 'fly', q: new Quaternion().setFromAxisAngle(ACROSS, 0.7 + t * 5) });
+    }
     this.villagers.update(S, fx, fz, time, view.alpha, this.rig.dist * 1.25 + 14, extra, this.rig.camera.position, god, view.speed);
+    this.wishing(time, view.dt, fx, fz);
     this.light(view, time);
     const lead = view.leash, P = S.pet, tied = !!lead && !!P && this.pet.centre.visible;
     this.stake.visible = tied && Array.isArray(lead) && tdist(lead[0], lead[1], P!.x, P!.y) < 14;

@@ -72,6 +72,12 @@ export function awe(c: Ctx, what: string, x: number, y: number, r: number, amoun
   return n;
 }
 
+/** One person's own heart, changed by something you did (`much` is in points of belief). */
+export function move(v: Vill, way: 1 | -1, much: number): void {
+  if (way > 0) v.bel = Math.min(100, v.bel + much * (1 - v.bel / 100));
+  sway(v, way, much);
+}
+
 /** You have done somebody harm: they and those who saw it believe in you less, and fear you more. */
 export function harm(c: Ctx, who: Vill[], loss: number, x: number, y: number, r: number, seen: number, scare: number = B.scareThrow): void {
   const S = c.S;
@@ -159,7 +165,7 @@ export function stepBelief(c: Ctx, dt: number): void {
   const varied = Math.min(B.variety.most, sides * B.variety.each);
   for (const v of ours) {
     const near = shrines.some((s) => tdist(centreX(s), centreY(s), v.x, v.y) < 10);
-    const rest = 20 + S.mood * 30 + (near ? 10 : 0) + varied, pray = v.st === 'pray' && !v.mv;
+    const rest = 20 + S.mood * 30 + (near ? 10 : 0) + (v.by ? B.comfort.rest : 0) + varied, pray = v.st === 'pray' && !v.mv;
     if (pray) {
       praying += v.role === 'priest' ? 0 : 1;
       v.bel = Math.min(100, v.bel + dt * (v.vigil ? B.prayer.belief : B.prayBelief) * (1 - v.bel / 100));

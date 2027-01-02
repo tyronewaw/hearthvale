@@ -1,12 +1,14 @@
 import { BALANCE } from './balance';
 import { BMAX, BN, STRUCTS, UNIQUE, type StructKind } from './defs';
 import { harm } from './belief';
+import { earned } from './comfort';
 import { ADULT, ELDER, nameOf, years } from './people';
+import { spoil } from './wishes';
 import { FAR, FRONT, ROAD, buildNet, roadAt, smoothLine, type Road } from './roads';
 import { isWater } from './terrain';
 import {
   canSettle, centreX, centreY, countTrees, treesFor, destroyHome, destroyStruct, girthOf, hearth, inInfluence, influenceSources, landFor, levelFor, fields, newHome, placeStruct, recheck, sfx, sizeOf, spark, toast, validSite, voice,
-  workersAt, NEW_SIZE, type Ctx,
+  workersAt, NEW_SIZE, sizeFor, willing, type Ctx,
 } from './village';
 import { N, idx, tdist, wd, wrap, type Home, type State, type Struct, type Vill } from './world';
 
@@ -210,6 +212,7 @@ export function takeDown(c: Ctx, b: Home | Struct): boolean {
     destroyHome(c, b);
     if (who) {
       harm(c, folk, BALANCE.build.evict, x, y, 0, 0);
+      for (const v of folk) spoil(c, v, 'wreck');
       toast(c, `${nameOf(who)}${folk.length > 1 ? ` and ${folk.length - 1} more have` : ' has'} to find another home`);
     }
   } else {
@@ -226,8 +229,9 @@ export function takeDown(c: Ctx, b: Home | Struct): boolean {
 
 /** Why a building can't stand here, in a few words ('' when it can). */
 export function whyNot(c: Ctx, k: StructKind | 'home', x: number, y: number): string {
-  const S = c.S, home = k === 'home', sz = home ? 1 : NEW_SIZE;
+  const S = c.S, home = k === 'home', sz = k === 'home' ? 1 : sizeFor(k);
   if (k === 'pen' && !S.pet) return 'Choose a creature first';
+  if (k !== 'home' && !earned(S, k)) return STRUCTS[k].side! > 0 ? 'Only a god known to be kind may build Baths' : 'Only a god known to be cruel may dig a Pit';
   if (k !== 'hearth' && hearth(S) && !withinReach(S, x + sz / 2, y + sz / 2)) return S.rival && inInfluence(S, x + sz / 2, y + sz / 2, 1) ? 'This is the Red tribe\'s land' : 'Too far from home. Build outwards from the edge of your land';
   if (home ? validPlot(c, x, y) : validSite(c, k, x, y)) return '';
   if (home && canSettle(c, x, y)) return `${BALANCE.build.empties} of your plots are still empty. Wait for people to move in`;
@@ -268,7 +272,7 @@ export function plots(c: Ctx, x: number, y: number, sz = NEW_SIZE): [number, num
 
 /** What a place would mean for a building, in a few words. */
 export function outlook(c: Ctx, k: StructKind | 'home', x: number, y: number): string[] {
-  const S = c.S, sz = k === 'home' ? 1 : NEW_SIZE, cx = x + sz / 2, cy = y + sz / 2, out: string[] = [], road = roadAt(c.net, cx, cy, sz / 2 + FRONT - 0.3);
+  const S = c.S, sz = k === 'home' ? 1 : sizeFor(k), cx = x + sz / 2, cy = y + sz / 2, out: string[] = [], road = roadAt(c.net, cx, cy, sz / 2 + FRONT - 0.3);
   if (k === 'home') {
     const land = landFor(c, x, y), trees = countTrees(S, x, y, 2), bare = levelFor(fields(c, x, y));
     out.push(`Room for up to ${BMAX[land]} here one day`);
@@ -415,7 +419,7 @@ export function raise(c: Ctx, w: Vill, s: Struct, dt: number, rate: number, done
   w.mv = false;
   w.st = 'work';
   w.face = Math.atan2(wd(w.y, centreY(s)), wd(w.x, centreX(s)));
-  s.prog = Math.min(top, s.prog + (dt / BALANCE.builderBuild) * rate * (w.spur > S.t ? BALANCE.miracles.will : 1) * (1 + Math.max(0, -S.nature) * BALANCE.cheekyBuild));
+  s.prog = Math.min(top, s.prog + (dt / BALANCE.builderBuild) * rate * willing(S, w) * (1 + Math.max(0, -S.nature) * BALANCE.cheekyBuild));
   if (s.prog >= 1) {
     delete s.got;
     delete S.hinted['w' + s.id];
@@ -460,6 +464,9 @@ export function wanted(S: State): StructKind | null {
   if (count(S, 'lumber') < Math.ceil(pop / 180) || ((W.wood ?? 0) > 0.5 && count(S, 'lumber') < 1 + pop / 90)) return 'lumber';
   if ((W.play ?? 0) > 0.3 || (pop >= 22 && !count(S, 'nursery'))) return 'nursery';
   if ((W.pray ?? 0) > 0.3 || (pop >= 45 && !count(S, 'shrine'))) return 'shrine';
+  // comfort, once there is enough of everything else (never a Spike or a Pit: nobody wishes those on themselves)
+  if (pop >= 35 && !count(S, 'well')) return 'well';
+  if (pop >= 60 && earned(S, 'baths') && !count(S, 'baths')) return 'baths';
   return null;
 }
 

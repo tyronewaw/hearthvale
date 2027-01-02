@@ -17,13 +17,17 @@ export const ROLE_NAME: Record<RoleId, string> = {
   settler: 'villager', farmer: 'farmer', forester: 'forester', fisher: 'fisher', builder: 'builder', priest: 'priest',
 };
 
-export type StructKind = 'hearth' | 'farm' | 'lumber' | 'fish' | 'shrine' | 'nursery' | 'pen';
+export type StructKind = 'hearth' | 'farm' | 'lumber' | 'fish' | 'shrine' | 'nursery' | 'pen' | 'well' | 'spike' | 'baths' | 'pit';
 export interface StructDef {
   name: string;
   wood: number;
   cap: number;
   role: RoleId;
   desc: string;
+  /** Stands on a single tile. */
+  small?: true;
+  /** Only for a god whose nature has earned it: 1 kind, -1 cruel. */
+  side?: 1 | -1;
 }
 export const STRUCTS: Record<StructKind, StructDef> = {
   hearth: { name: 'Hearth', wood: 0, cap: 4, role: 'builder', desc: 'The village heart and store. Drop villagers here to make builders. Only one.' },
@@ -33,6 +37,10 @@ export const STRUCTS: Record<StructKind, StructDef> = {
   shrine: { name: 'Shrine', wood: 25, cap: 3, role: 'priest', desc: 'Needs a flat 2×2 patch. Priests and people off work pray here, which gathers prayer power much faster.' },
   nursery: { name: 'Nursery', wood: 14, cap: 0, role: 'settler', desc: 'Needs a flat 2×2 patch. Children play here by day, and couples in homes nearby have more of them. Put a couple down here to start a family.' },
   pen: { name: 'Creature pen', wood: 12, cap: 0, role: 'settler', desc: 'A home for your creature. It sleeps here and rests twice as fast, and its bedding fertilises farms nearby. Only one.' },
+  well: { name: 'Well', wood: 8, cap: 0, role: 'settler', small: true, desc: 'One flat tile. People come to drink and talk, and those who live round it grow fond of you. Winter hardly slows the wheat near it.' },
+  spike: { name: 'Spike', wood: 8, cap: 0, role: 'settler', small: true, desc: 'One flat tile. Whoever works near it works a quarter faster, and dreads you more every day. Families near it have fewer children.' },
+  baths: { name: 'Baths', wood: 30, cap: 0, role: 'settler', side: 1, desc: 'For a kind god. Needs a flat 2×2 patch. People come here after work, and fear, grief and tired knees wash off.' },
+  pit: { name: 'Pit', wood: 30, cap: 0, role: 'settler', side: -1, desc: 'For a cruel god. Needs a flat 2×2 patch. Drop a grown-up in for a quarter of all the prayer power you can hold. They climb out again, and their family will not forget it.' },
 };
 /** Buildings that can only be built once. */
 export const UNIQUE: readonly StructKind[] = ['hearth', 'pen'];

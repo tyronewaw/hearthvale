@@ -1,3 +1,4 @@
+import type { StructKind } from './defs';
 import type { Habit } from './pet';
 import type { Held } from './world';
 
@@ -20,9 +21,12 @@ export type SimEvent =
   | { k: 'road'; tiles: number[]; still?: boolean }
   /** You broke somebody's home. */
   | { k: 'wreck'; x: number; y: number }
+  /** Somebody very old has one last wish, or it has come to an end. */
+  | { k: 'wish'; ev: 'asked' | 'kept' | 'late' | 'cruel'; id: number; x: number; y: number }
   | { k: 'season'; season: number }
   /** `big`: news that must be seen, however much else is waiting to be said. */
-  | { k: 'toast'; msg: string; big?: true }
+  /** `who`: it is about somebody you know, and a click on it goes to them. */
+  | { k: 'toast'; msg: string; big?: true; who?: number }
   | { k: 'sfx'; id: string }
   | { k: 'spark'; x: number; y: number; kind: SparkKind; n: number }
   /** The pet took a lesson: it will do this more (good) or less. */
@@ -35,6 +39,10 @@ export type SimEvent =
   | { k: 'gifts'; tier: number; more: boolean }
   /** The prayer banner went to another height (sim/prayer.ts): by your hand, or by the elders of a village that decides for itself. */
   | { k: 'call'; level: 0 | 1 | 2; was: 0 | 1 | 2; elders?: true }
+  /** Somebody went into the Pit, or climbed `out` of it. */
+  /** One of our work buildings is finished. */
+  | { k: 'built'; what: StructKind }
+  | { k: 'pit'; id: number; x: number; y: number; out: boolean }
   /** A tool unlocked, a quest finished… anything the toolbar should redraw for. */
   | { k: 'ui' }
   /** Something must fly (the monkey flinging a villager, or what the palm sweeps along): physics or an arc takes it. */

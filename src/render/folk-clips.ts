@@ -7,7 +7,7 @@ import { AT, KEYS, PARAMS } from './folk-rig';
 
 export type ClipId =
   | 'stand' | 'idle' | 'idleB' | 'hips' | 'talk' | 'listen' | 'laugh' | 'lean' | 'walk' | 'haul' | 'tote' | 'staff' | 'cradle' | 'rock' | 'sit' | 'warm' | 'till' | 'sow' | 'chop' | 'hammer' | 'fish'
-  | 'pray' | 'kneel' | 'bow' | 'wave' | 'cheer' | 'clap' | 'danceA' | 'danceB' | 'danceC' | 'court' | 'hug' | 'mourn' | 'last' | 'held' | 'fly' | 'swim' | 'dazed' | 'awe' | 'cower' | 'skip' | 'lug' | 'beg' | 'hungry' | 'spent' | 'reap' | 'vigil' | 'vigilB' | 'bowB' | 'glad' | 'creep';
+  | 'pray' | 'kneel' | 'bow' | 'wave' | 'cheer' | 'clap' | 'danceA' | 'danceB' | 'danceC' | 'court' | 'hug' | 'mourn' | 'last' | 'held' | 'fly' | 'swim' | 'dazed' | 'awe' | 'cower' | 'skip' | 'lug' | 'beg' | 'hungry' | 'spent' | 'reap' | 'vigil' | 'vigilB' | 'bowB' | 'glad' | 'creep' | 'soak' | 'wade' | 'show';
 
 /** The one moving: how fast (body heights a second), and what kind of body. */
 export interface Mover { v: number; kid: number; old: number; fem: number;
@@ -211,6 +211,7 @@ function walk(p: Pose, u: number, m: Mover, st: Style = {}): number {
 const SPENT_UP = track([0, 0], [0.22, 0.05], [0.34, 1], [0.6, 0.9], [0.74, 0]), SPENT_SIGH = track([0.6, 0], [0.68, 1], [0.8, 0]);
 const BEG_H = track([0, 0.25], [0.12, 0.95], [0.3, 1], [0.44, 0.86], [0.6, 0.35], [0.7, 0.16], [0.86, 0.12]), BEG_T = track([0, 0], [0.16, 0], [0.24, 1], [0.36, 0.7], [0.46, 0], [0.9, 0]);
 const HUN_OVER = track([0, 0], [0.16, 0], [0.25, 1], [0.42, 1], [0.52, 0], [0.9, 0]), HUN_SHAKE = track([0, 0], [0.23, 0], [0.28, 1], [0.37, 0.8], [0.42, 0], [0.9, 0]), HUN_BELLY = track([0, 0], [0.55, 0], [0.64, 1], [0.86, 1], [0.95, 0]);
+const SHOW_H = track([0, 0], [0.1, 0.02], [0.27, 1], [0.44, 0.94], [0.58, 1], [0.74, 0], [0.95, 0]), SHOW_K = track([0, 0], [0.7, 0], [0.82, 1], [0.92, 1]);
 const REAP_C = track([0, 0], [0.12, 0.02], [0.4, 1], [0.6, 0.92], [0.85, 0.05]), REAP_G = track([0, 0.1], [0.14, 1], [0.62, 1], [0.74, 0]), REAP_L = track([0, 0], [0.4, 0], [0.62, 1], [0.72, 0.95], [0.92, 0]);
 
 const CLIPS: Record<ClipId, Clip> = {
@@ -355,6 +356,21 @@ const CLIPS: Record<ClipId, Clip> = {
       p.add('heaP', 0.16).add('necP', 0.06).add('heaY', 0.2).face(0.5);
     },
   },
+  // a newborn held up to you: drawn out from the breast, lifted, a proud moment, and back against her cheek
+  show: {
+    len: 7, ease: 0.5, pose: (p, u, m) => {
+      easy(p, m);
+      breathe(p, u * 2);
+      const h = SHOW_H(u), late = SHOW_H(u - 0.12), kiss = SHOW_K(u), sway = h * 0.035 * sin(u * 5);
+      weigh(p, 0.55 * sin(u - 0.3));
+      p.at(0.008 * sin(u), 0.016 * h - 0.01 * kiss, -0.012 * h).turn('hips', -0.03 * h).turn('spine', 0.05 - 0.13 * h + 0.05 * kiss).turn('chest', 0.05 - 0.12 * h + 0.08 * kiss, sway).turn('neck', 0.10 - 0.16 * late + 0.06 * kiss).turn('head', 0.24 - 0.44 * late + 0.06 * kiss, 0.05 * sin(u * 2) * late, 0.12 * kiss + 0.05 * sin(u - 0.3));
+      p.plant('L', 0.014, 0.03 * h, 0, 0.16).plant('R', 0.014, -0.03 * h, 0.2 * h, 0.2);
+      for (const s of ['L', 'R'] as const) {
+        p.arm(s, 0.7 + 1.9 * h, 0.22 + 0.1 * h, 1.4 - 1.0 * h, 0.3, 0.9, 0.1).reach(s, 0.2, mix(mix(-0.46, -0.08, kiss), 0.92 + sway * 0.5, h), mix(mix(0.56, 0.5, kiss), 0.42, h)).fingers(s, 0.5, 0.35).shoulder(s, 0.16 * h, 0.05 * h);
+      }
+      p.set('lap', 1).set('lp', mix(-0.25, 0.12, h)).set('hang', 0).face(1, 0.1 * h, 0.35 * late, 0, 0.5 * (1 - late));
+    },
+  },
   // an empty basket carried in both hands, no weight in it at all
   lug: {
     len: 1, ease: 0.4, pose: (p, u, m) => {
@@ -441,6 +457,30 @@ const CLIPS: Record<ClipId, Clip> = {
       p.at(0, -0.432, -0.06 - 0.02 * m.old).turn('hips', -0.22).turn('spine', 0.16 + 0.05 * m.old).turn('chest', 0.18 + 0.1 * m.old, 0.05 * sin(u)).turn('neck', 0.02, 0.35 * l).turn('head', -0.12, 0.5 * LOOK_B(u + 0.008), 0.05 * sin(u));
       p.plant('L', 0.012, 0.235 + 0.12 * m.old, 0, 0.12, 0.12).plant('R', -0.005, 0.205 + 0.1 * m.old, 0, 0.16, 0.05);
       p.arm('L', 1.0, 0.12, 0.7, 0.4, 0.7).reach('L', 0.12, -0.33, 0.8).arm('R', 1.0, 0.1, 0.8, 0.45, 0.7).reach('R', 0.02, -0.35, 0.78).set('hang', 0);
+    },
+  },
+  // on the edge of the Baths, a stone's height up, with their feet in the warm water: leaning back on their hands, and now and then a slow kick
+  soak: {
+    len: 11, ease: 0.8, pose: (p, u, m) => {
+      easy(p, m);
+      breathe(p, u * 3);
+      const l = LOOK_B(u), n = NODDING(u), k = (o: number) => Math.max(0, sin(u * 3 + o)) ** 3;
+      p.at(0, -0.262, -0.05).turn('hips', -0.30).turn('spine', -0.02 + 0.10 * n + 0.06 * m.old).turn('chest', 0.02 + 0.05 * n, 0.04 * sin(u), 0.02 * sin(u)).turn('neck', -0.02 + 0.10 * n, 0.3 * l).turn('head', -0.10 + 0.22 * n, 0.45 * LOOK_B(u + 0.008), 0.06 * sin(u));
+      p.foot('L', 0.012, 0.01 + 0.055 * k(0), 0.245 + 0.085 * k(0), 0.35 - 0.3 * k(0), 0.10, 0.10).foot('R', 0.0, 0.01 + 0.055 * k(2.6), 0.235 + 0.085 * k(2.6), 0.35 - 0.3 * k(2.6), 0.10, 0.06);
+      p.arm('L', -0.45, 0.28, 0.25, 0.1).reach('L', 0.56, -0.86, -0.20).arm('R', -0.45, 0.28, 0.25, 0.1).reach('R', 0.58, -0.86, -0.12).set('hang', 0);
+      p.face(0.55, 0.1 * n, 0, 0, 0.2 + 0.75 * n);
+    },
+  },
+  // standing in warm water up to the chest: the hands drift about on top of it, a slow sway, and now and then the head goes back
+  wade: {
+    len: 12, ease: 0.9, pose: (p, u, m) => {
+      easy(p, m);
+      breathe(p, u * 3);
+      const l = LOOK_B(u), n = NODDING(u), s = sin(u * 2), c = cos(u * 2);
+      weigh(p, 0.5 * sin(u));
+      p.at(0.012 * sin(u), -0.01 + 0.006 * s, 0).turn('spine', -0.02 - 0.06 * n).turn('chest', -0.02, 0.07 * sin(u - 0.1), 0.03 * sin(u)).turn('neck', -0.02 - 0.10 * n, 0.3 * l).turn('head', -0.04 - 0.24 * n, 0.45 * LOOK_B(u + 0.008), 0.05 * sin(u));
+      p.arm('L', 0.7, 0.7, 0.3, 0.1).reach('L', 0.62 + 0.10 * s, -0.20 + 0.012 * c, 0.52 - 0.12 * s).arm('R', 0.7, 0.7, 0.3, 0.1).reach('R', 0.66 - 0.10 * c, -0.20 + 0.012 * s, 0.46 + 0.12 * c).set('hang', 0);
+      p.face(0.6, 0.1 * n, 0, 0, 0.15 + 0.8 * n);
     },
   },
   // cross-legged by the fire, palms out to it, nodding off and catching themselves

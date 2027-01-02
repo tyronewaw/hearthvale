@@ -6,6 +6,7 @@
  */
 import { BALANCE } from './balance';
 import { feeling } from './belief';
+import { groundFor } from './comfort';
 import { influenceField, type Ctx } from './village';
 import { N, idx, wd, wrap, type State, type Vill } from './world';
 
@@ -54,7 +55,11 @@ export function landGoal(S: State): Float32Array {
     const h = b.tribe === 0 ? homes.get(b.id) : undefined;
     if (h) stamp(b.x + 0.5, b.y + 0.5, 3.5 + b.lv, h[0] / h[1]);
   }
-  for (const s of S.structs) if (s.tribe === 0 && n) stamp(s.x + (s.sz ?? 1) / 2, s.y + (s.sz ?? 1) / 2, s.k === 'hearth' ? 7 : 4, all / n);
+  for (const s of S.structs) {
+    const own = s.tribe === 0 ? groundFor(S, s) : 0;
+    if (own) stamp(s.x + (s.sz ?? 1) / 2, s.y + (s.sz ?? 1) / 2, 4 + (s.sz ?? 1) / 2, own);
+    else if (s.tribe === 0 && n) stamp(s.x + (s.sz ?? 1) / 2, s.y + (s.sz ?? 1) / 2, s.k === 'hearth' ? 7 : 4, all / n);
+  }
   // where love and dread meet the ground stays plain, and both stop short of the Red tribe's land
   const red = S.rival ? influenceField(S, 1) : null;
   for (let t = 0; t < love.length; t++) {

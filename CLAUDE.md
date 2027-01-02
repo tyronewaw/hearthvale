@@ -67,6 +67,9 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
   - phase 33: smooth at a thousand people (road map 5). See *Big villages*; `npm run crowd` fails when a big village gets slow.
   - phase 34: a creature you raise (road map 23): it grows a little all the time, its body shows how it is fed and worked, and flowers or scorched grass show what it has become. See *A creature you raise*.
   - phase 35: faces of belief (road map 20): what people feel about you shows on them, and a village that loves you comes close to heaven. See *Faces of belief*.
+  - phase 36: buildings that comfort or frighten (road map 13): a Well and a Spike for anyone, Baths for a kind god, the Pit for a cruel one. See *Buildings that comfort or frighten*.
+  - phase 37: people you know (road map 21): the first six for life and the six you met last, by name, with their family's news and what you once did for them. See *People you know*.
+  - phase 38: one last wish (road map 22): somebody you know asks one thing of you before the end, and their grave remembers what you did. See *One last wish*.
 
   Mobile polish (long-press scold, double-tap build, compact layout) is dropped: the game is PC-only, and nothing should send notifications to the user's phone.
 
@@ -75,11 +78,11 @@ The user, 2026-12-29: "categorise and stage each part of the game … miracles a
 - `npm run check` runs `tsc --noEmit` and Vitest. It must be green before every commit.
 - `npm run build` builds into `dist/`, with the legacy page at `dist/legacy/`.
 - `npm run smoke` builds, serves, and plays in headless Chromium through `window.__hv`. It fails on any console error and saves screenshots to `shots/` (gitignored).
-  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, raise, rival, tiers, pwa, update, slips, prayer, hearth, faces, legacy), three at a time, about 4 minutes in all.
+  It is split into independent sections (cards, food, input, tour, village, building, phone, miracles, gather, buttons, palm, migration, sizes, menu, rescue, pet, raise, rival, tiers, pwa, update, slips, prayer, hearth, faces, comfort, known, wish, legacy), three at a time, about 4 minutes in all.
   `-- --only=pet,rival` runs just those, `-- --no-build` skips the build. Only the frames it saves are drawn (`__hv.renderer.draw`), because software GL is slow. Each section has a browser of its own: in one, they share one software graphics card and a page can wait two minutes for another's pictures.
 - `npm run look -- village shore …` takes repeatable close looks at named views (list at the top of the script; the clock is stepped by hand). `--q medium`,
   `--scale 2`, `--tag x`, `--ui`, and `--seq 6` for back-to-back frames with a flicker count. Two at once is fine on 4 cores. It replaced `vibeshots`.
-- `npm run sparks` looks for broken pixels: all nine creatures and twelve views (about 3 minutes; name some to be quicker, `--q medium`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
+- `npm run sparks` looks for broken pixels: all nine creatures and seventeen views (about 3 minutes; name some to be quicker, `--q medium`). `npm run playlook -- … --strict` does the same while playing. Run it after any shader change (see *Broken pixels*).
 - `npm run hitches -- [--save village.json]` flies round a village and names the frames that ran long and what they were busy with (stutter);
   `npm run pops -- [--zoom 0.25] [--yaw 0.7] [--turn 0.004] [--film x]` glides over a wood and flags any frame that changes far more than its neighbours (popping; `--land 95` over land that loves you).
 - `npm run menulook -- [title worlds new settings how game] [--save village.json] [--w 1920 --h 1080]` photographs the main menu and the Esc menu → `shots/menu-*.jpg`.
@@ -149,6 +152,9 @@ src/sim/      pure game rules. No three, DOM, Math.random or imports from other 
   land.ts     how each tile feels about its god, and how that spreads and fades
   belief.ts   what people believe (`awe`, `harm`, `feeling`), prayer power (`powerCap`, `might`), and what the village asks for (`WANTS`)
   prayer.ts   the prayer banner: who comes when it is raised, where they kneel, how long, and their rest (`stepPrayer`, `stepVigil`, `bannerSays`)
+  comfort.ts  the Well, the Spike, the Baths and the Pit: who feels them, who bathes, who is given to the Pit, and which a god has earned (`earned`, `running`)
+  known.ts    the people you know: who they are (`S.known`), what you did for them, the news of their families, and a visit (`visited`)
+  wishes.ts   one last wish: who asks and for what, what keeps or spoils it, and every word of it, the grave's too (`epitaphOfWish`)
   homes.ts    homes worked up from one size to the next by the people in them
   roads.ts    roads as lines: `smoothLine`, the net people walk by (`buildNet`, `byRoad`, `wayTo`)
   building.ts laying and lifting roads, placing homes, why not (`whyNot`), what a place would mean (`outlook`), carrying timber (`raise`), and the village building for itself (`stepElders`)
@@ -198,6 +204,7 @@ src/render/   three.js only, and it reads sim state
   folk-clips.ts everything they do, written by hand as movement; folk-bake.ts keeps every clip in a texture for those further off;
               folk-live.ts works out those close by each frame: planted feet, one act flowing into the next, eyes before head, swinging cloth
   graves.ts   the burial ground
+  lanterns.ts the paper lantern of a last wish: over whoever asks, off into the sky, torn, and on its crook at the grave
   casters.ts  draws into each shadow map only what can throw a shadow into its part of the view
   banner.ts, prayers.ts the prayer banner on its pole, and the prayers that rise into it
   faces.ts    what somebody's feelings look like (`dress`, `crowned`, `gait`), and a place's (`grace`, `flock`)
@@ -244,7 +251,8 @@ src/audio/    audio.ts  synthesised WebAudio sound effects and generative music 
 src/boot.ts     runs first: settles the planet's size (planet-size.ts), then loads main
 src/worlds.ts   the shelf of worlds not being played (IndexedDB), what the menu shows of one (`cardOf`), names; prefs.ts: small settings in localStorage
 src/ui/       menu.ts (the main menu and the menu in the game), settings.ts (what a setting is; the list itself is in main.ts), hud.ts (HUD, quest panel, toolbar, toasts, modals, win), icons.ts (drawn icons and pictures), styles.css,
-              conscience.ts (Glim and Pocket, the two small voices), news.ts (lines waiting to be said; big news is never dropped), scale.ts (panels grow on big screens),
+              conscience.ts (Glim and Pocket, the two small voices), news.ts (lines waiting to be said; big news is never dropped), known.ts (the list of people you know, and the names over their heads), scale.ts (panels grow on big screens),
+              reading.ts (what is read at a gravestone),
               doorstep.ts (the line a home's tooltip ends on, by how its people feel),
               petcard.ts (pet card + choose screen; portraits per species and stage from src/assets/ui)
 src/rack/     the test rack: moves.ts (the list of movements), stand.ts, main.ts
@@ -253,7 +261,7 @@ scripts/smoke.mjs  Playwright smoke test
 scripts/creatures/ sculpt.py (the clay kit), creatures.py (ape.py, ram.py, hen.py, chick.py, cock.py, muzzle.py, body.py, hair.py), hand.py, and the villagers: folk.py
               (human.py the base body, people.py ours, wardrobe.py + cloth.py clothes, tresses.py hair, gear.py + grip.py tools and hands, bake.py)
 design/sheets/ the 2D character sheets the models are held to
-scripts/buildings/ carpentry.py (the building kit), thatching.py (straw, daub, timber), homes.py, workplaces.py, hearthside.py (what comes up round the Hearth), clay.py (the Red tribe's), parts.py (what they share), buildings.py, textures.py
+scripts/buildings/ carpentry.py (the building kit), thatching.py (straw, daub, timber), homes.py, workplaces.py, hearthside.py (what comes up round the Hearth), comforts.py (the Well, the Spike, the Baths, the Pit), clay.py (the Red tribe's), parts.py (what they share), buildings.py, textures.py
 legacy/       the 2D prototype (design reference; do not edit)
 ```
 
@@ -525,6 +533,34 @@ legacy/       the 2D prototype (design reference; do not edit)
     Flowers are three things at three distances: real ones in the grass (`posy`), painted ones, clumps (`PETAL_FAR`), and from the top a soft drift (`PETAL_WIDE`), because a clump of a pixel or two twinkles as you move. An even wash of petals looks like a stain.
   - **Birds** (`doves.ts`): one flock, one draw call, flown in the vertex shader by day. One kind leaves before the other comes.
   - Judge it blind: shuffle pictures of four villages and ask somebody which loves its god. Smoke section `faces`; `npm run sparks -- loved glimmer feared`; `npm run pops -- --zoom 1 --land 95`.
+- **Buildings that comfort or frighten** (phase 36, `comfort.ts`, `BALANCE.comfort`; design in the project's `plan/brief/comfort.md`; drawn on `design/sheets/{well,spike,baths,pit}.webp`). The user: "you could place spikes and stuff down as an evil god in bnw2".
+  - **Anyone** may build a Well (people near it lean to love; farms near it still grow in winter) and a Spike (they lean to dread; people work faster near it and have fewer children). Only the nearer of the two counts, so a ring of Spikes is worth one.
+    **The Baths** need a kind tier, **the Pit** a cruel one (`side` in `STRUCTS`, `earned`). A god who turns finds the Baths dry and the Pit boarded over (`running`, `uGift`), and they wake again if they turn back.
+  - **The Pit** takes one grown-up at a time, gives power, and lets them climb out after 40 s. Never a child, never the dying, and nobody dies in it. Who is down there is in `S.below`, not in `S.vills`: count both.
+  - **The Baths** seat ten: `round` on the rim, `deep` standing in the water (`wade`). The renderer sinks a wader to the chest (`WATERLINE`) and `uWade` draws a ring round each. Move a seat in `BALANCE` and the picture follows.
+  - **Light after dark.** The pools of lamplight (`LAMPLIT` in `buildings.ts`) touch the bare ground only, so round a strong fire the grass stood dark in a bright disc. `embers()` in `renderer.ts` dabs the scars' `glow` instead, which lights ground and grass alike.
+    Firelight on bare earth comes out pink unless blue is held under green (`post.ts`). The Baths' inner wall is lit by a mark in its texture coordinates (`LAMPLIT` in `comforts.py`); those must stay under 32.
+  - **Judged without words:** somebody given only the pictures named all four and said which god each belonged to. The ground round each one takes its side too.
+  - In `scripts/buildings`, `m.grow = -1.0` keeps hanging things (the Pit's basket) out of sight until what they hang from is up. No backticks in a comment inside a shader string: they end it.
+  - Smoke section `comfort`; `npm run sparks -- well spike baths pit`; `npm run buildshots -- --only well,spike,baths,pit --site pit`.
+- **People you know** (phase 37, `sim/known.ts`, `BALANCE.known`, `ui/known.ts`; design in the project's `plan/brief/known.md`).
+  - **Who:** the first six for life, and the six you met last (carried, healed, matched, hurt…). `S.known` keeps their ids and what you did (`did`); a grave keeps it after them (`Grave.did`).
+  - **Names** are given so that no two people you know share one (`christen`, `alias`). Only they have a name over their heads, only near to, and only when their chest can be seen past the roofs (`nameThem` in main, one person asked a frame).
+  - **News** about them comes before all else but the biggest (`KIN`), says what you once did for them, has their name in gold and takes you there when clicked (`visit`).
+  - **A visit:** `goRound` turns the view the least it can until no roof hides them and husband and wife stand side by side; `goAlong` keeps with them until you move the view; `leanIn` narrows the lens for a few seconds (`camera.fov`, back to 48).
+    The family steps out (`visited`), out of bed too, unless they are at work, at prayer or grieving. With a newborn the mother lifts it up to you
+    (`Vill.lift`, clip `show`, gear `lifted`: the baby sat up between the hands, `held` in `folk.ts`). Whoever stood on that spot makes room.
+    People with a trade are still `worker` when asleep at home (`in`), so ask for both. Under the name stands what is between you (`greeting`).
+  - **Gravestones** are read by pointing at the stone that is drawn (`graveUnder`), and the earth about each is bare, or the grass hides it.
+  - `goRound`'s "is it hidden" asks the building models themselves, so keep it to one or two questions a frame. `nameThem` stops early from high up, and never asks the page for sizes: that lays the page out every frame, which a big village feels. Smoke section `known`.
+- **One last wish** (phase 38, `sim/wishes.ts`, `BALANCE.wish`, `render/lanterns.ts`, `ui/reading.ts`; design in the project's `plan/brief/wish.md`; drawn on `design/sheets/lantern.webp`). The user: "Commentary from the advisors, hover over gravestone for a sad reading".
+  - About 200 s before the end, somebody you know (one at a time) sits down by their door under a paper lantern painted with what they wish for: the sea, a tree by the door, a child, the creature, a dance, a supper;
+    whoever dreads you only wishes never to be picked up again. Only what can be done is asked for (`CAN`), and a new wish needs its picture in `assets/ui/wishes.webp` (in the order of `PICTURES`).
+  - It is `kept` (the lantern climbs into the sky), `late` (it goes out) or `cruel` (it tears). The family feels it, and the grave has a crook: lit at dusk with gold flowers under it, dark, or snapped in two with the torn lantern beside it.
+    One small light (`Lanterns.light`, none on low) is shared by them all: whoever is asking has it, and otherwise the nearest lit grave.
+  - **A gravestone is read** in words over the stone, with no box (`#reading`), while the wind drops (`ambient.hush`); then Glim or Pocket says something that fits that stone. The hand keeps beside the stone, off it.
+    Keep the lines short and plain, and let a stone say only what the game knows to be so (`wishes.test.ts`); no jokes about a cruelty.
+  - `goRound` and `visit` look for a side of the asker that no roof, tree or scaffold covers; the name sits above the lantern, never on it. The lantern's halo is drawn behind it, or it washes out the painting. Smoke section `wish`; `npm run sparks -- wish`.
 - **Loved or feared** (phase 25). Every villager has `lean` (-1 dread to 1 love) beside `bel`; `feeling(v)` (`belief.ts`) is the two together, and what everything else reads.
   - Wonders, gifts and help lean people to love (`awe(..., lean)`); throwing people, boulders, wrecked homes and hurled miracles to dread (`harm`). Both believe, and both give prayer power;
     dread fades 1.5 times as fast. Robots check it's fair: `STYLE=kind|wicked|mixed|cruel|idle npm run balance`. Cruelty alone must never beat doing nothing.
@@ -666,6 +702,9 @@ legacy/       the 2D prototype (design reference; do not edit)
   - phase 33 (`shadeWhere`): high 0.90–1.62M (211–289 calls), medium 0.64–1.15M (184–270), low 0.63–1.09M (159–260). With 966 people, 362 praying: high 3.1–4.3M (270–325 calls),
     medium 2.3–3.2M (230–296), low 1.9–2.2M (193–284). A step of the game there: 4 ms at the most (99 in 100), it was 9.
   - phase 35: the probe's village now loves you dearly, which is the most there is to draw. High 0.92–1.90M (212–290 calls), medium 0.66–1.22M with the hand (185–271), low 0.64–1.09M (165–261).
+  - phase 36: a Well, a Spike and the Baths stand in the village measured, so medium may now use 188 calls / 1.3M and low 153 / 1.1M (a big village on high 288 calls). High 0.95–1.97M with an armful (223–299 calls), medium 0.68–1.38M (193–279).
+  - phase 38: somebody asking and three graves with lanterns stand in the village measured. High 0.99–1.97M with an armful (231–299 calls), medium 0.71–1.37M, low 0.69–1.12M. With 973 people high reaches 4.59M of 4.6M close in:
+    the next thing to stand in the middle of a big village must be paid for. A lantern is 1,480 triangles, its staff 448.
   - live fixes (29 Dec, overlapping tree models): high 1.21–1.78M (172–221 calls); medium 0.76–1.04M (136–146); low 0.65–0.77M (95–129).
   - phase 22: high 1.05M–1.50M (174–201 calls) of 250 / 1.95M; medium 0.68–0.88M (131–139) of 180 / 1.2M; low 0.57–0.77M (84–129) of 145 / 1.1M. Trees take their light shape by true distance from the camera, height included.
     A village of 1,939 people (`--save`): high 3.2–4.3M (it was 13.5M), medium 2.3–2.8M, low 1.8–2.3M.

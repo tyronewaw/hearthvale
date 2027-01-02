@@ -2,11 +2,14 @@ import '@fontsource/alegreya-sans/latin-400.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/grenze/latin-600.css';
 import './ui/styles.css';
-import { Vector2, Vector3, type Ray } from 'three';
+import { Ray, Vector2, Vector3 } from 'three';
 import { BMAX, BN, BTH, LODGE, ROLE_NAME, STRUCTS, UNIQUE, isMiracle, type MiracleId, type ToolId } from './sim/defs';
-import { graveAt } from './render/graves';
+import { graveAt, graveUnder } from './render/graves';
 import { doorstep } from './ui/doorstep';
-import { epitaph } from './ui/epitaph';
+import { Reading } from './ui/reading';
+import { greeting, KnownView } from './ui/known';
+import { deedLine, recall as recallDeed } from './sim/known';
+import { wishHow, wishOf } from './sim/wishes';
 import { BALANCE, RULES } from './sim/balance';
 import type { State } from './sim/world';
 import { GO } from './planet-size';
@@ -20,6 +23,7 @@ import { barTools, hasMiracle } from './sim/miracles';
 import { bloom, lately } from './sim/nature';
 import { Sim } from './sim/sim';
 import { powerCap, feeling, reach } from './sim/belief';
+import { bathing, nearest, pitReady, running } from './sim/comfort';
 import { ADULT, ELDER, TODDLER, familyOf, nameOf, roomFor, years } from './sim/people';
 import { ripeness } from './sim/fields';
 import { bannerSays } from './sim/prayer';
@@ -29,7 +33,7 @@ import { beyond, palmRadius, shore, stepGrip, type Knocked } from './sim/palm';
 import { beliefRate, rivalMood } from './sim/rival';
 import type { Plan } from './render/buildings';
 import { brought, facing, lacking, outlook, planRoad, plots, roadBit, whyNot } from './sim/building';
-import { NEW_SIZE, centreX, centreY, fields, girthOf, inInfluence, landFor, rivalHearth, sizeOf, startle, storeSpots, workersAt } from './sim/village';
+import { sizeFor, centreX, centreY, fields, girthOf, inInfluence, landFor, rivalHearth, sizeOf, startle, storeSpots, workersAt } from './sim/village';
 import { hAt, isWater } from './sim/terrain';
 import { nightF, DAY, N, TICK, aloft, idx, season, tdist, wd, wrap } from './sim/world';
 import { bendDrop } from './render/bend';
@@ -58,7 +62,7 @@ import { Worlds, browserStore, cardOf, nameFor, nameOf as worldName, newId, type
 import { PetCard } from './ui/petcard';
 import { HNAME, keen, lesson, openGround, petFull, stakeOf, taught, wronged, type Habit } from './sim/pet';
 import { petSize } from './sim/raise';
-import type { Held, Home, Struct, Vill } from './sim/world';
+import type { Grave, Held, Home, Struct, Vill } from './sim/world';
 
 /** Debug and test hook used by scripts/smoke.mjs. */
 export interface HvDebug {
@@ -104,8 +108,6 @@ declare global {
 }
 
 const params = new URLSearchParams(location.search);
-/** Buildings are 2×2: anchor the footprint so its centre is the corner nearest the pointer. */
-const buildAnchor = (h: GroundHit): [number, number] => [wrap(h.vx - NEW_SIZE / 2), wrap(h.vz - NEW_SIZE / 2)];
 const newSeed = () => (Date.now() ^ (Math.random() * 0xffffff)) & 0xffffff;
 const sandbox = params.has('sandbox');
 /** What the page was opened again for (see `GO`): to play straight on, to begin a new world of this name, or to open a good copy of one on a planet of another size. */
@@ -292,6 +294,8 @@ let paused = false;
 let speed = 1;
 let acc = 0;
 
+const people = new KnownView((id) => visit(id));
+let naming = recall('hearthvale-names', 'on') === 'on';
 const ui = new Ui({
   pickTool,
   pickStruct: (k) => {
@@ -316,6 +320,8 @@ const ui = new Ui({
     sim.metRival();
   },
   goHome: () => goHome(),
+  visit: (id) => visit(id),
+  called: (id) => { const o = whoIs(id) ?? sim.S.graves.find((g) => g.id === id); return o ? nameOf(o) : ''; },
   toFile: () => void toFile(stash ?? serialize(sim.S)).catch(() => ui.toast('The file could not be made')),
   helpClosed: () => {
     if (!sim.S.pet && !menu.mode && !params.has('nopet')) petCard.openChoose();
@@ -1172,7 +1178,7 @@ function observe(): void {
 }
 
 /** What's near the camera, a few times a second, for the sound of the place. */
-const place: Place = { dist: 20, sea: 0, trees: 0, fire: 0, rain: 0, prayer: 0, night: 0, season: 0 };
+const place: Place = { dist: 20, sea: 0, trees: 0, fire: 0, rain: 0, prayer: 0, hush: 0, night: 0, season: 0 };
 let placeT = 0;
 function soundscape(rdt: number): void {
   if ((placeT -= rdt) <= 0) {
@@ -1190,6 +1196,7 @@ function soundscape(rdt: number): void {
       fire: H ? Math.max(0, 1 - tdist(H.x + 0.5, H.y + 0.5, rig.fx, rig.fz) / 9) : 0, prayer: S.vills.reduce((n, v) => n + (v.vigil && v.st === 'pray' ? Math.max(0, 1 - tdist(v.x, v.y, rig.fx, rig.fz) / 18) : 0), 0) / 14, rain: S.rains.reduce((m, r) => Math.max(m, 1 - tdist(r.x, r.y, rig.fx, rig.fz) / 14), 0),
     });
   }
+  place.hush += ((graveside.read > 0 ? 1 : 0) - place.hush) * Math.min(1, rdt * 3);
   ambient.update(rdt, place, paused);
 }
 
@@ -1352,6 +1359,11 @@ function handState(): { target: Vector3 | null; pose: HandPose; normal?: Vector3
     const target = hover(at, c, pose, Math.min(off * scale, at.distanceTo(c) * 0.12));
     // about to take something, it stops a finger's breadth short of it on the screen: small things stay in full view
     if (reachTo && !roof) target.addScaledVector(pv.setFromMatrixColumn(rig.camera.matrixWorld, 1), -0.13 * scale).addScaledVector(pv.setFromMatrixColumn(rig.camera.matrixWorld, 0), 0.04 * scale);
+    // at a gravestone it rests its fingertips on the stone's shoulder, and covers neither the stone nor the lantern
+    if (restsOn && !reachTo && !roof && pose === 'open') {
+      const g = restsOn, P = graveAt(S, g, rig.fx, rig.fz), sx = P.x - 0.2 * Math.sin(P.turn), sz = P.z - 0.2 * Math.cos(P.turn);
+      target.set(sx, standY(S, g.x, g.y) + 0.17 - P.sink, sz).addScaledVector(pv.setFromMatrixColumn(rig.camera.matrixWorld, 0), 0.13 + 0.16 * scale).addScaledVector(pv.setFromMatrixColumn(rig.camera.matrixWorld, 1), -0.1 * scale);
+    }
     return { target, pose, normal, scale };
   }
   // (with something in it, it goes above the house, wall or roof)
@@ -1405,8 +1417,9 @@ function dropPlan(): void {
   site.pressed = false;
 }
 /** The tile a new building would start on, with the pointer over its middle. */
-const anchor = (h: GroundHit): [number, number] => (bsel === 'home' ? [h.tx, h.tz] : buildAnchor(h));
-const sizeNow = () => (bsel === 'home' ? 1 : NEW_SIZE);
+const sizeNow = () => (bsel === 'home' || bsel === 'road' || bsel === 'clear' ? 1 : sizeFor(bsel));
+/** The footprint under the pointer: one tile, or two by two with its middle on the corner nearest to it. */
+const anchor = (h: GroundHit): [number, number] => (sizeNow() === 1 ? [h.tx, h.tz] : [wrap(h.vx - 1), wrap(h.vz - 1)]);
 /** Our own building under a point, if the hand could put up another like it. */
 function copyable(h: GroundHit): Home | Struct | null {
   const b = sim.bmap[idx(h.tx, h.tz)];
@@ -1594,6 +1607,172 @@ let heldBefore = false;
 function goHome(): void {
   const H = sim.S.structs.find((s) => s.k === 'hearth' && s.tribe === 0), [x, y] = H ? [centreX(H), centreY(H)] : [sim.S.start[0] + 0.5, sim.S.start[1] + 0.5];
   rig.flyTo(x, y, Math.min(rig.zoom, 0.35));
+}
+
+/** Somebody in the village, in the hand, in the air or down the Pit. */
+const whoIs = (id: number): Vill | undefined => [...sim.S.vills, ...aloft(sim.S)].find((v) => v.id === id);
+/** To somebody you know, near enough to see their face, or to their grave. */
+function visit(id: number): void {
+  sim.visit(id);
+  const who = whoIs(id), at = who ? (indoors(who) ?? who) : sim.S.graves.find((g) => g.id === id);
+  if (!at) return;
+  const by = who?.mate && !who.in ? whoIs(who.mate) : undefined, beside = by && !by.in && tdist(at.x, at.y, by.x, by.y) < 1 ? by : undefined, up = who ? (indoors(who)?.up ?? chestOf(who)) : 0.2, front = who?.wish && !who.in ? who.face : undefined;
+  let zoom = Math.min(rig.zoom, who?.in ? 0.07 : 0.03);
+  // (from a side where no roof hides them; and from higher up, if they sit too close under the eaves for that)
+  const first = goRound(at, up, zoom, beside, front);
+  if (first < 2 && !who?.in) {
+    const tries = [0.05, 0.08, 0.12, 0.16].map((z) => [z, goRound(at, up, z, beside, front)] as const), best = tries.find(([, n]) => n === 2) ?? (first ? undefined : tries.find(([, n]) => n));
+    if (best) zoom = best[0];
+    goRound(at, up, zoom, beside, front);
+  }
+  rig.flyTo(at.x, at.y, zoom);
+  sought = { id, t: 8, looks: 3, x: NaN, z: 0 };
+}
+/** How high somebody's chest is: if a roof hides that, a head showing over it is no use to anyone. */
+const CHEST = 0.34;
+/** …and when they are sitting down. */
+const chestOf = (v: Vill): number => (v.wish && !v.mv ? 0.1 : CHEST);
+/** Swing the view round (at, `up` above the ground) until nothing hides it: the least turn that will do, and one that shows `beside` beside them, not behind. Says 2 for a clear view, 1 for one past trees or scaffolds, 0 for none. */
+function goRound(at: { x: number; y: number }, up: number, zoom = rig.zoom, beside?: { x: number; y: number }, front?: number): 0 | 1 | 2 {
+  const was = rig.zoom;
+  rig.zoom = zoom;
+  const d = rig.dist, p = rig.pitch, mid = [rig.fx + wd(rig.fx, at.x), rig.fz + wd(rig.fz, at.y)] as const, low = standY(sim.S, at.x, at.y) - bendDrop(...mid);
+  rig.zoom = was;
+  /** Is the chest of whoever stands at `o` in plain view from there? */
+  const sees = (o: { x: number; y: number }, by: number): boolean => {
+    const yaw = rig.yaw + by, x = mid[0] + wd(at.x, o.x), z = mid[1] + wd(at.y, o.y);
+    headAt.set(x, standY(sim.S, o.x, o.y) + up - bendDrop(x, z), z);
+    sightline.origin.set(mid[0] + Math.sin(yaw) * Math.cos(p) * d, low + Math.sin(p) * d, mid[1] + Math.cos(yaw) * Math.cos(p) * d);
+    return !hidden(headAt.distanceTo(sightline.origin));
+  };
+  let ways = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.4, -2.4, Math.PI].filter((w) => sees(at, w));
+  // (past trees and scaffolds too, if there is such a way)
+  const open = ways.filter((w) => !cluttered(mid, rig.yaw + w, Math.cos(p) * d, Math.tan(p)));
+  if (open.length) ways = open;
+  // (somebody sitting still is looked in the face)
+  if (front !== undefined) ways = ways.map((w) => [w, Math.sin(rig.yaw + w) * Math.cos(front) + Math.cos(rig.yaw + w) * Math.sin(front) - Math.abs(w) * 0.08] as const).sort((m, n) => n[1] - m[1]).map(([w]) => w);
+  const apart = (by: number): number => beside ? Math.abs(wd(at.x, beside.x) * Math.cos(rig.yaw + by) - wd(at.y, beside.y) * Math.sin(rig.yaw + by)) : 1;
+  const by = ways.find((w) => apart(w) > 0.24 && (!beside || sees(beside, w))) ?? ways.sort((m, n) => apart(n) - apart(m))[0] ?? 0;
+  turning = by ? { by, done: 0 } : null;
+  return open.length ? 2 : ways.length ? 1 : 0;
+}
+/** Does a tree or a half-built house stand between (at) and an eye `far` away over the ground, towards `yaw`, whose sight climbs by `rise`? */
+function cluttered(at: readonly [number, number], yaw: number, far: number, rise: number): boolean {
+  const S = sim.S, dx = Math.sin(yaw), dz = Math.cos(yaw);
+  const inWay = (x: number, z: number, wide: number, tall: number): boolean => {
+    const px = wd(at[0], x), pz = wd(at[1], z), t = px * dx + pz * dz;
+    return t > 0.15 && t < far + wide && Math.abs(px * dz - pz * dx) < wide && t * rise < tall;
+  };
+  if (S.structs.some((s) => s.prog < 1 && inWay(centreX(s), centreY(s), 1.45, 2.2))) return true;
+  for (let t = 0; t <= far + 0.5; t += 0.5) for (const o of [-0.6, 0, 0.6]) {
+    const x = Math.floor(at[0] + dx * t + dz * o), y = Math.floor(at[1] + dz * t - dx * o);
+    if (S.tree[idx(x, y)] && inWay(x + 0.5, y + 0.5, 0.62, 1.5)) return true;
+  }
+  return false;
+}
+/** The one you came to see: their name shows, and they are lit, for a moment after you arrive. */
+let sought = { id: 0, t: 0, looks: 0, x: NaN, z: 0 };
+/** The view swinging round to them, and how much of the way it has come. */
+let turning: { by: number; done: number } | null = null;
+function swingRound(rdt: number): void {
+  if (!turning) return;
+  const ease = (u: number) => u * u * (3 - 2 * u), to = Math.min(1, turning.done + rdt / 1.1);
+  rig.yaw += turning.by * (ease(to) - ease(turning.done));
+  turning.done = to;
+  if (to >= 1) turning = null;
+}
+/** The house somebody is in: its middle, and how far up its roof ends. */
+function indoors(v: Vill): { x: number; y: number; up: number } | null {
+  if (!v.in) return null;
+  const b = sim.S.homes.filter((h) => h.tribe === v.tribe && tdist(h.x + 0.5, h.y + 0.5, v.x, v.y) < 3).sort((p, q) => tdist(p.x + 0.5, p.y + 0.5, v.x, v.y) - tdist(q.x + 0.5, q.y + 0.5, v.x, v.y))[0];
+  return b ? { x: b.x + 0.5, y: b.y + 0.5, up: HOMES[b.lv]!.h + 0.1 } : null;
+}
+const headAt = new Vector3(), sightline = new Ray();
+/** Does the cloth of the prayer banner hang on the line of sight, `far` long? */
+function behindBanner(far: number): boolean {
+  const F = R.banner.foot, { origin: o, direction: d } = sightline;
+  if (!F) return false;
+  const k = R.banner.size, x = rig.fx + wd(rig.fx, F.x) - o.x, z = rig.fz + wd(rig.fz, F.z) - o.z, flat = Math.hypot(d.x, d.z), t = (x * d.x + z * d.z) / Math.max(1e-6, flat * flat);
+  return t > 0 && t < far - 0.1 && Math.hypot(x - d.x * t, z - d.z * t) < R.banner.half.w * k && Math.abs(o.y + d.y * t - (F.y - bendDrop(x + o.x, z + o.z) + R.banner.y * k)) < R.banner.half.h * k;
+}
+/** Is there a building on the line from `sightline`'s start to `headAt`, `far` away? */
+function hidden(far: number): boolean {
+  sightline.direction.copy(headAt).sub(sightline.origin).normalize();
+  if (behindBanner(far)) return true;
+  const mid = sightline.at(Math.max(0, far - 6), new Vector3());
+  return R.screened(sightline, far - 0.1, wrap(headAt.x), wrap(headAt.z)) || (far > 6 && R.screened(sightline, far - 0.1, wrap(mid.x), wrap(mid.z)));
+}
+/** People don't stand still: once there, the view goes along with them and looks again whether anything hides them, until the player moves it. */
+function goAlong(rdt: number): void {
+  if (sought.t <= 0 || sought.t > 6.1 || sought.looks < 0) return; // (on its way there, or let go)
+  if (Math.abs(wd(rig.fx, sought.x)) + Math.abs(wd(rig.fz, sought.z)) > 0.02) return void (sought.looks = -1);
+  const p = R.villagers.drawn.find((o) => o.v.id === sought.id)?.p;
+  if (p) {
+    const k = 1 - Math.exp(-rdt * 2.2);
+    rig.fx = wrap(rig.fx + wd(rig.fx, p.x) * k);
+    rig.fz = wrap(rig.fz + wd(rig.fz, p.z) * k);
+    if (sought.looks && !turning && behind.get(sought.id)) {
+      sought.looks--;
+      behind.delete(sought.id);
+      const v = whoIs(sought.id);
+      goRound({ x: wrap(p.x), y: wrap(p.z) }, v ? chestOf(v) : CHEST);
+    }
+  }
+  [sought.x, sought.z] = [rig.fx, rig.fz];
+}
+/** The eye leans in to somebody you came to see once they stand before you, and sits back when they have been seen or you move on. */
+let lean = 0;
+const LENS = rig.camera.fov;
+function leanIn(rdt: number): void {
+  const close = sought.t > 0.9 && sought.t < 6.1 && sought.looks >= 0 && rig.zoom < 0.16 && R.villagers.drawn.some((o) => o.v.id === sought.id) && !behind.get(sought.id);
+  const to = Math.max(0, Math.min(1, lean + (close ? rdt / 1.6 : -rdt / 1.1)));
+  if (to === lean) return;
+  lean = to;
+  const k = lean * lean * (3 - 2 * lean), w = innerWidth, h = innerHeight;
+  rig.camera.fov = LENS * (1 - 0.55 * k);
+  // (and a little down, or the toolbar hides their feet and a roof fills the picture)
+  if (k) rig.camera.setViewOffset(w, h, 0, 0.13 * h * k, w, h);
+  else rig.camera.clearViewOffset();
+  rig.camera.updateProjectionMatrix();
+}
+/** Who stands behind a house, as it looked when last asked (one person a frame, turn by turn). */
+const behind = new Map<number, boolean>();
+let asking = 0;
+/** Would a name here lie under the panels on the left? (Measured now and then: they hardly ever change.) */
+let panels: DOMRect[] = [];
+function underPanel(x: number, y: number): boolean {
+  if (asking % 40 === 0 || !panels.length) panels = [...document.querySelectorAll('#left > *')].map((e) => e.getBoundingClientRect());
+  return panels.some((b) => b.width > 0 && x > b.left - 20 && x < b.right + 20 && y > b.top && y - 18 < b.bottom);
+}
+/** The names of the people you know stand over their heads, where they were just drawn (which is not quite where the game has them: nobody is drawn inside a wall). */
+function nameThem(rdt: number): void {
+  if (!naming || stash || menu.mode) return people.float([]);
+  const W = innerWidth, H = innerHeight, S = sim.S; // (the canvas fills the window; asking it where it is would lay the page out every frame)
+  asking++;
+  sought.t -= rdt;
+  goAlong(rdt);
+  leanIn(rdt);
+  // (from up here nobody's name can be read, and a big village is a lot of people to look through)
+  if (sought.t <= 0 && rig.dist > 16) return people.float([]);
+  people.float(S.known.flatMap((k, i) => {
+    const v = S.vills.find((o) => o.id === k.id), at = R.villagers.drawn.find((o) => o.v.id === k.id)?.p, seek = sought.t > 0 && sought.id === k.id;
+    if (!v || (!at && !seek)) return [];
+    const roof = indoors(v), x = roof ? rig.fx + wd(rig.fx, roof.x) : (at?.x ?? rig.fx + wd(rig.fx, v.x)), z = roof ? rig.fz + wd(rig.fz, roof.y) : (at?.z ?? rig.fz + wd(rig.fz, v.y));
+    const foot = standY(S, wrap(x), wrap(z)) - bendDrop(x, z), age = years(S, v);
+    headAt.set(x, foot + (roof ? roof.up : chestOf(v)), z);
+    const far = headAt.distanceTo(rig.camera.position);
+    if (far < 12 && asking % S.known.length === i) {
+      sightline.origin.copy(rig.camera.position);
+      behind.set(k.id, hidden(far));
+    }
+    if (!roof) headAt.y = foot + (age < ADULT ? 0.4 : age < ELDER ? 0.54 : 0.5) + ((v.lift ?? 0) > S.t ? 0.13 : v.type === 'worker' ? 0.09 : 0);
+    // (over their lantern, not across it)
+    const lamp = R.lanterns.over(v.id);
+    if (lamp) headAt.set(lamp.x, lamp.y - bendDrop(lamp.x, lamp.z), lamp.z);
+    headAt.project(rig.camera);
+    const sx = ((headAt.x + 1) / 2) * W, sy = ((1 - headAt.y) / 2) * H;
+    return headAt.z > 1 || Math.abs(headAt.x) > 1.05 || Math.abs(headAt.y) > 1.05 ? [] : [{ id: v.id, name: v.in ? `${nameOf(v)}, indoors` : nameOf(v), x: sx, y: sy, far, in: v.in, hid: behind.get(k.id) || underPanel(sx, sy), sought: seek, ...(seek && sought.t < 6.1 && !v.in && { story: greeting(S, v) }) }];
+  }));
 }
 
 function togglePause(): boolean {
@@ -1866,6 +2045,7 @@ const menu: Menu = new Menu({
         if (begun && keep && !elsewhere && !params.has('nosave')) try { keepSave(localStorage, S); } catch { /* storage is blocked */ }
       },
     },
+    { id: 'names', group: 'Playing', name: 'Names of people you know', help: 'They stand over their heads when you are close.', choices: ON_OFF, get: () => (naming ? 'on' : 'off'), set: (v) => remember('hearthvale-names', (naming = v === 'on') ? 'on' : 'off') },
     { id: 'border', group: 'Playing', name: 'Borders on the land', help: 'The rows of stones round each tribe’s land. The B key does this too.', choices: ON_OFF, get: () => (R.border.visible ? 'on' : 'off'), set: (v) => { R.border.visible = v === 'on'; remember('hearthvale-border', v); } },
   ],
 });
@@ -1960,10 +2140,13 @@ function aboutVill(v: Vill): string {
   if (v.baby > 0) kin.push('Expecting a baby');
   if (age < ADULT && (f.ma || f.pa)) kin.push(`Child of ${list([f.ma, f.pa].filter((o) => !!o).map((o) => nameOf(o)))}`);
   if (f.kids.length) kin.push(f.kids.length > 4 ? `${f.kids.length} children` : `Children: ${list(f.kids.map(nameOf))}`);
+  const deed = recallDeed(S, v), once = deed && deedLine(S, v, deed);
   // some believe because they love you, and some because they are afraid of you
   const soul = feeling(v);
+  const w = v.wish && !v.wish.got ? `<b class="wish">One last wish</b><br>${cap(wishOf(S, v, v.wish))}<br>${wishHow(S, v, v.wish)}` : '';
+  if (w) return `<b>${nameOf(v)}</b>, ${age}${what ? `, ${what}` : ''}<br>${w}`;
   const faith = soul > 0.5 ? 'Loves you, and tells everybody so' : soul > 0.12 ? 'Believes in you, and is glad of you' : soul < -0.5 ? 'Believes in you. Has trouble sleeping' : soul < -0.12 ? 'Believes in you, and wishes otherwise' : v.bel < 25 ? 'Hardly believes in you' : v.bel < 45 ? 'Half believes in you' : v.bel < 65 ? 'Believes in you' : v.bel < 85 ? 'Believes in you deeply' : 'Would follow you anywhere';
-  return `<b>${nameOf(v)}</b>, ${age}${what ? `, ${what}` : ''}${kin.length ? `<br>${kin.join('<br>')}` : ''}<br><i>${v.end ? (RULES.death ? 'A long life is nearly over' : 'Going to the Hearth to begin again') : faith}</i>`;
+  return `<b>${nameOf(v)}</b>, ${age}${what ? `, ${what}` : ''}${kin.length ? `<br>${kin.join('<br>')}` : ''}${once ? `<br>${once}` : ''}<br><i>${v.end ? (RULES.death ? 'A long life is nearly over' : 'Going to the Hearth to begin again') : faith}</i>`;
 }
 
 /** How a home is getting on towards the next size, and what it still needs. */
@@ -1978,9 +2161,31 @@ function homeNews(b: Home): string {
 /** What the village says of what has come up round its Hearth. */
 const hearthNews = (nature: number): string => (Math.abs(bloom(nature)) < 0.15 ? '' : `<br><i>${nature > 0 ? 'There was no spring here when we came' : 'The stones grew teeth. We sit further back now'}</i>`);
 
+/** The stone the hand rests on, and what is read there. */
+const graveside = new Reading();
+let restsOn: Grave | null = null;
+/** Stones that Glim or Pocket have had something to say at, this visit. */
+const spokenAt = new Set<number>();
+/** The stone they are speaking of just now. */
+let saidOf = 0;
+function readGrave(rdt: number): void {
+  const g = restsOn && !stash && !menu.mode ? restsOn : null;
+  // (what was said at one stone is not left standing beside another)
+  if (g && saidOf && g.id !== saidOf) {
+    conscience.enough();
+    saidOf = 0;
+  }
+  if (!g) return graveside.show(sim.S, null, rdt);
+  const x = rig.fx + wd(rig.fx, g.x), z = rig.fz + wd(rig.fz, g.y);
+  headAt.set(x, standY(sim.S, g.x, g.y) + (g.wish && g.wish.got !== 'cruel' ? 0.66 : 0.36) - bendDrop(x, z), z).project(rig.camera);
+  graveside.show(sim.S, g, rdt, ((headAt.x + 1) / 2) * innerWidth, ((1 - headAt.y) / 2) * innerHeight);
+  if (graveside.read > 2.6 && !spokenAt.has(g.id) && conscience.note(g.wish ? (`stone${g.wish.got}` as const) : 'stone', true)) spokenAt.add((saidOf = g.id));
+}
+
 /** Tooltip for whatever is under the pointer (the prototype's hover()). */
 function tooltip(): string | null {
   const ptr = controls.pointer, hit = controls.hover, S = sim.S;
+  restsOn = null;
   if (!ptr || controls.dragging || controls.drawing) return null;
   if (learned && !S.held) return null; // (what the creature has just been taught comes first)
   if (isLoad(S.held)) {
@@ -2031,8 +2236,17 @@ function tooltip(): string | null {
     const b = doom.b, folk = b.kind === 'home' ? S.vills.filter((v) => v.home === b.id).sort((p, q) => p.born - q.born) : [], n = folk.length, whose = folk[0] ? `${nameOf(folk[0])}'s home` : b.kind === 'home' ? 'A home' : `The ${STRUCTS[b.k].name.toLowerCase()}`;
     return `<b class="warn">${BROKEN}${whose}</b>${n ? `<br>${n === 1 ? 'One person lives' : `${n} people live`} here` : ''}${doom.n > 1 ? `<br>And ${doom.n - 1} more beside it` : ''}<br><i>It will not stand if you do this</i>`;
   }
-  const g = graveAt(S, hit.x, hit.z);
-  if (g) return `<b>${nameOf(g)}, ${g.age}</b><br>${[g.job && g.job !== 'settler' ? cap(ROLE_NAME[g.job]) : '', g.kids ? `${g.kids > 1 ? cap(count(g.kids)) : 'One'} ${g.kids > 1 ? 'children' : 'child'}` : 'No children'].filter(Boolean).join('. ')}.<br><i>${epitaph(g)}</i>`;
+  const g = graveUnder(S, rayAt(ptr.x, ptr.y), rig.camera, rig.fx, rig.fz, rig.camera.position.distanceTo(hit));
+  if (g) {
+    // (not through somebody's roof)
+    const gx = rig.fx + wd(rig.fx, g.x), gz = rig.fz + wd(rig.fz, g.y);
+    headAt.set(gx, standY(S, g.x, g.y) + 0.16 - bendDrop(gx, gz), gz);
+    sightline.origin.copy(rig.camera.position);
+    if (!hidden(headAt.distanceTo(sightline.origin))) {
+      restsOn = g;
+      return null;
+    }
+  }
   // what is drawn there, roof and all, before whatever stands on the land behind it
   const b = (tool === 'hand' && pickBuilding(ptr.x, ptr.y)) || sim.bmap[idx(hit.tx, hit.tz)];
   if (b?.kind === 'home' && b.tribe === 1) {
@@ -2065,12 +2279,29 @@ function tooltip(): string | null {
     if (b.k === 'nursery')
       return `<b>${D.name}</b>${building}<br>Homes within ${BALANCE.nurseryR} tiles have more children, and children come to play` +
         '<br>Put a couple down here and they will hope for a baby';
+    if (D.cap === 0 && b.k !== 'hearth') return `<b>${D.name}</b>${building}<br>${b.prog < 1 ? D.desc : comfortNews(b)}`;
     return `<b>${D.name}</b>${building}<br>${n} of ${D.cap} ${D.role}s` +
       (b.k === 'shrine' && b.prog >= 1 ? `<br>${S.praying ? `${S.praying} of your people are praying now` : 'People off work come here to pray by day'}` : '') +
       (b.k === 'hearth' ? `<br>Store: ${Math.floor(S.food)} food, ${Math.floor(S.wood)} wood${hearthNews(S.nature)}` : '') +
       (b.fert > 0 ? '<br>Fertilised: the wheat grows twice as fast' : '');
   }
   return null;
+}
+
+/** What a Well, a Spike, the Baths or the Pit is doing to people just now. */
+function comfortNews(s: Struct): string {
+  const S = sim.S, near = S.vills.filter((v) => v.tribe === 0 && tdist(v.x, v.y, centreX(s), centreY(s)) < BALANCE.comfort.near).length, folk = `${near === 1 ? 'The one person' : near ? `The ${near} people` : 'Whoever comes'} near it`;
+  if (s.k === 'well') return `${folk} ${near > 1 ? 'grow' : 'grows'} a little fonder of you<br>Winter hardly slows the wheat within ${BALANCE.comfort.well.farm} tiles`;
+  if (s.k === 'spike') return `${folk} ${near > 1 ? 'dread' : 'dreads'} you a little more<br>Work within ${BALANCE.comfort.spike.work} tiles goes a quarter faster, and families there have fewer children`;
+  if (s.k === 'baths') {
+    if (!running(S, s)) return 'Dry. The water will not come back until your people know you are kind';
+    const n = S.vills.filter((v) => bathing(v) && nearest(S, v.x, v.y, 1.5, 'baths') === s).length;
+    return `${n ? `${n} of ${BALANCE.comfort.baths.round.length + BALANCE.comfort.baths.deep.length} seats taken` : 'Warm, and waiting for the end of the day'}<br>Fear, grief and tired knees wash off here`;
+  }
+  const down = S.below.filter((v) => v.pit?.at === s.id);
+  if (down.length) return `It has ${down.map(nameOf).join(' and ')}, for ${Math.ceil(Math.max(...down.map((v) => v.pit!.t)))} seconds more`;
+  if (!running(S, s)) return 'Boarded over. It opens only for a god its people know to be cruel';
+  return pitReady(S, s) ? `Hungry. Drop a grown-up in for ${Math.round(powerCap(S) * BALANCE.comfort.pit.power)} prayer power<br>They climb out again, and their family will not forget it` : `Full. It will be hungry again in ${Math.ceil(BALANCE.comfort.pit.rest - (S.t - (s.fed ?? 0)))} seconds`;
 }
 
 let last = performance.now(), fps = 60, statsT = 0, tipT = 0, saveT = 20;
@@ -2133,7 +2364,16 @@ function frame(now: number): void {
       learned = { title: HNAME[e.habit], now: keen(e.was), next: keen(e.now), text: `${P.name} will do this ${e.good ? 'more' : 'less'}`, t: 2.4 };
     }
     if (e.k === 'gift' && e.to !== 'pet') conscience.note(e.to === 'red' ? 'redgift' : e.to === 'site' ? 'build' : 'gift');
+    if (e.k === 'wish') {
+      conscience.note(e.ev === 'asked' ? 'wish' : `wish${e.ev}`, true);
+      audio.wish(e.ev, nearness(e.x, e.y));
+    }
     if (e.k === 'life' && e.ev === 'died') conscience.note('died');
+    if (e.k === 'built' && (e.what === 'well' || e.what === 'spike' || e.what === 'baths')) conscience.note(e.what, true);
+    if (e.k === 'pit') {
+      if (!e.out) rig.shake(0.35);
+      conscience.note(e.out ? 'pitout' : 'pit', true);
+    }
     if (e.k === 'wreck') {
       audio.thud('rock', 9, nearness(e.x, e.y));
       audio.thud('tree', 8, nearness(e.x, e.y));
@@ -2145,7 +2385,7 @@ function frame(now: number): void {
       // (a refusal comes with its own sound, and is said at once)
       const next = news[i + 1];
       if (next?.k === 'sfx' && next.id === 'no') ui.answer(e.msg);
-      else ui.toast(e.msg, e.big);
+      else ui.toast(e.msg, e.big, e.who);
     }
     else if (e.k === 'sfx') audio.sfx(e.id);
     else if (e.k === 'strike') audio.strike(e.what, nearness(e.x, e.y));
@@ -2188,6 +2428,7 @@ function frame(now: number): void {
   // The pet's Follow leash follows the hand's spot on the ground.
   sim.handGround = controls.hover ? [wrap(controls.hover.x), wrap(controls.hover.z)] : null;
   const P = sim.S.pet;
+  swingRound(rdt);
   rig.update(rdt, standY(sim.S, rig.fx, rig.fz));
   // the view may have moved under a pointer that is still: a flight, a glide, a zoom
   const view = [rig.fx, rig.fz, rig.fy, rig.zoom, rig.yaw, rig.tilt];
@@ -2232,7 +2473,7 @@ function frame(now: number): void {
     dt: rdt, speed, alpha: paused ? 1 : Math.min(1, acc / TICK), hover, tool, crops: sim.crops, ghost: buildGhost(), plan: roadPlan(), bless: girth ? { at: { vx: girth[0], vz: girth[1] }, r: girth[2] + 0.55, square: false, ok: true } : bless, warn: warn ? { x: midOf(warn.b)[0], z: midOf(warn.b)[1], r: warn.b.kind === 'home' ? 1.4 : 1.95 } : null,
     handTarget: hs.target, handPose: hs.pose, handNormal: hs.normal, handScale: hs.scale, handTouch: hs.touch,
     miracle: isMiracle(tool) && !sendMode && !controls.drawing ? { id: tool, ready: !!sim.pour || !sim.may(tool) } : null, pour: sim.pour,
-    aim: lit(), palm: sim.hand.palm, astray: reaching.out > 0,
+    aim: lit() ?? (sought.t > 0 && !lean ? sought.id : null), palm: sim.hand.palm, astray: reaching.out > 0,
     whirl: controls.gathering && hover ? { x: hover.x, z: hover.z, r: gatherRadius(sim.S) } : null,
     leash: P?.mode === 'follow' ? 'hand' : P ? stakeOf(sim.S, P) : null, flyers: physics?.poses() ?? [],
   });
@@ -2243,6 +2484,8 @@ function frame(now: number): void {
   }
   for (const q of R.wonders.quake.splice(0)) rig.shake(q.k * nearness(q.x, q.z));
   ui.hud(sim.S, rdt);
+  nameThem(rdt);
+  if (frameNo % 15 === 0) people.draw(sim.S);
   showLesson(rdt);
   if (!stash) {
     conscience.update(rdt);
@@ -2266,6 +2509,7 @@ function frame(now: number): void {
     const plan = buildGhost(); // (clear of the plan and the hand beside it)
     ui.tip(tooltip(), (ptr?.x ?? 0) + (loaded ? 26 : plan ? Math.min(230, (plan.kind === 'home' ? 1500 : 2300) / rig.dist) : 0), (ptr?.y ?? 0) + (loaded ? 120 : plan ? 30 : 0));
   }
+  readGrave(rdt);
   if ((saveT -= rdt) <= 0) {
     saveT = 20;
     save();
