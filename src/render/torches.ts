@@ -11,6 +11,8 @@ import { poolTexture } from './buildings';
 import { flameGeo, flameMaterial } from './fire';
 import { WATER_Y, standY } from './scale';
 
+/** How brightly torches burn just now, for the shader of whoever holds one (folk.ts). */
+export const TORCHLIGHT = { value: 0 };
 /** How finely a pool of light follows the ground. */
 const CELLS = 12, PTS = (CELLS + 1) ** 2;
 const MOST = 24, Y = new Vector3(0, 1, 0), LAMP = new Color('#ff9a4a');
@@ -58,6 +60,7 @@ export class Torches {
   /** `night`: 0 by day, when nobody lights one, to 1. */
   update(S: State, brands: readonly Brand[], time: number, night: number, dt: number, fx: number, fz: number): void {
     const lit = Math.min(1, Math.max(0, (night - 0.12) / 0.25));
+    TORCHLIGHT.value = lit;
     let n = 0;
     if (lit > 0.01) for (const b of brands) {
       if (n >= MOST) break;

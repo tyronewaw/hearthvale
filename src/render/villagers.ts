@@ -547,7 +547,7 @@ export class Villagers {
           worn.sash = GILT;
         }
         const look: Look = {
-          body, rowA: 0, rowB: 0, mix: 1, seed: pick01(v.id, 8), dye: cloth, war: v.trip?.why === 'raid' || (v.trip?.why === 'back' && v.trip.got > 0), ...worn, ...things, ...as,
+          body, rowA: 0, rowB: 0, mix: 1, seed: pick01(v.id, 8), dye: cloth, war: v.trip?.why === 'raid' || (v.trip?.why === 'back' && v.trip.got > 0), ...worn, ...things, ...as, torch: things.gear?.includes(TORCH),
         };
         if (live) {
           // close by: worked out afresh
